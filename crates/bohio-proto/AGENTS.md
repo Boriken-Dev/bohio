@@ -204,7 +204,7 @@ pub struct Info { protocol, service: Service{name, version}, host_id: Option<Str
                   forward: ForwardInfo{enabled, connect, listen}, gui: GuiInfo }
 ```
 
-Every field has a default and unknown keys are ignored: a client works with a host that reports less or more. `os` and `arch` are
+Every field has a default and unknown keys are ignored: a client works with a host that reports less or more. The structs are `#[non_exhaustive]`: build one from `Default` and assign its fields (`ShellInfo::new(kind, path)` and `CompressionInfo::new(algorithm, levels, default_level, window_log_max)` for the two without a default). `os` and `arch` are
 `std::env::consts` names. `separator` is the host's native path separator.
 
 ## Power and media (`bohio_proto::power`, `bohio_proto::media`)
