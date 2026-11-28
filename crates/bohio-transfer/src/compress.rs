@@ -81,30 +81,25 @@ impl Caps {
     pub fn describe(&self, codec: &Codec) -> Option<CompressionInfo> {
         match codec {
             #[cfg(feature = "zstd")]
-            Codec::Zstd => Some(CompressionInfo {
-                algorithm: Codec::Zstd,
-                levels: Levels {
+            Codec::Zstd => Some(CompressionInfo::new(
+                Codec::Zstd,
+                Levels {
                     min: *zstd::compression_level_range().start(),
                     max: self.max_level_zstd,
                 },
-                default_level: ZSTD_DEFAULT_LEVEL.min(self.max_level_zstd),
-                window_log_max: self.window_log_max,
-            }),
-            Codec::Lz4 => Some(CompressionInfo {
-                algorithm: Codec::Lz4,
-                levels: Levels::default(),
-                default_level: 0,
-                window_log_max: 0,
-            }),
-            Codec::Deflate => Some(CompressionInfo {
-                algorithm: Codec::Deflate,
-                levels: Levels {
+                ZSTD_DEFAULT_LEVEL.min(self.max_level_zstd),
+                self.window_log_max,
+            )),
+            Codec::Lz4 => Some(CompressionInfo::new(Codec::Lz4, Levels::default(), 0, 0)),
+            Codec::Deflate => Some(CompressionInfo::new(
+                Codec::Deflate,
+                Levels {
                     min: 0,
                     max: self.max_level_deflate.clamp(0, 9),
                 },
-                default_level: DEFLATE_DEFAULT_LEVEL.min(self.max_level_deflate.clamp(0, 9)),
-                window_log_max: 0,
-            }),
+                DEFLATE_DEFAULT_LEVEL.min(self.max_level_deflate.clamp(0, 9)),
+                0,
+            )),
             _ => None,
         }
     }

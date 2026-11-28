@@ -12,8 +12,8 @@ use bohio_proto::hash::{
     HashRequest, HashResult, ItemError,
 };
 use bohio_proto::info::{
-    ExecInfo, FilesystemInfo, HashLimits, Info, Limits, PROTOCOL_VERSION, Service, SessionInfo,
-    ShellInfo, TransferInfo,
+    ExecInfo, FilesystemInfo, HashLimits, Info, Limits, PROTOCOL_VERSION, Service, ShellInfo,
+    TransferInfo,
 };
 use bohio_proto::shell::ShellKind;
 use bohio_proto::{Error, ErrorBody, ErrorCode, decode, decode_with_depth, encode};
@@ -25,83 +25,71 @@ fn round_trips<T: Serialize + DeserializeOwned + PartialEq + core::fmt::Debug>(v
     assert_eq!(&decode::<T>(&bytes).expect("decodes"), value);
 }
 
+/// A value of a `#[non_exhaustive]` type: its default, then the fields `set` assigns.
+fn built<T: Default>(set: impl FnOnce(&mut T)) -> T {
+    let mut value = T::default();
+    set(&mut value);
+    value
+}
+
 fn sample_info() -> Info {
-    Info {
-        protocol: PROTOCOL_VERSION,
-        service: Service {
-            name: "build-host".into(),
-            version: "0.0.0".into(),
-        },
-        host_id: Some("peer-1".into()),
-        os: "linux".into(),
-        arch: "aarch64".into(),
-        shells: vec![ShellInfo {
-            kind: ShellKind::Bash,
-            path: "/bin/bash".into(),
-        }],
-        filesystem: FilesystemInfo {
-            enabled: true,
-            symlinks: true,
-            unix_modes: true,
-            windows_attributes: false,
-            case_sensitive: true,
-            separator: "/".into(),
-        },
-        exec: ExecInfo {
-            enabled: true,
-            signals: vec![bohio_proto::signal::Signal::Terminate],
-        },
-        shell: SessionInfo {
-            enabled: false,
-            signals: Vec::new(),
-        },
-        sessions: bohio_proto::info::DetachedInfo::default(),
-        limits: Limits {
-            max_streams: Some(64),
-            max_processes: Some(16),
-            max_sessions: None,
-        },
-        transfer: sample_transfer(),
-        forward: bohio_proto::forward::ForwardInfo {
-            enabled: true,
-            connect: vec!["tcp".into()],
-            listen: Vec::new(),
-        },
-        gui: bohio_proto::gui::GuiInfo::default(),
-        access: bohio_proto::info::AccessInfo::default(),
-    }
+    built(|info: &mut Info| {
+        info.protocol = PROTOCOL_VERSION;
+        info.service = built(|service: &mut Service| {
+            service.name = "build-host".into();
+            service.version = "0.0.0".into();
+        });
+        info.host_id = Some("peer-1".into());
+        info.os = "linux".into();
+        info.arch = "aarch64".into();
+        info.shells = vec![ShellInfo::new(ShellKind::Bash, "/bin/bash")];
+        info.filesystem = built(|files: &mut FilesystemInfo| {
+            files.enabled = true;
+            files.symlinks = true;
+            files.unix_modes = true;
+            files.windows_attributes = false;
+            files.case_sensitive = true;
+            files.separator = "/".into();
+        });
+        info.exec = built(|exec: &mut ExecInfo| {
+            exec.enabled = true;
+            exec.signals = vec![bohio_proto::signal::Signal::Terminate];
+        });
+        info.limits = built(|limits: &mut Limits| {
+            limits.max_streams = Some(64);
+            limits.max_processes = Some(16);
+            limits.max_sessions = None;
+        });
+        info.transfer = sample_transfer();
+        info.forward = built(|forward: &mut bohio_proto::forward::ForwardInfo| {
+            forward.enabled = true;
+            forward.connect = vec!["tcp".into()];
+        });
+    })
 }
 
 fn sample_transfer() -> TransferInfo {
-    TransferInfo {
-        hashes: vec![Algorithm::Sha256, Algorithm::Blake3],
-        hash_limits: HashLimits {
-            max_streams: 4,
-            rate: 0,
-        },
-        compression: Vec::new(),
-        compression_default: None,
-        prepared: false,
-        delta: bohio_proto::info::DeltaInfo::default(),
-        walk: true,
-        walk_limits: bohio_proto::info::WalkLimits {
-            max_streams: 4,
-            max_entries: 1_000_000,
-        },
-        search: true,
-        search_limits: bohio_proto::info::SearchLimits {
-            max_searches: 4,
-            max_file_bytes: 16_777_216,
-            max_line_bytes: 4096,
-            max_matches: 10_000,
-            max_files: 100_000,
-            max_context: 50,
-            deadline_ms: 60_000,
-        },
-        follow: true,
-        bundles: true,
-        resume: false,
-    }
+    built(|transfer: &mut TransferInfo| {
+        transfer.hashes = vec![Algorithm::Sha256, Algorithm::Blake3];
+        transfer.hash_limits = built(|limits: &mut HashLimits| limits.max_streams = 4);
+        transfer.walk = true;
+        transfer.walk_limits = built(|limits: &mut bohio_proto::info::WalkLimits| {
+            limits.max_streams = 4;
+            limits.max_entries = 1_000_000;
+        });
+        transfer.search = true;
+        transfer.search_limits = built(|limits: &mut bohio_proto::info::SearchLimits| {
+            limits.max_searches = 4;
+            limits.max_file_bytes = 16_777_216;
+            limits.max_line_bytes = 4096;
+            limits.max_matches = 10_000;
+            limits.max_files = 100_000;
+            limits.max_context = 50;
+            limits.deadline_ms = 60_000;
+        });
+        transfer.follow = true;
+        transfer.bundles = true;
+    })
 }
 
 #[test]

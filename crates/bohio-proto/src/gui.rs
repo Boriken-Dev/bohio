@@ -1094,6 +1094,7 @@ pub struct GuiSession {
 /// What a host reports of its desktop in `info`; asked again at every `info`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct GuiInfo {
     /// `[gui] enabled`.
     pub enabled: bool,

@@ -205,9 +205,10 @@ impl Link {
             files: Arc::new(files),
             transfers: Arc::new(transfers),
             follows: Arc::new(follows),
-            info: Arc::new(Info {
-                protocol: 1,
-                ..Info::default()
+            info: Arc::new({
+                let mut info = Info::default();
+                info.protocol = 1;
+                info
             }),
             shells: Arc::new(shells),
             sessions: Arc::new(sessions),

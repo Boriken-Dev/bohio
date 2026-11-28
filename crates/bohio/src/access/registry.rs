@@ -801,15 +801,15 @@ impl Sources {
                     let info = describe(source.get()).unwrap_or_else(|error| {
                         bohio_api::SourceInfo::default().unavailable(error.message())
                     });
-                    SourceEntry {
-                        name,
-                        provider: info.provider,
-                        default: at == 0,
-                        available: info.available,
-                        reason: info.reason,
-                        offers: info.offers,
-                        lacks: info.lacks,
-                    }
+                    let mut entry = SourceEntry::default();
+                    entry.name = name;
+                    entry.provider = info.provider;
+                    entry.default = at == 0;
+                    entry.available = info.available;
+                    entry.reason = info.reason;
+                    entry.offers = info.offers;
+                    entry.lacks = info.lacks;
+                    entry
                 })
                 .collect()
         }
@@ -833,14 +833,14 @@ impl Sources {
                 ),
             )
         };
-        bohio_proto::info::AccessInfo {
-            terminal: entries(terminal, |source| source.describe()),
-            desktop: entries(desktop, |source| source.describe()),
-            power: entries(power, |source| source.describe()),
-            media: entries(media, |source| source.describe()),
-            exec: entries(exec, |source| source.describe()),
-            fs: entries(fs, |source| source.describe()),
-        }
+        let mut access = bohio_proto::info::AccessInfo::default();
+        access.terminal = entries(terminal, |source| source.describe());
+        access.desktop = entries(desktop, |source| source.describe());
+        access.power = entries(power, |source| source.describe());
+        access.media = entries(media, |source| source.describe());
+        access.exec = entries(exec, |source| source.describe());
+        access.fs = entries(fs, |source| source.describe());
+        access
     }
 
     /// Ends every instance: what runs on them ends `unavailable`. A node that stops calls it.

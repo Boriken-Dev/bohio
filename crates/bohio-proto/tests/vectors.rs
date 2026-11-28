@@ -185,73 +185,71 @@ fn text(value: &str) -> Cbor {
     Cbor::Text(value.to_owned())
 }
 
+/// A value of a `#[non_exhaustive]` type: its default, then the fields `set` assigns.
+fn built<T: Default>(set: impl FnOnce(&mut T)) -> T {
+    let mut value = T::default();
+    set(&mut value);
+    value
+}
+
 fn sample_info() -> Info {
-    Info {
-        protocol: PROTOCOL_VERSION,
-        service: Service {
-            name: "bohio".into(),
-            version: "0.0.0".into(),
-        },
-        host_id: Some("example-host".into()),
-        os: "linux".into(),
-        arch: "x86_64".into(),
-        shells: vec![
-            ShellInfo {
-                kind: ShellKind::Sh,
-                path: "/bin/sh".into(),
-            },
-            ShellInfo {
-                kind: ShellKind::Bash,
-                path: "/usr/bin/bash".into(),
-            },
-        ],
-        filesystem: FilesystemInfo {
-            enabled: true,
-            symlinks: true,
-            unix_modes: true,
-            windows_attributes: false,
-            case_sensitive: true,
-            separator: "/".into(),
-        },
-        exec: ExecInfo {
-            enabled: true,
-            signals: Signal::ALL.to_vec(),
-        },
-        shell: SessionInfo {
-            enabled: true,
-            signals: vec![Signal::Interrupt, Signal::Terminate, Signal::Kill],
-        },
-        sessions: DetachedInfo {
-            enabled: true,
-            scrollback: 1_048_576,
-            max_scrollback: 16_777_216,
-            linger_ms: 86_400_000,
-        },
-        limits: Limits {
-            max_streams: Some(64),
-            max_processes: Some(16),
-            max_sessions: None,
-        },
-        transfer: sample_transfer(),
-        forward: ForwardInfo {
-            enabled: true,
-            connect: vec!["tcp".into(), "unix".into()],
-            listen: vec!["tcp".into(), "unix".into()],
-        },
-        gui: sample_gui_info(),
-        access: bohio_proto::info::AccessInfo {
-            terminal: vec![bohio_proto::info::SourceEntry {
-                name: "console".into(),
-                provider: "serial".into(),
-                default: true,
-                available: false,
-                reason: Some("the device is not there".into()),
-                offers: vec!["read".into(), "write".into()],
-                lacks: vec!["resize".into(), "signals".into(), "programs".into()],
-            }],
-            ..bohio_proto::info::AccessInfo::default()
-        },
-    }
+    built(|info: &mut Info| {
+        info.protocol = PROTOCOL_VERSION;
+        info.service = built(|service: &mut Service| {
+            service.name = "bohio".into();
+            service.version = "0.0.0".into();
+        });
+        info.host_id = Some("example-host".into());
+        info.os = "linux".into();
+        info.arch = "x86_64".into();
+        info.shells = vec![
+            ShellInfo::new(ShellKind::Sh, "/bin/sh"),
+            ShellInfo::new(ShellKind::Bash, "/usr/bin/bash"),
+        ];
+        info.filesystem = built(|files: &mut FilesystemInfo| {
+            files.enabled = true;
+            files.symlinks = true;
+            files.unix_modes = true;
+            files.windows_attributes = false;
+            files.case_sensitive = true;
+            files.separator = "/".into();
+        });
+        info.exec = built(|exec: &mut ExecInfo| {
+            exec.enabled = true;
+            exec.signals = Signal::ALL.to_vec();
+        });
+        info.shell = built(|shell: &mut SessionInfo| {
+            shell.enabled = true;
+            shell.signals = vec![Signal::Interrupt, Signal::Terminate, Signal::Kill];
+        });
+        info.sessions = built(|sessions: &mut DetachedInfo| {
+            sessions.enabled = true;
+            sessions.scrollback = 1_048_576;
+            sessions.max_scrollback = 16_777_216;
+            sessions.linger_ms = 86_400_000;
+        });
+        info.limits = built(|limits: &mut Limits| {
+            limits.max_streams = Some(64);
+            limits.max_processes = Some(16);
+            limits.max_sessions = None;
+        });
+        info.transfer = sample_transfer();
+        info.forward = built(|forward: &mut ForwardInfo| {
+            forward.enabled = true;
+            forward.connect = vec!["tcp".into(), "unix".into()];
+            forward.listen = vec!["tcp".into(), "unix".into()];
+        });
+        info.gui = sample_gui_info();
+        info.access.terminal = vec![built(|entry: &mut bohio_proto::info::SourceEntry| {
+            entry.name = "console".into();
+            entry.provider = "serial".into();
+            entry.default = true;
+            entry.available = false;
+            entry.reason = Some("the device is not there".into());
+            entry.offers = vec!["read".into(), "write".into()];
+            entry.lacks = vec!["resize".into(), "signals".into(), "programs".into()];
+        })];
+    })
 }
 
 fn sample_display() -> Display {
@@ -277,83 +275,70 @@ fn sample_state() -> State {
 }
 
 fn sample_gui_info() -> GuiInfo {
-    GuiInfo {
-        enabled: true,
-        available: true,
-        reason: None,
-        backend: Some("x11".into()),
-        input: true,
-        clipboard: true,
-        lock_detection: false,
-        formats: vec![ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Webp],
-        sessions: vec![GuiSession {
+    built(|gui: &mut GuiInfo| {
+        gui.enabled = true;
+        gui.available = true;
+        gui.reason = None;
+        gui.backend = Some("x11".into());
+        gui.input = true;
+        gui.clipboard = true;
+        gui.lock_detection = false;
+        gui.formats = vec![ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Webp];
+        gui.sessions = vec![GuiSession {
             id: "default".into(),
             user: Some("alice".into()),
             active: true,
             locked: Some(false),
             displays: vec![sample_display()],
-        }],
-    }
+        }];
+    })
 }
 
 fn sample_transfer() -> TransferInfo {
-    TransferInfo {
-        hashes: vec![Algorithm::Md5, Algorithm::Sha256, Algorithm::Blake3],
-        hash_limits: HashLimits {
-            max_streams: 4,
-            rate: 0,
-        },
-        compression: vec![
-            CompressionInfo {
-                algorithm: Codec::Zstd,
-                levels: Levels {
+    built(|transfer: &mut TransferInfo| {
+        transfer.hashes = vec![Algorithm::Md5, Algorithm::Sha256, Algorithm::Blake3];
+        transfer.hash_limits = built(|limits: &mut HashLimits| limits.max_streams = 4);
+        transfer.compression = vec![
+            CompressionInfo::new(
+                Codec::Zstd,
+                Levels {
                     min: -131_072,
                     max: 19,
                 },
-                default_level: 3,
-                window_log_max: 23,
-            },
-            CompressionInfo {
-                algorithm: Codec::Lz4,
-                levels: Levels::default(),
-                default_level: 0,
-                window_log_max: 0,
-            },
-            CompressionInfo {
-                algorithm: Codec::Deflate,
-                levels: Levels { min: 0, max: 9 },
-                default_level: 6,
-                window_log_max: 0,
-            },
-        ],
-        compression_default: Some(Compression::new(Codec::Zstd).level(3)),
-        prepared: true,
-        delta: DeltaInfo {
-            weak: vec!["rsync".into()],
-            min_block: 2048,
-            max_block: 1_048_576,
-            min_size: 1_048_576,
-            max_signature_bytes: 67_108_864,
-        },
-        walk: true,
-        walk_limits: WalkLimits {
-            max_streams: 4,
-            max_entries: 1_000_000,
-        },
-        search: true,
-        search_limits: SearchLimits {
-            max_searches: 4,
-            max_file_bytes: 16_777_216,
-            max_line_bytes: 4096,
-            max_matches: 10_000,
-            max_files: 100_000,
-            max_context: 50,
-            deadline_ms: 60_000,
-        },
-        follow: true,
-        bundles: true,
-        resume: true,
-    }
+                3,
+                23,
+            ),
+            CompressionInfo::new(Codec::Lz4, Levels::default(), 0, 0),
+            CompressionInfo::new(Codec::Deflate, Levels { min: 0, max: 9 }, 6, 0),
+        ];
+        transfer.compression_default = Some(Compression::new(Codec::Zstd).level(3));
+        transfer.prepared = true;
+        transfer.delta = built(|delta: &mut DeltaInfo| {
+            delta.weak = vec!["rsync".into()];
+            delta.min_block = 2048;
+            delta.max_block = 1_048_576;
+            delta.min_size = 1_048_576;
+            delta.max_signature_bytes = 67_108_864;
+        });
+        transfer.walk = true;
+        transfer.walk_limits = built(|limits: &mut WalkLimits| {
+            limits.max_streams = 4;
+            limits.max_entries = 1_000_000;
+        });
+        transfer.search = true;
+        transfer.search_limits = built(|limits: &mut SearchLimits| {
+            limits.max_searches = 4;
+            limits.max_file_bytes = 16_777_216;
+            limits.max_line_bytes = 4096;
+            limits.max_matches = 10_000;
+            limits.max_files = 100_000;
+            limits.max_context = 50;
+            limits.deadline_ms = 60_000;
+        });
+        transfer.follow = true;
+        transfer.bundles = true;
+        transfer.resume = true;
+    })
 }
 
 /// Pieces of the compressed stream of `hello hello hello hello hello hello\n`, one flushed piece of
@@ -758,10 +743,9 @@ fn control() -> Vec<Case> {
         ]),
         value: Some(to_json(&Response::ok(
             22,
-            Reply::Info(Box::new(Info {
-                os: "linux".into(),
-                ..Info::default()
-            })),
+            Reply::Info(Box::new(built(|info: &mut Info| {
+                info.os = "linux".into();
+            }))),
         ))),
         decode_only: true,
         error: None,
