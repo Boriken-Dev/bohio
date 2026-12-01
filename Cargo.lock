@@ -124,7 +124,7 @@ dependencies = [
  "objc2-foundation",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
  "x11rb",
 ]
 
@@ -1599,7 +1599,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1717,7 +1717,7 @@ checksum = "94e7099f6313ecacbe1256e8ff9d617b75d1bcb16a6fddef94866d225a01a14a"
 dependencies = [
  "io-lifetimes 2.0.4",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1932,7 +1932,7 @@ dependencies = [
 [[package]]
 name = "guatiao"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=1cf0f67f0354d18fbc5684a9a36177afbb20a0fa#1cf0f67f0354d18fbc5684a9a36177afbb20a0fa"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=9c3c1d53b5b4ce96c78367e87783c51ae255fd8f#9c3c1d53b5b4ce96c78367e87783c51ae255fd8f"
 dependencies = [
  "guatiao-derive",
  "libloading",
@@ -1944,7 +1944,7 @@ dependencies = [
 [[package]]
 name = "guatiao-bridge"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=1cf0f67f0354d18fbc5684a9a36177afbb20a0fa#1cf0f67f0354d18fbc5684a9a36177afbb20a0fa"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=9c3c1d53b5b4ce96c78367e87783c51ae255fd8f#9c3c1d53b5b4ce96c78367e87783c51ae255fd8f"
 dependencies = [
  "anycfg",
  "guatiao",
@@ -1954,7 +1954,7 @@ dependencies = [
 [[package]]
 name = "guatiao-derive"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=1cf0f67f0354d18fbc5684a9a36177afbb20a0fa#1cf0f67f0354d18fbc5684a9a36177afbb20a0fa"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=9c3c1d53b5b4ce96c78367e87783c51ae255fd8f#9c3c1d53b5b4ce96c78367e87783c51ae255fd8f"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1964,7 +1964,7 @@ dependencies = [
 [[package]]
 name = "guatiao-libffi"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=1cf0f67f0354d18fbc5684a9a36177afbb20a0fa#1cf0f67f0354d18fbc5684a9a36177afbb20a0fa"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=9c3c1d53b5b4ce96c78367e87783c51ae255fd8f#9c3c1d53b5b4ce96c78367e87783c51ae255fd8f"
 dependencies = [
  "guatiao",
  "libffi",
@@ -1973,7 +1973,7 @@ dependencies = [
 [[package]]
 name = "guatiao-serde"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=1cf0f67f0354d18fbc5684a9a36177afbb20a0fa#1cf0f67f0354d18fbc5684a9a36177afbb20a0fa"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=9c3c1d53b5b4ce96c78367e87783c51ae255fd8f#9c3c1d53b5b4ce96c78367e87783c51ae255fd8f"
 dependencies = [
  "guatiao",
  "serde",
@@ -1985,7 +1985,7 @@ dependencies = [
 [[package]]
 name = "guatiao-source-remote"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=1cf0f67f0354d18fbc5684a9a36177afbb20a0fa#1cf0f67f0354d18fbc5684a9a36177afbb20a0fa"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=9c3c1d53b5b4ce96c78367e87783c51ae255fd8f#9c3c1d53b5b4ce96c78367e87783c51ae255fd8f"
 dependencies = [
  "anycfg",
  "guatiao",
@@ -2305,7 +2305,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20fd6de4ccfcc187e38bc21cfa543cb5a302cb86a8b114eb7f0bf0dc9f8ac00f"
 dependencies = [
  "io-lifetimes 3.0.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2822,7 +2822,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3507,7 +3507,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3813,7 +3813,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3880,7 +3880,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4012,7 +4012,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets 0.12.18",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -4470,7 +4470,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4960,7 +4960,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5172,15 +5172,6 @@ dependencies = [
 
 [[package]]
 name = "windows-sys"
-version = "0.59.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
-dependencies = [
- "windows-targets",
-]
-
-[[package]]
-name = "windows-sys"
 version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
@@ -5304,7 +5295,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f3fd376f71958b862e7afb20cfe5a22830e1963462f3a17f49d82a6c1d1f42d"
 dependencies = [
  "bitflags 2.13.2",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
