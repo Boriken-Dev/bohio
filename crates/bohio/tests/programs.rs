@@ -5,6 +5,8 @@
 //! The program is `examples/program_echo` (build it first: `cargo build -p bohio --example program_echo`; a whole test run
 //! builds it). It is copied into a directory the test makes, which only this account may write, and started from there.
 
+#[path = "support/artifacts.rs"]
+mod artifacts;
 #[path = "support/private_dir.rs"]
 mod private_dir;
 
@@ -22,25 +24,11 @@ use cabuya::auth::{Identity, Method};
 
 const WAIT: Duration = Duration::from_secs(30);
 
-/// Where cargo put the example: beside this test binary's `deps` directory, in `examples`.
+/// Where cargo put the example, wherever this cargo keeps it.
 fn built() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("the test binary is in a directory");
-    let file = format!("program_echo{}", std::env::consts::EXE_SUFFIX);
-    for dir in [
-        deps.join("..").join("examples"),
-        deps.join("examples"),
-        deps.to_path_buf(),
-    ] {
-        let candidate = dir.join(&file);
-        if candidate.is_file() {
-            return candidate;
-        }
-    }
-    panic!(
-        "{file} is not built: run `cargo build -p bohio --example program_echo` ({})",
-        deps.display()
-    );
+    artifacts::program("program_echo").unwrap_or_else(|| {
+        panic!("program_echo is not built: run `cargo build -p bohio --example program_echo`")
+    })
 }
 
 /// A directory only this account may write.
@@ -552,13 +540,7 @@ mod serial {
             println!("SKIPPED: socat is not installed");
             return;
         };
-        let exe = std::env::current_exe().expect("a test binary knows its own path");
-        let deps = exe.parent().expect("a directory");
-        let Some(built) = [deps.join("..").join("examples"), deps.join("examples")]
-            .into_iter()
-            .map(|dir| dir.join("serial_program"))
-            .find(|file| file.is_file())
-        else {
+        let Some(built) = super::artifacts::program("serial_program") else {
             panic!(
                 "serial_program is not built: run `cargo build -p bohio-provider-serial --example serial_program`"
             );

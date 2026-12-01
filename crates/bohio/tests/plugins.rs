@@ -6,6 +6,8 @@
 //! there. A node built with feature `serial` already has the `serial` provider, which a library cannot replace: the console test
 //! therefore runs in a build without that feature (`--no-default-features --features cli`).
 
+#[path = "support/artifacts.rs"]
+mod artifacts;
 #[path = "support/private_dir.rs"]
 mod private_dir;
 
@@ -22,24 +24,18 @@ use sha2::{Digest, Sha256};
 /// glibc, since such a target cannot build a `cdylib`), else where cargo put a dev-dependency cdylib: beside this binary, or
 /// one up.
 fn built(name: &str) -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("the test binary is in a directory");
     let file = format!(
         "{}{name}{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     );
-    let elsewhere = std::env::var_os("BOHIO_LIBRARY_DIR").map(PathBuf::from);
-    for dir in elsewhere.into_iter().chain([
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ]) {
+    if let Some(dir) = std::env::var_os("BOHIO_LIBRARY_DIR").map(PathBuf::from) {
         let candidate = dir.join(&file);
         if candidate.is_file() {
             return candidate;
         }
     }
-    panic!("{file} is not beside {}", deps.display());
+    artifacts::find(&file).unwrap_or_else(|| panic!("{file} is not built"))
 }
 
 fn serial_plugin() -> PathBuf {

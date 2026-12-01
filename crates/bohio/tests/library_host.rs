@@ -7,6 +7,8 @@
 //! one beside the test target's `debug` directory, built on first use with `cargo build -p guatiao-source-remote --bin
 //! guatiao-remote-server`. A host must match the library: a static musl test takes a glibc one from the variable.
 
+#[path = "support/artifacts.rs"]
+mod artifacts;
 #[path = "support/private_dir.rs"]
 mod private_dir;
 
@@ -25,24 +27,18 @@ use cabuya::auth::{Identity, Method};
 const WAIT: Duration = Duration::from_secs(30);
 
 fn library() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("the test binary is in a directory");
     let file = format!(
         "{}bohio_test_plugin_echo{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     );
-    let elsewhere = std::env::var_os("BOHIO_LIBRARY_DIR").map(PathBuf::from);
-    for dir in elsewhere.into_iter().chain([
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ]) {
+    if let Some(dir) = std::env::var_os("BOHIO_LIBRARY_DIR").map(PathBuf::from) {
         let candidate = dir.join(&file);
         if candidate.is_file() {
             return candidate;
         }
     }
-    panic!("{file} is not beside {}", deps.display());
+    artifacts::find(&file).unwrap_or_else(|| panic!("{file} is not built"))
 }
 
 /// The host program `guatiao-remote-server`.
@@ -50,30 +46,29 @@ fn host() -> PathBuf {
     if let Some(named) = std::env::var_os("BOHIO_TEST_LIBRARY_HOST") {
         return PathBuf::from(named);
     }
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let debug = exe
-        .parent()
-        .and_then(Path::parent)
-        .expect("the test binary is in deps");
-    let file = debug.join(format!(
-        "guatiao-remote-server{}",
-        std::env::consts::EXE_SUFFIX
-    ));
-    if !file.is_file() {
-        let status = std::process::Command::new(env!("CARGO"))
-            .args([
-                "build",
-                "-p",
-                "guatiao-source-remote",
-                "--bin",
-                "guatiao-remote-server",
-            ])
-            .arg("--target-dir")
-            .arg(debug.parent().expect("a target directory"))
-            .status()
-            .expect("cargo runs");
-        assert!(status.success(), "the host program was not built");
+    if let Some(file) = artifacts::program("guatiao-remote-server") {
+        return file;
     }
+    let profile = artifacts::profile_dir().expect("the test binary is in a target profile folder");
+    let status = std::process::Command::new(env!("CARGO"))
+        .args([
+            "build",
+            "-p",
+            "guatiao-source-remote",
+            "--bin",
+            "guatiao-remote-server",
+        ])
+        .arg("--target-dir")
+        .arg(profile.parent().expect("a target directory"))
+        .status()
+        .expect("cargo runs");
+    assert!(status.success(), "the host program was not built");
+    let file = artifacts::program("guatiao-remote-server").unwrap_or_else(|| {
+        profile.join(format!(
+            "guatiao-remote-server{}",
+            std::env::consts::EXE_SUFFIX
+        ))
+    });
     assert!(file.is_file(), "{} is not built", file.display());
     file
 }
