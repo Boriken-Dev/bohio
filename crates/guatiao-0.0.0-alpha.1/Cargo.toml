@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao at 2f78cff38fe7c98a8f5262df6db7056b9ee33e25, with what it inherits written out.
+# guatiao/crates/guatiao at 8f0941ad481c9f6ffabaac32515c860729d8d31f, with what it inherits written out.
 test = [{ name = "import_search", harness = false, required-features = ["load"] }]
 [package]
 name = "guatiao"

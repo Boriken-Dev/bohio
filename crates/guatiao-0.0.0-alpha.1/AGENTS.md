@@ -1015,11 +1015,12 @@ What every builder writes is JSON Schema's own, named after the keyword:
 | `title` | `title` | `SchemaBuilder`, `FieldBuilder`, `ArmBuilder` |
 | `description` | `description` | `SchemaBuilder`, `FieldBuilder`, `ArmBuilder` |
 | `sensitive` | `x-sensitive` **and** `writeOnly` | `FieldBuilder` |
+| `write_only` | `writeOnly` alone | `FieldBuilder`, `KindBuilder` |
 | `read_only` | `readOnly` | `FieldBuilder` |
 | `deprecated` | `deprecated` | `FieldBuilder` |
 | `examples(values)` | `examples` | `FieldBuilder` |
-| `option(key, value)` | any | `SchemaBuilder`, `FieldBuilder` |
-| `extra(key, Result<Value>)` | any | all three, via `Extras` |
+| `option(key, value)` | any | `SchemaBuilder`, `FieldBuilder`, `KindBuilder` |
+| `extra(key, Result<Value>)` | any | all four, via `Extras` |
 
 `sensitive` stays here although it looks like presentation: "never print
 this value" is obeyed by a log, a dump and a crash report, none of which
@@ -1070,6 +1071,48 @@ be missing and the schema is still correct and still usable. Never make a
 validation or type decision depend on one.
 
 `FieldBuilder` builds an entry in a schema's `properties` **and** in a map kind's.
+
+**An `x-` key on a derived field**: `#[schema(annotate("x-provides", <expr>))]`
+(repeatable; the key must start with `x-` and be written once; the value is
+any `ToValue` expression, built into the schema's arena) and
+`#[schema(write_only)]` (`writeOnly` alone; `sensitive` writes it with
+`x-sensitive`). They land where `FieldBuilder::option(key, value)` and
+`write_only()` do, so a derived schema equals the hand-built one
+(`tests/schema_doc.rs`). A key on the struct itself, or on a list's items,
+is written with `SchemaDoc` or `KindBuilder::option`.
+
+### An owned, editable schema: `schema::SchemaDoc`
+
+`SchemaBuilder` writes and `SchemaRef` borrows; `SchemaDoc` owns a schema
+tree you edit and write back. Every method is on `SchemaDoc` (src/schema/doc.rs).
+
+```rust
+SchemaDoc::new() / ::boolean(bool) / ::of::<T: Schema>() -> Result<_, DocError>
+SchemaDoc::from_kind(KindBuilder) / ::from_value(&Value) / ::from_ref(SchemaRef) -> Result<_, DocError>
+SchemaDoc::to_value() / .to_value_in(Alloc) -> Result<Value, ValueError>   // TryFrom both ways
+// typed keywords
+.title() / .set_title(Option<&str>)      .description() / .set_description(Option<&str>)
+.write_only() / .set_write_only(bool)    .sensitive() / .set_sensitive(bool)   // x-sensitive + writeOnly
+.read_only() / .set_read_only(bool)      .deprecated() / .set_deprecated(bool)
+// properties and required
+.properties() -> iter (&str, &SchemaDoc)   .property(key) / .property_mut(key)
+.insert_property(key, SchemaDoc, required: bool)   .remove_property(key) -> Option<SchemaDoc>
+.required() -> &[String]   .is_required(key)   .set_required(key, bool)
+.items() / .items_mut() / .set_items(SchemaDoc)
+// everything else is a named extra, in the order read
+.extra(key) / .extras() -> iter (&str, &Value)   .set_extra(key, impl Into<Value>) / .remove_extra(key)
+.annotate("x-key", impl Into<Value>)       // set_extra, key must start with `x-`
+enum DocError { NotASchema, Reserved { key }, NotAnAnnotation { key }, Value(ValueError) }  // #[non_exhaustive]
+```
+
+- **Lossless**: an unedited document writes back equal (key order is kept; a
+  key added later goes last). A `properties` that is not a map of schemas, a
+  `required` that is not names, an `items` array stay extras as they were.
+- **Only the typed parts are edited**: `anyOf`, `prefixItems`, `$defs` and
+  `$ref` are extras; `inline_refs` first to edit what a `$ref` points at.
+- `remove_property` also takes the name off `required`; an emptied `required`
+  is dropped; a boolean schema becomes an object schema when a keyword is set.
+- For a wire, `SchemaDoc::to_value()` into `guatiao_serde::SerdeValue`.
 
 **Building names no allocator**, the same rule the value API has. Every
 constructor has an `_in` twin that takes one — `SchemaBuilder::new_in`,
@@ -1778,6 +1821,18 @@ host.snapshot() -> HostInfo                   // a copy
   library code. A source that keeps the host it is handed must keep one per
   library (an engine's `Engine::host` is told before each open): the host it
   keeps for one library must not be replaced by the next open's.
+  **A scope is a boundary only where the library runs apart.** The
+  JavaScript source gives each library its own context and host, so the
+  scope holds. The in-process Python source runs every library in one
+  interpreter: a library can reach another library's host and the process
+  itself (`ctypes`, `sys.modules`), so a scope on a Python source is
+  advisory, a guard against mistakes and not against a hostile library. A
+  host that needs isolation runs untrusted Python libraries out of
+  process, behind `guatiao-source-remote`. `scope_source` does not reach a
+  remote source's libraries: its `list` and `open` ignore the host they
+  are handed, and those libraries run in the peer, which gives them its own
+  registry's host. The reach of a remote library is whatever the peer's
+  registry holds, scoped (if at all) by the peer's own `scope_source`.
 
 ### A kind is a trait (feature `provider`)
 
