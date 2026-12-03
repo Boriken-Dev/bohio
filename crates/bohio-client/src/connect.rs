@@ -36,6 +36,8 @@ enum Request {
         wait: Duration,
         reply: Sender<Result<Capabilities, Error>>,
     },
+    /// Sent by [`Opener::close`] so the link's thread looks at `ended` at once, not at its next poll.
+    Wake,
 }
 
 /// What an [`Opener`] and its [`Opens`] share.
@@ -126,6 +128,7 @@ impl Opener {
     pub fn close(&self) {
         self.shared.ended.store(true, Ordering::SeqCst);
         self.shared.close_relays();
+        let _ = self.requests.send(Request::Wake);
     }
 
     /// Reads the peer's `link/1` document now: what it offers this side at this moment. The link's
@@ -247,6 +250,7 @@ impl Opens {
                     }
                 }
                 match self.requests.recv_timeout(poll) {
+                    Ok(Request::Wake) => {}
                     Ok(Request::Capabilities { wait, reply }) => {
                         // A slow peer holds up no open: the read has a thread of its own.
                         scope.spawn(move || {
