@@ -24,7 +24,7 @@ core rust-component rustfmt any - -
 core llvm 22.1.8 windows-arm64 de718c58ebbc5f61d58c17b90457fcf42983bc2c4a4aba3e010d108713bfd7f1 https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/clang+llvm-22.1.8-aarch64-pc-windows-msvc.tar.xz
 
 # The deps branch's commit holding crates/ for Cargo.lock. Its own group, so `sdk install` never clones it.
-deps crates 5d234a7b417d94de0cb6a05181d624b412b8ced1 any - https://github.com/Boriken-Dev/bohio.git
+deps crates d6c66e458e21a6ecb02a8f1cc3c40c1639f55f28 any - https://github.com/Boriken-Dev/bohio.git
 
 # Release builds: each runner builds its own targets natively, so a runner lists the standard libraries it needs.
 release rust-target x86_64-pc-windows-msvc windows-x64 - -
