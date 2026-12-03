@@ -80,15 +80,25 @@ pub(super) struct Cgroup {
 /// Makes a cgroup for a program, a child of this node's own.
 pub(super) fn create() -> io::Result<Cgroup> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let base = own_dir().map_err(io::Error::other)?;
-    let name = format!(
-        "bohio-exec-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    );
-    let dir = base.join(name);
-    fs::create_dir(&dir)?;
-    Ok(Cgroup { dir })
+    create_in(&own_dir().map_err(io::Error::other)?, &NEXT)
+}
+
+/// Makes the cgroup under `base`, named from this process's id and the next of `next`. A name that exists (an empty
+/// cgroup an earlier node with the same id left, as a node that is process 1 in a restarted container has) is
+/// skipped, never reused: this process only ever ends a cgroup it made.
+fn create_in(base: &Path, next: &AtomicU64) -> io::Result<Cgroup> {
+    loop {
+        let dir = base.join(format!(
+            "bohio-exec-{}-{}",
+            std::process::id(),
+            next.fetch_add(1, Ordering::Relaxed)
+        ));
+        match fs::create_dir(&dir) {
+            Ok(()) => return Ok(Cgroup { dir }),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 impl Cgroup {
@@ -127,5 +137,27 @@ impl Cgroup {
 impl Drop for Cgroup {
     fn drop(&mut self) {
         self.end();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_an_earlier_node_left_is_skipped_not_reused() {
+        let base = tempfile::tempdir().unwrap();
+        let next = AtomicU64::new(0);
+        let id = std::process::id();
+        for n in 0..2 {
+            fs::create_dir(base.path().join(format!("bohio-exec-{id}-{n}"))).unwrap();
+        }
+        let made = create_in(base.path(), &next).expect("a free name is found");
+        assert_eq!(
+            made.dir.file_name().unwrap().to_string_lossy(),
+            format!("bohio-exec-{id}-2")
+        );
+        // A plain directory has no cgroup.kill, which `end` would create there: only the name is under test.
+        std::mem::forget(made);
     }
 }
