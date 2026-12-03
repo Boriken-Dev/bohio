@@ -37,6 +37,10 @@ RestartSec=2
 # started, so a stopped or restarted unit leaves none behind. A process that ignores SIGTERM is
 # killed after TimeoutStopSec.
 KillMode=control-group
+
+# The service may make cgroups under its own: `[execution] cgroup = true` gives each program one, so a process that left
+# the program's group is ended with the program. Nothing uses it while that setting is false.
+Delegate=yes
 KillSignal=SIGTERM
 TimeoutStopSec=10
 
@@ -58,6 +62,7 @@ ProtectHome=true
 PrivateTmp=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
+# `[execution] cgroup = true` needs the cgroup tree writable: set this to false then (see Delegate= above).
 ProtectControlGroups=true
 ProtectClock=true
 ProtectHostname=true
