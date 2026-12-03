@@ -41,7 +41,9 @@ const ALLOWED: &[Allowed] = &[
                  survived); a kqueue watcher or a supervisor process needs the same fork and a \
                  program to run it; portable-pty offers no hook between fork and exec; no \
                  maintained crate makes a guardian. std's `pre_exec` is itself unsafe, and rustix \
-                 offers no fork",
+                 offers no fork. The same file's `join_cgroup` writes `0` to an open \
+                 `cgroup.procs` between fork and exec, so a program starts inside its cgroup \
+                 (std has no CLONE_INTO_CGROUP)",
         miri: "not reachable: Miri does not run fork, waitpid, close_range or /proc; covered by \
                the host-death tests of tests/link.rs, which SIGKILL `serve` and look for the exec \
                and shell trees, on Linux and macOS",

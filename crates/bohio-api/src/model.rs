@@ -323,6 +323,9 @@ pub struct ExecStart {
     /// inherited (Unix; a host started with `&` or `nohup` has them ignored, and its programs would never see an
     /// `interrupt`). Absent is `true`.
     pub reset_signals: Option<bool>,
+    /// Whether the program starts in a cgroup of its own that ends with its tree, so a process that left the program's group
+    /// is ended with it (Linux, cgroup v2). Absent is `false`. A source that cannot (one reached over SSH) ignores it.
+    pub cgroup: Option<bool>,
 }
 
 /// A moment, as seconds and nanoseconds from the Unix epoch (a time before it has negative seconds and nanoseconds

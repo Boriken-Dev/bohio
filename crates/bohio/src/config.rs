@@ -1246,6 +1246,12 @@ pub struct ExecutionConfig {
     pub reap_orphans: ReapOrphans,
     /// How often the host looks for ended guardians when it collects them. Not zero. Default `1s`.
     pub reap_interval: Span,
+    /// Whether each program runs in a cgroup of its own, a child of the node's own cgroup, which ends with the program's
+    /// tree: a process that left the program's group and session (`setsid`, a double fork) is ended with it, not left
+    /// running until the service stops (Linux, cgroup v2). It needs a subtree the node may write (systemd:
+    /// `Delegate=yes` in the service) and `cgroup.kill` (Linux 5.14); where there is none the node does not start,
+    /// and says what is missing. Default `false`.
+    pub cgroup: bool,
 }
 
 /// `[execution] reap_orphans`.
@@ -1277,6 +1283,7 @@ impl Default for ExecutionConfig {
             reset_signals: true,
             reap_orphans: ReapOrphans::default(),
             reap_interval: Span(Duration::from_secs(1)),
+            cgroup: false,
         }
     }
 }

@@ -157,7 +157,7 @@ pub fn spawn(spec: PtySpec) -> io::Result<Terminal> {
         .ok_or_else(|| io::Error::other("the terminal's process has no id"))?;
 
     #[cfg(unix)]
-    let tree = Tree;
+    let tree = Tree::default();
     #[cfg(unix)]
     let watch = match guard::watch_session(pid, spec.on_host_death) {
         Ok(watch) => watch,

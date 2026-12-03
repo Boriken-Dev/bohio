@@ -6,6 +6,8 @@
 //! cannot stream a child's standard error, so this one starts the child itself.
 
 #[cfg(unix)]
+mod cgroup;
+#[cfg(unix)]
 mod guard;
 pub(crate) mod gui;
 mod pty;
@@ -171,6 +173,25 @@ pub struct Spec {
     pub on_host_death: HostDeath,
     /// Start the process with SIGINT, SIGQUIT and SIGHUP at their default action, not what this process inherited (Unix).
     pub reset_signals: bool,
+    /// Start the process in a cgroup of its own, which ends with the tree (Linux, cgroup v2; see [`cgroup_available`]).
+    pub cgroup: bool,
+}
+
+/// Whether programs can be given a cgroup each on this host, or what is missing: a cgroup v2 hierarchy, a subtree of
+/// it this process may write (a service manager's delegation) and `cgroup.kill`.
+///
+/// # Errors
+///
+/// What is missing, in words for the operator who set `[execution] cgroup`.
+pub fn cgroup_available() -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        cgroup::probe()
+    }
+    #[cfg(not(unix))]
+    {
+        Err("cgroups exist only on Linux".to_owned())
+    }
 }
 
 /// A started process and its pipes.
@@ -201,7 +222,7 @@ pub fn collect_adopted_guardians(interval: Duration) {
 /// On Windows the child inherits its three standard streams and no other handle of this process.
 pub fn spawn(spec: Spec) -> io::Result<Spawned> {
     #[cfg(unix)]
-    let mut child = {
+    let (mut child, cgroup) = {
         let mut command = Command::new(&spec.program);
         command.args(&spec.args);
         let _ = &spec.raw_args;
@@ -229,7 +250,16 @@ pub fn spawn(spec: Spec) -> io::Result<Spawned> {
             guard::reset_signals(&mut command);
         }
         tree::prepare(&mut command, spec.on_host_death)?;
-        command.spawn()?
+        // Made before the start and joined between the fork and the exec: nothing runs outside it.
+        let cgroup = if spec.cgroup {
+            let cgroup = cgroup::create()?;
+            guard::join_cgroup(&mut command, cgroup.procs()?);
+            Some(cgroup)
+        } else {
+            None
+        };
+        // A failed start drops `cgroup`, which removes it.
+        (command.spawn()?, cgroup)
     };
     #[cfg(windows)]
     let (
@@ -243,12 +273,12 @@ pub fn spawn(spec: Spec) -> io::Result<Spawned> {
     ) = {
         // The process starts inside the job, so nothing it starts at once is outside it.
         let job = tree::job()?;
-        let _ = (&spec.on_host_death, spec.reset_signals);
+        let _ = (&spec.on_host_death, spec.reset_signals, spec.cgroup);
         let started = winproc::start(&spec, &job)?;
         (Tree::holding(job), started)
     };
     #[cfg(unix)]
-    let tree = match tree::contain(&child) {
+    let tree = match tree::contain(&child, cgroup) {
         Ok(tree) => tree,
         Err(error) => {
             // Nothing can end this tree later, so end the child now.

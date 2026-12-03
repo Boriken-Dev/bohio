@@ -42,8 +42,10 @@ mod unix {
     use crate::knobs::HostDeath;
     use crate::platform::ProcessExit;
 
-    /// A process group needs no object of its own: the child leads it.
-    pub(in crate::platform) struct Tree;
+    /// A process group needs no object of its own: the child leads it. With `[execution] cgroup`
+    /// the program's cgroup is kept too, which also holds what left the group.
+    #[derive(Default)]
+    pub(in crate::platform) struct Tree(Option<crate::platform::cgroup::Cgroup>);
 
     /// The child leads a process group of its own, which `end` signals, and gets a guardian that
     /// signals it if this process dies first.
@@ -55,16 +57,24 @@ mod unix {
         crate::platform::guard::attach(command, on_host_death)
     }
 
-    pub(in crate::platform) fn contain(_child: &Child) -> io::Result<Tree> {
-        Ok(Tree)
+    /// `cgroup` is the one the child joined before it ran, when it was given one.
+    pub(in crate::platform) fn contain(
+        _child: &Child,
+        cgroup: Option<crate::platform::cgroup::Cgroup>,
+    ) -> io::Result<Tree> {
+        Ok(Tree(cgroup))
     }
 
     /// Kills the group, and first stops and then kills every process
     /// descended from the child, those that left the group or session included. Called while the
     /// child is not yet collected: a collected child's id, and its group's, may belong to another
     /// process.
-    pub(in crate::platform) fn end(_tree: &Tree, child: &Child) {
+    pub(in crate::platform) fn end(tree: &Tree, child: &Child) {
         end_group(child.id());
+        // What left the group and lost its parent is still in the cgroup.
+        if let Some(cgroup) = &tree.0 {
+            cgroup.end();
+        }
     }
 
     /// Sends `signal` to the process group `leader` leads, which must not have been collected yet. `false` when

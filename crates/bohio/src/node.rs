@@ -554,6 +554,16 @@ impl Node {
         grants: Arc<dyn Grants>,
     ) -> Result<Self, NodeError> {
         config.validate("the node settings")?;
+        if config.execution.enabled && config.execution.cgroup {
+            // A setting that cannot work is refused here, never ignored: programs would run outside any cgroup.
+            crate::platform::cgroup_available().map_err(|message| {
+                NodeError::Config(ConfigError::Invalid {
+                    path: "the node settings".to_owned(),
+                    key: "execution.cgroup".to_owned(),
+                    message,
+                })
+            })?;
+        }
         let host = identity.peer_id();
         let events = Arc::new(EventCell(RwLock::new(Arc::new(LogEvents))));
         let asked = {

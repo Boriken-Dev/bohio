@@ -28,6 +28,7 @@ fn sleeper() -> Spec {
         stdin: false,
         on_host_death: crate::knobs::HostDeath::default(),
         reset_signals: true,
+        cgroup: false,
     }
 }
 

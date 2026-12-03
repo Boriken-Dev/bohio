@@ -89,6 +89,7 @@ impl ExecSource for Native {
                 _ => HostDeath::Kill,
             },
             reset_signals: request.reset_signals.unwrap_or(true),
+            cgroup: request.cgroup.unwrap_or(false),
         };
         let spawned = platform::spawn(spec).map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => failure(word::NOT_FOUND, "the program was not found"),

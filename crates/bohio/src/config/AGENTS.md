@@ -184,6 +184,7 @@ with file, line, column and key (a value of the file is never quoted). Defaults:
 | `[execution] reset_signals` | `true` | Unix: a program starts with SIGINT, SIGQUIT and SIGHUP at their default action; `false` keeps what the host inherited and is logged `non-default:` |
 | `[execution] reap_orphans` | `auto` | Linux: the host collects the guardians it adopts when its programs end; `auto` does so when it is process 1, `always` and `never` decide whatever its id is (`never` as process 1 is logged `non-default:`). A program's own orphans still need an init |
 | `[execution] reap_interval` | `1s` | how often the host looks for ended guardians to collect; not zero |
+| `[execution] cgroup` | `false` | Linux, cgroup v2: each program runs in a child of the node's own cgroup that `cgroup.kill` ends with the program's tree, so a process that left its group (`setsid`) is ended too; needs a writable subtree (systemd `Delegate=yes`, `ProtectControlGroups=false`) and Linux 5.14, else `Node::new` is `ConfigError::Invalid` on `execution.cgroup` |
 | `[shell] host_death` | `kill` | Unix: what happens to a session's tree when the host dies without ending it: `kill`, `term` or `leave` |
 | `[sessions] enabled` | `true` | whether detached sessions run; a peer still needs `session` |
 | `[sessions] max_detached` | `16` | sessions across peers, the exited ones kept included; at least 1 |

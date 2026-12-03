@@ -1731,6 +1731,13 @@
             "null"
           ],
           "description": "Whether the program starts with SIGINT, SIGQUIT and SIGHUP at their default action instead of what the host inherited (Unix; a host started with `&` or `nohup` has them ignored, and its programs would never see an `interrupt`). Absent is `true`."
+        },
+        "cgroup": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the program starts in a cgroup of its own that ends with its tree, so a process that left the program's group is ended with it (Linux, cgroup v2). Absent is `false`. A source that cannot (one reached over SSH) ignores it."
         }
       },
       "additionalProperties": false

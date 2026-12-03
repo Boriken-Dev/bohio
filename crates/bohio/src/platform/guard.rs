@@ -161,6 +161,24 @@ pub(super) fn reset_signals(command: &mut Command) {
     }
 }
 
+/// Makes `command`'s child join the cgroup whose open `cgroup.procs` is `procs` before it runs the program, so
+/// nothing it starts is outside the cgroup. Runs between the fork and the exec, so it calls only `write`.
+pub(super) fn join_cgroup(command: &mut Command, procs: OwnedFd) {
+    // SAFETY: the closure runs in the forked child before `exec` and calls only `write` on a descriptor it owns,
+    // which is safe there; the descriptor is close-on-exec.
+    unsafe {
+        command.pre_exec(move || {
+            // `0` names the writing process itself.
+            let written = libc::write(procs.as_raw_fd(), b"0".as_ptr().cast(), 1);
+            if written == 1 {
+                Ok(())
+            } else {
+                Err(io::Error::last_os_error())
+            }
+        });
+    }
+}
+
 /// An error unless this process leads a process group of its own.
 fn lead_own_group() -> io::Result<()> {
     // SAFETY: both calls take no arguments and cannot fail.
@@ -539,6 +557,7 @@ mod tests {
             stdin: false,
             on_host_death: crate::knobs::HostDeath::Kill,
             reset_signals: true,
+            cgroup: false,
         })
         .expect("sleep starts");
         // Other tests of this process start programs too, and their guardians are adopted here as well:
