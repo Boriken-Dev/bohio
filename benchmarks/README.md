@@ -130,6 +130,58 @@ Known gaps in these files: `open_close_x100` and `open_close_x50` fail on a fast
 stream limit; the metric is missing from the `lan` files made on Linux); the first
 cross-site round predates the warm raw control, so `raw_warm_*` there come from two rounds.
 
+## Cross-site, after the transfer work
+
+The same pair and procedure as the cross-site files above, with the binaries of `4c86d07` (Windows ARM64 client, Linux x86-64 host
+built there, run as `nobody` on high ports beside the raw control), three rounds of three samples, about an hour apart at most
+(not different times of day). The host ran two instances, one with default settings and one under `[profile] name = "slow-link"`
+(the client with `--profile slow-link`); the `slow-link` metrics carry the link name `site-vpn-slow-link`. Result:
+`results/cross-site-4c86d07-after.json`. A cross-site number is a sanity check, not a release claim: one path, one hour, a VPN
+whose own limit (about 1 MB/s down) is the bound for every bulk scenario. The delta scenarios ran three samples in rounds 2 and 3
+and one in round 1.
+
+Before (`cross-site-1248e07-before.json`) and after, median ms, with the raw control of the same run beside each:
+
+| Scenario | Before (ms) | After (ms) | Change | Raw control before / after (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| connect | 831 | 1,063 | +27.9% | 273 / 284 (`raw_connect`) |
+| info (ready link) | 288 | 282 | -2.2% | - |
+| cold `info` (dial, proof, call; one request) | 827 | 869 | +5.1% | - |
+| cold 5 MiB read, library | 6,491 | 6,680 | +2.9% | 6,512 / 6,031 (`raw_down_5MiB`) |
+| cold 5 MiB read, to the last byte | 6,770 | 6,090 | -10.0% | 6,512 / 6,031 (`raw_down_5MiB`) |
+| `bohio remote info` (child process) | 1,246 | 1,416 | +13.7% | - |
+| `bohio remote read` 5 MiB (child process) | 7,328 | 7,194 | -1.8% | 6,512 / 6,031 (`raw_down_5MiB`) |
+| warm 16 MiB read | 16,961 | 15,719 | -7.3% | 16,639 / 17,440 (`raw_warm_down_16MiB`) |
+| write 256 KiB | 972 | 913 | -6.0% | 2,162 / 1,729 (`raw_up_256KiB`) |
+
+The raw controls moved by up to 20% on the small uploads and 5-7% on the downloads between the two sets, so a change inside
+that is the path. Bulk reads stay at the path's limit (the warm read moves 1.07 MB/s against 0.96 MB/s for the warm raw control; before it was 0.99 against 1.01). `connect`
+(+232 ms, one round trip) and `bohio remote info` (+170 ms) are consistent across all three rounds (1,052-1,083 ms and
+1,382-1,569 ms) while `info` and the cold `info` total did not move, so a cold connection now waits for something the baseline's
+did not; this is not explained here.
+
+New scenarios (no before), same run:
+
+| Scenario | Median (ms) | Wire bytes | Control (ms) |
+| --- | ---: | ---: | --- |
+| `read_text_16MiB`, default settings | 17,329 | 16,777,216 | `raw_down_16MiB` 17,398 |
+| `read_text_16MiB`, `slow-link` profile | 8,799 | 4,494,992 | `raw_down_16MiB` 17,556 |
+| `read_random_16MiB`, `slow-link` profile | 16,118 | 16,777,216 | same |
+| `delta_push_64MiB_1byte` | 2,215 | 180,583 | `raw_up_1MiB` 2,293 |
+| `delta_pull_64MiB_1byte` | 886 | 180,463 | `info` 282 (one round trip) |
+| `bundle_read_1000x4KiB` (4.1 MB, 1000 files, one stream) | 4,769 | - | `raw_down_5MiB` 6,031 |
+| `bundle_write_1000x4KiB` | 1,830 | - | `raw_up_1MiB` 2,293 |
+
+The text file under `slow-link` moved 27% of its bytes in 51% of the time; the random file, which does not compress, moved all
+of them in the raw control's time. A 64 MiB file with one changed byte moves about 180 KB each way.
+
+`results/cross-site-4c86d07-after-second-site.json` is the same run against a second site (a Linux x86-64 host about 340 ms
+away; no before file exists for it, so there is no comparison): connect 1,255 ms (`raw_connect` 343), cold 5 MiB read 6,649 ms
+(`raw_down_5MiB` 6,809), warm 16 MiB read 17,223 ms (`raw_warm_down_16MiB` 20,449), `read_text_16MiB` 19,893 ms by default and
+9,935 ms under `slow-link` (4.49 MB on the wire), `delta_push_64MiB_1byte` 2,993 ms and `delta_pull_64MiB_1byte` 1,155 ms
+(180 KB each), `bundle_read_1000x4KiB` 6,685 ms and `bundle_write_1000x4KiB` 8,718 ms. The CI half of this comparison (the
+emulated links) is not here.
+
 ## Per-stream windows
 
 `results/link-windows-1ecb486-fat.json` (before) and `results/link-windows-e757886-fat.json` (after, `link.bulk_window=8MiB` on
