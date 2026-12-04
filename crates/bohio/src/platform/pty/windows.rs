@@ -164,7 +164,80 @@ impl Session {
 mod tests {
     use std::os::windows::process::ExitStatusExt;
 
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
     use super::*;
+
+    /// A terminal whose program fills the output pipe and whose output nobody reads.
+    fn flooded() -> Terminal {
+        let terminal = spawn(PtySpec {
+            program: "cmd.exe".into(),
+            args: vec![
+                "/c".into(),
+                "for /L %i in (1,1,500000) do @echo flood-line-%i".into(),
+            ],
+            cwd: None,
+            env: bohio_proto::exec::Env::default(),
+            cols: 80,
+            rows: 24,
+            on_host_death: crate::knobs::HostDeath::default(),
+        })
+        .expect("a terminal starts");
+        // Long enough for the program to have filled the pipe and be blocked writing to it.
+        thread::sleep(Duration::from_millis(1500));
+        terminal
+    }
+
+    /// Runs `work` on a thread and returns how long it took, or panics when it has not returned after `limit`.
+    fn within(limit: Duration, what: &str, work: impl FnOnce() + Send + 'static) -> Duration {
+        let (done, finished) = mpsc::channel();
+        let started = Instant::now();
+        thread::spawn(move || {
+            work();
+            let _ = done.send(());
+        });
+        finished
+            .recv_timeout(limit)
+            .unwrap_or_else(|_| panic!("{what} did not return within {limit:?}"));
+        started.elapsed()
+    }
+
+    #[test]
+    fn closing_a_terminal_nobody_reads_returns_and_so_does_dropping_it() {
+        let terminal = flooded();
+        let session = Arc::clone(&terminal.session);
+        let closed = within(Duration::from_secs(20), "close_terminal", move || {
+            session.close_terminal();
+        });
+        let ended = within(Duration::from_secs(20), "kill", {
+            let session = Arc::clone(&terminal.session);
+            move || {
+                session.kill().expect("the tree ends");
+            }
+        });
+        let dropped = within(
+            Duration::from_secs(20),
+            "dropping the terminal",
+            move || {
+                drop(terminal);
+            },
+        );
+        eprintln!("close_terminal {closed:?}, kill {ended:?}, drop {dropped:?}");
+    }
+
+    #[test]
+    fn dropping_a_terminal_nobody_reads_returns_without_a_close() {
+        let terminal = flooded();
+        within(
+            Duration::from_secs(20),
+            "dropping the terminal",
+            move || {
+                drop(terminal);
+            },
+        );
+    }
 
     #[test]
     fn an_exit_code_with_the_high_bit_set_is_negative() {
