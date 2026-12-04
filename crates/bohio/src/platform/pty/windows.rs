@@ -1,25 +1,24 @@
-//! A program on ConPTY, through `portable-pty`.
+//! A program on ConPTY, started by this crate (`winproc::start_terminal`).
 //!
-//! `portable-pty` starts the child itself, so it joins its job just after it has started: a process
-//! it starts in that instant is outside the tree.
+//! One `CreateProcessW` call attaches the program to the pseudo-console and to its job object, so a
+//! process it starts in its first instructions is in the tree too.
 
 #![forbid(unsafe_code)]
 
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
-use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
-
-use super::{DEFAULT_TERM, PtySpec, Terminal, lock};
+use super::{DEFAULT_TERM, PtySpec, Terminal, lock, start_directory, variable};
 use crate::platform::tree::{self, Tree};
-use crate::platform::{Delivery, ProcessExit, Signal};
+use crate::platform::winproc::{self, Child, Pseudo};
+use crate::platform::{Delivery, ProcessExit, Signal, Spec};
 
 /// Observes and ends one program on a terminal and its tree.
 pub struct Session {
     pid: u32,
     tree: Tree,
-    child: Mutex<Box<dyn Child + Send + Sync>>,
-    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    child: Mutex<Child>,
+    console: Pseudo,
     state: Mutex<State>,
 }
 
@@ -38,127 +37,47 @@ impl core::fmt::Debug for Session {
     }
 }
 
-/// An error from `portable-pty`, keeping the kind of the operating system's error it holds.
-fn io_error(error: &(dyn std::error::Error + 'static)) -> io::Error {
-    let mut kind = io::ErrorKind::Other;
-    let mut cause = Some(error);
-    while let Some(current) = cause {
-        if let Some(found) = current.downcast_ref::<io::Error>() {
-            kind = found.kind();
-            break;
-        }
-        cause = current.source();
-    }
-    io::Error::new(kind, error.to_string())
-}
-
-fn size(cols: u16, rows: u16) -> PtySize {
-    PtySize {
-        rows,
-        cols,
-        pixel_width: 0,
-        pixel_height: 0,
-    }
-}
-
 /// Starts `spec` on a new terminal, in a tree of its own.
-pub fn spawn(spec: PtySpec) -> io::Result<Terminal> {
-    let pair = native_pty_system()
-        .openpty(size(spec.cols, spec.rows))
-        .map_err(|error| io_error(&*error))?;
-    let mut command = CommandBuilder::new(&spec.program);
-    command.args(&spec.args);
-    if spec.env.clear {
-        command.env_clear();
+pub fn spawn(mut spec: PtySpec) -> io::Result<Terminal> {
+    if variable(&spec.env, "TERM").is_none() {
+        spec.env
+            .set
+            .insert("TERM".to_owned(), DEFAULT_TERM.to_owned());
     }
-    for (name, value) in &spec.env.set {
-        command.env(name, value);
-    }
-    for name in &spec.env.remove {
-        command.env_remove(name);
-    }
-    if command.get_env("TERM").is_none() {
-        command.env("TERM", DEFAULT_TERM);
-    }
-    if let Some(cwd) = &spec.cwd {
-        command.cwd(cwd);
-    }
-    let mut child = pair
-        .slave
-        .spawn_command(command)
-        .map_err(|error| io_error(&*error))?;
-    let pid = child
-        .process_id()
-        .ok_or_else(|| io::Error::other("the terminal's process has no id"))?;
-
-    let contained = child
-        .as_raw_handle()
-        .ok_or_else(|| io::Error::other("the terminal's process has no handle"))
-        .and_then(|handle| tree::contain_handle(handle as isize));
-    let tree = match contained {
-        Ok(tree) => tree,
-        Err(error) => {
-            // Nothing can end this tree later, so end the child now.
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error);
-        }
+    let cwd = start_directory(spec.cwd.as_ref(), &spec.env, "USERPROFILE");
+    let start = Spec {
+        program: spec.program,
+        args: spec.args,
+        raw_args: None,
+        cwd,
+        env: spec.env,
+        stdin: false,
+        on_host_death: spec.on_host_death,
+        reset_signals: false,
+        cgroup: false,
     };
-
-    // The child owns the slave now; holding it here would keep the terminal open past its exit.
-    drop(pair.slave);
-    let reader = pair
-        .master
-        .try_clone_reader()
-        .map_err(|error| io_error(&*error))?;
-    let writer = pair
-        .master
-        .take_writer()
-        .map_err(|error| io_error(&*error))?;
+    // The process starts inside the job, so nothing it starts at once is outside it.
+    let job = tree::job()?;
+    let winproc::StartedTerminal {
+        child,
+        console,
+        output,
+        input,
+    } = winproc::start_terminal(&start, spec.cols, spec.rows, &job)?;
     Ok(Terminal {
         session: Arc::new(Session {
-            pid,
-            tree,
+            pid: child.id(),
+            tree: Tree::holding(job),
             child: Mutex::new(child),
-            master: Mutex::new(Some(pair.master)),
+            console,
             state: Mutex::new(State {
                 exit: None,
                 collected: false,
             }),
         }),
-        reader,
-        writer: Arc::new(Mutex::new(writer)),
+        reader: Box::new(output),
+        writer: Arc::new(Mutex::new(Box::new(input))),
     })
-}
-
-fn exit_of(status: &portable_pty::ExitStatus) -> ProcessExit {
-    match status.signal() {
-        Some(name) => ProcessExit {
-            code: None,
-            signal: Some(signal_number(name)),
-        },
-        // `portable-pty` keeps Windows' unsigned exit code; it is reported as the signed 32-bit
-        // value the standard library gives (`0xFFFFFFFF` is -1).
-        None => ProcessExit {
-            code: Some(status.exit_code().cast_signed()),
-            signal: None,
-        },
-    }
-}
-
-/// `portable-pty` reports a signal by name.
-fn signal_number(name: &str) -> i32 {
-    match name.trim_start_matches("SIG").to_ascii_uppercase().as_str() {
-        "HUP" | "HANGUP" => 1,
-        "INT" | "INTERRUPT" => 2,
-        "QUIT" => 3,
-        "ABRT" | "ABORTED" => 6,
-        "KILL" | "KILLED" => 9,
-        "SEGV" | "SEGMENTATION FAULT" => 11,
-        "PIPE" | "BROKEN PIPE" => 13,
-        "TERM" | "TERMINATED" => 15,
-        _ => -1,
-    }
 }
 
 impl Session {
@@ -175,7 +94,7 @@ impl Session {
         }
         let status = lock(&self.child).try_wait()?;
         Ok(status.map(|status| {
-            let exit = exit_of(&status);
+            let exit = tree::exit_of(status);
             state.exit = Some(exit);
             state.collected = true;
             exit
@@ -185,15 +104,13 @@ impl Session {
     /// Ends the whole tree, collects the program and returns how it ended. Repeatable.
     pub fn kill(&self) -> io::Result<ProcessExit> {
         let mut state = lock(&self.state);
-        if state.collected {
-            // Collected already: closing the job still ends what the program left.
-            tree::end_tree(&self.tree);
-        } else {
-            tree::end_tree(&self.tree);
+        // Collected already or not, closing the job ends what the program left.
+        tree::end_tree(&self.tree);
+        if !state.collected {
             let status = lock(&self.child).wait()?;
             state.collected = true;
             if state.exit.is_none() {
-                state.exit = Some(exit_of(&status));
+                state.exit = Some(tree::exit_of(status));
             }
         }
         state
@@ -233,23 +150,20 @@ impl Session {
 
     /// Tells the terminal its size changed.
     pub fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
-        match lock(&self.master).as_ref() {
-            Some(master) => master
-                .resize(size(cols, rows))
-                .map_err(|error| io_error(&*error)),
-            None => Err(io::Error::other("the terminal is closed")),
-        }
+        self.console.resize(cols, rows)
     }
 
     /// Closes the terminal, which ends the output of a pseudo-console that stays readable after
     /// its program has exited. Repeatable.
     pub fn close_terminal(&self) {
-        drop(lock(&self.master).take());
+        self.console.close();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::os::windows::process::ExitStatusExt;
+
     use super::*;
 
     #[test]
@@ -260,7 +174,7 @@ mod tests {
             (0xFFFF_FFFF, -1),
             (0xC000_013A, -1_073_741_510),
         ] {
-            let exit = exit_of(&portable_pty::ExitStatus::with_exit_code(raw));
+            let exit = tree::exit_of(std::process::ExitStatus::from_raw(raw));
             assert_eq!(exit.code, Some(code), "{raw:#010X}");
         }
     }

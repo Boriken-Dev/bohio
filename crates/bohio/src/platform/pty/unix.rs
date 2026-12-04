@@ -18,7 +18,7 @@ use rustix::fs::{Mode, OFlags};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 
-use super::{DEFAULT_TERM, PtySpec, Terminal, lock};
+use super::{DEFAULT_TERM, PtySpec, Terminal, lock, start_directory, variable};
 use crate::platform::guard;
 use crate::platform::tree;
 use crate::platform::{Delivery, ProcessExit, Signal};
@@ -108,14 +108,10 @@ pub fn spawn(spec: PtySpec) -> io::Result<Terminal> {
     for name in &spec.env.remove {
         command.env_remove(name);
     }
-    let sets_term = spec.env.set.contains_key("TERM");
-    let inherits_term = !spec.env.clear
-        && !spec.env.remove.iter().any(|name| name == "TERM")
-        && std::env::var_os("TERM").is_some();
-    if !sets_term && !inherits_term {
+    if variable(&spec.env, "TERM").is_none() {
         command.env("TERM", DEFAULT_TERM);
     }
-    if let Some(cwd) = &spec.cwd {
+    if let Some(cwd) = start_directory(spec.cwd.as_ref(), &spec.env, "HOME") {
         command.current_dir(cwd);
     }
     command

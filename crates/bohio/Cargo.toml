@@ -93,7 +93,6 @@ serde.workspace = true
 toml = { workspace = true, optional = true }
 toml_edit = { workspace = true, optional = true }
 anycfg = { workspace = true, optional = true }
-portable-pty.workspace = true
 cap-std.workspace = true
 cap-fs-ext.workspace = true
 thiserror.workspace = true

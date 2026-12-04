@@ -1,6 +1,6 @@
 //! The `native` provider: this node's own pseudo-terminal and screen, offered through the same kinds as any provider.
 //!
-//! Nothing in the engines treats it differently. A terminal is `portable-pty` (`openpty` on Unix, ConPTY on Windows) in a
+//! Nothing in the engines treats it differently. A terminal is a pty on Unix and ConPTY on Windows (`platform/pty`) in a
 //! tree that is always ended; the desktop is the platform's backend where there is one, and `unavailable` where there is
 //! none.
 

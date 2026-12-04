@@ -68,6 +68,36 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The value of the environment variable `name` in the environment a program starts with after
+/// `env`'s changes (cleared, set, then removed), or `None` where it has none.
+fn variable(env: &Env, name: &str) -> Option<OsString> {
+    // Windows names ignore case.
+    let same = |other: &str| {
+        if cfg!(windows) {
+            other.eq_ignore_ascii_case(name)
+        } else {
+            other == name
+        }
+    };
+    if env.remove.iter().any(|removed| same(removed)) {
+        return None;
+    }
+    match env.set.iter().find(|(set, _)| same(set)) {
+        Some((_, value)) => Some(OsString::from(value)),
+        None if env.clear => None,
+        None => std::env::var_os(name),
+    }
+}
+
+/// Where the program starts: the directory asked for, else the account's home directory (`home`
+/// names the variable that holds it) when there is one, else where this process is.
+fn start_directory(cwd: Option<&PathBuf>, env: &Env, home: &str) -> Option<PathBuf> {
+    cwd.cloned().or_else(|| {
+        variable(env, home)
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir())
+    })
+}
 /// A cursor position query (DSR 6).
 #[cfg(any(windows, test))]
 pub const CURSOR_QUERY: &[u8] = b"\x1b[6n";

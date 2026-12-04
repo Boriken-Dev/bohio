@@ -16,9 +16,9 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 | `zstdmt` | `zstd` and `bohio-transfer/zstdmt`: zstd worker threads | `[compression] workers` above 0 | off |
 | `notify` | `gui::DesktopNotifier` (`notify-rust`) | the desktop notice of the presence indicator | on with `cli` |
 
-MSRV Rust 1.89. Without `node` (`default-features = false`) the library is `access::{Native, NativeSettings, NATIVE_ID, DesktopOf, code_of, gui_error}` and nothing else public; it depends on `bohio-api`, `bohio-proto`, `bohio-x11`, `guatiao`, `portable-pty`, `cap-std`, `cap-fs-ext`, `rustix` or `win32job`, `serde`, `thiserror` and `tracing` (about 70 crates on Linux; the node build is about 290). `src/knobs.rs` holds the settings types it shares with `config` (`HostDeath`, `Span`, `WindowsCapture`) and `src/hostfs.rs` the confined file calls. With `node`, a library-only build depends on `bohio-proto`, `bohio-client` (the link and its relay),
+MSRV Rust 1.89. Without `node` (`default-features = false`) the library is `access::{Native, NativeSettings, NATIVE_ID, DesktopOf, code_of, gui_error}` and nothing else public; it depends on `bohio-api`, `bohio-proto`, `bohio-x11`, `guatiao`, `cap-std`, `cap-fs-ext`, `rustix` or `win32job`, `serde`, `thiserror` and `tracing` (about 70 crates on Linux; the node build is about 290). `src/knobs.rs` holds the settings types it shares with `config` (`HostDeath`, `Span`, `WindowsCapture`) and `src/hostfs.rs` the confined file calls. With `node`, a library-only build depends on `bohio-proto`, `bohio-client` (the link and its relay),
 `coqui-transport`, `cabuya` (with `sealed`), `coqui-peer`, `coqui-transport-pipe` and `coqui-transport-web` (each a git revision; one copy of each builds), `serde`, `toml`,
-`thiserror`, `tracing`, `anycfg` (the layers) and `toml_edit` (in-place edits of a peer table), `portable-pty` (terminals), `cap-std` and `cap-fs-ext` (confined file access), `bohio-transfer` (digests), and `rustix` (Unix) or
+`thiserror`, `tracing`, `anycfg` (the layers) and `toml_edit` (in-place edits of a peer table), `cap-std` and `cap-fs-ext` (confined file access), `bohio-transfer` (digests), and `rustix` (Unix) or
 `win32job` (Windows). Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds `Config`, `ConfigError`, `Environment`, `Grant`, `Peers`, `Permission`. Public modules:

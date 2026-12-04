@@ -624,3 +624,54 @@ fn a_deadline_ends_a_program_on_a_terminal_and_reports_timed_out() {
     drop(shell);
     assert!(link.finished_shell().iter().all(Result::is_ok));
 }
+
+/// The first line of a terminal's output that is only a number, with escape sequences removed.
+fn first_number_line(output: &str) -> Option<u32> {
+    let mut plain = String::new();
+    let mut chars = output.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // A control sequence ends at its first letter or `~`.
+            for next in chars.by_ref() {
+                if next.is_ascii_alphabetic() || next == '~' {
+                    break;
+                }
+            }
+        } else {
+            plain.push(c);
+        }
+    }
+    plain
+        .split_inclusive('\n')
+        .filter(|line| line.ends_with('\n'))
+        .find_map(|line| line.trim().parse().ok())
+}
+
+/// A program that starts a child as its first act, many times over: the child must be in the program's tree
+/// every time, not only when the host was quicker than the program. (The tree is the job object on Windows, which
+/// holds the program from its first instruction; a process group on Unix.)
+#[test]
+fn a_child_a_program_starts_at_once_is_ended_with_the_program_every_time() {
+    let link = link_for_programs();
+    for round in 0..12 {
+        let shell = open(&link, &helper_on_terminal(&["tree-detached", "60000"]));
+        let mut said = String::new();
+        let grandchild = loop {
+            if let Some(number) = first_number_line(&said) {
+                break number;
+            }
+            match shell.next(WAIT).expect("events arrive") {
+                Some(Event::Data(bytes)) => said.push_str(&text(&bytes)),
+                other => panic!("round {round}: {other:?} before the child's id, said {said:?}"),
+            }
+        };
+        assert!(alive(grandchild), "round {round}: the child is running");
+        shell.kill().unwrap();
+        let (_, exit) = shell.wait(WAIT).expect("the session ends");
+        assert!(exit.killed, "round {round}: {exit:?}");
+        assert!(
+            gone_within(grandchild, Duration::from_secs(10)),
+            "round {round}: the child {grandchild} outlived its program's tree"
+        );
+    }
+}

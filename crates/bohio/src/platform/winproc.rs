@@ -1,4 +1,5 @@
-//! Starting a process on Windows so that it holds exactly its three standard streams of this one.
+//! Starting a process on Windows so that it holds exactly its three standard streams of this one,
+//! or the pseudo-console it is given.
 //!
 //! The standard library's `Command` starts a child with handle inheritance on, so the child holds
 //! every inheritable handle this process has at that instant: `TcpStream::try_clone` makes
@@ -9,7 +10,9 @@
 //! (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), so nothing it starts in its first instructions is outside the
 //! job. A host that has a console starts the process in a process group of its own on that console, so
 //! [`Child::interrupt`] can send `CTRL_BREAK_EVENT` to it alone; a host without one starts it with no
-//! console window and cannot interrupt it. This module is one of the files that hold `unsafe`.
+//! console window and cannot interrupt it. A shell's process starts the same way on a pseudo-console
+//! ([`start_terminal`]): one call attaches it to the console and the job, with handle inheritance off.
+//! This module is one of the files that hold `unsafe`.
 
 #![allow(unsafe_code)]
 
@@ -21,20 +24,24 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::os::windows::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::{mem, ptr};
 
 use windows_sys::Win32::Foundation::{
-    HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Console::{
-    CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent, GetConsoleProcessList,
+    COORD, CTRL_BREAK_EVENT, ClosePseudoConsole, CreatePseudoConsole, GenerateConsoleCtrlEvent,
+    GetConsoleProcessList, HPCON, ResizePseudoConsole,
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
     DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE,
     InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
-    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 use super::Spec;
@@ -122,22 +129,12 @@ impl AsRawHandle for Child {
 /// too. A system that cannot put a process in a job at its creation (before Windows 10) makes the
 /// start fail.
 pub(super) fn start(spec: &Spec, job: &win32job::Job) -> io::Result<Started> {
-    let program = resolve(spec)?;
-    let mut line = Vec::new();
-    append_arg(&mut line, &spec.program, false)?;
-    for arg in &spec.args {
-        line.push(u16::from(b' '));
-        append_arg(&mut line, arg, false)?;
-    }
-    if let Some(raw) = &spec.raw_args {
-        reject_nul(raw)?;
-        line.push(u16::from(b' '));
-        line.extend(raw.encode_wide());
-    }
-    line.push(0);
-    let environment = environment_block(spec)?;
-    let directory = spec.cwd.as_ref().map(|dir| wide(dir.as_os_str()));
-    let program = wide(program.as_os_str());
+    let Prepared {
+        program,
+        mut line,
+        environment,
+        directory,
+    } = prepare(spec)?;
 
     // The child's standard input is empty unless a pipe was asked for: a pipe whose writer is gone.
     let (child_in, parent_in) = io::pipe()?;
@@ -222,6 +219,214 @@ pub(super) fn start(spec: &Spec, job: &win32job::Job) -> io::Result<Started> {
     })
 }
 
+/// The pieces of a start every CreateProcessW call here takes.
+struct Prepared {
+    /// The file to run, NUL-terminated.
+    program: Vec<u16>,
+    /// The command line, NUL-terminated.
+    line: Vec<u16>,
+    /// The environment block.
+    environment: Vec<u16>,
+    /// The working directory, NUL-terminated.
+    directory: Option<Vec<u16>>,
+}
+
+fn prepare(spec: &Spec) -> io::Result<Prepared> {
+    let program = resolve(spec)?;
+    let mut line = Vec::new();
+    append_arg(&mut line, &spec.program, false)?;
+    for arg in &spec.args {
+        line.push(u16::from(b' '));
+        append_arg(&mut line, arg, false)?;
+    }
+    if let Some(raw) = &spec.raw_args {
+        reject_nul(raw)?;
+        line.push(u16::from(b' '));
+        line.extend(raw.encode_wide());
+    }
+    line.push(0);
+    Ok(Prepared {
+        program: wide(program.as_os_str()),
+        line,
+        environment: environment_block(spec)?,
+        directory: spec.cwd.as_ref().map(|dir| wide(dir.as_os_str())),
+    })
+}
+
+/// A pseudo-console, closed once.
+#[derive(Debug)]
+pub(super) struct Pseudo(Mutex<Option<HPCON>>);
+
+/// A process on a pseudo-console and the parent's ends of the console's two pipes.
+pub(super) struct StartedTerminal {
+    pub(super) child: Child,
+    pub(super) console: Pseudo,
+    /// What the console writes.
+    pub(super) output: PipeReader,
+    /// What is typed at the console.
+    pub(super) input: PipeWriter,
+}
+
+fn coord(cols: u16, rows: u16) -> io::Result<COORD> {
+    let too_large = |_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the terminal's size is too large",
+        )
+    };
+    Ok(COORD {
+        X: i16::try_from(cols).map_err(too_large)?,
+        Y: i16::try_from(rows).map_err(too_large)?,
+    })
+}
+
+/// The error of an `HRESULT`: the system code it wraps when it is one.
+fn hresult_error(result: i32) -> io::Error {
+    let code = result.cast_unsigned();
+    if code >> 16 == 0x8007 {
+        io::Error::from_raw_os_error(i32::from_ne_bytes((code & 0xFFFF).to_ne_bytes()))
+    } else {
+        io::Error::from_raw_os_error(result)
+    }
+}
+
+impl Pseudo {
+    fn new(cols: u16, rows: u16, input: &PipeReader, output: &PipeWriter) -> io::Result<Self> {
+        let size = coord(cols, rows)?;
+        let mut console: HPCON = 0;
+        // SAFETY: the two pipe ends are open handles the console duplicates, and `console` is a valid
+        // place for the new handle.
+        let result = unsafe {
+            CreatePseudoConsole(
+                size,
+                input.as_raw_handle(),
+                output.as_raw_handle(),
+                0,
+                &raw mut console,
+            )
+        };
+        if result < 0 {
+            return Err(hresult_error(result));
+        }
+        Ok(Self(Mutex::new(Some(console))))
+    }
+
+    /// The console's handle, while it is open.
+    fn handle(&self) -> io::Result<HPCON> {
+        (*lock(&self.0)).ok_or_else(|| io::Error::other("the terminal is closed"))
+    }
+
+    /// Tells the console its size changed.
+    pub(super) fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
+        let size = coord(cols, rows)?;
+        let guard = lock(&self.0);
+        let console = guard
+            .as_ref()
+            .ok_or_else(|| io::Error::other("the terminal is closed"))?;
+        // SAFETY: the handle is an open pseudo-console, which the lock keeps from being closed meanwhile.
+        let result = unsafe { ResizePseudoConsole(*console, size) };
+        if result < 0 {
+            return Err(hresult_error(result));
+        }
+        Ok(())
+    }
+
+    /// Closes the console, which ends its output once the reader has taken what is left. Repeatable.
+    pub(super) fn close(&self) {
+        if let Some(console) = lock(&self.0).take() {
+            // SAFETY: the handle is an open pseudo-console and is closed once, as `take` leaves none.
+            unsafe { ClosePseudoConsole(console) };
+        }
+    }
+}
+
+impl Drop for Pseudo {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Starts `spec` on a new pseudo-console of `cols` by `rows` inside `job`.
+///
+/// One `CreateProcessW` call attaches the process to the console and to the job, so nothing it
+/// starts in its first instructions is outside the tree. The process inherits no handle of this one
+/// (inheritance is off), and its standard handles are the console's.
+pub(super) fn start_terminal(
+    spec: &Spec,
+    cols: u16,
+    rows: u16,
+    job: &win32job::Job,
+) -> io::Result<StartedTerminal> {
+    let Prepared {
+        program,
+        mut line,
+        environment,
+        directory,
+    } = prepare(spec)?;
+    let (console_in, input) = io::pipe()?;
+    let (output, console_out) = io::pipe()?;
+    let console = Pseudo::new(cols, rows, &console_in, &console_out)?;
+    // The console holds its own copies of these two ends.
+    drop((console_in, console_out));
+
+    let mut jobs: [HANDLE; 1] = [job.handle() as HANDLE];
+    let mut attributes = AttributeList::for_terminal(console.handle()?, &mut jobs)?;
+    // SAFETY: an all-zero STARTUPINFOEXW is the documented starting value (every field a number or a null pointer).
+    let mut info: STARTUPINFOEXW = unsafe { mem::zeroed() };
+    info.StartupInfo.cb = u32::try_from(mem::size_of::<STARTUPINFOEXW>()).unwrap_or(0);
+    // Without these the process takes this process's own standard handles, when it has any, in place of the console's.
+    info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    info.StartupInfo.hStdInput = INVALID_HANDLE_VALUE;
+    info.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;
+    info.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
+    info.lpAttributeList = attributes.pointer();
+    // SAFETY: an all-zero PROCESS_INFORMATION is the documented starting value.
+    let mut created: PROCESS_INFORMATION = unsafe { mem::zeroed() };
+    // SAFETY: `program`, `line` (mutable, as the call may edit it) and the optional `environment`
+    // and `directory` are NUL-terminated UTF-16 that outlive the call; `info` carries the attribute
+    // list, which holds the pseudo-console that `console` keeps open and the job that `job` keeps
+    // open, until the call returns. Handle inheritance is off.
+    let ok = unsafe {
+        CreateProcessW(
+            program.as_ptr(),
+            line.as_mut_ptr(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+            environment.as_ptr().cast::<c_void>(),
+            directory.as_ref().map_or(ptr::null(), |dir| dir.as_ptr()),
+            &raw const info.StartupInfo,
+            &raw mut created,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a successful CreateProcessW hands over the two handles, which nothing else owns.
+    let (process, _thread) = unsafe {
+        (
+            OwnedHandle::from_raw_handle(created.hProcess),
+            OwnedHandle::from_raw_handle(created.hThread),
+        )
+    };
+    Ok(StartedTerminal {
+        child: Child {
+            process,
+            id: created.dwProcessId,
+            status: None,
+            interruptible: false,
+        },
+        console,
+        output,
+        input,
+    })
+}
+
 /// Whether this process is attached to a console.
 pub(super) fn host_has_console() -> bool {
     let mut id = 0_u32;
@@ -247,32 +452,71 @@ impl AttributeList {
     /// A list that limits the inherited handles to `handles` and puts the process in `jobs`; both
     /// arrays must stay open and in place until the process is created.
     fn new(handles: &mut [HANDLE], jobs: &mut [HANDLE]) -> io::Result<Self> {
-        let mut size = 0_usize;
-        // SAFETY: a null list with a size place asks for the size the list needs; it fails by design.
-        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 2, 0, &raw mut size) };
-        let mut storage = vec![0_usize; size.div_ceil(mem::size_of::<usize>())];
-        let pointer: LPPROC_THREAD_ATTRIBUTE_LIST = storage.as_mut_ptr().cast();
-        // SAFETY: `pointer` addresses `size` bytes, aligned for a pointer, which this value keeps.
-        if unsafe { InitializeProcThreadAttributeList(pointer, 2, 0, &raw mut size) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let mut list = Self { storage };
-        list.set(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles)?;
-        list.set(PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs)?;
+        let mut list = Self::with_capacity(2)?;
+        list.set_handles(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles)?;
+        list.set_handles(PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs)?;
         Ok(list)
     }
 
+    /// A list that attaches the process to the pseudo-console `console` and puts it in `jobs`; the
+    /// array must stay open and in place until the process is created.
+    fn for_terminal(console: HPCON, jobs: &mut [HANDLE]) -> io::Result<Self> {
+        let mut list = Self::with_capacity(2)?;
+        // SAFETY: for this attribute the value is the pseudo-console handle itself, not a pointer to it;
+        // the caller keeps the console open until the process is created.
+        unsafe {
+            list.set(
+                PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+                console as *mut c_void,
+                mem::size_of::<HPCON>(),
+            )?;
+        }
+        list.set_handles(PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs)?;
+        Ok(list)
+    }
+
+    /// An initialised list with room for `count` attributes.
+    fn with_capacity(count: u32) -> io::Result<Self> {
+        let mut size = 0_usize;
+        // SAFETY: a null list with a size place asks for the size the list needs; it fails by design.
+        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), count, 0, &raw mut size) };
+        let mut storage = vec![0_usize; size.div_ceil(mem::size_of::<usize>())];
+        let pointer: LPPROC_THREAD_ATTRIBUTE_LIST = storage.as_mut_ptr().cast();
+        // SAFETY: `pointer` addresses `size` bytes, aligned for a pointer, which this value keeps.
+        if unsafe { InitializeProcThreadAttributeList(pointer, count, 0, &raw mut size) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self { storage })
+    }
+
     /// Sets `attribute` to the handles `values`, which the caller keeps open and in place.
-    fn set(&mut self, attribute: u32, values: &mut [HANDLE]) -> io::Result<()> {
-        // SAFETY: the list is initialised with room for this attribute; `values` outlives the
-        // process creation the caller does with the list, which reads the array through its pointer.
+    fn set_handles(&mut self, attribute: u32, values: &mut [HANDLE]) -> io::Result<()> {
+        // SAFETY: `values` is a valid array of handles that outlives the process creation the caller
+        // does with the list, which reads the array through its pointer.
+        unsafe {
+            self.set(
+                attribute,
+                values.as_mut_ptr().cast::<c_void>(),
+                mem::size_of_val(values),
+            )
+        }
+    }
+
+    /// Sets `attribute` to the `size` bytes at `value`.
+    ///
+    /// # Safety
+    ///
+    /// `value` and `size` are what the attribute takes, and what `value` points at stays valid
+    /// until the process is created.
+    unsafe fn set(&mut self, attribute: u32, value: *mut c_void, size: usize) -> io::Result<()> {
+        // SAFETY: the list is initialised with room for this attribute; the caller vouches for the value.
         let updated = unsafe {
             UpdateProcThreadAttribute(
                 self.pointer(),
                 0,
                 attribute as usize,
-                values.as_mut_ptr().cast::<c_void>(),
-                mem::size_of_val(values),
+                value,
+                size,
                 ptr::null_mut(),
                 ptr::null(),
             )

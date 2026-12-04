@@ -1,7 +1,7 @@
 //! A small program the process-execution tests start, so they behave the same on every platform.
 //!
 //! `echo TEXT...`, `exit CODE`, `both` (writes both streams, exits 3), `cat`, `sleep MS`,
-//! `tree MS` (starts a sleeping child and prints its id), `orphan MS` (starts a sleeping child
+//! `tree MS` (starts a sleeping child and prints its id), `tree-detached MS` (the same, the child detached from the console on Windows), `orphan MS` (starts a sleeping child
 //! that keeps standard output open, then exits at once), `env NAME`, `cwd`, `whoami` (prints its own path), `flood BYTES`,
 //! `count N MS` (prints 1 to N, a line every MS milliseconds), `trap` (prints `ready`, then waits; on an interrupt it
 //! prints `got-int` and exits 3, and on a break or any other end it does not get to) and `read-line` (prints `ready`, then
@@ -84,6 +84,27 @@ fn main() {
                 .stderr(Stdio::null())
                 .spawn()
                 .expect("grandchild starts");
+            let _ = writeln!(out, "{}", child.id());
+            let _ = out.flush();
+            std::thread::sleep(Duration::from_millis(ms.parse().unwrap_or(0)));
+        }
+        // As `tree`, but the child is detached from the console (Windows), so ending a pseudo-console does not end it:
+        // only the program's job can.
+        ["tree-detached", ms] => {
+            let me = std::env::current_exe().expect("own path");
+            let mut command = Command::new(me);
+            command
+                .args(["sleep", ms])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                // DETACHED_PROCESS
+                command.creation_flags(0x0000_0008);
+            }
+            let child = command.spawn().expect("grandchild starts");
             let _ = writeln!(out, "{}", child.id());
             let _ = out.flush();
             std::thread::sleep(Duration::from_millis(ms.parse().unwrap_or(0)));

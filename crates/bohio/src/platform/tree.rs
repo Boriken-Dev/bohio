@@ -34,7 +34,7 @@ pub(super) fn exit_of(status: std::process::ExitStatus) -> super::ProcessExit {
 #[cfg(unix)]
 pub(super) use self::unix::{Tree, contain, end, end_group, poll, poll_id, prepare, send_group};
 #[cfg(windows)]
-pub(super) use self::windows::{Tree, contain_handle, end, end_tree, job, poll};
+pub(super) use self::windows::{Tree, end, end_tree, job, poll};
 
 #[cfg(unix)]
 mod unix {
@@ -264,14 +264,6 @@ mod windows {
         pub(in crate::platform) fn holding(job: win32job::Job) -> Self {
             Self(Mutex::new(Some(job)))
         }
-    }
-
-    /// Puts a process this module did not start, named by its handle, in a job of its own. A
-    /// process it starts in the instant before it joins is outside the job.
-    pub(in crate::platform) fn contain_handle(process: isize) -> io::Result<Tree> {
-        let job = job()?;
-        job.assign_process(process).map_err(io::Error::other)?;
-        Ok(Tree::holding(job))
     }
 
     /// Closing the job ends everything in it.
