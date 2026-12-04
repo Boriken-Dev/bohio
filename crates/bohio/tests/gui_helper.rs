@@ -16,10 +16,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use bohio::access::{Capability, DesktopOf, Sources};
-use bohio::config::{GuiConfig, LinkConfig, NodeConfig, Span};
+use bohio::config::{ApprovalMode, GuiConfig, LinkConfig, NodeConfig, Span};
 use bohio::gui::helper::{HelperListener, HelperSettings, resolve_account};
 use bohio::gui::{Desktop, DesktopState, Frame, GuiError};
 use bohio::link::GuiChange;
+use bohio::local::LocalLink;
 use bohio::node::{MemoryGrants, MemoryKeys, Node, NodeEvent, NodeEvents, PeerLink};
 use bohio::policy::{Grant, Permission};
 use bohio_client::Error;
@@ -876,4 +877,224 @@ fn a_socket_under_a_directory_others_can_swap_is_refused_unless_the_check_is_off
             .expect("unchecked")
             .is_some()
     );
+}
+
+// ------------------------------------------------------------------------------------------------- the helper's approval channel
+
+/// A user's `[gui]` that waits for the person at the helper's desktop, who answers on `endpoint`.
+fn approver(endpoint: &str, wait: Duration) -> GuiConfig {
+    GuiConfig {
+        approval: ApprovalMode::Local,
+        approval_timeout: Span(wait),
+        approve_endpoint: Some(endpoint.to_owned()),
+        ..GuiConfig::default()
+    }
+}
+
+/// The helper's approval channel as its user's client sees it, once it is bound.
+fn approval_channel(endpoint: &str) -> LocalLink {
+    let endpoint = Endpoint::parse(endpoint).expect("an endpoint");
+    let until = Instant::now() + WAIT;
+    loop {
+        match LocalLink::connect(&endpoint, &Settings::default()) {
+            Ok(link) => return link,
+            Err(error) => assert!(
+                Instant::now() < until,
+                "the approval channel never answered: {error}"
+            ),
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The first request waiting on the helper's channel, and what it wants.
+fn waiting_request(endpoint: &str) -> (u64, Vec<Want>) {
+    let until = Instant::now() + WAIT;
+    loop {
+        let link = approval_channel(endpoint);
+        if let Ok(pending) = link.gui_pending()
+            && let Some(first) = pending.into_iter().next()
+        {
+            return (first.id, first.want);
+        }
+        assert!(Instant::now() < until, "no request ever waited");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+impl World {
+    /// Waits until the node lists a helper, so one open is made and none is retried.
+    fn listed(&self) {
+        let until = Instant::now() + WAIT;
+        loop {
+            let info = Control::open(&self.link)
+                .and_then(|control| control.info(Some(WAIT)))
+                .map(|info| info.gui.sessions.len());
+            if matches!(info, Ok(count) if count > 0) {
+                return;
+            }
+            assert!(Instant::now() < until, "no helper was listed");
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// One open of a view, which waits for whatever the helper's person decides.
+    fn open_once(&self) -> Result<Gui, Error> {
+        Gui::open(&self.link, &GuiRequest::new([Want::View]))
+    }
+}
+
+#[test]
+fn a_decision_on_the_helpers_own_channel_lets_the_stream_through() {
+    let mut world = World::new(&[me()], all(), false);
+    let channel = endpoint(&world._dir, "approve");
+    let (stop, helper) = world.helper(&me(), approver(&channel, WAIT));
+    world.listed();
+    let opened = thread::scope(|scope| {
+        let opening = scope.spawn(|| world.open_once());
+        let (id, want) = waiting_request(&channel);
+        assert_eq!(want, [Want::View]);
+        assert!(
+            approval_channel(&channel)
+                .gui_decide(id, true)
+                .expect("a decision")
+        );
+        opening.join().expect("the open returns")
+    });
+    let gui = opened.expect("an allowed stream opens");
+    let image = gui
+        .snapshot(&Snapshot::default(), Some(WAIT))
+        .expect("the allowed stream serves");
+    assert_eq!(image.header.width, 320);
+    // Nothing was decided at the node: the node holds no approval of its own.
+    assert!(world.host.node.gui_approvals().list().is_empty());
+    gui.close();
+    stop_helper(&stop, helper);
+}
+
+#[test]
+fn a_deny_on_the_helpers_own_channel_keeps_the_stream_out() {
+    let mut world = World::new(&[me()], all(), false);
+    let channel = endpoint(&world._dir, "approve");
+    let (stop, helper) = world.helper(&me(), approver(&channel, WAIT));
+    world.listed();
+    let refused = thread::scope(|scope| {
+        let opening = scope.spawn(|| world.open_once());
+        let (id, _) = waiting_request(&channel);
+        assert!(
+            approval_channel(&channel)
+                .gui_decide(id, false)
+                .expect("a decision")
+        );
+        opening.join().expect("the open returns")
+    });
+    let error = refused.map(|_| ()).expect_err("a denied stream opened");
+    assert_eq!(remote(&error).code, ErrorCode::Denied, "{error:?}");
+    assert!(world.desktop.log().is_empty());
+    stop_helper(&stop, helper);
+}
+
+#[test]
+fn a_request_nobody_answers_is_denied_when_its_wait_ends_and_leaves_the_list() {
+    let mut world = World::new(&[me()], all(), false);
+    let channel = endpoint(&world._dir, "approve");
+    let (stop, helper) = world.helper(&me(), approver(&channel, Duration::from_millis(800)));
+    world.listed();
+    let started = Instant::now();
+    let refused = thread::scope(|scope| {
+        let opening = scope.spawn(|| world.open_once());
+        let _ = waiting_request(&channel);
+        opening.join().expect("the open returns")
+    });
+    let error = refused
+        .map(|_| ())
+        .expect_err("an unanswered stream opened");
+    assert_eq!(remote(&error).code, ErrorCode::Denied, "{error:?}");
+    assert!(
+        started.elapsed() >= Duration::from_millis(700),
+        "denied before its wait ended"
+    );
+    assert!(
+        approval_channel(&channel)
+            .gui_pending()
+            .expect("the list")
+            .is_empty(),
+        "a request that timed out stayed listed"
+    );
+    stop_helper(&stop, helper);
+}
+
+/// A helper over a memory pipe, as an exec source's is, whose approval channel only `answerer` may use.
+fn answered_by(
+    world: &World,
+    user: GuiConfig,
+    answerer: &str,
+) -> (Arc<AtomicBool>, Vec<JoinHandle<()>>) {
+    let settings = Settings::default();
+    let (one, two) = memory::pipe(1024 * 1024);
+    let node_end = Arc::new(stream(one, &settings).expect("a channel"));
+    let helper_end = Arc::new(stream(two, &settings).expect("a channel"));
+    let stop = Arc::new(AtomicBool::new(false));
+    let helper = helper_settings(&world.endpoint, &me(), user);
+    let sources = sources_of(&world.desktop);
+    let threads = vec![
+        thread::spawn({
+            let (host, stop, end, account) =
+                (world.host.clone(), stop.clone(), node_end.clone(), me());
+            move || {
+                host.node.serve_helper_channel(&*end, &account, Some(&stop));
+                end.close();
+            }
+        }),
+        thread::spawn({
+            let (stop, end, answerer) = (stop.clone(), helper_end.clone(), answerer.to_owned());
+            move || {
+                bohio::gui::helper::serve_node_for(&*end, &helper, sources, &stop, Some(&answerer));
+                end.close();
+            }
+        }),
+    ];
+    (stop, threads)
+}
+
+#[test]
+fn another_account_cannot_answer_on_the_helpers_channel() {
+    let world = World::new(&[me()], all(), false);
+    let channel = endpoint(&world._dir, "approve");
+    // The channel admits another account only: this account's client is the stranger, and the person's own is not here.
+    let (stop, threads) = answered_by(
+        &world,
+        approver(&channel, Duration::from_secs(4)),
+        &someone_else(),
+    );
+    world.listed();
+    let refused = thread::scope(|scope| {
+        let opening = scope.spawn(|| world.open_once());
+        // The stranger tries, over and over, to allow request 1 (the first the helper makes) while it waits.
+        let until = Instant::now() + Duration::from_secs(3);
+        let mut tried = 0;
+        while Instant::now() < until && !opening.is_finished() {
+            let answered = LocalLink::connect(
+                &Endpoint::parse(&channel).expect("an endpoint"),
+                &Settings::default(),
+            )
+            .and_then(|link| link.gui_decide(1, true));
+            assert!(
+                !matches!(answered, Ok(true)),
+                "an account that is not the helper's user decided a request"
+            );
+            tried += 1;
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert!(tried > 0, "the stranger never tried");
+        opening.join().expect("the open returns")
+    });
+    let error = refused
+        .map(|_| ())
+        .expect_err("a stranger allowed a stream");
+    assert_eq!(remote(&error).code, ErrorCode::Denied, "{error:?}");
+    stop.store(true, Ordering::SeqCst);
+    for handle in threads {
+        let _ = handle.join();
+    }
 }

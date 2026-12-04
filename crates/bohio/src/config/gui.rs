@@ -146,6 +146,10 @@ pub struct GuiConfig {
     /// The most times a peer may make the person at the desk decide in a minute; past it an open is `denied` ("not approved") without
     /// asking, and logged once a minute. A higher value is the weaker one. At least 1. Default `3`.
     pub approval_asks_per_minute: u32,
+    /// The `pipe://` endpoint of a helper's own approval channel, which a helper whose `approval` is `local` serves for its
+    /// user alone (`bohio gui --helper allow ID`). A Unix socket is mode `0600` and either way a connection from another
+    /// account is closed unread. Default `pipe://bohio-gui-approve-` and the user's SID or uid.
+    pub approve_endpoint: Option<String>,
     /// The accounts whose per-user GUI helper this node serves (`bohio gui-helper`): Windows SIDs or names, Unix uids or
     /// names. A connection to the helper endpoint from any other account is closed unread. Empty: no helper endpoint. Read
     /// from the lowest layer only. Default empty.
@@ -248,6 +252,7 @@ impl Default for GuiConfig {
             approval_timeout: Span(Duration::from_secs(60)),
             approval_ttl: Span(Duration::from_secs(15 * 60)),
             approval_asks_per_minute: 3,
+            approve_endpoint: None,
             helper_accounts: Vec::new(),
             helper_endpoint: None,
             max_helpers: 8,
@@ -362,6 +367,11 @@ impl GuiConfig {
                 "gui.helper_endpoint",
                 "is required when gui.helper_accounts is set: name a pipe:// socket in a directory only the node's account may write",
             ));
+        }
+        if let Some(endpoint) = &self.approve_endpoint
+            && !endpoint.starts_with("pipe://")
+        {
+            return Err(("gui.approve_endpoint", "is a pipe:// endpoint"));
         }
         if !(1..=100).contains(&self.jpeg_quality) {
             return Err(("gui.jpeg_quality", "must be from 1 to 100"));

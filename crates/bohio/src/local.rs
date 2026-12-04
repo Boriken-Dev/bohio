@@ -452,15 +452,24 @@ fn providers(context: &Context, stream: &dyn LinkStream, _accepted: &Accepted) {
 /// answer to each decision the client sends.
 fn approve(context: &Context, stream: &dyn LinkStream, _accepted: &Accepted) {
     let poll = context.settings.poll_interval.max(Duration::from_millis(1));
+    serve_approvals(&context.approvals, poll, stream);
+}
+
+/// The body of `bohio-gui-approve/1` over `approvals`: a node's, or a helper's own.
+pub(crate) fn serve_approvals(
+    approvals: &crate::gui::Approvals,
+    poll: Duration,
+    stream: &dyn LinkStream,
+) {
     let send = |output: &ApproveOutput| {
         output
             .encode()
             .ok()
             .is_some_and(|message| stream.send(&message).is_ok())
     };
-    let mut version = context.approvals.version();
+    let mut version = approvals.version();
     if !send(&ApproveOutput::Pending {
-        requests: context.approvals.list(),
+        requests: approvals.list(),
     }) {
         return;
     }
@@ -470,7 +479,7 @@ fn approve(context: &Context, stream: &dyn LinkStream, _accepted: &Accepted) {
                 let Ok(ApproveInput::Decide { id, allow }) = ApproveInput::decode(&message) else {
                     return stream.close_with(CloseReason::Refused, "that is not a decision");
                 };
-                let found = context.approvals.decide(id, allow);
+                let found = approvals.decide(id, allow);
                 if !send(&ApproveOutput::Decided { id, found }) {
                     return;
                 }
@@ -478,11 +487,11 @@ fn approve(context: &Context, stream: &dyn LinkStream, _accepted: &Accepted) {
             Err(Failure::Timeout) => {}
             Ok(None) | Err(_) => return,
         }
-        let now = context.approvals.version();
+        let now = approvals.version();
         if now != version {
             version = now;
             if !send(&ApproveOutput::Pending {
-                requests: context.approvals.list(),
+                requests: approvals.list(),
             }) {
                 return;
             }

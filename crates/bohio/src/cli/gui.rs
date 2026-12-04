@@ -595,6 +595,10 @@ pub struct GuiArgs {
     /// The configuration.
     #[command(flatten)]
     pub config: ConfigOption,
+    /// Answer the requests of this user's own helper (`bohio gui-helper` with `[gui] approval = "local"`) on the helper's
+    /// approval channel, `[gui] approve_endpoint`, instead of the node's.
+    #[arg(long)]
+    pub helper: bool,
     /// What to do.
     #[command(subcommand)]
     pub action: ApproveAction,
@@ -617,11 +621,32 @@ pub enum ApproveAction {
     },
 }
 
-/// `bohio gui pending|allow|deny`, through the running node's local control endpoint.
+const HELPER_NOT_ANSWERING: &str = "the helper's approval channel does not answer: `bohio gui-helper` must be running as this user with `[gui] approval = \"local\"`";
+
+/// `bohio gui pending|allow|deny`, through the running node's local control endpoint, or with `--helper` the helper's own.
 pub(super) fn approve(args: &GuiArgs, environment: &Environment) -> Result<(), String> {
-    let (endpoint, settings, server) = control_endpoint(&args.config, environment)?;
-    let local = crate::local::LocalLink::connect_to(&endpoint, &settings, server)
-        .map_err(|error| unreachable(&error))?;
+    let (endpoint, settings, server) = if args.helper {
+        let found =
+            crate::config::discover(&args.config.config).map_err(|error| error.to_string())?;
+        let config = found.config();
+        let endpoint = crate::gui::helper_approve::approve_endpoint(&config.gui)
+            .map_err(|reason| format!("[gui] approve_endpoint: {reason}"))?;
+        (
+            endpoint,
+            config.link.settings(),
+            crate::local::Server::ThisAccount,
+        )
+    } else {
+        control_endpoint(&args.config, environment)?
+    };
+    let local =
+        crate::local::LocalLink::connect_to(&endpoint, &settings, server).map_err(|error| {
+            if args.helper {
+                HELPER_NOT_ANSWERING.to_owned()
+            } else {
+                unreachable(&error)
+            }
+        })?;
     match &args.action {
         ApproveAction::Pending => {
             let requests = local.gui_pending().map_err(|error| explain(&error))?;

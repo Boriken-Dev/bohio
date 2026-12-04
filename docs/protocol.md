@@ -882,6 +882,8 @@ approve-input   = { type: "decide", id: uint, allow: bool }
 
 `found` is false for a request that timed out or was answered already. An allowed peer is not asked again on that session for `[gui] approval_ttl`, for what it was allowed (view, input, clipboard) and no more; a denied or unanswered request ends the peer's open with `denied` and the text "not approved". `bohio gui pending`, `allow ID` and `deny ID` speak it.
 
+A helper whose own `[gui] approval` is `local` serves the same protocol, with the same messages, on an approval channel of its own (`[gui] approve_endpoint`, a `pipe://` one; by default `pipe://bohio-gui-approve-` and the user's SID or uid), so the person at the helper's desktop answers a peer's request there (`bohio gui --helper pending|allow ID|deny ID`) and nothing is decided through the node. The channel is the helper user's alone: on Unix the socket is mode `0600`, on Windows the pipe's descriptor gives that user alone access, and a connection whose account the system does not name as the helper's own is closed unread. A helper that cannot bind it denies each request when its wait ends.
+
 A joiner on a listener sends one message first, `cabuya/pairing/1`, which is neither a Noise first message (32 bytes) nor a WebCrypto one (JSON): the node reads the first message of every connection and runs a pairing on that marker and a proof on anything else.
 
 ## The GUI helper: `bohio-gui-helper/1`

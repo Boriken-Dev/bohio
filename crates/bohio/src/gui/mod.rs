@@ -14,6 +14,7 @@
 mod adapt;
 mod encode;
 pub mod helper;
+pub mod helper_approve;
 pub mod helper_exec;
 pub mod helper_upload;
 mod limits;

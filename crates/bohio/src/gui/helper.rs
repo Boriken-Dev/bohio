@@ -35,12 +35,13 @@ use coqui_peer::PeerId;
 use coqui_transport::{Channel, Failure};
 use coqui_transport_pipe::{Listener as PipeListener, OsIdentity};
 
+use super::helper_approve::ApproveListener;
 use super::{
     Context, DEFAULT_SESSION, Desktop, GuiState, KindDesktop, approve, bad, busy, denied, permits,
     refuse,
 };
 use crate::access::Sources;
-use crate::config::{GuiConfig, Indicator};
+use crate::config::{ApprovalMode, GuiConfig, Indicator};
 use crate::limit::Slots;
 use crate::link::{GuiChange, NodeEvent, NodeEvents};
 use crate::node::{Node, NodeError};
@@ -1259,6 +1260,19 @@ pub fn serve_node<C: Channel>(
     sources: Arc<Sources>,
     stop: &AtomicBool,
 ) {
+    serve_node_for(channel, settings, sources, stop, None);
+}
+
+/// As [`serve_node`], with `account` (as [`resolve_account`] writes it) in place of this one as the only account that may
+/// answer the helper's own approval channel: a test of the check on who connects.
+#[doc(hidden)]
+pub fn serve_node_for<C: Channel>(
+    channel: &C,
+    settings: &HelperSettings,
+    sources: Arc<Sources>,
+    stop: &AtomicBool,
+    account: Option<&str>,
+) {
     let link = settings.link;
     let state = GuiState::new(&settings.gui, Arc::clone(&sources));
     #[cfg(feature = "notify")]
@@ -1288,8 +1302,33 @@ pub fn serve_node<C: Channel>(
     options.limits = link.limits();
     channel.set_max_message(link.max_frame.saturating_add(5));
     let _ = channel.set_pending(link.read_ahead);
-    serve_with(channel, Side::Dialed, options, None, "node", &host, |mux| {
-        announce(mux, channel, settings, &state, &receiver, stop)
+    // The person at this desktop answers `approval = "local"` here, on a channel only this account may use. Where it cannot be
+    // bound nobody can answer, and every stream is denied when its wait ends.
+    let approvals = (settings.gui.approval == ApprovalMode::Local)
+        .then(|| match ApproveListener::bind_for(&settings.gui, account) {
+            Ok(listener) => Some(listener),
+            Err(reason) => {
+                tracing::warn!(
+                    "the approval channel cannot be bound, so a stream is denied at the end of its wait: {reason}"
+                );
+                None
+            }
+        })
+        .flatten();
+    let approvals_state = state.approvals();
+    let finished = AtomicBool::new(false);
+    thread::scope(|scope| {
+        if let Some(listener) = &approvals {
+            scope.spawn(|| {
+                listener.serve(&approvals_state, &link, &|| {
+                    finished.load(Ordering::SeqCst) || stop.load(Ordering::SeqCst)
+                });
+            });
+        }
+        serve_with(channel, Side::Dialed, options, None, "node", &host, |mux| {
+            announce(mux, channel, settings, &state, &receiver, stop)
+        });
+        finished.store(true, Ordering::SeqCst);
     });
 }
 
