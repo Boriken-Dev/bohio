@@ -1,4 +1,4 @@
-# cabuya/. at 9debe9982efe11b0166c9f2e1b25db1772782459, with what it inherits written out.
+# cabuya/. at cda147618e730bc7937b7aa1c1191d3b87c4e260, with what it inherits written out.
 bin = [{ name = "cabuya", path = "src/bin/cabuya/main.rs", required-features = ["cli"] }]
 test = [{ name = "cli", required-features = ["cli"] }, { name = "pairing", required-features = ["sealed"] }, { name = "interop", required-features = ["sealed", "forward"] }, { name = "asked", required-features = ["sealed"] }, { name = "shared", required-features = ["sealed"] }]
 [package]
@@ -29,7 +29,7 @@ cli = ["sealed", "forward", "dep:clap"]
 serde_json = "1"
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "2601da58de9cac8f635060e4746864e9b238c6c5"
+rev = "d56563aa882f5ec4c4637fb0611a91ffac605d5b"
 default-features = false
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
@@ -63,6 +63,11 @@ features = ["std", "derive", "help", "usage", "error-context"]
 optional = true
 [dev-dependencies]
 proptest = "1"
+[dev-dependencies.coqui-transport-previous]
+package = "coqui-transport"
+git = "https://github.com/Boriken-Dev/coqui-transport"
+rev = "2601da58de9cac8f635060e4746864e9b238c6c5"
+default-features = false
 [dev-dependencies.agentic-peer]
 package = "coqui-agentic-peer"
 git = "https://github.com/Boriken-Dev/agentic-peer"
