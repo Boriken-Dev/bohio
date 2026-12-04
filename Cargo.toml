@@ -27,14 +27,14 @@ clap = { version = "4", default-features = false, features = ["std", "derive", "
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter", "ansi"] }
 # The channel contract every operation is served over, and the in-process transport the tests use. Alpha, by revision, as the family pins it.
-coqui-transport = { git = "https://github.com/Boriken-Dev/coqui-transport", rev = "2601da58de9cac8f635060e4746864e9b238c6c5", default-features = false, features = ["process"] }
+coqui-transport = { git = "https://github.com/Boriken-Dev/coqui-transport", rev = "d56563aa882f5ec4c4637fb0611a91ffac605d5b", default-features = false, features = ["process"] }
 # The proven link, its streams and pairing, by the revision it was published at.
-cabuya = { git = "https://github.com/Boriken-Dev/cabuya", rev = "9debe9982efe11b0166c9f2e1b25db1772782459", features = ["sealed", "forward"] }
+cabuya = { git = "https://github.com/Boriken-Dev/cabuya", rev = "cda147618e730bc7937b7aa1c1191d3b87c4e260", features = ["sealed", "forward"] }
 # The trust store and peer ids, at the revision cabuya names so one copy builds.
 coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "be72492c89a5a657deb8027aee3c6db27ac14b2f" }
 # The transports a link runs over besides TCP, each at the revision that names the same coqui-transport.
-coqui-transport-pipe = { git = "https://github.com/Boriken-Dev/coqui-transport-pipe", rev = "08f0e4d27cb714557a926f57e67bfff8dee18c5f", features = ["channel"] }
-coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "51ec0f127dbba5100ea709d36724e49c4829c351", features = ["websocket", "webtransport"] }
+coqui-transport-pipe = { git = "https://github.com/Boriken-Dev/coqui-transport-pipe", rev = "763f864bf4e50f4f1b131b82586e157b75b2538f", features = ["channel"] }
+coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "efe8eb2d939ff1f936d0d986cd8f79c9c14bfb3e", features = ["websocket", "webtransport"] }
 # TLS configurations for wss and WebTransport: the server identity (read from files or generated) and the client trust (roots, pins). The same coqui-peer and coqui-builder revisions as the rest.
 coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "124f700c3d5ce8c335e838aacd2d1d1b42947214", features = ["generate", "platform-roots"] }
 # The rustls configuration types the TLS endpoints hand to the web transports; ring, as they build it.
@@ -45,7 +45,7 @@ x509-parser = { version = "0.18", default-features = false }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 # Tests: a certificate whose validity starts later.
 time = { version = "0.3", default-features = false, features = ["std"] }
-coqui-transport-serial = { git = "https://github.com/Boriken-Dev/coqui-transport-serial", rev = "98b295f5580b9acbaefe43c1d0e3c83aff62afe1" }
+coqui-transport-serial = { git = "https://github.com/Boriken-Dev/coqui-transport-serial", rev = "5ad92cea7881f50f71101d087afa8140640843d2" }
 # TCP socket buffer sizes, set before connecting and on a listener.
 socket2 = "0.6"
 # A WebSocket endpoint is a URL.
