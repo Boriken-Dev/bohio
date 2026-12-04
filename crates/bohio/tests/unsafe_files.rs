@@ -39,11 +39,16 @@ const ALLOWED: &[Allowed] = &[
                  and its own child lived on), and macOS has neither; a terminal's hangup reaches \
                  only a shell's foreground group (measured on Debian's dash: a background job \
                  survived); a kqueue watcher or a supervisor process needs the same fork and a \
-                 program to run it; portable-pty offers no hook between fork and exec; no \
-                 maintained crate makes a guardian. std's `pre_exec` is itself unsafe, and rustix \
-                 offers no fork. The same file's `join_cgroup` writes `0` to an open \
-                 `cgroup.procs` between fork and exec, so a program starts inside its cgroup \
-                 (std has no CLONE_INTO_CGROUP)",
+                 program to run it; no maintained crate makes a guardian. std's `pre_exec` is \
+                 itself unsafe, and rustix offers no fork. The same file's `join_cgroup` writes \
+                 `0` to an open `cgroup.procs` between fork and exec, so a program starts inside \
+                 its cgroup (std has no CLONE_INTO_CGROUP), and its `own_terminal` makes a \
+                 shell's child a session leader with the pty slave as its controlling terminal \
+                 (setsid and TIOCSCTTY, both safe in rustix, but only a `pre_exec` runs them in \
+                 the child after std has made the slave its standard streams). Ruled out: \
+                 portable-pty opens the pty and then sets close-on-exec in a second call, so a \
+                 program another thread starts in between holds the terminal; std's Command has \
+                 no controlling-terminal option",
         miri: "not reachable: Miri does not run fork, waitpid, close_range or /proc; covered by \
                the host-death tests of tests/link.rs, which SIGKILL `serve` and look for the exec \
                and shell trees, on Linux and macOS",

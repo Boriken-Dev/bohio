@@ -18,8 +18,8 @@ while a kind is always allowed: `shell` already means a shell), the size (`bad_r
 directory (`not_found`), a free slot (`busy`), the start (`not_found`, `denied`, else `io`). A refused request gets one `error` frame,
 the same error is returned, and the stream stays open for the caller to close. With `argv` the request is `exec` on a terminal: `timeout_ms` is its deadline (`Exit::timed_out`, `killed`). On Windows an `interrupt` signal types Ctrl-C (`0x03`) at the pseudo-console, which reaches the program unless Ctrl-C is ignored in the host's process chain (inherited; measured); on Unix signals go to the program's process group.
 
-The program runs on a terminal (`portable-pty`: `openpty` on Unix, ConPTY on Windows) in a tree of its own (a job object on Windows; on
-Unix `portable-pty` makes it a session and group leader, and the host also walks the descendants (`/proc` on Linux, `ps` elsewhere) for what left the group, such as a
+The program runs on a terminal (a pty on Unix, ConPTY through `portable-pty` on Windows) in a tree of its own (a job object on Windows; on
+Unix the host makes it a session and group leader on a pty whose descriptors are all close-on-exec, and also walks the descendants (`/proc` on Linux, `ps` elsewhere) for what left the group, such as a
 job-control shell's background jobs). Frames out: `started {pid}`, `data` as the terminal produces output, then `exit` after every
 output byte (the terminal must be quiet for `drain_quiet` after the program exited, since a pseudo-console can deliver the last of
 the output after the exit). The tree is ended by a `kill` frame, the stream closing or failing, and always after the program exits:

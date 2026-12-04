@@ -12,8 +12,8 @@
 //! * A program of `exec` leads a process group of its own, and its guardian is made between the
 //!   fork and the exec of the child, so there is no moment in which the program runs without one;
 //!   it signals the group.
-//! * A shell on a terminal is started by `portable-pty`, which offers no hook between fork and exec,
-//!   so its guardian is made right after the start, from this process; it signals the shell's group
+//! * A shell on a terminal leads a session of its own (`own_terminal`), and its guardian is made right
+//!   after the start, from this process; it signals the shell's group
 //!   and, on Linux, every process of the shell's session, which is where a job in a group of its own
 //!   stays.
 //!
@@ -161,6 +161,20 @@ pub(super) fn reset_signals(command: &mut Command) {
     }
 }
 
+/// Makes `command`'s child lead a session of its own with its standard input, which the caller made the slave of
+/// a pty, as its controlling terminal. Runs between the fork and the exec, so it calls only `setsid` and `ioctl`.
+pub(super) fn own_terminal(command: &mut Command) {
+    // SAFETY: the closure runs in the forked child before `exec`, after std made the slave its standard streams,
+    // and makes only system calls, which are safe there.
+    unsafe {
+        command.pre_exec(|| {
+            rustix::process::setsid()?;
+            rustix::process::ioctl_tiocsctty(rustix::stdio::stdin())?;
+            Ok(())
+        });
+    }
+}
+
 /// Makes `command`'s child join the cgroup whose open `cgroup.procs` is `procs` before it runs the program, so
 /// nothing it starts is outside the cgroup. Runs between the fork and the exec, so it calls only `write`.
 pub(super) fn join_cgroup(command: &mut Command, procs: OwnedFd) {
@@ -194,7 +208,7 @@ pub(super) struct Watch {
     done: OwnedFd,
 }
 
-/// Makes a guardian for the session `session`, which `portable-pty` made its leader: `None` when
+/// Makes a guardian for the session `session`, which the shell leads: `None` when
 /// `on_death` leaves the programs running. The guardian exists a moment after the shell does.
 pub(super) fn watch_session(session: u32, on_death: HostDeath) -> io::Result<Option<Watch>> {
     let Some(signal) = signal(on_death) else {
