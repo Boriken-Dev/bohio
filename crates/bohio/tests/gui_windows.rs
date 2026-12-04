@@ -2,16 +2,18 @@
 //!
 //! Nothing here captures or drives the desktop unless `BOHIO_TEST_GUI_LIVE=1`; without it the live tests print `SKIPPED`
 //! with the reason and touch nothing. With it, the one live test makes its own window (`support/gui_probe.ps1`: a known
-//! pattern and a text box), captures only that window's region, clicks, types and scrolls only on it (and only while it
-//! reports that it has the focus), puts the pointer and the clipboard back as it found them, and ends the window. No
+//! pattern and a text box), captures only that window's region, clicks only after it answers that it is the foreground
+//! window, types and scrolls only on it (and only while it reports that it has the focus), puts the pointer and the clipboard back as it found them, and ends the window. No
 //! image is written anywhere.
 
 #![cfg(windows)]
 #![forbid(unsafe_code)]
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -22,6 +24,8 @@ use bohio_proto::ErrorCode;
 use bohio_proto::gui::{Button, ButtonAction, DisplayId, InputEvent, KeyAction, Rect};
 
 const WAIT: Duration = Duration::from_secs(30);
+/// How long the probe has to say whether it is the foreground window.
+const ASK: Duration = Duration::from_secs(5);
 
 fn live(test: &str) -> bool {
     if std::env::var("BOHIO_TEST_GUI_LIVE").as_deref() == Ok("1") {
@@ -166,7 +170,9 @@ fn pattern() -> Vec<u8> {
 
 /// The probe window: its output, a line at a time.
 struct Probe {
-    child: Child,
+    child: Option<Child>,
+    /// The probe's standard input, where a `topmost` line is asked.
+    input: Box<dyn Write + Send>,
     lines: Receiver<String>,
     focused: bool,
     seen: Vec<String>,
@@ -188,12 +194,13 @@ impl Probe {
                 "-Seconds",
                 "120",
             ])
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .expect("start the probe");
         let output = child.stdout.take().expect("probe output");
+        let input = child.stdin.take().expect("probe input");
         let (sender, lines) = mpsc::channel();
         thread::spawn(move || {
             for line in BufReader::new(output).lines().map_while(Result::ok) {
@@ -202,12 +209,35 @@ impl Probe {
                 }
             }
         });
+        Self::over(Some(child), Box::new(input), lines)
+    }
+
+    /// A probe that speaks through `input` and `lines`: the real one's pipes, or a test's own.
+    fn over(child: Option<Child>, input: Box<dyn Write + Send>, lines: Receiver<String>) -> Self {
         Self {
             child,
+            input,
             lines,
             focused: false,
             seen: Vec::new(),
         }
+    }
+
+    /// Asks the probe whether it is the foreground window now. No answer within `ASK` is no.
+    fn topmost(&mut self) -> bool {
+        if writeln!(self.input, "topmost")
+            .and_then(|()| self.input.flush())
+            .is_err()
+        {
+            return false;
+        }
+        let deadline = Instant::now() + ASK;
+        while let Some(line) = self.next(deadline.saturating_duration_since(Instant::now())) {
+            if let Some(answer) = line.strip_prefix("topmost ") {
+                return answer == "yes";
+            }
+        }
+        false
     }
 
     /// The next line within `wait`, with the focus state it implies kept.
@@ -259,8 +289,10 @@ impl Probe {
 
 impl Drop for Probe {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
@@ -427,10 +459,11 @@ fn the_probe_window_is_captured_and_driven() {
     // Clicks land on the exact pixel, at both corners and in the middle.
     for (dx, dy) in [(0, 0), (127, 127), (64, 64), (10, 100)] {
         let _ = probe.drain();
-        let applied = desktop
-            .input(&[click(&display, x - left + dx, y - top + dy, Button::Left)])
-            .expect("a click");
-        assert_eq!(applied, 1);
+        click_on(
+            &desktop,
+            &mut probe,
+            click(&display, x - left + dx, y - top + dy, Button::Left),
+        );
         let lines = probe.until("the click", |line| line.starts_with("mouse "));
         let said = lines.last().unwrap();
         assert_eq!(
@@ -443,9 +476,11 @@ fn the_probe_window_is_captured_and_driven() {
 
     // Right and middle report their own button; a double click is two.
     for (button, name) in [(Button::Right, "right"), (Button::Middle, "middle")] {
-        desktop
-            .input(&[click(&display, x - left + 20, y - top + 20, button)])
-            .unwrap();
+        click_on(
+            &desktop,
+            &mut probe,
+            click(&display, x - left + 20, y - top + 20, button),
+        );
         let lines = probe.until(name, |line| line.starts_with("mouse "));
         assert_eq!(
             lines.last().unwrap(),
@@ -458,9 +493,11 @@ fn the_probe_window_is_captured_and_driven() {
     // Keyboard: only while the probe says it has the focus.
     let _ = probe.drain();
     if !probe.has_focus() {
-        desktop
-            .input(&[click(&display, x - left + 64, y - top + 64, Button::Left)])
-            .unwrap();
+        click_on(
+            &desktop,
+            &mut probe,
+            click(&display, x - left + 64, y - top + 64, Button::Left),
+        );
         thread::sleep(Duration::from_millis(300));
     }
     assert!(
@@ -625,6 +662,44 @@ fn how_fast_the_primary_display_is_captured() {
     }
 }
 
+/// Sends each of `clicks` through `send`, asking `topmost` before each: the first time it says no, nothing more is sent. The
+/// count sent, or how many went before the answer was no.
+fn click_while_topmost(
+    clicks: &[InputEvent],
+    mut send: impl FnMut(&InputEvent),
+    mut topmost: impl FnMut() -> bool,
+) -> Result<usize, usize> {
+    let mut sent = 0;
+    for event in clicks {
+        if !topmost() {
+            return Err(sent);
+        }
+        send(event);
+        sent += 1;
+    }
+    Ok(sent)
+}
+
+/// One click on the probe, made only while the probe says it is the foreground window.
+fn click_on(desktop: &WindowsDesktop, probe: &mut Probe, event: InputEvent) {
+    let sent = click_while_topmost(
+        std::slice::from_ref(&event),
+        |event| {
+            assert_eq!(
+                desktop.input(std::slice::from_ref(event)).expect("a click"),
+                1
+            );
+        },
+        || probe.topmost(),
+    );
+    assert_eq!(
+        sent,
+        Ok(1),
+        "the probe was not the foreground window, so nothing was clicked; it said {:?}",
+        probe.seen
+    );
+}
+
 /// Types `text` one character at a time through `send`, asking `focused` before each: the first time it says no, nothing more
 /// is sent. The count typed, or how many went before the focus was lost.
 fn type_while_focused(
@@ -668,4 +743,74 @@ fn typing_stops_at_the_first_character_after_the_focus_is_lost() {
         Ok(5)
     );
     assert_eq!(sent, ["a", "b", "c", " ", "é"]);
+}
+
+#[test]
+fn a_click_is_not_sent_once_the_probe_says_it_is_not_on_top() {
+    let clicks: Vec<InputEvent> = (0..4)
+        .map(|n| click(&DisplayId::from("0"), n, n, Button::Left))
+        .collect();
+    // A fake probe on the real protocol: it answers `topmost yes` once and `topmost no` after that.
+    let (sender, lines) = mpsc::channel();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let mut probe = Probe::over(
+        None,
+        Box::new(FakeProbeInput {
+            sender,
+            asked: asked.clone(),
+            yes: 1,
+        }),
+        lines,
+    );
+    let mut sent = 0;
+    let result = click_while_topmost(&clicks, |_| sent += 1, || probe.topmost());
+    assert_eq!(result, Err(1));
+    assert_eq!(sent, 1, "a click went to a window that was not on top");
+    assert_eq!(asked.load(Ordering::SeqCst), 2, "it asks before each click");
+
+    // The control: a probe that stays on top gets every click, one question each.
+    let (sender, lines) = mpsc::channel();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let mut probe = Probe::over(
+        None,
+        Box::new(FakeProbeInput {
+            sender,
+            asked: asked.clone(),
+            yes: usize::MAX,
+        }),
+        lines,
+    );
+    let mut sent = 0;
+    assert_eq!(
+        click_while_topmost(&clicks, |_| sent += 1, || probe.topmost()),
+        Ok(4)
+    );
+    assert_eq!((sent, asked.load(Ordering::SeqCst)), (4, 4));
+
+    // A probe that says nothing is not on top.
+    let (_sender, lines) = mpsc::channel();
+    let mut silent = Probe::over(None, Box::new(std::io::sink()), lines);
+    assert!(!silent.topmost());
+}
+
+/// The standard input of a fake probe: a `topmost` line is answered on its output, `yes` for the first `yes` questions.
+struct FakeProbeInput {
+    sender: mpsc::Sender<String>,
+    asked: Arc<AtomicUsize>,
+    yes: usize,
+}
+
+impl Write for FakeProbeInput {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes == b"topmost\n" {
+            let before = self.asked.fetch_add(1, Ordering::SeqCst);
+            let answer = if before < self.yes { "yes" } else { "no" };
+            let _ = self.sender.send(format!("topmost {answer}"));
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }

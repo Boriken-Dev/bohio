@@ -11,6 +11,7 @@
 #   char U+XXXX        a character reached the text box
 #   down KEY ctrl=0 shift=0 alt=0 / up KEY   a key went down or up in the text box
 #   text ESCAPED       the text box's content, URL-escaped, after each change
+#   topmost yes|no     the answer to a `topmost` line on standard input: whether the window is the foreground window now
 #   bye                the window closed
 param(
     [int]$X = 100,
@@ -32,6 +33,12 @@ public static class Probe
 
     [DllImport("user32.dll")]
     static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+
+    // The window's handle, taken on the window's own thread once it is shown; zero until then, which answers no.
+    static long handle = 0;
 
     static void Say(string line)
     {
@@ -120,6 +127,7 @@ public static class Probe
         box.TextChanged += delegate { Say("text " + Uri.EscapeDataString(box.Text)); };
         form.Shown += delegate
         {
+            handle = form.Handle.ToInt64();
             Point at = pattern.PointToScreen(Point.Empty);
             Say("ready " + at.X + " " + at.Y + " " + side + " " + side);
         };
@@ -129,6 +137,22 @@ public static class Probe
         limit.Tick += delegate { form.Close(); };
         limit.Start();
         Application.AddMessageFilter(new Wheel());
+        // A line `topmost` on standard input is answered with whether this window is the foreground one at that moment, so a
+        // test asks before each click and stops on `no`: a click lands where it is aimed, whoever is on top.
+        System.Threading.Thread asker = new System.Threading.Thread(delegate ()
+        {
+            string line;
+            while ((line = Console.In.ReadLine()) != null)
+            {
+                if (line.Trim() == "topmost")
+                {
+                    long now = GetForegroundWindow().ToInt64();
+                    Say("topmost " + (handle != 0 && now == handle ? "yes" : "no"));
+                }
+            }
+        });
+        asker.IsBackground = true;
+        asker.Start();
         Application.Run(form);
     }
 }
