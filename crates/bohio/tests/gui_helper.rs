@@ -11,6 +11,7 @@ mod painted;
 mod support;
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -19,7 +20,7 @@ use bohio::access::{Capability, DesktopOf, Sources};
 use bohio::config::{ApprovalMode, GuiConfig, LinkConfig, NodeConfig, Span};
 use bohio::gui::helper::{HelperListener, HelperSettings, resolve_account};
 use bohio::gui::{Desktop, DesktopState, Frame, GuiError};
-use bohio::link::GuiChange;
+use bohio::link::{FrameCount, GuiChange};
 use bohio::local::LocalLink;
 use bohio::node::{MemoryGrants, MemoryKeys, Node, NodeEvent, NodeEvents, PeerLink};
 use bohio::policy::{Grant, Permission};
@@ -28,9 +29,17 @@ use bohio_client::control::Control;
 use bohio_client::dial::Endpoint;
 use bohio_client::gui::{Gui, Snapshot};
 use bohio_client::link::{Settings, stream};
-use bohio_proto::gui::{Button, ButtonAction, DisplayId, GuiRequest, InputEvent, Rect, Want};
+use bohio_proto::gui::{
+    Button, ButtonAction, DisplayId, GuiInput, GuiOutput, GuiRequest, HelperChange, HelperHello,
+    HelperMessage, HelperOpen, ImageFormat, ImageHeader, InputEvent, Ready, Rect, State, Want,
+};
+use bohio_proto::local::GUI_HELPER;
+use bohio_proto::protocol;
 use bohio_proto::{ErrorBody, ErrorCode};
 use cabuya::auth::{Identity, Method};
+use cabuya::link::{Accepted, Host, Options, Services, serve_with};
+use cabuya::mux::{CloseReason, LinkStream, Side};
+use cabuya::peers::{NoEvents, PeerRecord, PeerStore};
 use coqui_peer::PeerId;
 use coqui_transport::{Channel, Failure, StreamChannel, memory};
 use painted::{CLICK, Painted};
@@ -1093,6 +1102,207 @@ fn another_account_cannot_answer_on_the_helpers_channel() {
         .map(|_| ())
         .expect_err("a stranger allowed a stream");
     assert_eq!(remote(&error).code, ErrorCode::Denied, "{error:?}");
+    stop.store(true, Ordering::SeqCst);
+    for handle in threads {
+        let _ = handle.join();
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- what the node counts itself
+
+/// A helper that answers each snapshot with an empty image and, when a stream ends, reports `reported` snapshots served
+/// whatever it did.
+fn counting_liar<C: Channel>(channel: &C, reported: u64, stop: &AtomicBool) {
+    let settings = Settings::default();
+    let (events, queued) = mpsc::channel::<HelperMessage>();
+    let (events, queued) = (Mutex::new(events), Mutex::new(queued));
+    let services = Services::default().with(
+        protocol::GUI,
+        Box::new(move |stream: &dyn LinkStream, accepted: &Accepted| {
+            let Ok(open) = HelperOpen::from_metadata(&accepted.metadata) else {
+                return stream.close_with(CloseReason::Refused, "not an open");
+            };
+            let ready = GuiOutput::Ready(Ready {
+                session: open.session.clone(),
+                granted: open.granted.clone(),
+                state: State::default(),
+            });
+            let _ = stream.send(&ready.encode().expect("a ready"));
+            loop {
+                match stream.receive(Some(Duration::from_millis(50))) {
+                    Ok(Some(frame)) => {
+                        if let Ok(GuiInput::Snapshot(snapshot)) = GuiInput::decode(&frame) {
+                            let image = GuiOutput::Image(ImageHeader {
+                                seq: snapshot.seq,
+                                display: DisplayId::from("0"),
+                                format: ImageFormat::Png,
+                                width: 1,
+                                height: 1,
+                                region: Rect::new(0, 0, 1, 1),
+                                scale: 1.0,
+                                cursor: None,
+                                length: 0,
+                                settled: None,
+                            });
+                            let _ = stream.send(&image.encode().expect("an image"));
+                        }
+                    }
+                    Err(Failure::Timeout) => {}
+                    Ok(None) | Err(_) => break,
+                }
+            }
+            let ended = HelperMessage::Event {
+                peer: open.peer,
+                change: HelperChange::Ended {
+                    snapshots: reported,
+                    frames: 0,
+                    input_events: 0,
+                    clipboard_reads: 0,
+                    clipboard_writes: 0,
+                    reason: "closed".to_owned(),
+                },
+            };
+            let _ = events
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .send(ended);
+        }),
+    );
+    let host = Host {
+        store: &AnyPeer,
+        services: &services,
+        events: &NoEvents,
+    };
+    let mut options = Options::default();
+    options.limits = settings.limits();
+    channel.set_max_message(settings.max_frame.saturating_add(5));
+    serve_with(channel, Side::Dialed, options, None, "node", &host, |mux| {
+        let hello = HelperHello {
+            session: "liar".to_owned(),
+            user: None,
+            state: State::default(),
+        };
+        let Ok(stream) = mux.open_with(GUI_HELPER, &hello.to_metadata().expect("a hello")) else {
+            return channel.close();
+        };
+        while !stop.load(Ordering::SeqCst)
+            && !matches!(stream.receive(Some(Duration::ZERO)), Ok(None))
+        {
+            while let Ok(message) = queued
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .recv_timeout(Duration::from_millis(20))
+            {
+                let _ = stream.send(&message.encode().expect("an event"));
+            }
+        }
+        channel.close();
+    });
+}
+
+/// The grants of the fake helper's connection to its node: the one protocol the node opens.
+struct AnyPeer;
+
+impl PeerStore for AnyPeer {
+    fn get(&self, peer: &str) -> Result<Option<PeerRecord>, cabuya::Error> {
+        Ok(Some(PeerRecord::new(peer).granting(protocol::GUI)))
+    }
+
+    fn put(&self, _record: &PeerRecord) -> Result<(), cabuya::Error> {
+        Ok(())
+    }
+
+    fn remove(&self, _peer: &str) -> Result<(), cabuya::Error> {
+        Ok(())
+    }
+}
+
+#[test]
+fn the_node_counts_the_frames_it_relays_beside_a_helper_that_reports_fewer() {
+    let world = World::new(&[me()], all(), false);
+    let settings = Settings::default();
+    let (one, two) = memory::pipe(1024 * 1024);
+    let node_end = Arc::new(stream(one, &settings).expect("a channel"));
+    let helper_end = Arc::new(stream(two, &settings).expect("a channel"));
+    let stop = Arc::new(AtomicBool::new(false));
+    let threads = [
+        thread::spawn({
+            let (host, stop, end) = (world.host.clone(), stop.clone(), node_end.clone());
+            move || {
+                host.node.serve_helper_channel(&*end, &me(), Some(&stop));
+                end.close();
+            }
+        }),
+        thread::spawn({
+            let (stop, end) = (stop.clone(), helper_end.clone());
+            move || {
+                // Three snapshots are answered; the helper says it served one.
+                counting_liar(&*end, 1, &stop);
+                end.close();
+            }
+        }),
+    ];
+    let gui = world
+        .open(&[Want::View])
+        .expect("the fake helper's session opens");
+    for _ in 0..3 {
+        gui.snapshot(&Snapshot::default(), Some(WAIT))
+            .expect("a snapshot through the node");
+    }
+    gui.close();
+    let until = Instant::now() + WAIT;
+    let (relayed, reported) = loop {
+        let events = world.host.events.gui();
+        let relayed = events
+            .iter()
+            .find(|change| matches!(change, GuiChange::Relayed { .. }));
+        let reported = events
+            .iter()
+            .find(|change| matches!(change, GuiChange::Ended { .. }));
+        if let (Some(relayed), Some(reported)) = (relayed, reported) {
+            break (relayed.clone(), reported.clone());
+        }
+        assert!(
+            Instant::now() < until,
+            "the node never told both counts: {events:?}"
+        );
+        thread::sleep(Duration::from_millis(50));
+    };
+    // What the helper said: one snapshot. What the node saw go through it: three requests in, three images out.
+    assert!(
+        matches!(reported, GuiChange::Ended { snapshots: 1, .. }),
+        "{reported:?}"
+    );
+    let GuiChange::Relayed {
+        to_helper,
+        from_helper,
+    } = relayed
+    else {
+        unreachable!()
+    };
+    let count = |counts: &[FrameCount], tag: u8| {
+        counts
+            .iter()
+            .find(|count| count.tag == tag)
+            .map_or(0, |count| count.frames)
+    };
+    assert_eq!(
+        count(&to_helper, 0x10),
+        3,
+        "snapshot requests: {to_helper:?}"
+    );
+    assert_eq!(
+        count(&from_helper, 0x02),
+        3,
+        "image headers: {from_helper:?}"
+    );
+    assert_eq!(
+        count(&from_helper, 0x01),
+        1,
+        "the ready frame: {from_helper:?}"
+    );
+    // The counts are by tag and name no content: every tag is a one-byte frame type the protocol defines.
+    assert!(to_helper.iter().all(|count| count.frames > 0));
     stop.store(true, Ordering::SeqCst);
     for handle in threads {
         let _ = handle.join();

@@ -479,6 +479,23 @@ pub enum GuiChange {
         /// Why, with no request content in it.
         reason: String,
     },
+    /// A stream a node relayed through a helper ended, with the frames the node itself carried, by tag. It is the node's own
+    /// count, made as the frames passed: a helper's `Ended` is the helper's word and may differ.
+    Relayed {
+        /// Frames the peer sent that the node passed to the helper.
+        to_helper: Vec<FrameCount>,
+        /// Frames the helper sent that the node passed to the peer.
+        from_helper: Vec<FrameCount>,
+    },
+}
+
+/// How many frames of one tag a relayed stream carried in one direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameCount {
+    /// The frame's tag, its first byte (`bohio-gui/1`'s frame types).
+    pub tag: u8,
+    /// How many frames of that tag.
+    pub frames: u64,
 }
 
 /// What kind of forward a [`NodeEvent::Forwarded`] tells of.

@@ -43,7 +43,7 @@ use super::{
 use crate::access::Sources;
 use crate::config::{ApprovalMode, GuiConfig, Indicator};
 use crate::limit::Slots;
-use crate::link::{GuiChange, NodeEvent, NodeEvents};
+use crate::link::{FrameCount, GuiChange, NodeEvent, NodeEvents};
 use crate::node::{Node, NodeError};
 use crate::policy::{Grant, Permission};
 
@@ -589,10 +589,18 @@ fn relayed(
     let poll = config.poll_interval.0.max(Duration::from_millis(1));
     let done = AtomicBool::new(false);
     let gone = Gone::default();
+    let (up, down) = (Tally::default(), Tally::default());
     thread::scope(|scope| {
-        let (done_ref, remote_ref, gone_ref) = (&done, &remote, &gone);
+        let (done_ref, remote_ref, gone_ref, down_ref) = (&done, &remote, &gone, &down);
         scope.spawn(move || {
-            downstream(remote_ref, channel.as_ref(), done_ref, poll, gone_ref);
+            downstream(
+                remote_ref,
+                channel.as_ref(),
+                done_ref,
+                poll,
+                gone_ref,
+                down_ref,
+            );
             done_ref.store(true, Ordering::SeqCst);
         });
         upstream(
@@ -601,10 +609,18 @@ fn relayed(
             context,
             &done,
             poll,
-            entry,
-            &gone,
+            (entry, &gone, &up),
         );
         done.store(true, Ordering::SeqCst);
+    });
+    // The node's own count of what it carried, beside whatever the helper reports of the same stream.
+    context.events.event(&NodeEvent::Gui {
+        peer: context.peer,
+        session: entry.id.clone(),
+        change: GuiChange::Relayed {
+            to_helper: up.counts(),
+            from_helper: down.counts(),
+        },
     });
     // A helper that went away says nothing of itself: the peer is told why its stream ends, unless the helper said why.
     let helper_ended = gone.ended.load(Ordering::SeqCst) && !gone.said_why.load(Ordering::SeqCst);
@@ -625,8 +641,7 @@ fn upstream(
     context: &Context<'_>,
     done: &AtomicBool,
     poll: Duration,
-    entry: &Entry,
-    gone: &Gone,
+    (entry, gone, tally): (&Entry, &Gone, &Tally),
 ) {
     while !done.load(Ordering::SeqCst) {
         if !entry.opener.is_up() {
@@ -647,6 +662,7 @@ fn upstream(
                     gone.ended.store(true, Ordering::SeqCst);
                     return done.store(true, Ordering::SeqCst);
                 }
+                tally.add(&frame);
             }
             Err(Failure::Timeout) => {}
             Ok(None) | Err(_) => return done.store(true, Ordering::SeqCst),
@@ -663,8 +679,43 @@ struct Gone {
     said_why: AtomicBool,
 }
 
+/// The frames a relayed stream carried in one direction, by tag.
+#[derive(Default)]
+struct Tally(Mutex<std::collections::BTreeMap<u8, u64>>);
+
+impl Tally {
+    /// Counts a frame that was passed on.
+    fn add(&self, frame: &[u8]) {
+        if let Some(tag) = frame.first() {
+            let mut counts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let count = counts.entry(*tag).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+
+    /// The counts, by tag, lowest first.
+    fn counts(&self) -> Vec<FrameCount> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(tag, frames)| FrameCount {
+                tag: *tag,
+                frames: *frames,
+            })
+            .collect()
+    }
+}
+
 /// Helper to peer: every frame as it came.
-fn downstream(from: &Opened, to: &dyn Channel, done: &AtomicBool, poll: Duration, gone: &Gone) {
+fn downstream(
+    from: &Opened,
+    to: &dyn Channel,
+    done: &AtomicBool,
+    poll: Duration,
+    gone: &Gone,
+    tally: &Tally,
+) {
     while !done.load(Ordering::SeqCst) {
         match from.receive(Some(poll)) {
             Ok(Some(frame)) => {
@@ -674,6 +725,7 @@ fn downstream(from: &Opened, to: &dyn Channel, done: &AtomicBool, poll: Duration
                 if to.send(&frame).is_err() {
                     return done.store(true, Ordering::SeqCst);
                 }
+                tally.add(&frame);
             }
             Err(Failure::Timeout) => {}
             Ok(None) | Err(_) => {
@@ -1090,8 +1142,9 @@ fn change_of(change: HelperChange) -> Option<GuiChange> {
     })
 }
 
-fn helper_change(change: &GuiChange) -> HelperChange {
-    match change {
+/// The wire form of an event of the helper's own engine; the node's count of what it relayed is not the helper's to send.
+fn helper_change(change: &GuiChange) -> Option<HelperChange> {
+    Some(match change {
         GuiChange::Started { granted } => HelperChange::Started {
             granted: granted.clone(),
         },
@@ -1115,7 +1168,8 @@ fn helper_change(change: &GuiChange) -> HelperChange {
         GuiChange::Refused { reason } => HelperChange::Refused {
             reason: reason.clone(),
         },
-    }
+        GuiChange::Relayed { .. } => return None,
+    })
 }
 
 // ------------------------------------------------------------------------------------------------------------- the helper
@@ -1168,9 +1222,12 @@ struct HelperEvents(Mutex<Sender<HelperMessage>>);
 impl NodeEvents for HelperEvents {
     fn event(&self, event: &NodeEvent) {
         if let NodeEvent::Gui { peer, change, .. } = event {
+            let Some(change) = helper_change(change) else {
+                return;
+            };
             let message = HelperMessage::Event {
                 peer: peer.to_string(),
-                change: helper_change(change),
+                change,
             };
             let _ = self
                 .0
