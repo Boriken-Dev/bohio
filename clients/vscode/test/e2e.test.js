@@ -38,7 +38,26 @@ function makeArchive(dir) {
   fs.writeFileSync(path.join(top, 'product.json'), JSON.stringify({ serverApplicationName: 'code-server', commit: COMMIT }));
   fs.copyFileSync(STAND_IN, path.join(top, 'bin', `code-server${EXE}`));
   if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(top, 'bin', 'code-server.cmd'), '@"%~dp0code-server.exe" %*\r\n');
+    // As the real `code-server.cmd` reads its arguments: the first is compared as text, so a quoted flag is a syntax error.
+    const script = [
+      '@echo off',
+      'setlocal',
+      'set HERE=%~dp0',
+      'set _FIRST_ARG=%1',
+      'if "%_FIRST_ARG:~0,9%"=="--inspect" (',
+      '\tshift',
+      ')',
+      ':loop1',
+      'if "%~1"=="" goto after_loop',
+      'set RESTVAR=%RESTVAR% %1',
+      'shift',
+      'goto loop1',
+      ':after_loop',
+      '"%HERE%code-server.exe" %RESTVAR%',
+      'endlocal & exit /b %errorlevel%',
+      '',
+    ].join('\r\n');
+    fs.writeFileSync(path.join(top, 'bin', 'code-server.cmd'), script);
   }
   // `tar` runs in the stage with relative names: a drive letter in an argument is read by GNU tar as a host.
   execFileSync('tar', ['-czf', '../server.tar.gz', 'vscode-server-linux-x64'], { cwd: path.join(dir, 'stage') });

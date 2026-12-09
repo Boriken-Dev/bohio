@@ -186,10 +186,23 @@ function activate(context) {
     }
   };
 
+  /** The resolver is a proposed API: an editor that does not allow it refuses here, and the rest of the extension still works. */
+  function registerResolver(handler) {
+    try {
+      return vscode.workspace.registerRemoteAuthorityResolver('bohio', handler);
+    } catch (error) {
+      output.appendLine(`the remote resolver is not available: ${error.message}`);
+      vscode.window.showWarningMessage(
+        `Bohío Remote needs the editor's proposed API "resolvers": start it with --enable-proposed-api boriken-dev.bohio-remote (or list the id in argv.json's "enable-proposed-api"), or use VSCodium or Insiders. Pairing and the hosts view work without it.`,
+      );
+      return { dispose() {} };
+    }
+  }
+
   context.subscriptions.push(
     output,
     vscode.window.registerTreeDataProvider('bohio.hosts', view),
-    vscode.workspace.registerRemoteAuthorityResolver('bohio', resolver),
+    registerResolver(resolver),
     vscode.commands.registerCommand('bohio.connect', open(true)),
     vscode.commands.registerCommand('bohio.connectNewWindow', open(false)),
     vscode.commands.registerCommand('bohio.pair', async () => {

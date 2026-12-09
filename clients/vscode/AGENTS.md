@@ -20,7 +20,7 @@ editor does.
 | `bohio.showLog` | the output channel (the program's lines, never the token) |
 
 Settings: `bohio.path` (`bohio`), `bohio.config` (`BOHIO_CONFIG` of the program), `bohio.serverFlavour` (`auto`, `vscode`, `vscodium`), `bohio.serverUrl`
-(a download address; `${commit}`, `${quality}`, `${version}`, `${release}`, `${os}`, `${arch}`) and `bohio.serverArchive` (a `.tar.gz` sent to a host that cannot download).
+(a download address; `${commit}`, `${quality}`, `${version}`, `${release}`, `${os}`, `${arch}`) and `bohio.serverArchive` (a `.tar.gz` or `.zip` sent to a host that cannot download).
 Hosts are kept in the extension's global state: `{name, endpoint, server}`, where `server` is the key the host proved at pairing and every
 connect pins (`--server`). The view `bohio.hosts` (activity bar) lists them.
 
@@ -43,5 +43,5 @@ carries each connection of the editor to the server until the link ends. A progr
 ## Gotchas
 
 - The editor's commit is read from `product.json` under `vscode.env.appRoot`; a build with none cannot choose a server.
-- The host's `os` and `arch` come from `bohio remote HOST info` (`linux`/`macos`/`windows`, `x86_64`/`aarch64`...). A Windows or macOS host needs an archive its `tar` reads (`.tar.gz`); Microsoft ships a `.zip` for Windows, so give `bohio.serverUrl` or `bohio.serverArchive` a `.tar.gz`.
+- The host's `os` and `arch` come from `bohio remote HOST info` (`linux`/`macos`/`windows`, `x86_64`/`aarch64`...). The server of a Windows host is a `.zip`, which the node reads with a `tar` that reads zips (Windows' own `tar.exe` does, GNU tar does not: set `[vscode] tar` when another `tar` comes first on the node's `PATH`).
 - Not exercised by a test: a real editor (the resolver, the view and the commands are run against a stand-in of the `vscode` module).

@@ -141,7 +141,7 @@
         "bohio.serverArchive": {
           "type": "string",
           "default": "",
-          "markdownDescription": "A server `.tar.gz` on this machine, sent to the host instead of its downloading one (a host with no network). Its SHA-256 is worked out and the host checks it before it unpacks anything."
+          "markdownDescription": "A server archive (`.tar.gz` or `.zip`) on this machine, sent to the host instead of its downloading one (a host with no network). Its SHA-256 is worked out and the host checks it before it unpacks anything."
         }
       }
     }
