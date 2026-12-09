@@ -7,7 +7,7 @@ Bohío exposes the operating system to peers it has proven. This page says what 
 The service runs as one operating system account, and each peer holds a grant. They are different things, and the second never exceeds the first.
 
 - **The service's privileges** are those of the account that runs `bohio serve`. Everything a peer does, a process it starts, a file it reads or writes, a shell it opens, happens as that account. A peer cannot do what the account cannot.
-- **A peer's grant** is what its `[peer.<id>]` table in `bohio.cfg` says that key may do: `allow` (any of `info`, `fs.read`, `fs.write`, `exec`, `shell`, `admin`, `forward.connect`, `gui.view`, `gui.input`, `gui.clipboard`, `forward.listen`, `session`, `power`, `media`), `fs_roots` (the directories file operations are confined to), `exec.programs` (the programs it may start), `forward.connect` (the targets the host may connect to for it) and `forward.listen` (what the host may bind for it). A peer with no table, or no `allow`, holds nothing; a table, even an empty one, is what accepts its key. Being proven opens no stream; each stream is decided against the grant when it opens and again every `[link] recheck`, so a revoke ends what is running.
+- **A peer's grant** is what its `[peer.<id>]` table in `bohio.cfg` says that key may do: `allow` (any of `info`, `fs.read`, `fs.write`, `exec`, `shell`, `admin`, `forward.connect`, `gui.view`, `gui.input`, `gui.clipboard`, `forward.listen`, `session`, `power`, `media`, `vscode`), `fs_roots` (the directories file operations are confined to), `exec.programs` (the programs it may start), `forward.connect` (the targets the host may connect to for it) and `forward.listen` (what the host may bind for it). A peer with no table, or no `allow`, holds nothing; a table, even an empty one, is what accepts its key. Being proven opens no stream; each stream is decided against the grant when it opens and again every `[link] recheck`, so a revoke ends what is running.
 
 So the account bounds the worst case, and the grant narrows it. Run the service as an account that has only what its peers need, and give each peer the least that works.
 
@@ -260,6 +260,16 @@ A desktop helper that the node starts through an exec source (a session named `e
   the outcome, and never an image or a URL (its query may be a credential). `media status` and the answers to insert and eject show the image as the source reports it, URL included, to a peer holding `media` on that source and to no one else (a peer without the grant is denied before the source is asked), so a token put in a URL is read by every peer holding `media` on it. A source that outlives `action_timeout` finishes on
   its own thread and its answer is dropped, and that thread keeps its `max_streams` slot until the source returns, so a source that
   never answers fills the slots (`busy`) and not the node's threads: `max_streams` bounds the calls still running.
+- **`vscode` is as wide as `exec` with no program list.** The host fetches a server archive (from Microsoft's update service, from the
+  address the peer names, or from the peer itself) and runs the program it holds as the account the node runs as, in a tree that ends
+  with the node; the server then gives the editor files, terminals and extensions as that account. A peer limited to a program list
+  that holds `vscode` is not limited, and the address it names is reached from the host's own network position, as a `forward.connect`
+  target would be. What protects the host is what protects it from any peer with `exec`: the owner grants it, and the stream is
+  decided again at every recheck. The server is the editor vendor's and is never bundled; the person accepts its license
+  (`--accept-license`). The connection token is 24 random bytes in a file only the account reads and is sent to a peer that holds `vscode` and asks for a server of that commit (the one running is shared) and
+  never otherwise leaves the host; the server listens on loopback. The archive is unpacked into a folder of its own after its member names are
+  checked (none absolute or climbing out) and, when a digest is stated, its SHA-256, and the folder is renamed into place only when
+  it holds a `product.json`. The node's event names the peer, the operation and the commit, never an address or a token.
 - **An image of the node** (`media insert --path`) must lie under the peer's `fs_roots` and needs `fs.read`; the source reads it
   through the host from the confined file and from nothing else.
 - **The console is shared.** A node's console of a source is one session every peer with `shell` and that source attaches to: a

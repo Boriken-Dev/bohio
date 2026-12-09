@@ -114,6 +114,8 @@ struct Shared {
     sessions: Arc<Slots>,
     power: Arc<Slots>,
     media: Arc<Slots>,
+    /// The VS Code servers this node started; they end with it.
+    vscode: crate::vscode::Servers,
     detached: Arc<session::Sessions>,
     forwards: Slots,
     forwards_per_peer: Counted<String>,
@@ -179,6 +181,7 @@ impl Shared {
             )),
             power: Arc::new(Slots::new(config.power.max_streams)),
             media: Arc::new(Slots::new(config.media.max_streams)),
+            vscode: crate::vscode::Servers::new(),
             detached: session::Sessions::new(
                 &config.sessions,
                 Arc::clone(grants),
@@ -1466,6 +1469,24 @@ fn stream_served(shared: &Shared, stream: &dyn LinkStream, accepted: &Open) {
             }
             relay.close();
         });
+        return;
+    }
+    // The VS Code server's connections carry bytes on the stream itself, as a forward's do.
+    if accepted.protocol == protocol::VSCODE {
+        let Ok(peer) = accepted.peer.parse::<PeerId>() else {
+            return stream.close_with(CloseReason::Refused, "that is not a peer id");
+        };
+        let pump = shared.config.forward.options();
+        let context = crate::vscode::Context {
+            grant: &grant,
+            config: &shared.config.vscode,
+            pump: &pump,
+            servers: &shared.vscode,
+            path: &shared.path,
+            peer,
+            events: shared.events.as_ref(),
+        };
+        crate::vscode::serve(stream, &accepted.metadata, &context);
         return;
     }
     // A forward carries a connection's bytes on the stream itself, with no relay in between.

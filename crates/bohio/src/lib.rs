@@ -52,6 +52,8 @@ pub mod session;
 pub mod shell;
 #[cfg(feature = "node")]
 pub mod stats;
+#[cfg(feature = "node")]
+pub mod vscode;
 
 #[cfg(feature = "cli")]
 #[cfg_attr(docsrs, doc(cfg(feature = "cli")))]

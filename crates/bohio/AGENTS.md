@@ -22,7 +22,7 @@ MSRV Rust 1.89. Without `node` (`default-features = false`) the library is `acce
 `win32job` (Windows). Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds `Config`, `ConfigError`, `Environment`, `Grant`, `Peers`, `Permission`. Public modules:
-`access`, `config`, `control`, `exec`, `forward`, `fs`, `gui`, `info`, `limit`, `link`, `listen`, `local`, `mcp`, `media`, `node`, `ownership`, `pair`, `peer`, `policy`, `power`, `profile`, `secret`, `session`, `shell`, `stats`, `cli` (feature `cli`). `unsafe_code` is denied crate-wide, forbidden in every module that needs none, and allowed only in the seven files of the table below, whose reasons `tests/unsafe_files.rs` records. The library prints nothing, reads no environment variable and installs no logger; it starts threads only inside
+`access`, `config`, `control`, `exec`, `forward`, `fs`, `gui`, `info`, `limit`, `link`, `listen`, `local`, `mcp`, `media`, `node`, `ownership`, `pair`, `peer`, `policy`, `power`, `profile`, `secret`, `session`, `shell`, `stats`, `vscode`, `cli` (feature `cli`). `unsafe_code` is denied crate-wide, forbidden in every module that needs none, and allowed only in the seven files of the table below, whose reasons `tests/unsafe_files.rs` records. The library prints nothing, reads no environment variable and installs no logger; it starts threads only inside
 `exec::serve`, `shell::serve`, the transfer and control engines, `node::Node` (a thread per connection, per stream and per relay) and
 `pair::Armed` waits and the pairing a node answers.
 

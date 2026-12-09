@@ -7,7 +7,7 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 No Cargo features. MSRV Rust 1.89. Depends on `serde`, `ciborium` and `thiserror`. Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds `decode`, `decode_with_depth`, `encode`, `DEFAULT_DEPTH`, `Error`, `ErrorBody`, `ErrorCode` and
-`PROTOCOL_VERSION`. Public modules: `codec`, `compress`, `control`, `error`, `exec`, `forward`, `fs`, `gui`, `hash`, `info`, `local`, `media`, `power`, `protocol`, `search`, `session`, `shell`, `signal`, `walk`. No `unsafe` code
+`PROTOCOL_VERSION`. Public modules: `codec`, `compress`, `control`, `error`, `exec`, `forward`, `fs`, `gui`, `hash`, `info`, `local`, `media`, `power`, `protocol`, `search`, `session`, `shell`, `signal`, `vscode`, `walk`. No `unsafe` code
 (`#![forbid(unsafe_code)]`); no I/O; no process-wide state.
 
 ## Protocols (`bohio_proto::protocol`)
@@ -16,7 +16,7 @@ Imports: the root holds `decode`, `decode_with_depth`, `encode`, `DEFAULT_DEPTH`
 pub const CONTROL: &str = "bohio/1";   pub const EXEC: &str = "bohio-exec/1";   pub const SHELL: &str = "bohio-shell/1";
 pub const READ: &str = "bohio-read/1"; pub const WRITE: &str = "bohio-write/1"; pub const HASH: &str = "bohio-hash/1"; pub const WALK: &str = "bohio-walk/1"; pub const SEARCH: &str = "bohio-search/1";
 pub const ATTACH: &str = "bohio-attach/1";   // a detached session's output from an offset, then live
-pub const GUI: &str = "bohio-gui/1"; pub const POWER: &str = "bohio-power/1"; pub const MEDIA: &str = "bohio-media/1";
+pub const GUI: &str = "bohio-gui/1"; pub const POWER: &str = "bohio-power/1"; pub const MEDIA: &str = "bohio-media/1"; pub const VSCODE: &str = "bohio-vscode/1";
 pub const CONNECT: &str = "bohio-connect/1"; pub const TCP: &str = "tcp/1"; pub const LISTEN: &str = "bohio-listen/1"; pub const ACCEPT: &str = "bohio-accept/1";   // `tcp/1` is cabuya's: metadata is the text HOST:PORT, raw bytes at once, no answer
 ```
 
@@ -216,6 +216,21 @@ media::Request { source, op: Op { Status, Insert, Eject }, slot: Option<String>,
 info::AccessInfo { terminal, desktop, power, media, fs, exec: Vec<SourceEntry> }  info::SourceEntry { name, provider, default, available, reason, offers, lacks }   // Info.access
 shell::Program::Console { source: Option<String> }  shell::Request::console(Option<&str>)  shell::Started.pid: Option<u32>  gui::GuiRequest.source: Option<String>   // `source` is also on the control, read, write, hash, walk, search and exec requests
 ```
+
+## VS Code server (`bohio_proto::vscode`)
+
+```rust
+pub const VSCODE: &str = "bohio-vscode/1";   // in `protocol`
+#[non_exhaustive] pub enum Op { Prepare, Start, Connect }   // snake_case; Prepare: install the server of a commit or find it installed; Start: run it or find it running; Connect: raw bytes to it
+pub struct Request { op: Op, commit: String /* 7 to 64 hex digits */, quality: String /* "stable" */, platform: String /* "linux" */, arch: String /* "x64" */, flavour: String /* "vscode" */,
+                     url: Option<String> /* http or https; Prepare */, sha256: Option<String> /* 64 hex digits; checked on a download, required for an upload */, offline: bool /* Prepare: do not download */, accept_license: bool /* Start */ }
+impl Request { pub fn new(Op, commit: &str) -> Self; pub fn validate(&self) -> Result<(), &'static str>; pub fn to_metadata(&self) -> Result<Vec<u8>, Error>; pub fn from_metadata(&[u8]) -> Result<Self, Error>; }
+#[non_exhaustive] pub enum State { Present, Installed, Upload, Started }   // snake_case
+pub struct Reply { state: State, why: Option<String> /* Upload: why the download did not do */, port: Option<u16>, token: Option<String> /* Started */ }   // Reply::of(State)
+#[non_exhaustive] pub enum Answer { Reply(Reply), Error(ErrorBody) }   // tags 0x01 and 0x05; encode(), decode(&[u8])
+```
+
+`validate` spells every field that becomes a path or a command line narrowly (lowercase words of at most 16 characters, a hexadecimal commit), so a peer cannot name a folder or a flag; the host refuses the stream, with the reason, when it fails. One stream is one operation. `Prepare` answers `Present`, `Installed` or `Upload`: after `Upload` the client sends the archive as raw, untagged messages, finishes the stream, and the host answers `Installed` or an `Error` once the SHA-256 matched and the archive was unpacked. `Start` answers `Started` with the loopback port and the connection token. `Connect` has no answer: the stream is raw bytes both ways, one stream for each connection the editor makes, and a refusal is the stream's own end with its reason. The grant is `vscode`.
 
 ## Shells (`bohio_proto::shell`)
 

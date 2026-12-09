@@ -82,11 +82,16 @@ pub enum Permission {
     /// the system runs.
     #[serde(rename = "media")]
     Media,
+    /// Install, start and reach the VS Code server of this host (`bohio-vscode/1`). The server runs as the account the node
+    /// runs as, with all of its access, as `exec` without a program list does; the peer may also have the host download the
+    /// server, from the address it names.
+    #[serde(rename = "vscode")]
+    Vscode,
 }
 
 impl Permission {
     /// Every permission, in order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Info,
         Self::FsRead,
         Self::FsWrite,
@@ -101,6 +106,7 @@ impl Permission {
         Self::Session,
         Self::Power,
         Self::Media,
+        Self::Vscode,
     ];
 
     /// The permission named `name` as `bohio.cfg` writes it.
@@ -127,6 +133,7 @@ impl Permission {
             Self::Session => "session",
             Self::Power => "power",
             Self::Media => "media",
+            Self::Vscode => "vscode",
         }
     }
 }

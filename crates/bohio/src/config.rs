@@ -194,6 +194,8 @@ pub struct Config {
     pub power: PowerConfig,
     /// `[media]`.
     pub media: MediaConfig,
+    /// `[vscode]`.
+    pub vscode: VscodeConfig,
     /// `[secrets]`.
     pub secrets: SecretsConfig,
     /// `[providers]`: provider libraries loaded at start.
@@ -1936,6 +1938,8 @@ pub struct NodeConfig {
     pub power: PowerConfig,
     /// `[media]`.
     pub media: MediaConfig,
+    /// `[vscode]`.
+    pub vscode: VscodeConfig,
     /// `[secrets]`.
     pub secrets: SecretsConfig,
     /// `[providers]`.
@@ -1965,6 +1969,7 @@ impl Default for NodeConfig {
             pairing: PairingConfig::default(),
             power: PowerConfig::default(),
             media: MediaConfig::default(),
+            vscode: VscodeConfig::default(),
             secrets: SecretsConfig::default(),
             providers: ProvidersConfig::default(),
             source: SourceTables::new(),
@@ -2015,6 +2020,46 @@ impl Default for MediaConfig {
             enabled: false,
             action_timeout: Span(Duration::from_secs(60)),
             max_streams: 4,
+        }
+    }
+}
+
+/// `[vscode]`: the VS Code server of this host (`bohio-vscode/1`). A peer needs `vscode` too.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct VscodeConfig {
+    /// Whether the host serves the VS Code server at all. Default `true`.
+    pub enabled: bool,
+    /// The folder the servers are installed under, one folder for each flavour, quality, platform, architecture and commit.
+    /// Absent: `vscode` under the data directory, which `bohio serve` fills in; a node embedded without one refuses.
+    pub root: Option<PathBuf>,
+    /// The program that downloads a server, found on the node's own `PATH`. Default `curl`.
+    pub curl: String,
+    /// The program that unpacks a `.tar.gz`, found on the node's own `PATH`. Default `tar`.
+    pub tar: String,
+    /// How long a download waits for the address to answer before it fails (and the peer is asked to upload the archive).
+    /// Not zero. Default `20s`.
+    pub connect_timeout: Span,
+    /// How many times a download is tried again after a failure. Default `2`.
+    pub download_retries: u32,
+    /// How long a started server has to say which port it listens on. Not zero. Default `60s`.
+    pub start_wait: Span,
+    /// The most servers running at once, across peers; one past it is `busy`. A server ends when its editor has gone (the host
+    /// starts it with `--enable-remote-auto-shutdown`) or when the node stops. At least 1. Default `4`.
+    pub max_servers: usize,
+}
+
+impl Default for VscodeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            root: None,
+            curl: "curl".to_owned(),
+            tar: "tar".to_owned(),
+            connect_timeout: Span(Duration::from_secs(20)),
+            download_retries: 2,
+            start_wait: Span(Duration::from_secs(60)),
+            max_servers: 4,
         }
     }
 }
@@ -2576,6 +2621,20 @@ impl NodeConfig {
                 return Err(invalid(key, "must not be zero"));
             }
         }
+        for (key, zero) in [
+            ("vscode.max_servers", self.vscode.max_servers == 0),
+            (
+                "vscode.connect_timeout",
+                self.vscode.connect_timeout.0.is_zero(),
+            ),
+            ("vscode.start_wait", self.vscode.start_wait.0.is_zero()),
+            ("vscode.curl", self.vscode.curl.is_empty()),
+            ("vscode.tar", self.vscode.tar.is_empty()),
+        ] {
+            if zero {
+                return Err(invalid(key, "must be set, and not zero"));
+            }
+        }
         if self.secrets.max_bytes == 0 {
             return Err(invalid("secrets.max_bytes", "must be at least 1"));
         }
@@ -2672,7 +2731,7 @@ impl Config {
 
     /// What a node runs on, from this file's `[service] name` and every table of [`NodeConfig`]: `[link]`, `[filesystem]`,
     /// `[hash]`, `[walk]`, `[search]`, `[delta]`, `[compression]`, `[execution]`, `[shell]`, `[sessions]`, `[forward]`,
-    /// `[gui]`, `[pairing]`, `[power]`, `[media]`, `[secrets]`, `[providers]`, `[source.*]` and `[access]`.
+    /// `[gui]`, `[pairing]`, `[power]`, `[media]`, `[vscode]`, `[secrets]`, `[providers]`, `[source.*]` and `[access]`.
     pub fn node(&self) -> NodeConfig {
         NodeConfig {
             name: self.service.name.clone(),
@@ -2691,6 +2750,7 @@ impl Config {
             pairing: self.pairing.clone(),
             power: self.power.clone(),
             media: self.media.clone(),
+            vscode: self.vscode.clone(),
             secrets: self.secrets.clone(),
             providers: self.providers.clone(),
             source: self.source.clone(),

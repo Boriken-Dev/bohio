@@ -2975,3 +2975,94 @@ fn a_client_profile_sets_what_the_flags_leave_out() {
         unknown.stderr
     );
 }
+
+const VSCODE_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// The lines `remote vscode` prints, then what a connection to its local port answers.
+#[test]
+fn remote_vscode_installs_the_server_starts_it_and_carries_a_connection() {
+    let world = World::new("");
+    let host = world.serve("warn");
+    let client = approved(&world, "editor", &["--allow", "info,vscode"]);
+    let (archive, _digest) = support::vscode::archive(&world.path("stage"), VSCODE_COMMIT);
+    let archive = archive.to_string_lossy().into_owned();
+    let mut sidecar = Proc::start(
+        &[
+            "remote",
+            &host.endpoint,
+            "--config",
+            &client.config,
+            "vscode",
+            "--commit",
+            VSCODE_COMMIT,
+            "--upload",
+            &archive,
+            "--accept-license",
+        ],
+        None,
+        "warn",
+    );
+    assert_eq!(sidecar.expect_line("prepared "), "installed");
+    let token = sidecar.expect_line("token ");
+    assert!(token.len() >= 32, "{token}");
+    let address: SocketAddr = sidecar
+        .expect_line("listening ")
+        .parse()
+        .expect("an address");
+    assert!(address.ip().is_loopback());
+
+    // Two connections of the editor, each its own stream: the server answers its commit, and echoes the rest.
+    for _ in 0..2 {
+        let mut connection = TcpStream::connect(address).expect("the local port answers");
+        connection.set_read_timeout(Some(DEADLINE)).unwrap();
+        connection
+            .write_all(b"GET /version HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut answer = Vec::new();
+        let mut buffer = [0_u8; 4096];
+        while !String::from_utf8_lossy(&answer).contains(VSCODE_COMMIT) {
+            match connection.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => answer.extend_from_slice(&buffer[..read]),
+            }
+        }
+        assert!(
+            String::from_utf8_lossy(&answer).contains(VSCODE_COMMIT),
+            "{}",
+            String::from_utf8_lossy(&answer)
+        );
+    }
+    // A second run finds the server installed and running, with the same token.
+    let again = Proc::start(
+        &[
+            "remote",
+            &host.endpoint,
+            "--config",
+            &client.config,
+            "vscode",
+            "--commit",
+            VSCODE_COMMIT,
+            "--accept-license",
+        ],
+        None,
+        "warn",
+    );
+    let mut again = again;
+    assert_eq!(again.expect_line("prepared "), "present");
+    assert_eq!(again.expect_line("token "), token);
+}
+
+#[test]
+fn remote_vscode_without_the_permission_is_refused_and_prints_nothing_of_a_server() {
+    let world = World::new("");
+    let host = world.serve("warn");
+    let client = approved(&world, "reader", &["--allow", "info,exec"]);
+    let done = remote(
+        &client,
+        &host,
+        &["vscode", "--commit", VSCODE_COMMIT, "--accept-license"],
+    );
+    assert_eq!(done.code, Some(1), "{}", done.stderr);
+    assert!(done.stdout.is_empty(), "{}", done.stdout);
+    assert!(done.stderr.contains("refused"), "{}", done.stderr);
+}

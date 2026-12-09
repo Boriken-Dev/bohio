@@ -881,6 +881,10 @@ pub(super) fn node_settings(
         .compression
         .prepare_dir
         .get_or_insert_with(|| data_dir.join("prepared"));
+    settings
+        .vscode
+        .root
+        .get_or_insert_with(|| data_dir.join("vscode"));
     desktop_environment(&mut settings, environment);
     if environment.wayland.is_some() {
         // Where the portal's restore token is kept when `wayland_persist = "always"`.

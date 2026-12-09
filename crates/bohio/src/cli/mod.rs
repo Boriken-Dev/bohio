@@ -14,6 +14,7 @@ pub(crate) mod output;
 mod remote;
 mod secret;
 mod service;
+mod vscode;
 
 use std::ffi::OsString;
 use std::io::IsTerminal;
@@ -623,6 +624,10 @@ pub(crate) enum RemoteAction {
     /// The virtual media of the system this node is for: `status`, `insert` an image (a URL the source fetches, or a file of
     /// the node under the peer's `fs_roots` with `--path`) and `eject`. The peer needs `media`, and the node `[media] enabled`.
     Media(RemoteMediaArgs),
+    /// Install and start the VS Code server on the host, and listen here for an editor to connect to it: prints `prepared`,
+    /// `token` and `listening ADDRESS` lines, then carries each connection until the link ends. The peer needs `vscode`, and
+    /// the node `[vscode] enabled`; the server is fetched from its owner (or uploaded with `--upload`), never bundled.
+    Vscode(vscode::RemoteVscodeArgs),
     /// List the detached sessions this peer holds on the host.
     Sessions,
     /// End a detached session: its program is sent a signal (`kill`, ending the whole tree, unless `--signal` says otherwise).

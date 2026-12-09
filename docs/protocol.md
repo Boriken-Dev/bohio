@@ -60,6 +60,7 @@ A stream's `open` carries a protocol token and metadata. A client ignores a toke
 | `bohio-attach/1` | a detached session's kept output from an offset, then live, and its input | CBOR [`attach-request`](#detached-sessions-bohio-attach1) | `session` |
 | `bohio-power/1` | one power action or the state of a source | CBOR [`power-request`](#sources-console-power-media-and-infoaccess) | `power` and a source it reaches |
 | `bohio-media/1` | one virtual-media operation or the slots of a source | CBOR [`media-request`](#sources-console-power-media-and-infoaccess) | `media` and a source it reaches |
+| `bohio-vscode/1` | the VS Code server of the host: install it, start it, reach it | CBOR [`vscode-request`](#the-vs-code-server) | `vscode` |
 
 Each `open` is decided against the peer's grant, and each running stream again at the host's recheck interval. Removing a grant closes the stream with reason `revoked`; the reason text reaches the peer.
 
@@ -825,6 +826,39 @@ Errors are the usual codes: `denied` (no `power` or `media`, or a source the gra
 off or the source lacks the action), `outside_root`, `busy`, `timeout` (the source took longer than `action_timeout`), `unavailable`.
 `vectors/power.json` and `vectors/media.json` hold the messages.
 
+## The VS Code server
+
+`bohio-vscode/1` makes the host run the VS Code server of an editor build and carries the editor's connections to it. One stream is
+one operation; the open's metadata is the request. `prepare` and `start` are one request and one answer (tag `0x01` the reply, `0x05`
+an error); `connect` has no answer and is raw bytes both ways.
+
+```cddl
+vscode-request = { op: "prepare" / "start" / "connect",
+                   commit: text,                 ; 7 to 64 hexadecimal digits: the server must be the build of the editor's commit
+                   ? quality: text,              ; "stable" (default), "insiders", "exploration"
+                   ? platform: text,             ; "linux" (default), "darwin", "alpine", "win32"
+                   ? arch: text,                 ; "x64" (default), "arm64", "armhf"
+                   ? flavour: text,              ; "vscode" (default), "vscodium"
+                   ? url: text,                  ; prepare: where the host downloads from, http or https
+                   ? sha256: text,               ; prepare: 64 hexadecimal digits; checked on a download, required for an upload
+                   ? offline: bool,              ; prepare: do not download
+                   ? accept_license: bool }      ; start: the person accepts the server's license terms
+vscode-reply = { state: "present" / "installed" / "upload" / "started",
+                 ? why: text,                    ; upload: why the download did not do
+                 ? port: uint, ? token: text }   ; started: the loopback port and the connection token
+```
+
+The words of a request are lowercase words of at most 16 characters and the commit is hexadecimal: a request that is not is refused, as
+the stream's own end with the reason, before anything is decided. `prepare` answers `present` (installed already) or `installed`; when
+the host cannot download, or `offline` is set, it answers `upload`: the client sends the archive (a `.tar.gz`) as raw, untagged
+messages of at most 16 KiB (the link's message bound is 64 KiB for the whole link, a proof leaves less) and finishes the stream, the host
+checks the SHA-256 the request stated before it unpacks anything, and answers `installed` or an error. `start` answers `started`, with
+the loopback port the server listens on and the connection token, or the server this node already runs for that commit. `connect` pipes
+the stream to that port: a host with no such server ends it refused (`the server is not started`, `the server is not running`).
+Errors are the usual codes: `denied` (no `vscode`, or the license was not accepted), `unsupported` (switched off, or no `[vscode] root`),
+`bad_request` (an upload that cannot be checked, a wrong digest), `not_found` (not installed: prepare it first), `busy` (`[vscode]
+max_servers`), `io` (a failed install or a server that would not start, with its log's last lines).
+
 ## Capability negotiation
 
 Nothing is negotiated before a stream opens, and nothing falls back. A client learns what a host does in this order:
@@ -839,7 +873,7 @@ A client reads `info` and adapts: it takes the path separator from `filesystem.s
 
 A link has two ends and no fixed roles: either side may open streams on it, and either may answer them. Which side dialed (the carrier's direction) decides nothing; a firewalled host can dial out and be controlled over the link it made. Each side hosts what it offers and controls what it opens:
 
-- **What a side offers a peer** is the `offers` of the `link/1` document that side answers: the protocol tokens for which that peer's current grant holds a permission (`bohio/1` for `info`, `fs.read` or `fs.write`; `bohio-exec/1` for `exec`; `bohio-shell/1` for `shell`; `bohio-read/1` and `bohio-hash/1` for `fs.read`; `bohio-write/1` for `fs.write`; `bohio-walk/1` and `bohio-search/1` for `fs.read`; `bohio-connect/1` and `tcp/1` for `forward.connect`; `bohio-listen/1` and `bohio-accept/1` for `forward.listen`; `bohio-gui/1` for `gui.view` or `gui.input`; `bohio-attach/1` for `session`; `bohio-power/1` for `power`; `bohio-media/1` for `media`). A node that grants a peer nothing offers it nothing, and may still open streams on that peer.
+- **What a side offers a peer** is the `offers` of the `link/1` document that side answers: the protocol tokens for which that peer's current grant holds a permission (`bohio/1` for `info`, `fs.read` or `fs.write`; `bohio-exec/1` for `exec`; `bohio-shell/1` for `shell`; `bohio-read/1` and `bohio-hash/1` for `fs.read`; `bohio-write/1` for `fs.write`; `bohio-walk/1` and `bohio-search/1` for `fs.read`; `bohio-connect/1` and `tcp/1` for `forward.connect`; `bohio-listen/1` and `bohio-accept/1` for `forward.listen`; `bohio-gui/1` for `gui.view` or `gui.input`; `bohio-attach/1` for `session`; `bohio-power/1` for `power`; `bohio-media/1` for `media`; `bohio-vscode/1` for `vscode`). A node that grants a peer nothing offers it nothing, and may still open streams on that peer.
 - **How a side learns its role** is by opening `link/1` on the link and reading the peer's `offers`. The intersection of those tokens and what the side wants to do is what it can do on that link; opening a token that is not offered is refused (a `Permission` failure), as it always was.
 - **Re-evaluation**: `offers` is computed each time the document is read, and admission is decided at every open and every `[link] recheck`, both from the peer's grants as they are then, so a grant added or removed on a live link changes the next document and ends what it no longer covers. Nothing is pushed to the peer.
 - **Nothing is stated on the wire** beyond `link/1`: there is no request for a role, and what a side asks for is only what it opens. A peer that is only a controller offers nothing and opens streams; a peer that is only a host offers its tokens and opens none; either can do both on one link.

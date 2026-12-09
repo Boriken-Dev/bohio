@@ -8,7 +8,7 @@ Cargo features: `zstd` (decode zstd), `screen` (the compositor of a watch: `bohi
 `coqui-transport-serial` (each a git revision, one copy), `url`, `socket2`, `serde`, `serde_json`, `tracing` and `thiserror`. Version
 `0.0.0-alpha.0`, not published.
 
-Imports: the root holds `Open`, `OpenOptions`, `Sourced` and `Error`. Public modules: `bundle`, `connect`, `control`, `dial`, `exec`, `follow`, `forward`, `fs`, `gui`, `hash`, `keep`, `link`, `media`, `parallel`, `power`, `profile`, `range`, `relay`, `search`, `session`, `shell`, `socks`, `sourced`, `sync`, `tools`, `walk`. No `unsafe` code
+Imports: the root holds `Open`, `OpenOptions`, `Sourced` and `Error`. Public modules: `bundle`, `connect`, `control`, `dial`, `exec`, `follow`, `forward`, `fs`, `gui`, `hash`, `keep`, `link`, `media`, `parallel`, `power`, `profile`, `range`, `relay`, `search`, `session`, `shell`, `socks`, `sourced`, `sync`, `tools`, `vscode`, `walk`. No `unsafe` code
 (`#![forbid(unsafe_code)]`). A call blocks on the channel it was given and, unless it is listed here, starts no thread and touches nothing outside the link. Threads: `connect` and
 `relay` (the link), and for the length of a call `bundle`, `control` (`call_many`), `fs`, `hash`, `keep`, `parallel`, `walk`, `socks`, `forward` (with `forward::ipc` and `forward::remote`), `sync` (the tree walks) and `tools` (`net`, `process`).
 Local sockets: `connect` and `link` dial, and `forward`, `forward::remote`, `socks` and `tools::net` bind or connect them. Local files: `fs` (`put`, `get`), `parallel`, `sync` (with its tree walk), `dial` (the CA files of a TLS trust)
@@ -48,4 +48,4 @@ Each module's API header sits beside its code and ships in the package with this
 | --- | --- |
 | `src/forward/AGENTS.md` | `socks` and `forward`: SOCKS5, local and remote forwards, the IPC pump |
 | `src/tools/AGENTS.md` | `tools`: the typed agent calls over any `Open`, their settings, the desktop calls |
-| `src/AGENTS.md` | the single-file modules: `keep`, `exec`, `shell`, `power`, `media`, `session`, `parallel`, `control`, `gui`, `profile`, `sync`, `walk`, `bundle`, `range`, `hash`, `fs`, `dial`, `connect`, `link`, `relay`, `search`, `follow` |
+| `src/AGENTS.md` | the single-file modules: `keep`, `exec`, `shell`, `power`, `media`, `session`, `parallel`, `control`, `gui`, `profile`, `sync`, `walk`, `bundle`, `range`, `hash`, `fs`, `dial`, `connect`, `link`, `relay`, `search`, `follow`, `vscode` |

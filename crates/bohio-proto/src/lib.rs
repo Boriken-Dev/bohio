@@ -18,6 +18,7 @@ pub mod search;
 pub mod session;
 pub mod shell;
 pub mod signal;
+pub mod vscode;
 pub mod walk;
 
 pub use codec::{DEFAULT_DEPTH, decode, decode_with_depth, encode};
@@ -59,4 +60,6 @@ pub mod protocol {
     pub const POWER: &str = "bohio-power/1";
     /// Virtual media, through a media source: one request, one answer.
     pub const MEDIA: &str = "bohio-media/1";
+    /// The VS Code server of the host: install it, start it, and reach it, one stream for each operation.
+    pub const VSCODE: &str = "bohio-vscode/1";
 }

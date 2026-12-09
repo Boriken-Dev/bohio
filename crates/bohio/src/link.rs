@@ -27,7 +27,7 @@ use bohio_proto::protocol;
 use crate::policy::{Grant, Permission};
 
 /// The protocols a host serves, each with the permissions of which a peer needs at least one to open it.
-pub const PROTOCOLS: [(&str, &[Permission]); 16] = [
+pub const PROTOCOLS: [(&str, &[Permission]); 17] = [
     (
         protocol::CONTROL,
         &[
@@ -52,6 +52,7 @@ pub const PROTOCOLS: [(&str, &[Permission]); 16] = [
     (protocol::ATTACH, &[Permission::Session]),
     (protocol::POWER, &[Permission::Power]),
     (protocol::MEDIA, &[Permission::Media]),
+    (protocol::VSCODE, &[Permission::Vscode]),
 ];
 
 /// Which keys a node accepts.
@@ -322,6 +323,18 @@ pub enum NodeEvent {
         /// The slot asked for.
         slot: Option<String>,
         /// `done`, or the error's code.
+        outcome: String,
+    },
+    /// A peer used the VS Code server of the host: the operation (`prepare`, `start` or `connect`), the commit of the editor
+    /// build and what came of it. No address a download came from and no token is in it.
+    Vscode {
+        /// The peer.
+        peer: PeerId,
+        /// `prepare`, `start` or `connect`.
+        op: String,
+        /// The commit asked for.
+        commit: String,
+        /// `present`, `installed`, `started`, `connected`, or the error's code.
         outcome: String,
     },
     /// A peer paired by the armed PIN and [`Keys::paired`] recorded it; it holds nothing until granted.
@@ -600,6 +613,12 @@ impl NodeEvents for LogEvents {
                 slot,
                 outcome,
             } => tracing::info!(%peer, %source, %op, ?slot, %outcome, "media"),
+            NodeEvent::Vscode {
+                peer,
+                op,
+                commit,
+                outcome,
+            } => tracing::info!(%peer, %op, %commit, %outcome, "vscode"),
         }
     }
 }

@@ -529,6 +529,7 @@ pub(super) fn run(args: &RemoteArgs, environment: &Environment) -> Result<ExitCo
         RemoteAction::Console(console) => console_command(&*link, console, &client),
         RemoteAction::Power(power) => power_command(&*link, power, &client),
         RemoteAction::Media(media) => media_command(&*link, media, &client),
+        RemoteAction::Vscode(vscode) => super::vscode::run(&*link, vscode, &settings),
         RemoteAction::Sessions => sessions_command(&*link, &client),
         RemoteAction::End(end) => end_command(&*link, end, &client),
         RemoteAction::Connect(connect) => {

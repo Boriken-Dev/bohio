@@ -29,6 +29,7 @@ pub mod sourced;
 pub mod sync;
 pub mod tools;
 mod tree;
+pub mod vscode;
 pub mod walk;
 
 pub use error::Error;

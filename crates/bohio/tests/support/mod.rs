@@ -5,6 +5,7 @@
 pub mod embedded;
 pub mod private_dir;
 pub mod procs;
+pub mod vscode;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
