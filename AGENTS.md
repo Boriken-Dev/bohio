@@ -10,6 +10,7 @@ Contributor guidance for this checkout. Each crate has an `AGENTS.md` API header
 | `crates/bohio-client/AGENTS.md` | the Rust client, the `Open` trait, the proven `Connection` and the bounded `Relay`; it lists the module headers under `crates/bohio-client/src/` |
 | `crates/bohio/AGENTS.md` | the host library: features, imports, environment variables; it lists the module headers under `crates/bohio/src/` (configuration, peer grants, engines, desktop, node, the `bohio` command) |
 | `crates/bohio-x11/AGENTS.md` | the `Desktop` trait and the X11 backend that runs over any stream |
+| `clients/vscode/AGENTS.md` | the VS Code extension: a Bohío host as a remote window, its commands, settings and modules |
 | `providers/ssh/AGENTS.md` | the `ssh` provider: every setting of a machine reached over SSH |
 | `providers/ssh/plugin/AGENTS.md` | the `ssh` provider as a library a node maps at run time |
 | `providers/terminal/serial/AGENTS.md` | the `serial` terminal provider: every setting of a serial console |
@@ -33,6 +34,7 @@ One Cargo workspace (`Cargo.toml`, one committed `Cargo.lock`: the repository bu
 | `crates/bohio-proto/` | wire types and codec, no I/O, for any client |
 | `crates/bohio-transfer/` | byte-level work with no I/O: digests of ten algorithms in one pass, and zstd, LZ4 and deflate compression |
 | `crates/bohio-x11/` | the `Desktop` trait and the X11 backend, over any stream (an X display, or another machine's through an SSH channel) |
+| `clients/vscode/` | the VS Code extension `bohio-remote` (plain JavaScript, no dependencies): a remote resolver for `bohio+NAME`, the pairing and connect commands, the hosts view, and the VSIX packer; `npm test` there runs its tests (the end-to-end one uses the built `bohio` and `vscode_server` example) |
 | `docs/`, `mkdocs.yml` | the narrative site: the protocol (the wire, in CDDL), security, providers, agent tools and the hostctl mapping; the Rust API reference is published under `/rust/` |
 | `examples/bohio.cfg` | every setting with its default |
 | `packaging/` | the systemd units (`systemd/bohio.service`, the GUI helper's, and `systemd/own-desktop/`: user units that run a node on the person's own desktop), the launchd plists (`launchd/`), the Windows service wrapper of the GUI helper (`windows/`) and the container image (`container/Containerfile`); the Windows service itself is `bohio service` |

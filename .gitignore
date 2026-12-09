@@ -16,3 +16,6 @@ CLAUDE*
 
 # Rust. A binary commits its lockfile.
 /target/
+
+# The VS Code extension's package.
+/clients/vscode/*.vsix

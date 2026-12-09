@@ -1,0 +1,149 @@
+{
+  "name": "bohio-remote",
+  "displayName": "Bohío Remote",
+  "description": "Open a folder on another machine through Bohío: its processes, files and terminals, with the VS Code server run by the host's own node and reached over a Bohío link instead of SSH.",
+  "version": "0.0.0-alpha.0",
+  "publisher": "boriken-dev",
+  "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Boriken-Dev/bohio"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "extensionKind": [
+    "ui"
+  ],
+  "categories": [
+    "Other"
+  ],
+  "enabledApiProposals": [
+    "resolvers"
+  ],
+  "activationEvents": [
+    "onResolveRemoteAuthority:bohio",
+    "onView:bohio.hosts"
+  ],
+  "main": "./src/extension.js",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "package": "node tools/pack.js"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "bohio.connect",
+        "title": "Connect to Host...",
+        "category": "Bohío"
+      },
+      {
+        "command": "bohio.connectNewWindow",
+        "title": "Connect to Host in New Window...",
+        "category": "Bohío"
+      },
+      {
+        "command": "bohio.pair",
+        "title": "Pair with Host...",
+        "category": "Bohío"
+      },
+      {
+        "command": "bohio.showKey",
+        "title": "Show My Key",
+        "category": "Bohío"
+      },
+      {
+        "command": "bohio.forgetHost",
+        "title": "Forget Host",
+        "category": "Bohío"
+      },
+      {
+        "command": "bohio.showLog",
+        "title": "Show Log",
+        "category": "Bohío"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "bohio",
+          "title": "Bohío",
+          "icon": "$(remote)"
+        }
+      ]
+    },
+    "views": {
+      "bohio": [
+        {
+          "id": "bohio.hosts",
+          "name": "Hosts"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "bohio.hosts",
+        "contents": "No host is paired yet.\n[Pair with Host...](command:bohio.pair)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "bohio.pair",
+          "when": "view == bohio.hosts",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "bohio.connect",
+          "when": "viewItem == bohio.host",
+          "group": "inline"
+        },
+        {
+          "command": "bohio.connectNewWindow",
+          "when": "viewItem == bohio.host"
+        },
+        {
+          "command": "bohio.forgetHost",
+          "when": "viewItem == bohio.host"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Bohío",
+      "properties": {
+        "bohio.path": {
+          "type": "string",
+          "default": "bohio",
+          "markdownDescription": "The `bohio` program. It holds the keys, the pairing and the grants; this extension holds none."
+        },
+        "bohio.config": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "A `bohio.cfg` to use instead of the layers `bohio` finds itself (`BOHIO_CONFIG`). Its folder holds this user's key."
+        },
+        "bohio.serverFlavour": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "vscode",
+            "vscodium"
+          ],
+          "default": "auto",
+          "markdownDescription": "Which server the host runs: the build of the editor that connects (`auto`), Microsoft's `vscode` or VSCodium's `vscodium`."
+        },
+        "bohio.serverUrl": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Where the host downloads the server from, with `${commit}`, `${quality}`, `${version}`, `${release}`, `${os}` and `${arch}` replaced. Empty: Microsoft's update service for VS Code, VSCodium's release for VSCodium."
+        },
+        "bohio.serverArchive": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "A server `.tar.gz` on this machine, sent to the host instead of its downloading one (a host with no network). Its SHA-256 is worked out and the host checks it before it unpacks anything."
+        }
+      }
+    }
+  }
+}

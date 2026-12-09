@@ -23,4 +23,5 @@ nav:
   - Sources and providers: providers.md
   - Using it from hostctl: hostctl.md
   - Agents and MCP: agent-tools.md
+  - The VS Code server: vscode.md
   - Building: building.md
