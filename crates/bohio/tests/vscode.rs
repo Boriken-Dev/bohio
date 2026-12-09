@@ -245,6 +245,20 @@ fn an_uploaded_server_is_installed_once_and_found_again() {
     );
 }
 
+/// The Windows servers are zips, which the `tar` of Windows and macOS reads.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn a_zip_is_installed_where_tar_reads_one() {
+    let scratch = Scratch::new("zip");
+    let (file, digest) = support::vscode::zip(&scratch.0, COMMIT);
+    let world = world(&scratch, can());
+    prepared(&world, &file, &digest);
+    assert!(scratch.installed().join("product.json").is_file());
+    assert!(scratch.installed().join("bin").is_dir());
+    let reply = started(&world);
+    assert_eq!(reply.state, State::Started);
+}
+
 #[test]
 fn an_upload_with_the_wrong_digest_installs_nothing() {
     let scratch = Scratch::new("digest");

@@ -119,6 +119,11 @@ pub(super) fn run(
     let archive: Option<bohio_client::vscode::Archive<'_>> = open.as_mut().map(|open| open as _);
     let prepared = bohio_client::vscode::prepare(link, &prepare, archive, None)
         .map_err(|error| explain(&error))?;
+    if !output::json() {
+        // Said before the start, which may take a while: a person and a program both see how far it came.
+        println!("prepared {}", state_name(prepared.state));
+        let _ = std::io::stdout().flush();
+    }
     let started =
         bohio_client::vscode::start(link, &start, None).map_err(|error| explain(&error))?;
     let token = started.token.unwrap_or_default();
@@ -132,7 +137,6 @@ pub(super) fn run(
             })
         );
     } else {
-        println!("prepared {}", state_name(prepared.state));
         println!("token {token}");
         println!("listening {address}");
     }

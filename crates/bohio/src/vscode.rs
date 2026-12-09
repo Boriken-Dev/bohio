@@ -287,7 +287,7 @@ fn incoming(request: &Request, context: &Context<'_>) -> Result<PathBuf, ErrorBo
     let folder = root.join(".incoming");
     fs::create_dir_all(&folder).map_err(|error| io_body("the folder could not be made", &error))?;
     let name = token().map_err(|error| io_body("no random value", &error))?;
-    Ok(folder.join(format!("{}-{name}.tar.gz", request.commit)))
+    Ok(folder.join(format!("{}-{name}.archive", request.commit)))
 }
 
 fn download(request: &Request, dir: &Path, context: &Context<'_>) -> Result<(), String> {
@@ -392,7 +392,13 @@ fn unpack(archive: &Path, dir: &Path, context: &Context<'_>) -> Result<(), Strin
         .root
         .as_deref()
         .ok_or_else(|| "this host has no [vscode] root".to_owned())?;
-    let listed = run(&tar, vec!["-tzf".into(), below(root, archive)], Some(root))
+    // A `.tar.gz` is read with `z`; a `.zip` (the Windows servers) has none, and `bsdtar` reads it.
+    let (list, extract) = if is_zip(archive) {
+        ("-tf", "-xf")
+    } else {
+        ("-tzf", "-xzf")
+    };
+    let listed = run(&tar, vec![list.into(), below(root, archive)], Some(root))
         .map_err(|error| format!("tar could not run: {error}"))?;
     if !listed.success {
         return Err(format!(
@@ -416,7 +422,7 @@ fn unpack(archive: &Path, dir: &Path, context: &Context<'_>) -> Result<(), Strin
         let unpacked = run(
             &tar,
             vec![
-                "-xzf".into(),
+                extract.into(),
                 below(root, archive),
                 "-C".into(),
                 below(root, &partial),
@@ -613,13 +619,23 @@ fn server_spec(program: PathBuf, args: Vec<OsString>, dir: &Path) -> Spec {
         cgroup: false,
     };
     if cfg!(windows) && platform::is_batch(&program) {
+        // The script reads its first argument with `%1` and compares it as text, so an argument is quoted only when `cmd` would
+        // otherwise read it as something else.
         let mut line = OsString::from(" \"\"");
         line.push(&program);
         line.push("\"");
         for arg in &args {
-            line.push(" \"");
-            line.push(arg);
-            line.push("\"");
+            line.push(" ");
+            if arg
+                .to_string_lossy()
+                .contains([' ', '\t', '&', '(', ')', '^', '%', '!', '<', '>', '|'])
+            {
+                line.push("\"");
+                line.push(arg);
+                line.push("\"");
+            } else {
+                line.push(arg);
+            }
         }
         line.push("\"");
         return base(
@@ -755,6 +771,14 @@ fn sha256_of(path: &Path) -> io::Result<String> {
 /// `name` as the node's own `PATH` finds it, else as written (a path, or what the system finds).
 fn tool(name: &str, path: &OsStr) -> PathBuf {
     platform::find_program(name, path).unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// Whether `archive` starts as a zip does (`PK`) and not as gzip.
+fn is_zip(archive: &Path) -> bool {
+    let mut magic = [0_u8; 2];
+    fs::File::open(archive)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .is_ok_and(|()| &magic == b"PK")
 }
 
 /// `path` as a path below `root` with `/` between its parts, which every `tar` reads; `path` itself when it is not below `root`.

@@ -81,7 +81,7 @@ The agent tools `power_status` and `media_status` (needs `power`/`media` and a s
 
 ```rust
 pub const UPLOAD_CHUNK: usize = 16 * 1024;   // the size of one message of an uploaded archive: under the link's message bound, which a proof leaves at 64 KiB for the whole link (64 KiB broke a real link; in-memory tests do not have the bound)
-pub type Archive<'a> = &'a mut dyn FnMut() -> io::Result<Box<dyn Read + Send>>;   // makes the `.tar.gz` to send, asked for only when the host cannot download
+pub type Archive<'a> = &'a mut dyn FnMut() -> io::Result<Box<dyn Read + Send>>;   // makes the `.tar.gz` (or `.zip`) to send, asked for only when the host cannot download
 pub fn prepare(link: &dyn Open, request: &Request, archive: Option<Archive<'_>>, timeout: Option<Duration>) -> Result<Reply, Error>;   // Present or Installed; `timeout` bounds each wait for the host's answer (None: none)
 pub fn start(link: &dyn Open, request: &Request, timeout: Option<Duration>) -> Result<Reply, Error>;   // Started: port and token; `request.accept_license` must be true
 pub fn connect(link: &dyn Open, request: &Request) -> Result<(Box<dyn LinkStream>, connect::Cause), Error>;   // raw bytes to the host's server; a refusal is the stream's end, in the `Cause`

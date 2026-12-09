@@ -22,6 +22,15 @@ pub fn stand_in() -> PathBuf {
 /// A `.tar.gz` of a server folder under a top folder, as Microsoft's is, with the stand-in as its program. Returns its path and
 /// SHA-256.
 pub fn archive(dir: &Path, commit: &str) -> (PathBuf, String) {
+    packed(dir, commit, "server.tar.gz", &["-czf"])
+}
+
+/// The same server as a `.zip`, which only a `bsdtar` (Windows, macOS) makes and reads.
+pub fn zip(dir: &Path, commit: &str) -> (PathBuf, String) {
+    packed(dir, commit, "server.zip", &["-a", "-cf"])
+}
+
+fn packed(dir: &Path, commit: &str, name: &str, flags: &[&str]) -> (PathBuf, String) {
     let stage = dir.join("stage");
     let top = stage.join("vscode-server-linux-x64");
     let bin = top.join("bin");
@@ -37,15 +46,32 @@ pub fn archive(dir: &Path, commit: &str) -> (PathBuf, String) {
     )
     .unwrap();
     if cfg!(windows) {
-        fs::write(
-            bin.join("code-server.cmd"),
-            "@\"%~dp0code-server.exe\" %*\r\n",
-        )
-        .unwrap();
+        // As the real `code-server.cmd` reads its arguments: the first one is compared as text, so a quoted flag is a syntax
+        // error, and the rest are gathered one by one.
+        let script = [
+            "@echo off",
+            "setlocal",
+            "set HERE=%~dp0",
+            "set _FIRST_ARG=%1",
+            "if \"%_FIRST_ARG:~0,9%\"==\"--inspect\" (",
+            "\tshift",
+            ")",
+            ":loop1",
+            "if \"%~1\"==\"\" goto after_loop",
+            "set RESTVAR=%RESTVAR% %1",
+            "shift",
+            "goto loop1",
+            ":after_loop",
+            "\"%HERE%code-server.exe\" %RESTVAR%",
+            "endlocal & exit /b %errorlevel%",
+            "",
+        ]
+        .join("\r\n");
+        fs::write(bin.join("code-server.cmd"), script).unwrap();
     }
-    let archive = dir.join("server.tar.gz");
+    let archive = dir.join(name);
     let made = Command::new("tar")
-        .arg("-czf")
+        .args(flags)
         .arg(&archive)
         .arg("-C")
         .arg(&stage)

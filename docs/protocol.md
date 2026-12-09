@@ -850,7 +850,7 @@ vscode-reply = { state: "present" / "installed" / "upload" / "started",
 
 The words of a request are lowercase words of at most 16 characters and the commit is hexadecimal: a request that is not is refused, as
 the stream's own end with the reason, before anything is decided. `prepare` answers `present` (installed already) or `installed`; when
-the host cannot download, or `offline` is set, it answers `upload`: the client sends the archive (a `.tar.gz`) as raw, untagged
+the host cannot download, or `offline` is set, it answers `upload`: the client sends the archive (a `.tar.gz`, or a `.zip` where the host's `tar` reads one: Windows' and macOS' do, and the Windows servers are zips) as raw, untagged
 messages of at most 16 KiB (the link's message bound is 64 KiB for the whole link, a proof leaves less) and finishes the stream, the host
 checks the SHA-256 the request stated before it unpacks anything, and answers `installed` or an error. `start` answers `started`, with
 the loopback port the server listens on and the connection token, or the server this node already runs for that commit. `connect` pipes

@@ -43,7 +43,7 @@ then listens on that local port and carries each connection to the server by a s
 connects to the port with the token as its connection token. `--commit` is the commit of the editor's `product.json`; `--quality`,
 `--platform`, `--arch` and `--flavour` default to `stable`, `linux`, `x64` and `vscode`. The host downloads the server from Microsoft's
 update service; `--url` names another address (VSCodium has none by default) and `--sha256` the digest it must have. When the host cannot
-download, it asks for the archive: `--upload FILE` sends a `.tar.gz` (its SHA-256 is worked out) and the host checks it before it unpacks
+download, it asks for the archive: `--upload FILE` sends a `.tar.gz` or a `.zip` (its SHA-256 is worked out) and the host checks it before it unpacks
 anything. `--offline` tells the host not to try. `--local ADDRESS` is where to listen (`127.0.0.1:0`; an address that is not loopback is
 warned about, since whoever connects there reaches the server).
 
@@ -56,6 +56,14 @@ unpacked) under `vscode-server-linux-x64/`, and VSCodium's has no top folder; th
 programs `code-server` and `codium-server` come from `product.json`. A server that nothing connected to ended by itself after four to
 five minutes. An upload's messages are at most 16 KiB: a proof leaves the link's message bound at 64 KiB for the whole link, and a larger
 message broke a real link that in-memory tests do not.
+
+On a Windows 11 ARM64 node (a debug build, a loopback link): the 1.149.1 `server-win32-arm64` archive, a `.zip` of 204,334,884 bytes
+(SHA-256 `fafb5ff6ccca1dfc7f83f95fd1edaca67585eeab9925160e2da3f867e4d75ec4`), was uploaded, checked and unpacked in 116 s (`tar` alone
+unpacks it in 6 s: the rest is the upload through a debug build's link), the server started in 4 s, answered `GET /version` with the
+commit, and 20 sequential requests through the link took 379 ms. `bin/code-server.cmd` compares its first argument as text, so the node
+passes flags to `cmd` unquoted. The Linux x64 archive above (235,133,319 bytes, SHA-256
+`49be8d4b5a62cd6e43ad51a16900eecf90b630c02db79e467c88b44dff3a0ecd`) installs on that node in the same way and cannot start there: its
+`bin/code-server` is a shell script, and the node says the program it looked for is missing.
 
 ## In an editor
 
