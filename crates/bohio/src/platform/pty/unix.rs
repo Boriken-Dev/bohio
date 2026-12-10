@@ -57,17 +57,32 @@ fn winsize(cols: u16, rows: u16) -> Winsize {
     }
 }
 
+/// What `openpt` takes to make the master close-on-exec; the other systems (macOS) have no such flag.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "netbsd"
+))]
+const ATOMIC_CLOEXEC: OpenptFlags = OpenptFlags::CLOEXEC;
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "netbsd"
+)))]
+const ATOMIC_CLOEXEC: OpenptFlags = OpenptFlags::empty();
+
+/// A new master, close-on-exec; where the flag is not atomic the descriptor is so only from the second call.
+fn open_master() -> io::Result<OwnedFd> {
+    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | ATOMIC_CLOEXEC)?;
+    rustix::io::fcntl_setfd(&master, rustix::io::FdFlags::CLOEXEC)?;
+    Ok(master)
+}
+
 /// The master of a new pty and its slave, both close-on-exec.
 fn open_pty(cols: u16, rows: u16) -> io::Result<(OwnedFd, OwnedFd)> {
-    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC)?;
-    // Where the flag is not atomic (the other systems), the descriptor is close-on-exec only from here.
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "freebsd",
-        target_os = "netbsd"
-    )))]
-    rustix::io::fcntl_setfd(&master, rustix::io::FdFlags::CLOEXEC)?;
+    let master = open_master()?;
     grantpt(&master)?;
     unlockpt(&master)?;
     let name = ptsname(&master, Vec::new())?;
@@ -220,5 +235,19 @@ impl Session {
     /// Closes the terminal. Repeatable.
     pub fn close_terminal(&self) {
         drop(lock(&self.master).take());
+    }
+}
+
+#[cfg(test)]
+mod close_on_exec_tests {
+    use super::*;
+
+    #[test]
+    fn the_master_and_the_slave_are_close_on_exec() {
+        let (master, slave) = open_pty(80, 24).expect("a pty");
+        for end in [&master, &slave] {
+            let flags = rustix::io::fcntl_getfd(end).expect("flags");
+            assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
+        }
     }
 }
