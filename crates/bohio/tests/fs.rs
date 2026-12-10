@@ -1575,14 +1575,12 @@ fn allow_id_bits_lets_a_peer_set_the_bits_and_a_copy_still_strips_them() {
 #[test]
 fn a_named_pipe_in_a_root_is_refused_at_once_by_a_read_and_a_write() {
     let fixture = std::sync::Arc::new(fixture(&RW));
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        fixture.root.join("p"),
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::from_raw_mode(0o600),
-        0,
-    )
-    .unwrap();
+    // `mkfifo` rather than `mknodat`, which rustix does not offer on Apple's systems.
+    let made = std::process::Command::new("mkfifo")
+        .arg(fixture.root.join("p"))
+        .status()
+        .unwrap();
+    assert!(made.success());
     std::os::unix::fs::symlink("p", fixture.root.join("l")).unwrap();
     let (done, answered) = std::sync::mpsc::channel();
     let held = std::sync::Arc::clone(&fixture);
