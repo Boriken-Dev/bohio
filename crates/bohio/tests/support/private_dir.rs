@@ -15,9 +15,18 @@ pub fn narrow(path: &Path) {
     bohio::testing::make_private(path).expect("a private directory");
 }
 
-/// A new temporary directory that only this account may use.
+/// A new temporary directory that only this account may use, made under the temporary folder as the system resolves it:
+/// a rule is written for the path a test names, and a socket's path is checked against it after its links are followed
+/// (macOS's temporary folder is behind one).
 pub fn private_tempdir() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("a temporary directory");
+    // Windows keeps the path as the system names it: a resolved one is a verbatim path.
+    #[cfg(unix)]
+    let base = std::env::temp_dir()
+        .canonicalize()
+        .expect("the temporary folder resolves");
+    #[cfg(not(unix))]
+    let base = std::env::temp_dir();
+    let dir = tempfile::tempdir_in(base).expect("a temporary directory");
     narrow(dir.path());
     dir
 }
