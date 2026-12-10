@@ -228,11 +228,10 @@ impl Pipe {
         let (sender, chunks): (SyncSender<Vec<u8>>, _) = sync_channel(queued.max(1));
         let size = chunk.max(1);
         #[cfg(unix)]
-        let (wake_read, wake_write) =
-            match rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC) {
-                Ok((read, write)) => (Some(read), Some(write)),
-                Err(_) => (None, None),
-            };
+        let (wake_read, wake_write) = match platform::close_on_exec_pipe() {
+            Ok((read, write)) => (Some(read), Some(write)),
+            Err(_) => (None, None),
+        };
         // The thread ends when the pipe does (the tree is ended), when the process is let go, or when nobody holds the
         // queue any more.
         let _ = thread::Builder::new()

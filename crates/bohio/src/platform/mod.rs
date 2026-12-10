@@ -9,6 +9,8 @@
 mod cgroup;
 #[cfg(unix)]
 mod guard;
+#[cfg(unix)]
+pub(crate) use guard::close_on_exec_pipe;
 pub(crate) mod gui;
 mod pty;
 #[cfg(target_os = "linux")]

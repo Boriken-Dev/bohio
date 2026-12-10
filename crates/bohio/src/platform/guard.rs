@@ -56,7 +56,7 @@ fn lifeline() -> io::Result<&'static Lifeline> {
     if let Some(lifeline) = LIFELINE.get() {
         return Ok(lifeline);
     }
-    let (read, write) = pipe()?;
+    let (read, write) = close_on_exec_pipe()?;
     Ok(LIFELINE.get_or_init(|| Lifeline {
         read,
         _write: write,
@@ -65,7 +65,7 @@ fn lifeline() -> io::Result<&'static Lifeline> {
 
 /// A pipe whose ends close on `exec`. Apple's systems have no atomic way to ask for that, so a
 /// program started by another thread between the two calls could keep an end open.
-fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+pub(crate) fn close_on_exec_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     #[cfg(not(target_vendor = "apple"))]
     {
         Ok(rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?)
@@ -215,7 +215,7 @@ pub(super) fn watch_session(session: u32, on_death: HostDeath) -> io::Result<Opt
         return Ok(None);
     };
     let session = c_int::try_from(session).map_err(|_| io::Error::other("not a process id"))?;
-    let (read, done) = pipe()?;
+    let (read, done) = close_on_exec_pipe()?;
     fork_guardian(
         fork_function(),
         read.as_raw_fd(),
@@ -588,6 +588,20 @@ mod tests {
         }
         assert!(sweep(me) >= 1);
         assert!(!ended_guardians(me).contains(&guardian));
+    }
+}
+
+#[cfg(test)]
+mod pipe_tests {
+    use super::close_on_exec_pipe;
+
+    #[test]
+    fn both_ends_of_the_pipe_are_close_on_exec() {
+        let (read, write) = close_on_exec_pipe().expect("a pipe");
+        for end in [&read, &write] {
+            let flags = rustix::io::fcntl_getfd(end).expect("flags");
+            assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
+        }
     }
 }
 
