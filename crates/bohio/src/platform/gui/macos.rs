@@ -377,6 +377,8 @@ fn direction(action: KeyAction) -> Direction {
         KeyAction::Press => Direction::Press,
         KeyAction::Release => Direction::Release,
         KeyAction::Click => Direction::Click,
+        // An action this build does not know (the protocol may add some) is the default one.
+        _ => Direction::Click,
     }
 }
 
