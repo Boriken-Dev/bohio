@@ -632,7 +632,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 [[package]]
 name = "cabuya"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/cabuya?rev=51ba6db545b64d4b0d9732df3b3f7798d9e6f1e6#51ba6db545b64d4b0d9732df3b3f7798d9e6f1e6"
+source = "git+https://github.com/Boriken-Dev/cabuya?rev=ff4320e1c91b4a5c37d5286a049ad341a498ee2c#ff4320e1c91b4a5c37d5286a049ad341a498ee2c"
 dependencies = [
  "coqui-builder",
  "coqui-net-acl",
