@@ -63,6 +63,20 @@ pub enum Error {
     /// A foreign worker could not be created: the foreign C library's error
     /// number.
     Spawn(i32),
+    /// A start that had entered the dynamic linker failed, and the loader
+    /// cannot start again: a second dynamic linker in one process corrupts
+    /// it. `first` is the first start's error.
+    StartFailed {
+        /// What the first start answered, as text.
+        first: String,
+    },
+    /// Every worker stayed busy for [`Settings::worker_wait`](super::Settings::worker_wait),
+    /// and no more could be started: nothing was run, and the call may be
+    /// tried again later.
+    Busy {
+        /// How long the call waited.
+        waited: Duration,
+    },
     /// The process forked since the loader started; its workers are in the
     /// parent.
     Forked,
@@ -125,6 +139,14 @@ impl fmt::Display for Error {
                 f,
                 "a foreign worker could not be created: {}",
                 io::Error::from_raw_os_error(*code)
+            ),
+            Error::StartFailed { first } => write!(
+                f,
+                "an earlier start entered the dynamic linker and failed, so the loader cannot start again: {first}"
+            ),
+            Error::Busy { waited } => write!(
+                f,
+                "every foreign worker was busy for {waited:?} and no more can be started"
             ),
             Error::Forked => f.write_str(
                 "the process forked since the foreign loader started; its workers are in the parent",

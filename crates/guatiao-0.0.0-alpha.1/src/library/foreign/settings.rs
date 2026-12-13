@@ -60,6 +60,22 @@ pub struct Settings {
     /// from threads of its own, at once. `None`: as many as there are such
     /// calls waiting. Default `None`.
     pub callback_threads: Option<usize>,
+    /// How long a call waits for a free worker once every one of the
+    /// `max_workers` is busy: past it the call is [`Error::Busy`] and runs
+    /// nothing. `None` waits for ever. Default 30 s. A job already running is
+    /// never interrupted, so this bounds the wait, not the work; and it
+    /// bounds the calls this crate makes as `Result`s (`open`, `symbol`,
+    /// `close`, [`Foreign::call`](super::Foreign::call)), not a library's
+    /// own functions called through their stubs, which have no way to answer
+    /// an error and wait for a worker as long as it takes.
+    pub worker_wait: Option<Duration>,
+    /// How long a worker past the first `workers` waits for a job before
+    /// it ends its thread, so a burst of calls does not leave its threads
+    /// and their stacks for the life of the process. The next call that
+    /// finds every worker busy starts one again. The first `workers` and
+    /// the thread `ld.so` starts on stay. `None` keeps every worker.
+    /// Default 60 s; zero is refused.
+    pub worker_idle: Option<Duration>,
     /// The signals workers block. Default: every asynchronous signal
     /// ([`SignalSet::asynchronous`]), so a signal meant for the host never
     /// runs its handler on a foreign thread. glibc keeps its own two (32 and
@@ -106,6 +122,8 @@ impl Default for Settings {
             spin: 2000,
             stack_arguments: 256,
             callback_threads: None,
+            worker_wait: Some(Duration::from_secs(30)),
+            worker_idle: Some(Duration::from_secs(60)),
             blocked_signals: SignalSet::asynchronous(),
             environment: Environment::default(),
             start_timeout: Some(Duration::from_secs(10)),
@@ -153,6 +171,12 @@ impl Settings {
             return refuse(
                 "callback_threads",
                 "a call from a library's own thread needs a host thread: at least one",
+            );
+        }
+        if self.worker_idle == Some(Duration::ZERO) {
+            return refuse(
+                "worker_idle",
+                "a worker would end before it ran a job: `None` keeps every worker",
             );
         }
         if self.needed.iter().any(|n| n.is_empty() || n.contains('\0')) {

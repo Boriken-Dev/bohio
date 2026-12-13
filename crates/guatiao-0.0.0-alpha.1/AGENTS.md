@@ -58,7 +58,14 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   made; host code calls it through stubs the registry puts in the tables it
   copies, in objects and allocators a library hands over, and in the entry
   and descriptor slots. A call finding every worker busy starts another, up
-  to `Settings::max_workers` (256).
+  to `Settings::max_workers` (256); then it waits `Settings::worker_wait`
+  (default 30 s, `None` for ever) for one and answers `Error::Busy`. That
+  bound covers the `Result` calls (`open`, `symbol`, `close`, `call`), not a
+  library function called through its stub, which has no way to answer an
+  error and waits as long as it takes. A worker past the first
+  `Settings::workers` ends its thread after `Settings::worker_idle` (default
+  60 s, `None` keeps all) without a job; `Foreign::workers` and
+  `thread_ids` count the running ones.
 - **A library's calls into the host run on a host thread**: every slot this
   crate generates (kinds, objects, providers), its allocators, the host's
   services and the C exports check first; from a worker they run on the
@@ -69,7 +76,7 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   allocator or table a C host fills in itself) runs on the foreign thread
   and must touch no thread-local state.
 - **Every bound is a setting** (`Settings`: `ld_so`, `needed`, `workers`,
-  `max_workers`, the stacks and their alignment, `spin`,
+  `max_workers`, `worker_wait`, `worker_idle`, the stacks and their alignment, `spin`,
   `stack_arguments`, `callback_threads`, `blocked_signals`, `environment`,
   `start_timeout`, `error_capacity`, `declaration_window`), and every check a
   strict default the host may weaken (`read_unsized_declaration`,
@@ -78,7 +85,10 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   `max_workers` than `workers`, a stack alignment not a power of two of at
   least 16, `stack_arguments` not a multiple of 16, no callback threads.
 - **Gotchas**: one foreign C library per process (the first start's
-  settings hold); a call after `fork` is `Error::Forked` and one through a
+  settings hold); a start that fails after `ld.so` was entered
+  (`StartTimedOut`, `Layout`, `NoMark`, `Spawn`) is final, and every later
+  `Foreign::start` answers `Error::StartFailed { first }` (a failure before
+  that, such as an unreadable `ld.so`, may be retried); a call after `fork` is `Error::Forked` and one through a
   stub ends the child; glibc takes signal 33 when it starts, and the start
   refuses a host already handling 32 or 33; a host `setuid` does not reach
   the workers; the foreign C library's `atexit` handlers and destructors do
@@ -676,7 +686,8 @@ crosses as is in the table under "Field types" below.
 
 `#[map(rename = "...")]`, `#[map(skip)]`, `#[map(default)]` or
 `#[map(default = <expr>)]` (an absent key reads as it, the field is not
-required, and the schema carries it); `#[schema(title, description,
+required, and the schema carries it; on the struct, `#[map(default)]` does
+that for every field with no default of its own, from the struct's `Default`); `#[schema(title, description,
 sensitive, default, read_only, deprecated, examples(..))]` on the field and
 `#[schema(min_length, max_length, pattern, format, multiple_of, min_items,
 max_items)]` on its kind -- named after the keys they write. The derive also
@@ -1229,6 +1240,8 @@ validate_map(schema, &values)   -> Result<(), ValidationError>
 validate_value(field, &value)  -> Result<(), ValidationError>
 validate_text(field, text)     // one text against one field's kind
 schema::validate::{bool_is_true, text_of, BOOL_WORDS}   // the text grammar
+schema::validate::text_for(field, &value) -> Option<String>      // a value's spelling under a field
+schema::validate::read_text(field, text, alloc) -> Result<Value, ValidationError>   // and back
 schema::redact(schema, &value, "***") -> Result<Value, ValueError>
 schema::differences(schema, &value, baseline: Option<&Value>, "***") -> Result<Vec<Difference>, ValueError>
 schema::differences_value(schema, &value, baseline, "***") -> Result<Value, ValueError>  // the list below, as a value
@@ -1256,9 +1269,28 @@ enum's document -- checks it as that value.
 string): a boolean is one of `BOOL_WORDS` (`1 0 true false yes no` and the
 empty string, which is a flag written bare -- `bool_is_true` says whether
 that reads as true), a number is a JSON number (no `inf`, `+1`, leading
-zero or `1e999`), and a container has no text form, so it is accepted and
-`validate_value` checks it. `text_of(&value)` is a scalar's one-line
-spelling, `""` for a container.
+zero or `1e999`), bytes are padded standard base64, an open value (a kind
+this build does not read: `{}`, `true`) is JSON when its text starts with
+`{`, `[` or `"` and any text otherwise, and a list or an object has no
+one-text form, so it is accepted and `validate_value` checks it.
+`text_of(&value)` is a scalar's one-line spelling (bytes as base64), `""`
+for a container.
+
+**`text_for` and `read_text` are that grammar as a pair**, so the reader
+and the check cannot drift. `text_for(field, &value)` is the text the
+field spells a value as (`None` for null, a container under a declared
+container, or an open value with no JSON spelling: bytes, text that is not
+UTF-8, a number outside JSON's grammar). `read_text(field, text, alloc)`
+reads it back by the kind's spelling and not its constraints (`70000` for a
+port bounded at 65535 reads as the number, `validate_text` refuses it): an
+integer or a real keeps the text it was written with, a boolean is a
+`BOOL_WORDS` entry, a choice is the first member whose text it is (so `1`
+in `enum: [1, "a"]` is the number), bytes are base64, an open value is the
+text as one JSON document, else the string as written (`on` is `"on"`; a
+text starting `{`, `[` or `"` that is not one document, or repeats a key,
+is refused), and a union is its scalar alternatives in declared order. A
+refusal names the key, never the text. The encoding is in
+`docs/encodings.md`, "A value as text".
 
 **`redact` replaces every secret by the placeholder**: a field whose
 schema sets `x-sensitive` or `writeOnly`, at any depth, through maps, lists
@@ -1485,6 +1517,10 @@ reg.set_import_search(ImportSearch::Path)  // Windows: what files opened from no
                                            // the host, System32, AddDllDirectory dirs, a source
                                            // file's import_dirs); ignored elsewhere
 reg.import_search()                        // ImportSearch
+reg.set_verify(Some(Verify::new(Placement::Held, check)))?  // every file opened from now on read once,
+                                           // shown to `check`, mapped from the bytes read;
+                                           // Err(Unsupported) for a placement not offered here
+reg.verifies()                             // bool
 reg.provider("acme_net_pve")               // by key: Option<&Provider>
 reg.providers_of("acme_net_pve")           // every loaded version of one id (>1 only under %id@%version)
 reg.all() / reg.all_ranked()               // everything, load order / best first
@@ -2314,6 +2350,85 @@ decide. In C: `guatiao_registry_set_import_search(reg,
 GUATIAO_IMPORT_SEARCH_LIBRARY | GUATIAO_IMPORT_SEARCH_PATH)` (any other
 value `BAD_VALUE`), `guatiao_registry_import_search(reg)`.
 
+### Verified loading: the host's check over exactly the bytes mapped
+
+Off unless a host sets one; a registry without a `Verify` reads, hashes
+and copies nothing. Under `load`:
+
+```rust
+use guatiao::library::{Checked, Placement, Role, Verify, Weakening};
+reg.set_verify(Some(
+    Verify::new(Placement::Held, |c: &Checked<'_>| {   // Fn + Send + Sync + 'static
+        // c.path: &Path as named, c.bytes: &[u8] (every byte), c.sha256: &[u8; 32],
+        // c.role: Role::Library | Role::Source
+        if pinned(c.sha256) { Ok(()) } else { Err("not pinned".into()) }
+    })
+    .allow(Weakening::Unheld),                         // repeatable; strict by default
+))?;                                                   // Err(Unsupported { reason })
+reg.set_verify(None)?;                                 // off again; never Err
+```
+
+- **What happens per file** (`load_file`, scans, a watched directory,
+  `add_source_file` as `Role::Source`): read in full once (memory = the
+  file's size meanwhile), SHA-256, a digest already loaded is
+  `Skipped::AlreadyLoaded` before anything else, a scanned file is
+  re-probed from the bytes, then the check, then the bytes are mapped.
+  Paid at load, never per call. The check runs on the loading thread and
+  must not call the registry that is loading.
+- **`Placement::Held`**, Windows and Linux only. Windows: the file is
+  opened sharing reads only (no write, delete or rename, nor of a
+  directory above it), read through that handle, mapped by the path the
+  handle names (`\\?\C:\...`), and the handle kept until the library is
+  unloaded. Linux: the bytes are written into a `memfd` sealed against
+  writes, growth, shrinking and further seals, mapped through
+  `/proc/self/fd/N` at a number no loaded library is named after (glibc
+  answers an earlier library whose name matches), the descriptor closed
+  once mapped; the bytes stay in shared memory for the mapping's life.
+  Debuggers and backtraces name such a library `/proc/self/fd/N`; one
+  whose imports sit beside it (`RUNPATH $ORIGIN`) does not find them on
+  Linux. Without `/proc`, or where no executable `memfd` can be made, a
+  load is `Unverifiable`. Elsewhere `set_verify` answers `Unsupported`.
+- **`Placement::Copy(dir)`** answers `Unsupported` for now.
+- **A registry opening files with the foreign loader** (`Dlopen::Foreign`,
+  `static-dlopen`) answers `LoadError::Unverifiable` under a `Verify`.
+- **Errors**: `LoadError::Refused { path, sha256, reason }` (the check said
+  no; nothing mapped, no initialiser ran); `LoadError::Unverifiable { path,
+  reason }` (a strict check failed, the reason naming the weakening that
+  would allow it, or the placement cannot work). For a source file:
+  `SourceError::CheckRefused { path, sha256, reason }`,
+  `SourceError::Unverifiable { path, reason }` (C: `BAD_VALUE`,
+  `UNSUPPORTED`).
+- **Weakenings** (`Display`: the name a refusal and a report use):
+  `Unheld` (`unheld`; Windows: a file another handle has open for writing
+  or mapped writable is read and checked unheld and mapped by its path;
+  note the platform loader itself refuses a file open for writing, so this
+  helps only once that writer is gone), `ChangedDeclaration`
+  (`changed-declaration`; a scanned file whose bytes declare otherwise
+  than its probe showed: the rules or filter run again on the bytes'
+  declaration, a filter is called twice for it), `SharedCopyDir` and
+  `CopyByPath` (for copies, which are not offered yet).
+- **Report**: `Loaded::verified() -> Option<&Verified>`, `Verified { sha256:
+  String ("sha256:<64 hex>"), copy: Option<PathBuf>, reused: bool,
+  weakened: Vec<Weakening> }` (`#[non_exhaustive]`); `weakened` is empty
+  after a strict load. `Loaded::digest()` answers `verified.sha256`
+  without opening the file again.
+- **C**: `guatiao_registry_set_verify(reg, &verify)` (null clears) with
+  `guatiao_verify { struct_size, placement (GUATIAO_PLACEMENT_HELD 0,
+  _COPY 1), allow (GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR 1, _UNHELD 2,
+  _COPY_BY_PATH 4, _CHANGED_DECLARATION 8), dir, ctx, check, release }`;
+  `check(ctx, const guatiao_checked *, guatiao_provider_error *err)`
+  answers `GUATIAO_OK` or a status with words in `err`; `guatiao_checked {
+  struct_size, role (GUATIAO_ROLE_LIBRARY 0, _SOURCE 1), path, bytes, len,
+  sha256 (32 bytes) }` is valid for the call. Statuses: `ERR_NULL` (null
+  registry or `check`), `ERR_BAD_VALUE` (short `struct_size`, unknown
+  placement or `allow` bit, `COPY` with an empty `dir`), `ERR_UNSUPPORTED`
+  (a placement not offered here, `COPY` for now); on an error nothing
+  changes and `release` is not called. `release(ctx)` runs once when the
+  setting is replaced, cleared or the registry freed. A loaded library's
+  map gains `"verified": {"digest", "copy"?, "reused", "weakened":
+  ["unheld", ...]}`; a refusal is `{"failed": "...", "digest":
+  "sha256:..."}` (a scan's failed entries carry `digest` too).
+
 ### Can it actually run here?
 
 `ProviderInfo::available` is an optional slot: `true` for yes, or `false`
@@ -2671,6 +2786,7 @@ const guatiao_value *schema = guatiao_registry_provider_config(reg, key);   // b
 guatiao_registry_provider_meta(reg, key, &alloc, &answer);      // a copy; ABSENT when it declares none
 guatiao_registry_kind_descriptions(reg, key, &alloc, &answer);  // its kinds' document, a copy; ABSENT for
                                                                 // none, BAD_VALUE for text that is not one
+guatiao_registry_set_verify(reg, &verify);                       // a guatiao_verify; NULL clears
 guatiao_registry_free(reg);
 ```
 
@@ -2694,7 +2810,8 @@ language that can already read a value can already read the answer. A
 provider map is `{key, id, version, library, display_name, from, source,
 kinds, has_config, vtable_size}`; a library map is `{key, id, version,
 path, source, providers, skipped}` (`source` empty for a library the host
-loaded or registered itself). Free each answer with `guatiao_value_free`.
+loaded or registered itself), plus `verified` for one loaded under a
+check. Free each answer with `guatiao_value_free`.
 
 **The exceptions are what is not data**: the vtable, its size, the `ctx`,
 and the borrowed config schema have their own accessors. A provider's

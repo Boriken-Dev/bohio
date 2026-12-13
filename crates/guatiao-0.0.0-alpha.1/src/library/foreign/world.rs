@@ -42,14 +42,20 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
+use core::time::Duration;
 use std::path::PathBuf;
 use std::sync::{Condvar, Mutex, PoisonError, RwLock};
+use std::time::Instant;
 
 use super::bare::{self, Frame, Request, Slot, futex_wait, futex_wake, thread_pointer};
 use super::error::Error;
 use super::settings::{OpenFlags, SignalSet};
 use super::sys;
 use super::worker::{Control, SpawnRequest};
+
+/// The first and the longest pause between looks for a free worker.
+const NAP_FIRST: Duration = Duration::from_micros(50);
+const NAP_LAST: Duration = Duration::from_millis(2);
 
 /// The started loader, once there is one.
 static WORLD: AtomicPtr<World> = AtomicPtr::new(core::ptr::null_mut());
@@ -126,6 +132,7 @@ pub(crate) struct World {
     idle: Mutex<Vec<Arc<Runner>>>,
     runners: AtomicUsize,
     callback_threads: Option<usize>,
+    worker_wait: Option<Duration>,
     waiting: Mutex<Vec<usize>>,
     /// Every executable segment the foreign linker holds, by start.
     code: RwLock<BTreeMap<usize, usize>>,
@@ -162,6 +169,7 @@ pub(crate) struct Parts {
     pub(crate) mark: [u64; 2],
     pub(crate) tls_offset: isize,
     pub(crate) callback_threads: Option<usize>,
+    pub(crate) worker_wait: Option<Duration>,
 }
 
 impl World {
@@ -191,6 +199,7 @@ impl World {
             idle: Mutex::new(Vec::new()),
             runners: AtomicUsize::new(0),
             callback_threads: p.callback_threads,
+            worker_wait: p.worker_wait,
             waiting: Mutex::new(Vec::new()),
             code: RwLock::new(BTreeMap::new()),
             stubs: Mutex::new(BTreeMap::new()),
@@ -210,10 +219,18 @@ impl World {
         unsafe { at.read_volatile() == self.mark[0] && at.add(1).read_volatile() == self.mark[1] }
     }
 
-    /// The workers started so far.
+    /// The mailboxes of every worker started so far, those that ended
+    /// among them.
     pub(crate) fn workers(&self) -> &'static [Slot] {
         let n = self.active.load(Ordering::Acquire);
         &self.slots[1..=n]
+    }
+
+    /// The workers running now.
+    pub(crate) fn live_workers(&self) -> impl Iterator<Item = &'static Slot> {
+        self.workers()
+            .iter()
+            .filter(|s| s.tid.load(Ordering::Acquire) != 0)
     }
 
     /// Answers `Forked` in a child of the process that started the loader.
@@ -242,6 +259,22 @@ impl World {
         job: usize,
         argument: *mut c_void,
     ) -> Result<(), Error> {
+        // SAFETY: the caller's.
+        unsafe { self.call_waiting(job, argument, self.worker_wait) }
+    }
+
+    /// [`World::call`], waiting at most `wait` for a free worker (`None`:
+    /// as long as it takes).
+    ///
+    /// # Safety
+    ///
+    /// As [`World::call`].
+    pub(crate) unsafe fn call_waiting(
+        &'static self,
+        job: usize,
+        argument: *mut c_void,
+        wait: Option<Duration>,
+    ) -> Result<(), Error> {
         self.check_fork()?;
         let serve = |slot: &Slot, request: *mut Request| self.serve(slot, request);
         if self.serving_count.load(Ordering::Acquire) > 0 {
@@ -261,24 +294,47 @@ impl World {
                 return Ok(());
             }
         }
-        let index = self.acquire()?;
-        let _held = index.1;
-        // SAFETY: the lock makes this thread the slot's only poster; the
-        // rest is the caller's.
-        unsafe { self.slots[index.0].host_run(job, argument, self.spin, &serve) };
-        Ok(())
+        loop {
+            let (index, _held) = self.acquire(wait)?;
+            // SAFETY: the lock makes this thread the slot's only poster; the
+            // rest is the caller's. A worker that ended since `acquire` looked
+            // is not posted to, and another is found.
+            if unsafe { self.slots[index].host_run_unless_gone(job, argument, self.spin, &serve) } {
+                return Ok(());
+            }
+        }
     }
 
-    /// A free worker's index, held.
-    fn acquire(&'static self) -> Result<(usize, std::sync::MutexGuard<'static, ()>), Error> {
+    /// A free worker's index, held; [`Error::Busy`] when every worker stays
+    /// busy for `wait`.
+    fn acquire(
+        &'static self,
+        wait: Option<Duration>,
+    ) -> Result<(usize, std::sync::MutexGuard<'static, ()>), Error> {
+        let mut limit: Option<(Instant, Duration)> = None;
         loop {
             let n = self.active.load(Ordering::Acquire);
             let first = self.next.fetch_add(1, Ordering::Relaxed) % n;
+            let mut ended = None;
             for i in 0..n {
                 let index = 1 + (first + i) % n;
                 if let Ok(held) = self.locks[index].try_lock() {
+                    if self.slots[index].is_gone() {
+                        ended.get_or_insert((index, held));
+                        continue;
+                    }
                     return Ok((index, held));
                 }
+            }
+            // Every running worker is busy: a mailbox whose worker ended
+            // gets a new one before the pool grows.
+            if let Some((index, held)) = ended {
+                self.slots[index].renew();
+                if let Err(e) = self.spawn(index) {
+                    self.slots[index].retire();
+                    return Err(e);
+                }
+                return Ok((index, held));
             }
             if n + 1 < self.slots.len() {
                 let _one = self.spawning.lock().unwrap_or_else(PoisonError::into_inner);
@@ -286,6 +342,18 @@ impl World {
                     self.spawn(n + 1)?;
                     self.active.store(n + 1, Ordering::Release);
                 }
+                continue;
+            }
+            if let Some(wait) = wait {
+                // A mutex has no timed lock: look again for a free worker
+                // at growing intervals until the deadline.
+                let (deadline, nap) = limit.get_or_insert((Instant::now() + wait, NAP_FIRST));
+                let now = Instant::now();
+                if now >= *deadline {
+                    return Err(Error::Busy { waited: wait });
+                }
+                std::thread::sleep((*nap).min(*deadline - now));
+                *nap = (*nap * 2).min(NAP_LAST);
                 continue;
             }
             let index = 1 + first;
@@ -678,7 +746,11 @@ pub(crate) unsafe extern "C" fn forward(frame: *mut Frame) {
     }
     // SAFETY: `invoke` is TLS-free, the target foreign code, and the frame
     // lives until the call answers.
-    if let Err(e) = unsafe { w.call(bare::invoke as *const () as usize, frame.cast()) } {
+    // A stub has no way to answer an error: it waits for a worker as long
+    // as it takes.
+    if let Err(e) =
+        unsafe { w.call_waiting(bare::invoke as *const () as usize, frame.cast(), None) }
+    {
         std::eprintln!("guatiao: a call into a foreign library could not be made: {e}; aborting");
         std::process::abort();
     }
