@@ -129,10 +129,10 @@ russh-sftp = "4"
 # Tests: scratch directories that remove themselves.
 tempfile = "3"
 # The provider kinds (guatiao): terminal, desktop, power and media sources. The family pins one guatiao revision.
-guatiao = { git = "https://github.com/Boriken-Dev/guatiao", rev = "a1ebd39409b2e3d74ac176ebca317307ffe6364b", features = ["provider"] }
-guatiao-serde = { git = "https://github.com/Boriken-Dev/guatiao", rev = "a1ebd39409b2e3d74ac176ebca317307ffe6364b", default-features = false }
+guatiao = { git = "https://github.com/Boriken-Dev/guatiao", rev = "ab2c9b98ce2353d8b3e8cd5950cbdd5dd9b012c0", features = ["provider"] }
+guatiao-serde = { git = "https://github.com/Boriken-Dev/guatiao", rev = "ab2c9b98ce2353d8b3e8cd5950cbdd5dd9b012c0", default-features = false }
 # Providers as programs: a child's standard input and output carry guatiao's remote protocol; no transport feature (no TLS, no sockets).
-guatiao-source-remote = { git = "https://github.com/Boriken-Dev/guatiao", rev = "a1ebd39409b2e3d74ac176ebca317307ffe6364b", default-features = false }
+guatiao-source-remote = { git = "https://github.com/Boriken-Dev/guatiao", rev = "ab2c9b98ce2353d8b3e8cd5950cbdd5dd9b012c0", default-features = false }
 bohio-api = { path = "crates/bohio-api" }
 bohio-provider-serial = { path = "providers/terminal/serial" }
 bohio-provider-serial-plugin = { path = "providers/terminal/serial/plugin" }
