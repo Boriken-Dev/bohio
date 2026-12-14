@@ -13,6 +13,7 @@
 use std::fmt::Write as _;
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 #[cfg(all(
     target_os = "linux",
@@ -122,15 +123,72 @@ fn apply_loader(registry: &mut Registry, config: &ProvidersConfig) {
             "non-default: [providers] allow_reserved_signal_handlers is true: the foreign loader starts even when this node handles signal 32 or 33, and may replace that handler"
         );
     }
+    let (chosen, differs) = process_foreign(&PROCESS_FOREIGN, &ForeignChoice::of(config));
+    if differs {
+        tracing::warn!(
+            "[providers] ld_so or allow_reserved_signal_handlers differs from the foreign loader this process already has: that loader's settings hold for the life of the process, so this node's are not applied"
+        );
+    }
     #[cfg(all(
         target_os = "linux",
         any(target_arch = "x86_64", target_arch = "aarch64")
     ))]
     {
         let mut settings = Settings::default();
-        settings.ld_so.clone_from(&config.ld_so);
-        settings.allow_reserved_signal_handlers = config.allow_reserved_signal_handlers;
+        settings.ld_so = chosen.ld_so;
+        settings.allow_reserved_signal_handlers = chosen.allow_reserved_signal_handlers;
         registry.set_foreign_settings(settings);
+    }
+    #[cfg(not(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )))]
+    let _ = chosen;
+}
+
+/// The two foreign-loader settings this node chooses. A process has one loader, which refuses a registry that names other
+/// settings than the ones it started with, so every node in a process passes the first node's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ForeignChoice {
+    ld_so: Option<PathBuf>,
+    allow_reserved_signal_handlers: bool,
+}
+
+impl ForeignChoice {
+    fn of(config: &ProvidersConfig) -> Self {
+        Self {
+            ld_so: config.ld_so.clone(),
+            allow_reserved_signal_handlers: config.allow_reserved_signal_handlers,
+        }
+    }
+}
+
+static PROCESS_FOREIGN: OnceLock<ForeignChoice> = OnceLock::new();
+
+/// The settings every registry of this process passes: the first call's, and whether `wanted` asked for others.
+fn process_foreign(
+    slot: &OnceLock<ForeignChoice>,
+    wanted: &ForeignChoice,
+) -> (ForeignChoice, bool) {
+    let held = slot.get_or_init(|| wanted.clone());
+    (held.clone(), held != wanted)
+}
+
+/// Words a person can act on for a foreign-loader refusal the library loader reports as text, or `None` for any other
+/// error.
+fn foreign_advice(error: &str) -> Option<&'static str> {
+    if error.contains("not a dynamic linker")
+        || error.contains("so it is not taken for a dynamic linker")
+    {
+        Some(
+            "`[providers] ld_so` does not name a dynamic linker (its own name is not ld-linux* or ld64*): point it at the system's `ld.so` (for example /lib64/ld-linux-x86-64.so.2) or remove the key",
+        )
+    } else if error.contains("foreign loader is already running with another") {
+        Some(
+            "this process already started the foreign loader with other `[providers] ld_so` or `allow_reserved_signal_handlers` settings, and a process has one: every node in it must use the same two",
+        )
+    } else {
+        None
     }
 }
 
@@ -345,8 +403,12 @@ fn load_one(
         }
         Err(error) => {
             library.state = LibraryState::Failed;
+            let text = error.to_string();
+            let advice = foreign_advice(&text)
+                .map(|advice| format!("{advice}; "))
+                .unwrap_or_default();
             library.detail = format!(
-                "{error}; `[providers] isolate = true` runs it in a process of its own, which needs neither this node's loader nor its C library"
+                "{text}; {advice}`[providers] isolate = true` runs it in a process of its own, which needs neither this node's loader nor its C library"
             );
             library.digest = digest_of(file);
         }
@@ -387,7 +449,40 @@ fn log(library: &Library) {
 
 #[cfg(test)]
 mod tests {
-    use super::vouched;
+    use super::{ForeignChoice, OnceLock, PathBuf, foreign_advice, process_foreign, vouched};
+
+    fn choice(ld_so: Option<&str>, reserved: bool) -> ForeignChoice {
+        ForeignChoice {
+            ld_so: ld_so.map(PathBuf::from),
+            allow_reserved_signal_handlers: reserved,
+        }
+    }
+
+    #[test]
+    fn every_node_of_a_process_passes_the_first_nodes_loader_settings() {
+        let slot = OnceLock::new();
+        let first = choice(Some("/opt/glibc/ld.so"), false);
+        assert_eq!(process_foreign(&slot, &first), (first.clone(), false));
+        assert_eq!(process_foreign(&slot, &first), (first.clone(), false));
+        let (held, differs) = process_foreign(&slot, &choice(None, true));
+        assert_eq!(
+            held, first,
+            "a later node does not change the loader's settings"
+        );
+        assert!(differs);
+    }
+
+    #[test]
+    fn a_loader_refusal_the_person_can_fix_says_what_to_change() {
+        let not_linker =
+            "/lib/libc.so.6 names itself libc.so.6, not a dynamic linker (ld-linux*, ld64*)";
+        assert!(foreign_advice(not_linker).is_some_and(|text| text.contains("[providers] ld_so")));
+        let nameless = "/x gives itself no name, so it is not taken for a dynamic linker";
+        assert!(foreign_advice(nameless).is_some());
+        let started = "the foreign loader is already running with another `ld_so`; these settings were not applied";
+        assert!(foreign_advice(started).is_some_and(|text| text.contains("every node")));
+        assert_eq!(foreign_advice("no such file"), None);
+    }
 
     #[test]
     fn a_digest_the_loader_cannot_vouch_for_is_not_replaced_by_the_file_as_it_is_now() {

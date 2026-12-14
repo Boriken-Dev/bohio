@@ -2654,6 +2654,19 @@ impl NodeConfig {
         {
             return Err(invalid("providers.ld_so", "is an empty path"));
         }
+        // The foreign loader enters this file and refuses a relative path; `/opt/..` counts as absolute on every platform
+        // because the key names a Linux file.
+        if self
+            .providers
+            .ld_so
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute() && !path.to_string_lossy().starts_with('/'))
+        {
+            return Err(invalid(
+                "providers.ld_so",
+                "must be an absolute path (for example /lib64/ld-linux-x86-64.so.2): the foreign loader refuses a relative one",
+            ));
+        }
         self.providers.validate_programs(&invalid)?;
         if self
             .providers

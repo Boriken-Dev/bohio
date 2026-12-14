@@ -437,6 +437,19 @@ fn the_loader_settings_default_to_the_strict_choice_and_only_the_lowest_layer_na
         panic!("an empty linker path cannot work");
     };
     assert!(error.to_string().contains("providers.ld_so"), "{error}");
+    let Err(error) = Config::from_toml(
+        "[providers]
+ld_so = \"ld-linux.so.2\"
+",
+        "bohio.cfg",
+    ) else {
+        panic!("a relative linker path is refused when the file is read");
+    };
+    let text = error.to_string();
+    assert!(
+        text.contains("providers.ld_so") && text.contains("absolute"),
+        "{text}"
+    );
 
     let dir = tempfile::tempdir().expect("a directory");
     let lowest = dir.path().join("a.cfg");
