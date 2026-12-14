@@ -118,7 +118,7 @@ dependencies = [
  "objc2-foundation",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "x11rb",
 ]
 
@@ -1574,7 +1574,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1896,7 +1896,7 @@ dependencies = [
 [[package]]
 name = "guatiao"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "guatiao-derive",
  "libloading",
@@ -1908,7 +1908,7 @@ dependencies = [
 [[package]]
 name = "guatiao-bridge"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "anycfg",
  "guatiao",
@@ -1918,7 +1918,7 @@ dependencies = [
 [[package]]
 name = "guatiao-derive"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1928,7 +1928,7 @@ dependencies = [
 [[package]]
 name = "guatiao-libffi"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "guatiao",
  "libffi",
@@ -1937,7 +1937,7 @@ dependencies = [
 [[package]]
 name = "guatiao-serde"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "guatiao",
  "serde",
@@ -1949,7 +1949,7 @@ dependencies = [
 [[package]]
 name = "guatiao-source-remote"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "anycfg",
  "guatiao",
@@ -3438,7 +3438,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3744,7 +3744,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3811,7 +3811,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3943,7 +3943,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets 0.12.18",
- "base64 0.22.1",
+ "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -4385,7 +4385,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4875,7 +4875,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
