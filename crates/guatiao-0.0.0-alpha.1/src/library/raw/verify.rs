@@ -24,6 +24,9 @@ use std::path::{Path, PathBuf};
 
 use crate::library::verify::{Placement, Verify, Weakening};
 
+#[cfg(unix)]
+pub(super) mod needed;
+
 /// A file this registry read, and what keeps it from changing until it is
 /// mapped.
 #[derive(Debug)]
@@ -99,7 +102,6 @@ pub(crate) enum MapError {
     Open(String),
     /// The check refused a library the file imports, mapped first from
     /// `import_dirs` or the wider search; nothing was mapped.
-    #[cfg_attr(not(windows), allow(dead_code))]
     Refused {
         /// The import, where it was found.
         path: PathBuf,
@@ -257,7 +259,7 @@ pub(crate) unsafe fn map_read(
     search: crate::library::registry::ImportSearch,
     import_dirs: &[PathBuf],
 ) -> Result<(libloading::Library, Hold, Placed), MapError> {
-    let mut imports = Imports::new(verify);
+    let mut imports = Imports::new(verify).beside(path);
     let (library, mut hold, mut placed) = if let Placement::Copy(dir) = verify.placement() {
         let copying = Copying {
             dir,
@@ -284,7 +286,7 @@ pub(crate) unsafe fn map_read(
         (library, hold, Placed::default())
     } else {
         // SAFETY: forwarded.
-        let library = unsafe { map_path(path, search, import_dirs, &mut imports)? };
+        let library = unsafe { map_path(path, &read.bytes, search, import_dirs, &mut imports)? };
         (library, Hold::default(), Placed::default())
     };
     imports.settle(&mut hold, &mut placed);
@@ -298,8 +300,10 @@ pub(crate) unsafe fn map_read(
 /// # Safety
 ///
 /// As [`map_read`].
+#[cfg_attr(windows, allow(unused_variables))]
 unsafe fn map_path(
     path: &Path,
+    bytes: &[u8],
     search: crate::library::registry::ImportSearch,
     import_dirs: &[PathBuf],
     imports: &mut Imports<'_>,
@@ -309,22 +313,26 @@ unsafe fn map_path(
     return unsafe { super::image::map_with(path, search, import_dirs, imports) };
     #[cfg(not(windows))]
     {
-        let _ = imports;
+        // What `import_dirs` hold that the loader does not find is read,
+        // checked and mapped first, so the loader never opens those files
+        // itself.
         // SAFETY: forwarded.
-        unsafe { super::image::map(path, search, import_dirs) }.map_err(MapError::Open)
+        let _needed = unsafe { imports.preload_needed(path, bytes, import_dirs)? };
+        // SAFETY: forwarded.
+        unsafe { super::image::map(path, search, &[]) }.map_err(MapError::Open)
     }
 }
 
 /// What verified loading does with each library a file imports that the
-/// registry maps first, from `import_dirs` or the wider search (Windows
-/// only; elsewhere the platform's loader finds every import itself): held
-/// as a held file is, read, shown to the check as [`Role::Import`], and
-/// mapped by the path its handle names, in place, under either placement.
-/// Each is read and checked before the first is mapped.
+/// registry maps first: on Windows from `import_dirs`, the wider search or
+/// beside the library; on Linux and FreeBSD each `DT_NEEDED` file in a
+/// directory the run path names relative to `$ORIGIN`. Held as a held file
+/// is, read, shown to the check as [`Role::Import`], and mapped in place,
+/// under either placement. Each is read and checked before the first is
+/// mapped.
 ///
 /// [`Role::Import`]: crate::library::Role::Import
 pub(crate) struct Imports<'a> {
-    #[cfg_attr(not(windows), allow(dead_code))]
     verify: &'a Verify,
     /// Each import read and not mapped yet, and its handle unless it was
     /// read unheld.
@@ -336,6 +344,12 @@ pub(crate) struct Imports<'a> {
     /// Whether an import was read with no hold, `unheld` allowing it.
     #[cfg_attr(not(windows), allow(dead_code))]
     unheld: bool,
+    /// The directory the library came from, whose files the narrow search
+    /// takes for its imports; those are read, checked and mapped first as
+    /// well, even when the library itself is mapped from a copy.
+    own_dir: Option<PathBuf>,
+    /// The weakenings placing imports needed beyond the library's own.
+    weakened: Vec<Weakening>,
 }
 
 impl<'a> Imports<'a> {
@@ -347,7 +361,16 @@ impl<'a> Imports<'a> {
             #[cfg(windows)]
             held: Vec::new(),
             unheld: false,
+            own_dir: None,
+            weakened: Vec::new(),
         }
+    }
+
+    /// Takes the imports the loader finds beside the library at `path`.
+    fn beside(mut self, path: &Path) -> Imports<'a> {
+        let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        self.own_dir = absolute.parent().map(Path::to_path_buf);
+        self
     }
 
     /// Keeps the imports' handles with the library's `hold`, and reports an
@@ -360,11 +383,20 @@ impl<'a> Imports<'a> {
         if self.unheld && !placed.weakened.contains(&Weakening::Unheld) {
             placed.weakened.push(Weakening::Unheld);
         }
+        for weakening in self.weakened {
+            if !placed.weakened.contains(&weakening) {
+                placed.weakened.push(weakening);
+            }
+        }
     }
 }
 
 #[cfg(windows)]
 impl super::imports::Preloader for Imports<'_> {
+    fn beside(&self) -> Option<&Path> {
+        self.own_dir.as_deref()
+    }
+
     fn read(&mut self, file: &Path) -> Result<Vec<u8>, super::imports::Preload> {
         use super::imports::Preload;
         let (mut opened, hold) =
@@ -504,18 +536,20 @@ unsafe fn map_copy(
     #[cfg(target_os = "linux")]
     {
         use std::os::fd::OwnedFd;
-        let _ = imports;
         let mut placed = placed;
+        // What the library needs beside the original is mapped first, so
+        // the copy binds to it.
+        // SAFETY: forwarded.
+        let _needed = unsafe { imports.preload_needed(path, bytes, import_dirs)? };
         let library = if copying.proc_root.join("self/fd").is_dir() {
             // SAFETY: forwarded; the descriptor was read through and hashed
             // to the bytes checked.
-            unsafe { memfd::map(OwnedFd::from(copied.file), copying.proc_root)? }
+            unsafe { memfd::map(OwnedFd::from(copied.file), copying.proc_root, false)? }
         } else if copying.allow_by_path {
             placed.weakened.push(Weakening::CopyByPath);
             // SAFETY: forwarded; the copy was hashed to the bytes checked
             // just now, and only the directory's owner can replace it.
-            unsafe { super::image::map(&copied.path, search, import_dirs) }
-                .map_err(MapError::Open)?
+            unsafe { super::image::map(&copied.path, search, &[]) }.map_err(MapError::Open)?
         } else {
             return Err(MapError::Unverifiable(format!(
                 "a copy is mapped through {}/self/fd, which is not mounted; allow \
@@ -529,13 +563,17 @@ unsafe fn map_copy(
     {
         // No load by descriptor: by its path, which the host allowed by
         // choosing a copy here.
+        #[cfg(unix)]
+        // SAFETY: forwarded.
+        let _needed = unsafe { imports.preload_needed(path, bytes, import_dirs)? };
+        #[cfg(not(unix))]
         let _ = imports;
         let mut placed = placed;
         placed.weakened.push(Weakening::CopyByPath);
         // SAFETY: forwarded; the copy was hashed to the bytes checked just
         // now, and only the directory's owner can replace it.
-        let library = unsafe { super::image::map(&copied.path, search, import_dirs) }
-            .map_err(MapError::Open)?;
+        let library =
+            unsafe { super::image::map(&copied.path, search, &[]) }.map_err(MapError::Open)?;
         drop(copied.file);
         Ok((library, Hold::default(), placed))
     }
@@ -740,7 +778,18 @@ mod module {
 /// directory, delete one, or change the list or the owner; or why not.
 #[cfg(windows)]
 pub(crate) fn owned_alone(dir: &Path) -> Result<(), String> {
-    acl::owned_alone(dir)
+    acl::owned_alone(dir, false)
+}
+
+/// `Ok` when no account but this process's own, the system, the
+/// administrators and the installer can replace the directory at `dir`,
+/// judged for one that sits above the directory being relied on: they own
+/// it, and its access list gives no one else the right to delete a child,
+/// rewrite the list or take ownership. Adding an entry swaps nothing, so a
+/// list that only allows that passes.
+#[cfg(windows)]
+pub(crate) fn holds_alone(dir: &Path) -> Result<(), String> {
+    acl::owned_alone(dir, true)
 }
 
 /// Makes the directory `dir` (its parent must exist) with an access list
@@ -880,6 +929,43 @@ mod acl {
         | 0x1000_0000 // GENERIC_ALL
         | 0x4000_0000; // GENERIC_WRITE
 
+    /// What lets another account swap a directory below this one for its own
+    /// or take this one over: delete a child, rewrite the access list or the
+    /// owner, or everything.
+    const REPLACES: u32 = 0x0000_0040 // FILE_DELETE_CHILD
+        | 0x0001_0000 // DELETE
+        | 0x0004_0000 // WRITE_DAC
+        | 0x0008_0000 // WRITE_OWNER
+        | 0x0200_0000 // MAXIMUM_ALLOWED
+        | 0x1000_0000 // GENERIC_ALL
+        | 0x4000_0000; // GENERIC_WRITE
+
+    /// Whether `sid` is the TrustedInstaller service account, which owns
+    /// the system drive's root: S-1-5-80-956008885-3418522649-1831038044-
+    /// 1853292631-2271478464.
+    ///
+    /// # Safety
+    /// `sid` points at a valid SID.
+    unsafe fn is_installer(sid: *mut c_void) -> bool {
+        const INSTALLER: [u32; 5] = [
+            956_008_885,
+            3_418_522_649,
+            1_831_038_044,
+            1_853_292_631,
+            2_271_478_464,
+        ];
+        // `SID`: revision, sub-authority count, a 6-byte authority, then
+        // the sub-authorities (80 first).
+        let at = sid.cast::<u8>();
+        // SAFETY: a valid SID is its 8-byte header plus its sub-authorities.
+        unsafe {
+            usize::from(*at.add(1)) == 6
+                && core::slice::from_raw_parts(at.add(2), 6) == [0, 0, 0, 0, 0, 5]
+                && at.add(8).cast::<u32>().read_unaligned() == 80
+                && (0..5).all(|i| at.add(12 + 4 * i).cast::<u32>().read_unaligned() == INSTALLER[i])
+        }
+    }
+
     /// Owns what `LocalFree` gives back.
     struct Local(*mut c_void);
 
@@ -945,7 +1031,7 @@ mod acl {
         name
     }
 
-    pub(super) fn owned_alone(dir: &std::path::Path) -> Result<(), String> {
+    pub(super) fn owned_alone(dir: &std::path::Path, ancestor: bool) -> Result<(), String> {
         let account = this_account()?;
         // `TOKEN_USER` starts with the account's SID pointer.
         // SAFETY: the buffer holds a `TOKEN_USER`, aligned as the system
@@ -954,12 +1040,17 @@ mod acl {
         let trusted = |sid: *mut c_void| {
             // SAFETY: SIDs the system handed over, valid while their
             // descriptor and the token buffer live.
-            unsafe {
+            let known = unsafe {
                 EqualSid(sid, me) != 0
                     || IsWellKnownSid(sid, WIN_LOCAL_SYSTEM_SID) != 0
                     || IsWellKnownSid(sid, WIN_BUILTIN_ADMINISTRATORS_SID) != 0
-            }
+                    || (ancestor && is_installer(sid))
+            };
+            // OWNER RIGHTS grants to whoever owns the directory, which is
+            // judged before any entry is.
+            known || named(sid) == "S-1-3-4"
         };
+        let changes = if ancestor { REPLACES } else { CHANGES };
         let mut wide: Vec<u16> = dir.as_os_str().encode_wide().collect();
         wide.push(0);
         let (mut owner, mut dacl, mut descriptor) = (
@@ -1019,7 +1110,7 @@ mod acl {
             {
                 continue;
             }
-            if mask & CHANGES == 0 {
+            if mask & changes == 0 {
                 continue;
             }
             // The plain allow entry (type 0) and its callback form (9)
@@ -1090,9 +1181,13 @@ unsafe fn map_held(
     bytes: &[u8],
     _hold: &Hold,
     _search: crate::library::registry::ImportSearch,
-    _import_dirs: &[PathBuf],
-    _imports: &mut Imports<'_>,
+    import_dirs: &[PathBuf],
+    imports: &mut Imports<'_>,
 ) -> Result<libloading::Library, MapError> {
+    // What the library needs beside it is read, checked and mapped first,
+    // so its own load binds to those.
+    // SAFETY: forwarded.
+    let _needed = unsafe { imports.preload_needed(path, bytes, import_dirs)? };
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1100,7 +1195,7 @@ unsafe fn map_held(
     let sealed = memfd::sealed(&name, bytes).map_err(MapError::Unverifiable)?;
     // SAFETY: forwarded; the copy holds exactly `bytes` and no one can
     // change it.
-    unsafe { memfd::map(sealed, Path::new("/proc")) }
+    unsafe { memfd::map(sealed, Path::new("/proc"), false) }
 }
 
 /// Elsewhere a held file is not offered; `set_verify` refuses it first.
@@ -1247,6 +1342,7 @@ mod memfd {
     pub(super) unsafe fn map(
         opened: OwnedFd,
         proc_root: &std::path::Path,
+        global: bool,
     ) -> Result<libloading::Library, super::MapError> {
         use libloading::os::unix::Library;
         let taken = taken(proc_root);
@@ -1307,7 +1403,7 @@ mod memfd {
         let path = named(proc_root, fd.as_raw_fd());
         // SAFETY: the caller's contract; the descriptor holds exactly the
         // checked bytes.
-        let library = unsafe { Library::open(Some(&path), RTLD_LAZY | RTLD_LOCAL) }
+        let library = unsafe { Library::open(Some(&path), super::needed::flags(global)) }
             .map_err(|e| super::MapError::Open(super::super::image::loader_words(&e)))?;
         let raw = library.into_raw();
         // SAFETY: the handle just given up, taken back once.

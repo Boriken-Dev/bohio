@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-bridge at 8b0bee8e0c9f76741deab1b45ec8a36b7940ee79, with what it inherits written out.
+# guatiao/crates/guatiao-bridge at 2e32b75a3d7bb30e6db4d723f80ba4056539f7aa, with what it inherits written out.
 [package]
 name = "guatiao-bridge"
 description = "What every guatiao bridge to a language runtime shares: an engine trait, its thread, manifests and stamps, the glue to a source, and kinds served from their descriptions"
@@ -25,6 +25,7 @@ yaml = ["guatiao-serde/yaml"]
 [dependencies.guatiao]
 path = "../guatiao"
 version = "=0.0.0-alpha.1"
+features = ["derive"]
 [dependencies.guatiao-serde]
 path = "../guatiao-serde"
 version = "=0.0.0-alpha.1"

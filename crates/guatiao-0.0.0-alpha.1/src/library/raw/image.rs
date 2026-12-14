@@ -1055,6 +1055,32 @@ pub(super) unsafe fn map_with(
 
     // The narrow search wants a fully qualified path.
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    // What the search takes from the library's own directory is read,
+    // checked and mapped first when a check is set, so the library binds
+    // to those and its own load maps nothing the check did not see.
+    let own_dir = preloader.beside().map(std::path::Path::to_path_buf);
+    let _beside = match own_dir {
+        // SAFETY: what the file the caller named imports; nothing is
+        // mapped unless every one was read and accepted.
+        Some(dir) => match unsafe { imports::preload_beside(&absolute, &dir, preloader) } {
+            Ok(libraries) => libraries,
+            Err(Preload::Verify(e)) => return Err(e),
+            Err(Preload::Refused(why)) => {
+                return Err(MapError::Open(format!(
+                    "{}: an import beside it did not load: {why}",
+                    absolute.display()
+                )));
+            }
+            Err(Preload::Unfound(names)) => {
+                return Err(MapError::Open(format!(
+                    "{}: imports beside it are gone: {}",
+                    absolute.display(),
+                    names.join(", ")
+                )));
+            }
+        },
+        None => Vec::new(),
+    };
     // SAFETY: forwarded.
     let error = match unsafe { Library::load_with_flags(&absolute, NARROW) } {
         Ok(library) => return Ok(library.into()),
@@ -1123,8 +1149,10 @@ pub(super) unsafe fn map_with(
     }
 }
 
-/// Maps `path`; unix has no per-load search, so `search` and
-/// `import_dirs` change nothing.
+/// Maps `path`; unix has no per-load search, so `search` changes nothing.
+/// When the loader refuses the file because a library it needs is missing,
+/// each such library found in `import_dirs` is mapped first, by its full
+/// path, and the file again (Linux and FreeBSD; macOS maps it as it is).
 ///
 /// # Safety
 ///
@@ -1133,10 +1161,10 @@ pub(super) unsafe fn map_with(
 pub(crate) unsafe fn map(
     path: &std::path::Path,
     _search: crate::library::registry::ImportSearch,
-    _import_dirs: &[std::path::PathBuf],
+    import_dirs: &[std::path::PathBuf],
 ) -> Result<libloading::Library, String> {
     // SAFETY: forwarded.
-    unsafe { libloading::Library::new(path) }.map_err(|e| loader_words(&e))
+    unsafe { super::verify::needed::open_with_dirs(path, import_dirs) }
 }
 
 /// The loader's message with the system's own words beneath it, which

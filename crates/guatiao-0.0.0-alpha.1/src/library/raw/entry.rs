@@ -107,6 +107,19 @@ pub type EntryFn = unsafe extern "C" fn(*const HostInfo<'static>) -> *const Libr
 /// The symbol a source file exports, NUL-terminated for the loader.
 pub const SOURCE_SYMBOL: &[u8] = b"guatiao_source\0";
 
+/// The data symbol a source file may export its settings schema under,
+/// NUL-terminated for a loader that looks it up by name: a JSON Schema
+/// document as UTF-8 text, ended by a NUL, at most
+/// [`SOURCE_SETTINGS_MAX`] bytes before it. Read **as data**, before the
+/// file is mapped, so a host can validate a configuration against it and
+/// show a form for it without running the source. Written by
+/// [`source!`](crate::source) from `settings = ..`.
+pub const SOURCE_SETTINGS_SYMBOL: &[u8] = b"guatiao_source_settings\0";
+
+/// The most bytes a source's settings schema may take, its terminating
+/// NUL not counted.
+pub const SOURCE_SETTINGS_MAX: usize = 64 * 1024;
+
 /// A source file's entry point: answers its table through `out` for the
 /// configuration `config` (a map), or refuses with a status and the
 /// source's words in `err`. Called once per `add_source_file`; the table it
@@ -572,14 +585,23 @@ macro_rules! local_providers {
 ///
 /// `serves` names what it serves, declared as `source=<serves>` so a scan
 /// reports the file as a source and never loads it. `make` is a function
-/// taking the [`Host`] and the configuration map the host passed to
-/// `add_source_file` (empty when it passed none) and answering the source,
-/// or a [`ProviderError`](crate::library::ProviderError) the host reads as
-/// the refusal:
+/// answering the source, or a [`ProviderError`](crate::library::ProviderError)
+/// the host reads as the refusal. Its second argument is the source's
+/// settings, `T` (`Schema` and `FromValue`). The source file declares `T`'s
+/// schema under the data symbol `guatiao_source_settings`, so a host reads it
+/// without mapping the file, and a host refuses a source file that declares
+/// none; the entry checks the configuration against the schema again and
+/// hands `make` a `T`. The schema is **committed** as
+/// `include/<serves>.settings.json` (its text is built into the file), and
+/// a test the macro writes fails when the file is not `T`'s schema:
+/// run the tests with `GUATIAO_WRITE_HEADER=1` to write it, then build.
+/// Start the file as `{}`.
 ///
 /// ```ignore
-/// fn start(host: Host, config: &Map) -> Result<Shelf, ProviderError> { .. }
-/// guatiao::source!(serves = "shelf", make = start);
+/// #[derive(guatiao::Schema, guatiao::FromValue)]
+/// struct ShelfSettings { greetings: BTreeMap<String, String> }
+/// fn start(host: Host, settings: ShelfSettings) -> Result<Shelf, ProviderError> { .. }
+/// guatiao::source!(serves = "shelf", settings = ShelfSettings, make = start);
 /// ```
 ///
 /// The source and the table it answers are kept for the life of the
@@ -591,8 +613,32 @@ macro_rules! local_providers {
 /// for the reason [`providers!`](crate::providers) gives.
 #[macro_export]
 macro_rules! source {
-    (serves = $serves:literal, make = $make:path $(,)?) => {
+    (serves = $serves:literal, settings = $settings:ty, make = $make:path $(,)?) => {
         $crate::__guatiao_declares!(kinds = [], pairs = [::core::concat!("source=", $serves)]);
+        const __GUATIAO_SETTINGS_FILE: &str = ::core::concat!(
+            ::core::env!("CARGO_MANIFEST_DIR"),
+            "/include/",
+            $serves,
+            ".settings.json"
+        );
+        const __GUATIAO_SETTINGS_TEXT: &str = ::core::include_str!(::core::concat!(
+            ::core::env!("CARGO_MANIFEST_DIR"),
+            "/include/",
+            $serves,
+            ".settings.json"
+        ));
+        const __GUATIAO_SETTINGS_LEN: usize = __GUATIAO_SETTINGS_TEXT.len() + 1;
+        /// The JSON Schema of this source's settings, read by a host as
+        /// data before the file is mapped.
+        #[allow(non_upper_case_globals)]
+        #[unsafe(no_mangle)]
+        pub static guatiao_source_settings: [u8; __GUATIAO_SETTINGS_LEN] =
+            $crate::library::settings_bytes(__GUATIAO_SETTINGS_TEXT);
+        #[cfg(test)]
+        #[test]
+        fn guatiao_source_settings_are_current() {
+            $crate::library::settings_current::<$settings>(__GUATIAO_SETTINGS_FILE);
+        }
         /// The symbol a `guatiao` host adds this source by.
         ///
         /// # Safety
@@ -611,7 +657,9 @@ macro_rules! source {
             // none of it.
             let make = $make;
             // SAFETY: the loader's side of the contract, forwarded.
-            unsafe { $crate::library::source_entry(host, config, out, err, make) }
+            unsafe {
+                $crate::library::typed_source_entry::<_, $settings>(host, config, out, err, make)
+            }
         }
     };
 }

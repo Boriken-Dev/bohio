@@ -59,7 +59,9 @@ pub enum Placement {
     /// that user and writable by no one else unless sticky; on Windows
     /// owned by the account (or SYSTEM or the Administrators), its access
     /// list granting no other account a change to what it holds, and no
-    /// junction. A `<hex>` that is a link or a junction is refused under
+    /// junction, and under directories held the same way (owned by one of
+    /// them or the installer, none giving another account the right to
+    /// delete a child or change the list). A `<hex>` that is a link or a junction is refused under
     /// every setting. On Windows `<dir>\<hex>\` is where the loader looks
     /// first for the copy's imports. Offered everywhere a library loads.
     Copy(PathBuf),
@@ -74,14 +76,36 @@ pub enum Role {
     Library,
     /// A source file: [`add_source_file`](super::Registry::add_source_file).
     Source,
-    /// A library a file imports that the registry maps first on Windows:
+    /// A library a file imports that the registry maps first. On Windows:
     /// one the loader's narrow search leaves missing, found in a source
     /// file's `import_dirs` or, under
     /// [`ImportSearch::Path`](super::ImportSearch::Path), the wider search,
-    /// with what it forwards to beside it. Held in place, never copied, and
-    /// mapped from there; every one is checked before the first is mapped.
-    /// What the loader finds for itself (beside the file, the system
-    /// directory, a library already loaded) is not shown to the check.
+    /// with what it forwards to beside it; and each file in the library's
+    /// own directory the loader would take for an import of the library,
+    /// of such an import, or for a library one forwards to (unless a
+    /// library already loaded, an API set or a known DLL answers for the
+    /// name). Held in place, never copied, and mapped from there. A
+    /// delay-loaded import counts as an import here: the loader's
+    /// delay-load helper searches as `LoadLibrary` does, so it takes a file
+    /// beside the library only once the library adds that directory to the
+    /// search, and the file it takes is then the one shown, still held.
+    /// What the helper finds elsewhere at the first call (the host's
+    /// directory, the current directory, `PATH`) is not shown. On Linux
+    /// and FreeBSD: each file a bare `DT_NEEDED` name of the library, or of
+    /// such a file, names in a directory its `DT_RUNPATH` (or `DT_RPATH`)
+    /// gives as `$ORIGIN` or `${ORIGIN}`, alone or followed by a path, taken
+    /// against the directory of the file named; unless a library already
+    /// loaded answers to the name. Mapped from the bytes shown, under
+    /// either placement, so the library binds to them by `DT_SONAME`: a
+    /// file with none is not bound and the load fails. Every one is checked
+    /// before the first is mapped. What the loader finds elsewhere
+    /// (beside the host, a directory the process added, the system
+    /// directory, `LD_LIBRARY_PATH`, an absolute run-path entry, a library
+    /// already loaded) is not shown to the check, nor is anything on macOS.
+    /// Also on Linux and FreeBSD, a bare `DT_NEEDED` name of a source file
+    /// that no library loaded answers to and the loader does not find, in a
+    /// directory of the source file's `import_dirs`, and what such a file
+    /// needs the same way; mapped from the bytes shown too.
     Import,
     /// One of a library's own files a source reads through its host
     /// (`Host::read_file`): a script, a module it imports, wasm bytes, a

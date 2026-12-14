@@ -60,7 +60,7 @@ mod source;
 mod verify;
 
 pub use self::entry::*;
-pub use self::export::source_entry;
+pub use self::export::{settings_bytes, settings_current, source_entry, typed_source_entry};
 pub use self::host::*;
 pub use self::image::*;
 pub(crate) use self::lease::{Hold, Lease, Pin};
@@ -75,7 +75,7 @@ pub(crate) use self::verify::{
     MapError, ReadError, ReadFile, open_read, open_regular, read as read_file,
 };
 #[cfg(all(feature = "loader", windows))]
-pub(crate) use self::verify::{owned_alone, private_dir};
+pub(crate) use self::verify::{holds_alone, owned_alone, private_dir};
 
 /// Runs `f` on a host thread: here, unless this is one of a foreign C
 /// library's threads (`static-dlopen`), which hands it to the host thread

@@ -1390,6 +1390,20 @@ absent where that side has none. Python `guatiao.differences(schema, value,
 baseline=None, placeholder="***")` and Dart `differences(...)` return it.
 `tests/vectors/differences.json` is the shared vector file.
 
+**`x-weakens` marks a field whose given value gives up a protection**:
+`{"text": .., "when": <schema>?}` (`vocab::X_WEAKENS`; written with
+`FieldBuilder::weakens(Weakens::new(text).when_equals(..) | when_above(..) |
+when_below(..) | when(schema))`, read with `FieldRef::weakens()`). Validation
+ignores it. `schema::weakened(schema, config) -> Vec<Weakened { path, text
+}>` (`.key()` is the path in intake's grammar; `weakened_value_in` the same
+as a list of `{path, key, text}`) walks where `differences` walks and lists
+each marked field the configuration **gives** whose value `when` accepts
+(any value without one); an absent field is never listed, whatever its
+default, and **no value is quoted**. **Run `inline_refs` first** in Rust; C
+`guatiao_schema_weakened(schema, config, alloc, out)` follows local `$ref`s
+itself and has `redact`'s statuses. A registry tells the matches of a
+source file's configuration as notes ("Sources" below).
+
 **`Secret<T: Wipe>`** (`guatiao::Secret`) holds a value nobody prints,
 and wipes it when dropped. It crosses as `T` (same value, same reader);
 its schema is `T`'s plus `writeOnly: true` and `x-sensitive: true`, so
@@ -1567,7 +1581,8 @@ reg.set_import_search(ImportSearch::Path)  // Windows: what files opened from no
                                            // is missing may also come from the current directory
                                            // and PATH (default Library: beside the file, beside
                                            // the host, System32, AddDllDirectory dirs, a source
-                                           // file's import_dirs); ignored elsewhere
+                                           // file's import_dirs); ignored elsewhere (a source
+                                           // file's import_dirs also serve Linux and FreeBSD)
 reg.import_search()                        // ImportSearch
 reg.set_verify(Some(Verify::new(Placement::Held, check)))?  // every file opened from now on read once,
                                            // shown to `check`, mapped from the bytes read;
@@ -1599,7 +1614,13 @@ and every object kind their slots take or answer, each once, so a host
 binds a kind it has no `.kinds.json` for. `#[derive(Provider)]` writes it
 through `kind_document(&[<dyn K as Kind>::describe, ..])` (each
 `#[guatiao::kind]` describes itself and what it reaches; a hand-written
-`impl Kind` describes nothing); empty text reads as none. Read lazily: a
+`impl Kind` describes nothing; `Kind::describe` is the public step `kind_document` runs, so a kind crate
+writes its committed document from its own kinds alone; a kind crate exports
+them as `pub const KINDS: &[Describe]` beside its traits, so a consumer
+writes `kind_document(my_kinds::KINDS)`, and a document across crates lists
+each crate's `KINDS`; `undescribed_kinds(document, <T as ProviderDecl>::KINDS)`
+-> `Result<Vec<String>, DescriptionError>` names the served kinds a document
+leaves out, for a test; `Provider::kinds()` of a loaded one works the same); empty text reads as none. Read lazily: a
 malformed document refuses at `kind_descriptions()`, never at load.
 guatiao-bridge's described providers and guatiao-source-remote's
 providers carry one too, written from the descriptions they serve.
@@ -2415,7 +2436,16 @@ answers its name to every library the process loads, under either search. A modu
 loaded answers an import of its name under either. A refusal's reason
 carries the system's words and names each import found nowhere. Elsewhere the setting is
 ignored: on Linux the file's `RUNPATH` (`$ORIGIN`) and `LD_LIBRARY_PATH`
-decide. In C: `guatiao_registry_set_import_search(reg,
+decide, and a source file's `import_dirs` hold what they leave missing: a
+bare `DT_NEEDED` name of the file that no loaded library answers to and
+that `dlopen` of the name does not find is mapped by its full path from the
+first directory holding it (`RTLD_NOW | RTLD_GLOBAL`: what it leaves
+unresolved fails there, and its symbols serve a library loaded later that
+expects them from the process, as an extension module does libpython's),
+and what it needs and is missing in turn, then the file again (unchecked,
+tried only after a plain open of the file fails; `verify/needed.rs`
+`open_with_dirs`; checked, see "Needed libraries beside it"). macOS ignores
+`import_dirs`. In C: `guatiao_registry_set_import_search(reg,
 GUATIAO_IMPORT_SEARCH_LIBRARY | GUATIAO_IMPORT_SEARCH_PATH)` (any other
 value `BAD_VALUE`), `guatiao_registry_import_search(reg)`.
 
@@ -2465,7 +2495,7 @@ reg.set_verify(None)?;                                 // off again; never Err
   Through C the bound thread follows the host's latest call into the
   registry. The check must not call the registry it checks for; through
   C such a call answers `GUATIAO_ERR_BUSY`.
-- **Imports mapped first** (Windows, `Role::Import`): each library the
+- **Imports mapped first** (Windows, `Role::Import`; Linux and FreeBSD below): each library the
   registry maps before the file because the narrow search left it missing
   (from a source file's `import_dirs`, or under `ImportSearch::Path` the
   wider search, and what such a library forwards to beside it) is held as
@@ -2475,9 +2505,54 @@ reg.set_verify(None)?;                                 // off again; never Err
   the library's. Every one is read and checked before the first is mapped,
   so a refusal runs none of them and not the file. One another handle
   writes is `Unverifiable` unless `Unheld` is allowed (then checked unheld,
-  mapped by its path and reported). What the loader finds by itself
-  (beside the file, beside the host, a directory the process added, the
-  system directory, a module already loaded) is never shown to the check.
+  mapped by its path and reported). The files in the library's own
+  directory that the narrow search takes first for its imports are shown
+  the same way, with each one's own imports and the libraries its exports
+  forward to found there, before the library is mapped, under either
+  placement (a copy's imports are searched in the copy's directory, so the
+  files beside the original are mapped first by their paths and the copy
+  binds to those); a library already loaded, an API set and a known DLL
+  answer for their names and are not shown. What the loader finds
+  elsewhere (beside the host, a directory the process added, the system
+  directory, a module already loaded) is never shown to the check.
+  Delay-loaded imports are read with the others (`object` reports them),
+  so one beside the library is shown and held too. The delay-load helper
+  searches as `LoadLibrary` does and never looks beside the library on its
+  own, so that file is let go with the rest and the helper asks for it in
+  vain, unless the library adds its directory to the search (`SetDllDirectory`,
+  `AddDllDirectory`): it then maps the file already shown, still held.
+  What the helper finds elsewhere at the first call is a runtime load the
+  check never sees (`tests/import_search.rs`, the `verified_delay_*` cases).
+- **Needed libraries beside it** (Linux and FreeBSD, `Role::Import`): the
+  library is mapped from a descriptor or a copy, so `$ORIGIN` in its run
+  path names no real directory. Its `DT_NEEDED` entries (bare names) are
+  read from the bytes the check accepted; each that no loaded library
+  answers to and that is a file in a directory its `DT_RUNPATH` (or, with
+  none, `DT_RPATH`) gives as `$ORIGIN` or `${ORIGIN}` (alone or followed by
+  a path), taken against the directory of the original file, is read, shown
+  to the check, and its own needed entries followed the same way from its
+  own directory (depth 64; `DT_RPATH` also applies to what its needed files
+  need). The dynamic segment is read from the program headers, as the
+  loader reads it. The same walk takes, after the `$ORIGIN` directories, a
+  source file's `import_dirs`: a needed name that no library loaded answers
+  to, that no `$ORIGIN` directory holds and that `dlopen` of the bare name
+  does not find, found as a file in an import directory, is read and shown
+  the same way (and, as everything the walk finds, so are its own needed
+  files from its own directory); these are mapped `RTLD_NOW | RTLD_GLOBAL`.
+  Every one is checked before the first is mapped, then
+  each is mapped bottom-up from a sealed anonymous file of the bytes shown
+  (a copy in the host's directory where `/proc` is not mounted and the
+  placement is a copy), lazily and locally, so the library's own load
+  answers its needed name from them by `DT_SONAME` before any search; a
+  needed file with no `DT_SONAME` is not bound and the load fails. Under
+  `Placement::Copy` too: the files beside the original are mapped first and
+  the copy binds to them. A refusal runs none of them and not the library;
+  a library whose dynamic segment cannot be read is `Unverifiable`.
+  `LD_LIBRARY_PATH`, absolute run-path entries, names holding `/`, the
+  loader's cache and the system directories are not shown. FreeBSD
+  follows the same walk and maps from a copy. macOS (`@loader_path`,
+  `@rpath`) is not covered; the foreign loader of a statically linked host
+  has no check.
   Elsewhere the platform's loader finds every import itself.
 - **A source's own files** (`Role::File`): every file a source reads
   through `host.read_file` (its libraries' manifests, scripts, modules,
@@ -2527,7 +2602,12 @@ reg.set_verify(None)?;                                 // off again; never Err
   sticky (as `/tmp`); on Windows `dir` and each `<hex>` are owned by the
   process's account (or SYSTEM or the Administrators) and their access
   lists let no other account add or delete an entry or change the list
-  or owner, and `dir` is no junction or link. A directory the placement
+  or owner, `dir` is no junction or link, and every directory above it as
+  it resolves (and the directory holding each link or junction on the way
+  to it) is owned by that account, SYSTEM, the Administrators or
+  TrustedInstaller and its list gives no other account the right to
+  delete a child or change the list or owner (adding an entry is no
+  swap). A directory the placement
   makes is made for its owner alone (unix `0700`; Windows an access list
   of its own inheriting nothing, full control for the account, SYSTEM and
   the Administrators), so a fresh `dir` passes wherever its parent lies;
@@ -2573,8 +2653,9 @@ reg.set_verify(None)?;                                 // off again; never Err
   (`changed-declaration`; a scanned file whose bytes declare otherwise
   than its probe showed: the rules or filter run again on the bytes'
   declaration, a filter is called twice for it), `SharedCopyDir`
-  (`shared-copy-dir`; unix: a copy directory, or a `<hex>` directory in
-  it, another account owns or can write; that account could replace a copy
+  (`shared-copy-dir`; a copy directory, or a `<hex>` directory in
+  it, another account owns or can write, or a directory above `dir` it
+  could rename; that account could replace a copy
   before or after it is mapped), `CopyByPath` (`copy-by-path`; a copy
   mapped by its path: Linux without `/proc` when allowed, macOS and FreeBSD
   always, reported either way; whoever can write `dir` could swap it
@@ -2628,13 +2709,13 @@ reg.set_verify(None)?;                                 // off again; never Err
     Linux and macOS the host's account can rewrite a copy after it is
     mapped (its pages are read from the file later);
   - imports the platform's loader finds by itself: on Linux, macOS and
-    FreeBSD every import (`DT_NEEDED` through `RUNPATH`,
-    `LD_LIBRARY_PATH`, the loader's cache, an object already loaded,
-    libpython among them); on Windows what the loader finds beside the
-    file, beside the host, in the system directory or already loaded,
-    what an import mapped first imports itself (found beside it), and
-    delay-loaded imports and any `LoadLibrary` a library makes as it runs,
-    which use the process's search (a host can narrow it with
+    FreeBSD every import the walk does not take (`DT_NEEDED` through
+    an absolute `RUNPATH`, `LD_LIBRARY_PATH`, the loader's cache, an object
+    already loaded, libpython among them unless `import_dirs` supply it); on Windows what the loader finds beside the
+    host, in a directory the process added, in the system directory or
+    already loaded, what an import mapped from `import_dirs` or `PATH`
+    imports itself (found beside it), and what a delay-loaded import or a `LoadLibrary` a library makes as it runs finds
+    elsewhere than beside the library, by the process's search (a host can narrow it with
     `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`);
   - files a library's own code opens: Lua's `dofile`, `loadfile`,
     `io.open` and `package.loadlib`, Python's `open`, `exec`, `runpy`,
@@ -2914,14 +2995,45 @@ guatiao_host_info *host, const guatiao_value *config, const
 guatiao_source_info **out, guatiao_provider_error *err)` (`SOURCE_SYMBOL`,
 `SourceFn`) and declares `source=<what it serves>` in `guatiao_declares`:
 a scan reports it as `Skipped::Source { serves }` and never loads it.
-`add_source_file` maps it, checks the table's slots lie in its code, and
-**never unmaps it**. The configuration's `import_dirs` (a list of
+It also exports the data symbol `guatiao_source_settings` (`SOURCE_SETTINGS_SYMBOL`),
+its settings as a JSON Schema object (UTF-8 text ended by a NUL, at most
+64 KiB: `SOURCE_SETTINGS_MAX`, `GUATIAO_SOURCE_SETTINGS_MAX`), which
+`guatiao::source!(serves = .., settings = T, make = ..)` writes from `T`
+(built in from the committed `include/<serves>.settings.json`, with a
+currency test that `GUATIAO_WRITE_HEADER=1` rewrites; `T` is `Schema` and
+`FromValue`, and the entry validates and decodes again). A C source writes
+`const char guatiao_source_settings[] = "{...}"` (`{"type": "object"}` for
+one that reads nothing). It is read **as data**, like `guatiao_declares`,
+without mapping the file (from the bytes the check saw under a `Verify`):
+
+- `Registry::source_file_settings(path) -> Result<Value, SourceError>` (C
+  `guatiao_registry_source_file_settings(reg, path, alloc, out, err)`; the
+  bindings' `source_file_settings`) answers the schema with the registry's
+  `import_dirs` property added. A declared `import_dirs` is refused (it is
+  the registry's); so is a file with no symbol, a declaration not
+  terminated, not UTF-8, past the cap, not JSON or not a schema object:
+  `SourceError::Settings` (`BAD_VALUE`; "declares no settings" for the
+  first). `NOT_FOUND` for an unreadable file, `WRONG_KIND` for one with no
+  `source=`.
+- `add_source_file` takes `import_dirs` out, then validates the rest
+  against the declared schema **before mapping**: a configuration that does
+  not fit is `SourceError::Invalid` (`BAD_VALUE`) and runs none of the
+  file's code, which also means a source sees only settings its schema
+  declares (no unknown key reaches it). The settings the schema marks
+  `x-weakens` that the configuration gives are told as notes (subject the
+  key, text the mark's) with the source's first refresh.
+
+`add_source_file` maps it, checks the
+table's slots lie in its code, and **never unmaps it**. The configuration's `import_dirs` (a list of
 directories, a relative one the file's directory's) is the registry's,
 taken out before the source sees the rest: where, on Windows, a library
 the file imports itself and the import search leaves missing is looked
-for (see "Where a loaded file's imports are found"); ignored elsewhere. `SourceError`: `Open`, `NotASource`,
+for, and on Linux and FreeBSD a needed library `dlopen` does not find
+(see "Where a loaded file's imports are found"); ignored on macOS. `SourceError`: `Open`, `NotASource`,
 `Refused { status, message }`, `Malformed`, `Duplicate`, `Config { path,
-key, why }` (`import_dirs` not a list of text); `.status()` is what it
+key, why }` (`import_dirs` not a list of text), `Invalid { path, error }` (the
+configuration does not fit the declared settings), `Settings { path, why }`
+(the declaration is missing or unusable); `.status()` is what it
 crosses C as.
 
 A **watched directory**: each refresh loads a library file that appeared
@@ -2935,8 +3047,10 @@ In C: `guatiao_registry_add_source(reg, name, &table, &err)`,
 `guatiao_registry_add_source_file(reg, path, &config, &err)` (`err`
 written empty first; `NOT_FOUND` unmappable, `WRONG_KIND` no
 `guatiao_source` or a config that is not a map, `BAD_VALUE` refused table,
-a name already added or `import_dirs` not a list of text, else the
-source's own status),
+a name already added, `import_dirs` not a list of text, a configuration
+that does not fit the file's declared settings or a file that declares
+none, else the source's own status),
+`guatiao_registry_source_file_settings(reg, path, alloc, &out, &err)`,
 `guatiao_registry_watch_dir(reg, dir, rules)`, and
 `guatiao_registry_refresh(reg, &alloc, &answer)`, answering `{"loaded":
 [{"source", "id", "stamp", "key"}…], "retired": […], "skipped": [{"source",

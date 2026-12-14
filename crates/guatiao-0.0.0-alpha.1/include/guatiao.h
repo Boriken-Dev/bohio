@@ -175,9 +175,15 @@ typedef struct guatiao_entry guatiao_entry;
 
 /*
  `guatiao_checked`'s `role`: a library a file imports that the registry
- maps first on Windows, from a source file's `import_dirs` or, under
- `GUATIAO_IMPORT_SEARCH_PATH`, the wider search; held in place, never
- copied. What the loader finds itself is not shown to the check.
+ maps first. On Windows, from a source file's `import_dirs` or, under
+ `GUATIAO_IMPORT_SEARCH_PATH`, the wider search, or from the library's own
+ directory where the loader would take it first; held in place, never
+ copied. On Linux and FreeBSD, a `DT_NEEDED` file in a directory the run
+ path gives relative to `$ORIGIN`, or one in a source file's
+ `import_dirs` that the loader does not find, mapped from the bytes shown
+ (it binds by `DT_SONAME`). What the loader finds elsewhere (beside the host, the system
+ directory, `LD_LIBRARY_PATH`, a library already loaded, anything on macOS)
+ is not shown to the check.
  */
 #define GUATIAO_ROLE_IMPORT 2
 
@@ -258,6 +264,12 @@ typedef struct guatiao_entry guatiao_entry;
  Bumped only for a change appending a field cannot express.
  */
 #define GUATIAO_ABI_VERSION 2
+
+/*
+ The most bytes a source's settings schema may take, its terminating
+ NUL not counted.
+ */
+#define GUATIAO_SOURCE_SETTINGS_MAX (64 * 1024)
 
 /*
  The kind of a stored value.
@@ -1330,6 +1342,16 @@ typedef struct guatiao_library_info {
  and words in `err`; the table, its slots and its `ctx` stay valid for
  the life of the process. It declares `source=<what it serves>` in its
  `guatiao_declares`, so a scan reports it and never loads it.
+
+ It may also export the data symbol `const char guatiao_source_settings[]`:
+ the configuration it accepts, as a JSON Schema in UTF-8 text ended by a
+ NUL, at most 65536 bytes before it. A host reads it as data, without
+ mapping the file, and checks the configuration against it before it
+ calls `guatiao_source` (`guatiao_registry_source_file_settings` answers
+ it as a value); a source should check again, as it may be called by a
+ host that did not. The schema must not declare `import_dirs`, which is
+ the registry's, and may mark a setting that gives up a protection with
+ `x-weakens`.
  */
 typedef struct guatiao_source_info {
   /*
@@ -2427,15 +2449,22 @@ guatiao_status guatiao_registry_add_source(struct guatiao_registry *reg,
  beside the host, in a directory the process added or in the system
  directory is looked for, in order, and mapped from the first holding it
  (with what it forwards to beside it, as `python3.dll` forwards to
- `python3XX.dll`). Once mapped it is the process's: a library loaded
- later that imports the same name binds to it. Ignored elsewhere. `err` is written empty first and,
+ `python3XX.dll`); on Linux and FreeBSD, a `DT_NEEDED` library of the
+ file that the dynamic loader does not find (`LD_LIBRARY_PATH`, the run
+ path, the system's) is mapped by its full path from the first directory
+ holding it, in the global scope. Once mapped it is the process's: a
+ library loaded later that imports the same name binds to it. Ignored on
+ macOS. `err` is written empty first and,
  on a refusal, carries words to free like any text:
  `GUATIAO_ERR_NOT_FOUND` when the file cannot be mapped (the words name
  an import nowhere found), `GUATIAO_ERR_WRONG_KIND` when it exports no
  `guatiao_source` or `config` is not a map, `GUATIAO_ERR_BAD_VALUE` for
  `import_dirs` that is not a list of text, a table the checks refuse or
- a source already added, and the source's own status when it refuses the
- configuration.
+ a source already added, a configuration that does not fit the settings
+ the file declares (`guatiao_source_settings`, checked before anything
+ is mapped: see [`guatiao_registry_source_file_settings`]), a file that
+ declares none and a settings declaration that cannot be used, and the source's own status
+ when it refuses the configuration.
 
  Under the registry's check (`guatiao_registry_set_verify`) the file is
  read, checked and mapped from the bytes read: `GUATIAO_ERR_BAD_VALUE`
@@ -2454,6 +2483,41 @@ guatiao_status guatiao_registry_add_source_file(struct guatiao_registry *reg,
                                                 struct guatiao_str path,
                                                 const struct guatiao_value *config,
                                                 struct guatiao_provider_error *err);
+
+/*
+ What a source file accepts as its configuration, written to `out` as a
+ JSON Schema value through `alloc`: the schema the file declares under
+ its data symbol `guatiao_source_settings` (UTF-8 JSON text ended by a
+ NUL, at most 64 KiB) with the registry's own `import_dirs` added as a
+ property. Read as data: nothing is mapped and nothing runs. Under the
+ registry's check (`guatiao_registry_set_verify`) the file is read and
+ shown to the check first, and the schema is read from the bytes the
+ check saw. A file that declares no settings is refused.
+
+ `guatiao_registry_add_source_file` checks its configuration against
+ the same schema before mapping the file, and
+ `guatiao_schema_validate` and `guatiao_schema_weakened` work on it.
+
+ `out` is written ABSENT first and `err` empty; on a refusal `err`
+ carries words to free like any text. `GUATIAO_ERR_NOT_FOUND` when the
+ file cannot be read or is not an object file, `GUATIAO_ERR_WRONG_KIND`
+ when it declares no `source=`, `GUATIAO_ERR_BAD_VALUE` for a
+ declaration that is missing, not terminated, not UTF-8, past 64 KiB, not
+ JSON, not a schema object or declaring `import_dirs`, a refusal by the
+ registry's check, `GUATIAO_ERR_UNSUPPORTED` when it cannot be verified,
+ `GUATIAO_ERR_ALLOC` for a null or unusable allocator. The caller frees
+ the schema with `guatiao_value_free`.
+
+ # Safety
+
+ `reg` is a live handle, `path` is readable for this call, `out` is
+ null or writable, `err` is null or writable.
+ */
+guatiao_status guatiao_registry_source_file_settings(const struct guatiao_registry *reg,
+                                                     struct guatiao_str path,
+                                                     const struct guatiao_alloc *alloc,
+                                                     struct guatiao_value *out,
+                                                     struct guatiao_provider_error *err);
 
 /*
  Watches a directory: each [`guatiao_registry_refresh`] loads a library
@@ -2781,7 +2845,8 @@ int32_t guatiao_registry_priority(const struct guatiao_registry *reg, struct gua
 
  **Windows only**: elsewhere there is no per-load search, and on Linux
  a library's own `RUNPATH` (`$ORIGIN` for its directory) and
- `LD_LIBRARY_PATH` decide whatever this says. A library the process
+ `LD_LIBRARY_PATH` decide whatever this says (a source file's
+ `import_dirs` add to them on Linux and FreeBSD). A library the process
  already loaded answers an import of its name under either search.
 
  # Safety
@@ -3163,6 +3228,34 @@ guatiao_status guatiao_schema_differences(const struct guatiao_value *schema,
                                           struct guatiao_str placeholder,
                                           const struct guatiao_alloc *alloc,
                                           struct guatiao_value *out);
+
+/*
+ The settings `config` gives that `schema` marks `x-weakens`, written to
+ `out` as a list through `alloc`.
+
+ Each element is a map `{path: [text...], key: text, text: text}`: `path`
+ the key segments from the root, `key` the same as one line in the path
+ grammar of `guatiao-intake`, and `text` what the setting gives up, as
+ the schema wrote it. The value is never quoted. A field is listed when
+ `config` gives it and its `when` schema (any value, when it has none)
+ accepts the given value; a field `config` leaves out is never listed.
+ The list is in the order of the path segments, compared as text. Local
+ `$ref`s are followed first.
+
+ `GUATIAO_ERR_WRONG_KIND` for a schema that is not a map,
+ `GUATIAO_ERR_BAD_VALUE` for a tree nested past `GUATIAO_MAX_DEPTH`,
+ `GUATIAO_ERR_ALLOC` for a null or unusable allocator. `out` is written
+ ABSENT first.
+
+ # Safety
+
+ Every non-null pointer addresses what its type says, and `out`
+ addresses writable storage for one value.
+ */
+guatiao_status guatiao_schema_weakened(const struct guatiao_value *schema,
+                                       const struct guatiao_value *config,
+                                       const struct guatiao_alloc *alloc,
+                                       struct guatiao_value *out);
 
 /*
  Reads a span into `out`: an ISO 8601 duration (`P1Y2M3W4DT5H6M7.5S`,
@@ -4351,6 +4444,7 @@ static inline double guatiao_float_or(const guatiao_value *v, double fallback) {
 #define GUATIAO_KEY_X_SENSITIVE "x-sensitive"
 #define GUATIAO_KEY_X_ENUM_LABELS "x-enum-labels"
 #define GUATIAO_KEY_X_VARIANT_TAG "x-variant-tag"
+#define GUATIAO_KEY_X_WEAKENS "x-weakens"
 #define GUATIAO_KEY_TYPE_NULL "null"
 #define GUATIAO_KEY_TYPE_BOOLEAN "boolean"
 #define GUATIAO_KEY_TYPE_INTEGER "integer"
