@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-source-remote at ab2c9b98ce2353d8b3e8cd5950cbdd5dd9b012c0, with what it inherits written out.
+# guatiao/crates/guatiao-source-remote at 8b0bee8e0c9f76741deab1b45ec8a36b7940ee79, with what it inherits written out.
 bin = [{ name = "guatiao-remote-server", path = "src/bin/guatiao-remote-server.rs" }]
 example = [{ name = "datagram_echo", required-features = ["webtransport"] }]
 [package]
@@ -30,7 +30,7 @@ local = ["dep:interprocess", "dep:windows-sys"]
 shm = ["local", "dep:memmap2"]
 rdma = ["tcp", "dep:libloading", "dep:libc"]
 ws = ["tcp", "dep:coqui-web-channel", "coqui-web-channel/websocket", "dep:url", "dep:coqui-peer"]
-webtransport = ["tls", "dep:coqui-web-channel", "coqui-web-channel/webtransport", "dep:url"]
+webtransport = ["tls", "dep:coqui-web-channel", "coqui-web-channel/webtransport", "dep:url", "dep:rcgen"]
 [dependencies]
 [dependencies.guatiao]
 path = "../guatiao"
@@ -96,6 +96,11 @@ optional = true
 [dependencies.url]
 version = "2.5"
 optional = true
+[dependencies.rcgen]
+version = "0.14"
+optional = true
+default-features = false
+features = ["crypto", "pem", "ring"]
 [target]
 [target."cfg(windows)"]
 [target."cfg(windows)".dependencies]

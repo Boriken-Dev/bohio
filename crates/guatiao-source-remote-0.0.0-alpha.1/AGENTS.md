@@ -84,6 +84,19 @@ source.weakened() -> Vec<(String, Weakening)>      // `tls`: the configured poli
   tables serve and every object kind they reach), so
   `Provider::kind_descriptions()` answers on the host as it would for the
   peer's own provider.
+- **A provider the peer builds from a configuration** (the catalog's
+  `create`, with its schema as `config`) is a provider here with `create`
+  and `destroy` slots, so its offer's `builds_instances()` is true and
+  `Offer::instantiate(&config)` checks the configuration against the peer's
+  schema, then sends INSTANTIATE: the peer builds one instance and holds an
+  object of it for each kind the provider serves, and every call of the
+  instance goes to its object. Dropping the instance releases the objects
+  and the peer destroys it, once. A provider the catalog marks
+  `only_instances` has no default instance (`default_instance()` is
+  `None`). `link.instantiate(table, &config) -> Vec<(table, object)>` and
+  `link.release(object)` are the same, by number, for a caller that drives
+  the protocol itself. The peer checks the configuration too, and answers
+  `GUATIAO_ERR_BAD_VALUE` in the schema's words.
 - **close** sends CLOSE when the link that opened it still lives.
 - A provider whose link has ended answers `GUATIAO_ERR_GONE` until a
   refresh opens it anew.
@@ -181,7 +194,12 @@ LinkError::{Io, Protocol, Refused { status, why }, Trust}   // -> ProviderError
   take or answer) has a sensitive slot. No protocol change; `FrameWrite::mark_secret(bool)` (default
   does nothing) tells a writer whether the frames it is handed carry a
   secret, and `transport::memory` overwrites those it queued as they are
-  read. A transport's own buffers are its own.
+  read. A transport's own buffers are its own. An INSTANTIATE is treated
+  alike: a configuration whose tree `is_sensitive()` is encoded into one
+  block and sent as a secret; the server cannot tell, so it decodes every
+  configuration into the wiping allocator, overwrites the frame and the
+  reader's span at once, and sends a refusal (which may quote it) as a
+  secret.
 - **Dropping a `Link` ends it.** Calls waiting answer `GONE`; objects held
   for the peer are dropped.
 - **Polling adapts.** A thread waiting for an answer, or an idle pool
@@ -373,10 +391,11 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   all run on the first read, on the thread serving the link, which the
   `closer` (or `shutdown`) cancels at once (`ConnectionAborted`, the
   session closed); a client's in `connect`, which tries each address the
-  name resolves to. Chrome 155 refuses a pinned certificate with no X.509v3
-  extension: the ones `rotating` makes carry a subjectAltName, a subject
-  key identifier and basicConstraints, and one given to `presenting` needs
-  at least one extension. A client's own failure is a failure of the dial:
+  name resolves to. A certificate pinned by hash must be keyed on ECDSA
+  P-256, and Chrome 155 refuses one with no X.509v3 extension: the ones
+  `rotating` makes are keyed on P-256 and carry a subjectAltName, a subject
+  key identifier and basicConstraints, and one given to `presenting` for a
+  page to pin needs a P-256 key and at least one extension. A client's own failure is a failure of the dial:
   a refused certificate reads as the verifier's words, a server that did
   not answer as `TimedOut` (on Windows an unreachable server is too: quinn
   surfaces no ICMP error), a QUIC handshake that did not finish as
@@ -469,8 +488,8 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   address rules that sends a junk PROOF and then large messages makes this
   side hold one message of `max_frame` behind the PROOF, plus coqui-web-channel's
   buffers below whole messages (under 128 KiB on a WebSocket, under 16 KiB
-  on WebTransport, TLS's, and the TCP receive buffer or QUIC stream
-  window), until the link checks the PROOF and closes the channel
+  on WebTransport, TLS's, the TCP receive buffer, the QUIC stream window
+  and the QUIC datagram receive buffer, 1 MiB), until the link checks the PROOF and closes the channel
   (milliseconds; at most the handshake timeout if the serving thread
   stalls); its sends wait meanwhile. A stream never holds more than the
   handshake's bound before the proof) and what it sends
@@ -568,7 +587,8 @@ token, identity and CA bundle files: an edited one is a new peer.
 ## The protocol (`protocol`)
 
 `Frame::{decode(&[u8], Alloc), encode(&mut Vec<u8>, max)}`, `start`,
-`finish`, `start_call`, `start_reply`, `refusal`; `args::{encode_args,
+`finish`, `start_call`, `start_reply`, `refusal`, `start_instantiate`,
+`put_instances`, `instances_of` (INSTANTIATE and its answer); `args::{encode_args,
 decode_args, encode_answer, decode_answer, encode_writebacks, Decoded,
 ObjectRef}`; `catalog::Catalog`. No I/O. The frames, fields and argument
 forms are in `docs/remote.md`; `tests/vectors/remote.json` has them as
