@@ -183,8 +183,11 @@ impl KindHeader {
 ///
 /// A shim writes one through an out-pointer; the proxy hands it back as
 /// the `Err` of the trait method. `message` may be empty.
+///
+/// A sensitive slot's error carries its message in the wiping allocator
+/// (the side receiving it moves it there), and a printer shows
+/// `[sensitive]` in its place; in Rust `message()` still reads it.
 #[repr(C)]
-#[derive(Debug)]
 pub struct ProviderError {
     /// What went wrong, as a status.
     pub status: Status,
@@ -214,6 +217,25 @@ impl ProviderError {
     pub fn message(&self) -> &str {
         &self.message
     }
+
+    /// What `Debug` and `Display` may show of the message: the words, or
+    /// `[sensitive]` when they live in the wiping allocator.
+    fn shown(&self) -> &str {
+        if !self.message().is_empty() && self.message.alloc().is_ok_and(|a| a.is_wiping()) {
+            "[sensitive]"
+        } else {
+            self.message()
+        }
+    }
+}
+
+impl core::fmt::Debug for ProviderError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ProviderError")
+            .field("status", &self.status)
+            .field("message", &self.shown())
+            .finish()
+    }
 }
 
 impl From<Status> for ProviderError {
@@ -239,7 +261,7 @@ impl From<core::convert::Infallible> for ProviderError {
 
 impl core::fmt::Display for ProviderError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let message = self.message();
+        let message = self.shown();
         if message.is_empty() {
             write!(f, "the provider answered {:?}", self.status)
         } else {
@@ -282,6 +304,14 @@ pub enum KindMismatch {
     /// The provider's descriptor was refused where it was read, before
     /// any table: which part, and what was wrong.
     Unreadable(String),
+    /// The table addresses a foreign library's code, and the foreign loader
+    /// (`static-dlopen`) has made as many copies of such tables as its
+    /// `Settings::max_table_copies` allows, the bound named. A kind's slot
+    /// answers it as `GUATIAO_ERR_WRONG_KIND`.
+    TableCopies {
+        /// The bound.
+        limit: usize,
+    },
 }
 
 impl core::fmt::Display for KindMismatch {
@@ -305,6 +335,10 @@ impl core::fmt::Display for KindMismatch {
             KindMismatch::Unreadable(why) => {
                 write!(f, "the provider's descriptor is refused: {why}")
             }
+            KindMismatch::TableCopies { limit } => write!(
+                f,
+                "the foreign loader has made {limit} table copies, as many as its settings allow"
+            ),
         }
     }
 }

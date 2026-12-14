@@ -24,6 +24,23 @@ pub enum Error {
         /// What was wrong with it.
         reason: ImageError,
     },
+    /// The file named as the dynamic linker does not name itself as one:
+    /// its `DT_SONAME` does not start `ld-linux` or `ld64`.
+    /// [`Settings::accept_any_ld_so`](super::Settings::accept_any_ld_so)
+    /// enters it anyway.
+    NotALinker {
+        /// The path read.
+        path: PathBuf,
+        /// The name it gives itself, `None` when it gives none.
+        soname: Option<String>,
+    },
+    /// The loader is already running with other settings, and a process
+    /// has one: these were not applied. [`Foreign::get`](super::Foreign::get)
+    /// answers the running one.
+    AlreadyStarted {
+        /// The first field of [`Settings`](super::Settings) that differs.
+        setting: &'static str,
+    },
     /// The program written for `ld.so` does not read back: a defect of
     /// this crate, reported rather than entered.
     Program {
@@ -101,6 +118,18 @@ pub enum Error {
         /// The window.
         window: usize,
     },
+    /// A library's declaration, by the size its symbol table gives, runs
+    /// past the loaded segment holding it: reading it would leave the
+    /// library's image.
+    DeclarationPastImage {
+        /// The size the symbol table gives.
+        size: u64,
+        /// What the segment holds from the declaration's start.
+        room: usize,
+    },
+    /// A library's declaration lies in no readable segment of the objects
+    /// the foreign dynamic linker holds.
+    DeclarationOutsideImage,
     /// The library's symbol table gives no size for its declaration, and
     /// the settings do not read one without.
     DeclarationSizeUnknown,
@@ -117,6 +146,22 @@ impl fmt::Display for Error {
             Error::LdSo { path, reason } => {
                 write!(f, "the dynamic linker {}: {reason}", path.display())
             }
+            Error::NotALinker { path, soname } => match soname {
+                Some(name) => write!(
+                    f,
+                    "{} names itself {name}, not a dynamic linker (ld-linux*, ld64*)",
+                    path.display()
+                ),
+                None => write!(
+                    f,
+                    "{} gives itself no name, so it is not taken for a dynamic linker",
+                    path.display()
+                ),
+            },
+            Error::AlreadyStarted { setting } => write!(
+                f,
+                "the foreign loader is already running with another `{setting}`; these settings were not applied"
+            ),
             Error::Program { reason } => write!(f, "the program written for ld.so: {reason}"),
             Error::Setting { name, reason } => write!(f, "setting `{name}`: {reason}"),
             Error::SignalInUse { signal } => write!(
@@ -159,6 +204,13 @@ impl fmt::Display for Error {
             Error::DeclarationTooLarge { size, window } => write!(
                 f,
                 "the declaration is {size} bytes, more than the window of {window}"
+            ),
+            Error::DeclarationPastImage { size, room } => write!(
+                f,
+                "the declaration is {size} bytes, past the {room} its library's image holds from it"
+            ),
+            Error::DeclarationOutsideImage => f.write_str(
+                "the declaration lies in no readable segment of a library the foreign linker holds",
             ),
             Error::DeclarationSizeUnknown => f.write_str(
                 "the library's symbol table gives no size for its declaration",

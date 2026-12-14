@@ -23,6 +23,8 @@ use std::io;
 use std::panic::catch_unwind;
 use std::sync::Mutex;
 
+use guatiao::Wipe;
+
 use super::buffers::Buffers;
 use crate::lock;
 use crate::transport::FrameWrite;
@@ -52,6 +54,20 @@ struct Queued {
     /// The frame's last bytes, kept out of `head`: a vector and where in it
     /// they start.
     tail: Option<(Vec<u8>, usize)>,
+    /// The frame carries a sensitive slot's call or answer: its bytes are
+    /// overwritten once written, or dropped unsent.
+    wipe: bool,
+}
+
+impl Drop for Queued {
+    fn drop(&mut self) {
+        if self.wipe {
+            Wipe::wipe(&mut self.head);
+            if let Some((tail, _)) = &mut self.tail {
+                Wipe::wipe(tail);
+            }
+        }
+    }
 }
 
 /// Why a frame was not written.
@@ -88,6 +104,18 @@ impl Gate {
             call,
             head: frame,
             tail: None,
+            wipe: false,
+        })
+    }
+
+    /// [`send`](Gate::send) for a frame that carries a secret: its bytes
+    /// are overwritten once written.
+    pub(crate) fn send_secret(&self, call: u64, frame: Vec<u8>) -> Result<(), Unsent> {
+        self.queue(Queued {
+            call,
+            head: frame,
+            tail: None,
+            wipe: true,
         })
     }
 
@@ -99,11 +127,13 @@ impl Gate {
         head: Vec<u8>,
         tail: Vec<u8>,
         from: usize,
+        wipe: bool,
     ) -> Result<(), Unsent> {
         self.queue(Queued {
             call,
             head,
             tail: Some((tail, from)),
+            wipe,
         })
     }
 
@@ -130,6 +160,7 @@ impl Gate {
         call: u64,
         mut head: Vec<u8>,
         tail: &[u8],
+        wipe: bool,
     ) -> Result<(), Unsent> {
         let free = {
             let mut state = lock(&self.state);
@@ -141,10 +172,26 @@ impl Gate {
         let Some(mut writer) = free else {
             // Copied outside the lock: the thread writing takes its next
             // batch meanwhile.
+            if wipe {
+                // Joined in a block of exactly its length, and the part it
+                // was joined from overwritten, so nothing is left behind by a
+                // vector that grew.
+                let mut joined = Vec::with_capacity(head.len() + tail.len());
+                joined.extend_from_slice(&head);
+                joined.extend_from_slice(tail);
+                Wipe::wipe(&mut head);
+                return self.send_secret(call, joined);
+            }
             head.extend_from_slice(tail);
             return self.send(call, head);
         };
-        if let Err(e) = guarded(|| writer.write_frame_parts(&head, tail)) {
+        writer.mark_secret(wipe);
+        let written = guarded(|| writer.write_frame_parts(&head, tail));
+        writer.mark_secret(false);
+        if wipe {
+            Wipe::wipe(&mut head);
+        }
+        if let Err(e) = written {
             return Err(self.failed(writer, e));
         }
         self.drain(writer)
@@ -215,9 +262,13 @@ impl Gate {
             if let Err(e) = guarded(|| write_batch(&mut *writer, &batch)) {
                 return Err(self.failed(writer, e));
             }
-            for written in batch.drain(..) {
-                self.buffers.give(written.head);
-                if let Some((tail, _)) = written.tail {
+            for mut written in batch.drain(..) {
+                if written.wipe {
+                    // Overwritten as it drops, not kept for reuse.
+                    continue;
+                }
+                self.buffers.give(core::mem::take(&mut written.head));
+                if let Some((tail, _)) = written.tail.take() {
                     self.buffers.give(tail);
                 }
             }
@@ -240,23 +291,39 @@ fn guarded(write: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
 /// tail as its two parts.
 fn write_batch(writer: &mut dyn FrameWrite, batch: &[Queued]) -> io::Result<()> {
     let mut whole: Vec<&[u8]> = Vec::with_capacity(batch.len());
+    // Whether the frames collected in `whole` carry a secret: a run holds
+    // frames alike in that, so the writer is told once for the run.
+    let mut run_secret = false;
     for q in batch {
         match &q.tail {
-            None => whole.push(&q.head),
-            Some((tail, from)) => {
-                if !whole.is_empty() {
+            None => {
+                if !whole.is_empty() && run_secret != q.wipe {
+                    writer.mark_secret(run_secret);
                     writer.write_frames(&whole)?;
                     whole.clear();
                 }
+                run_secret = q.wipe;
+                whole.push(&q.head);
+            }
+            Some((tail, from)) => {
+                if !whole.is_empty() {
+                    writer.mark_secret(run_secret);
+                    writer.write_frames(&whole)?;
+                    whole.clear();
+                }
+                writer.mark_secret(q.wipe);
                 writer.write_frame_parts(&q.head, &tail[*from..])?;
             }
         }
     }
-    if whole.is_empty() {
+    let written = if whole.is_empty() {
         Ok(())
     } else {
+        writer.mark_secret(run_secret);
         writer.write_frames(&whole)
-    }
+    };
+    writer.mark_secret(false);
+    written
 }
 
 #[cfg(test)]
@@ -303,7 +370,7 @@ mod tests {
     #[test]
     fn a_free_writer_writes_a_frames_parts_from_where_they_lie() {
         let (gate, ops) = gate();
-        assert!(gate.send_parts(1, bytes("head"), b"tail").is_ok());
+        assert!(gate.send_parts(1, bytes("head"), b"tail", false).is_ok());
         assert_eq!(*lock(&ops), [Op::Parts(bytes("head"), bytes("tail"))]);
         assert!(!gate.retract(1), "it went out");
     }
@@ -314,12 +381,12 @@ mod tests {
         let busy = gate.try_with(|_| {
             for sent in [
                 gate.send(1, bytes("a")),
-                gate.send_with_tail(2, bytes("h2"), bytes("..t2"), 2),
+                gate.send_with_tail(2, bytes("h2"), bytes("..t2"), 2, false),
                 gate.send(3, bytes("b")),
                 gate.send(4, bytes("c")),
                 // Copied behind its head while the writer is busy.
-                gate.send_parts(5, bytes("h5"), b"t5"),
-                gate.send_with_tail(6, bytes("h6"), bytes("t6"), 0),
+                gate.send_parts(5, bytes("h5"), b"t5", false),
+                gate.send_with_tail(6, bytes("h6"), bytes("t6"), 0, false),
             ] {
                 assert!(sent.is_ok());
             }
@@ -343,7 +410,10 @@ mod tests {
         let big = super::super::buffers::KEEP_FROM;
         let busy = gate.try_with(|_| {
             assert!(gate.send(1, vec![1; big]).is_ok());
-            assert!(gate.send_with_tail(2, bytes("h"), vec![2; big], 0).is_ok());
+            assert!(
+                gate.send_with_tail(2, bytes("h"), vec![2; big], 0, false)
+                    .is_ok()
+            );
         });
         assert!(busy);
         assert_eq!(lock(&ops).len(), 2);
@@ -358,8 +428,11 @@ mod tests {
     fn a_frame_with_a_tail_queued_behind_a_busy_writer_can_be_taken_back() {
         let (gate, ops) = gate();
         gate.try_with(|_| {
-            assert!(gate.send_parts(7, bytes("h7"), b"t7").is_ok());
-            assert!(gate.send_with_tail(8, bytes("h8"), bytes("t8"), 0).is_ok());
+            assert!(gate.send_parts(7, bytes("h7"), b"t7", false).is_ok());
+            assert!(
+                gate.send_with_tail(8, bytes("h8"), bytes("t8"), 0, false)
+                    .is_ok()
+            );
             assert!(gate.send(9, bytes("c9")).is_ok());
             assert!(gate.retract(7));
             assert!(!gate.retract(7), "taken back once");

@@ -37,11 +37,31 @@ pub enum Placement {
     /// `/proc/self/fd`. Nothing is written to disk. Offered on Windows and
     /// Linux.
     Held,
-    /// A copy of the checked bytes kept in the directory named, mapped
-    /// from there. Not offered yet: [`Registry::set_verify`] answers
-    /// [`Unsupported`].
+    /// A copy of the checked bytes kept in the directory named, at
+    /// `<dir>/<hex>/<name>` (`<hex>` the SHA-256 in 64 lowercase hex
+    /// digits, `<name>` the file name loaded), mapped from there and kept
+    /// after: a later load of the same bytes, from this process or another,
+    /// maps it without writing it ([`Verified::reused`]), and one whose
+    /// bytes differ from its name is replaced. The directory is made if it
+    /// is missing; the copies in it are removed only by the host
+    /// ([`remove_copies`](super::verified::remove_copies)).
     ///
-    /// [`Registry::set_verify`]: super::Registry::set_verify
+    /// The original is read once and never held. The copy is opened, read
+    /// back and hashed to its name, and that open file is mapped: held and
+    /// mapped as [`Held`](Placement::Held) maps a file on Windows (so it
+    /// cannot be removed while it is loaded), through `/proc/self/fd` on
+    /// Linux, and by its path on macOS and FreeBSD, where there is no load
+    /// by descriptor ([`Weakening::CopyByPath`], implied and reported).
+    /// The directory, and each `<hex>` directory in it, must be one only
+    /// this process's account can change ([`Weakening::SharedCopyDir`]
+    /// admits one that is not): on unix owned by the effective user,
+    /// writable by no one else, and under directories owned by root or
+    /// that user and writable by no one else unless sticky; on Windows
+    /// owned by the account (or SYSTEM or the Administrators), its access
+    /// list granting no other account a change to what it holds, and no
+    /// junction. A `<hex>` that is a link or a junction is refused under
+    /// every setting. On Windows `<dir>\<hex>\` is where the loader looks
+    /// first for the copy's imports. Offered everywhere a library loads.
     Copy(PathBuf),
 }
 
@@ -54,6 +74,20 @@ pub enum Role {
     Library,
     /// A source file: [`add_source_file`](super::Registry::add_source_file).
     Source,
+    /// A library a file imports that the registry maps first on Windows:
+    /// one the loader's narrow search leaves missing, found in a source
+    /// file's `import_dirs` or, under
+    /// [`ImportSearch::Path`](super::ImportSearch::Path), the wider search,
+    /// with what it forwards to beside it. Held in place, never copied, and
+    /// mapped from there; every one is checked before the first is mapped.
+    /// What the loader finds for itself (beside the file, the system
+    /// directory, a library already loaded) is not shown to the check.
+    Import,
+    /// One of a library's own files a source reads through its host
+    /// (`Host::read_file`): a script, a module it imports, wasm bytes, a
+    /// manifest, a kind description. The bytes shown are the bytes the
+    /// source interprets; nothing is mapped.
+    File,
 }
 
 /// A strict check a host may loosen on its [`Verify`].
@@ -63,17 +97,29 @@ pub enum Role {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum Weakening {
-    /// A copy directory another account can write. Copies are not offered
-    /// yet; allowing it changes nothing today.
+    /// A copy directory (or a `<hex>` directory in it) that another account
+    /// owns or can change, one under a directory another account can
+    /// change (unix), or one that is a junction (Windows). Allowed, the
+    /// copy is placed there anyway, so that account can replace it before
+    /// it is mapped (by its path), rewrite it after (through its
+    /// descriptor, whose pages are read from the file later) or, on
+    /// Windows, put the imports the loader finds beside it: code it chose
+    /// would run as the host. A reused copy that account may write is
+    /// reused too.
     SharedCopyDir,
     /// A file that cannot be held: on Windows, one another handle has open
     /// for writing, or a writable mapping of. Allowed, the file is read and
     /// checked and then mapped by its path with no hold, so a writer can
-    /// change it between the check and the mapping and the check no longer
+    /// change it between the check and the mapping, or a module loaded
+    /// earlier under that path answers for it, and the check no longer
     /// describes what runs.
     Unheld,
-    /// A copy reopened by its path. Copies are not offered yet; allowing it
-    /// changes nothing today.
+    /// A copy mapped by its path rather than through its descriptor: on
+    /// Linux where `/proc` is not mounted, when allowed; on macOS and
+    /// FreeBSD always, implied by choosing a copy, and reported. Whoever
+    /// can write the copy directory can replace the copy between its check
+    /// and the mapping; with a directory only the host can write, only the
+    /// host's own account.
     CopyByPath,
     /// A scanned file whose declaration in the bytes read differs from what
     /// its probe of the path showed: it changed in between. Allowed, the
@@ -131,18 +177,61 @@ pub struct Checked<'a> {
 /// own words.
 type CheckFn = dyn Fn(&Checked<'_>) -> Result<(), String> + Send + Sync;
 
+/// Why a check bound to its thread was not called: the file was read on
+/// another thread.
+pub(crate) const OFF_ITS_THREAD: &str = "the host's check answers on its own thread only, and \
+     this file was read on another one (a source reading on a thread of its own, such as a \
+     script engine's), so it was not shown to the check";
+
 /// A registry's verified loading: where the checked bytes are mapped
 /// from, the host's check, and the weakenings it allows.
 ///
 /// One setting per registry, for every file it opens from then on
 /// ([`Registry::set_verify`](super::Registry::set_verify)). The check runs
-/// on the thread that loads, before anything of the file is mapped, and
-/// must not call the registry that is loading.
+/// before anything of a file is mapped or interpreted, on whichever thread
+/// reads the file: the thread that loads, for a library, a scan or a
+/// source file; for a source's own files ([`Role::File`]), the thread the
+/// source reads on, which may be a thread of its own (a script engine's)
+/// or the thread calling a provider (a module imported at call time). Two
+/// may run at once. The check must not call the registry it checks for.
+/// Each read holds the setting while it runs, so the last copy, and with
+/// it whatever the check owns, may be let go after `set_verify` or the
+/// registry's drop has returned, on that reading thread.
+/// [`Verify::on_this_thread`] keeps every call, and that last copy, on one
+/// thread.
 #[derive(Clone)]
 pub struct Verify {
     placement: Placement,
     check: Arc<CheckFn>,
     allowed: u32,
+    /// The one thread the check may be called on, when it is bound to one.
+    home: Option<Arc<Home>>,
+}
+
+/// The thread a bound check answers on. Shared by every copy of the
+/// setting, so the C surface can move it with the host's calls.
+#[derive(Debug)]
+struct Home(std::sync::Mutex<std::thread::ThreadId>);
+
+impl Home {
+    fn here() -> Home {
+        Home(std::sync::Mutex::new(std::thread::current().id()))
+    }
+
+    fn is_here(&self) -> bool {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            == std::thread::current().id()
+    }
+
+    fn move_here(&self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = std::thread::current().id();
+    }
 }
 
 impl core::fmt::Debug for Verify {
@@ -154,6 +243,7 @@ impl core::fmt::Debug for Verify {
         f.debug_struct("Verify")
             .field("placement", &self.placement)
             .field("allowed", &allowed)
+            .field("on_one_thread", &self.home.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -169,7 +259,26 @@ impl Verify {
             placement,
             check: Arc::new(check),
             allowed: 0,
+            home: None,
         }
+    }
+
+    /// The same, with the check called on this thread only: a file read on
+    /// any other thread is refused without the check being called, before
+    /// that thread takes a copy of the setting, so the setting is let go on
+    /// the thread that replaces it or drops the registry. For a check that
+    /// cannot be called from another thread (a callback into an interpreter
+    /// bound to its own thread); a source that reads a library's files on a
+    /// thread of its own cannot load that library then.
+    pub fn on_this_thread(mut self) -> Verify {
+        self.home = Some(Arc::new(Home::here()));
+        self
+    }
+
+    /// Whether the check is called on one thread only
+    /// ([`on_this_thread`](Verify::on_this_thread)).
+    pub fn is_on_one_thread(&self) -> bool {
+        self.home.is_some()
     }
 
     /// The same, allowing `weakening` as well.
@@ -188,9 +297,39 @@ impl Verify {
         &self.placement
     }
 
-    /// Runs the host's check.
+    /// Runs the host's check, or refuses on any thread but its own when it
+    /// is bound to one.
     pub(crate) fn check(&self, checked: &Checked<'_>) -> Result<(), String> {
+        if !self.answers_here() {
+            return Err(OFF_ITS_THREAD.to_string());
+        }
         (self.check)(checked)
+    }
+
+    /// Whether the check may be called on this thread.
+    pub(crate) fn answers_here(&self) -> bool {
+        self.home.as_ref().is_none_or(|home| home.is_here())
+    }
+
+    /// Makes this thread the one a bound check answers on: the host calls
+    /// its registry from here now (a host whose own thread moves, as a Dart
+    /// isolate does between turns of its event loop).
+    pub(crate) fn answer_here(&self) {
+        if let Some(home) = &self.home {
+            home.move_here();
+        }
+    }
+
+    /// The same setting with a copy directory named relative to the current
+    /// directory made absolute, so a later change of directory does not move
+    /// it.
+    pub(crate) fn absolute(mut self) -> Verify {
+        if let Placement::Copy(dir) = &mut self.placement
+            && let Ok(absolute) = std::path::absolute(&*dir)
+        {
+            *dir = absolute;
+        }
+        self
     }
 
     /// Whether this platform can place as `self` says, or why not.
@@ -202,10 +341,7 @@ impl Verify {
                          no sealed anonymous file and no load by descriptor; use a copy"
                     .to_string(),
             }),
-            Placement::Copy(_) => Err(Unsupported {
-                reason: "copies of checked libraries are not offered yet; use a held file"
-                    .to_string(),
-            }),
+            Placement::Copy(_) => Ok(()),
         }
     }
 }
@@ -300,9 +436,41 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_is_not_offered_yet() {
+    fn a_check_bound_to_its_thread_answers_nowhere_else() {
+        let v = Verify::new(Placement::Held, |_| Ok(())).on_this_thread();
+        assert!(v.is_on_one_thread());
+        let checked = Checked {
+            path: Path::new("f"),
+            bytes: b"",
+            sha256: &[0; 32],
+            role: Role::File,
+        };
+        assert_eq!(v.check(&checked), Ok(()));
+        let other = v.clone();
+        let refused = std::thread::spawn(move || other.check(&checked))
+            .join()
+            .unwrap();
+        assert_eq!(refused, Err(OFF_ITS_THREAD.to_string()));
+        let moved = v.clone();
+        std::thread::spawn(move || {
+            moved.answer_here();
+            assert_eq!(moved.check(&checked), Ok(()), "its thread moved here");
+        })
+        .join()
+        .unwrap();
+        assert!(!v.answers_here(), "and no longer answers where it was");
+        let free = Verify::new(Placement::Held, |_| Ok(()));
+        assert!(
+            std::thread::spawn(move || free.answers_here())
+                .join()
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn a_copy_is_offered_everywhere() {
         let v = Verify::new(Placement::Copy(PathBuf::from("copies")), |_| Ok(()));
-        assert!(v.offered().is_err());
+        assert!(v.offered().is_ok());
     }
 
     #[test]

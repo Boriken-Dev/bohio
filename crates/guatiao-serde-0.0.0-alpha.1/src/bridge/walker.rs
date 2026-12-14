@@ -191,15 +191,37 @@ impl<'de, B: Build> de::Visitor<'de> for Builder<'_, B> {
     fn visit_str<E: de::Error>(self, v: &str) -> Result<B::Out, E> {
         // A data URI is bytes only when the caller asked for it.
         if self.how.reads_data_uris()
-            && let Some(bytes) = from_data_uri(v)
+            && let Some(mut bytes) = from_data_uri(v)
         {
-            return answer(self.refused, self.build.bytes(&bytes));
+            let built = answer(self.refused, self.build.bytes(&bytes));
+            if self.how.wipes() {
+                guatiao::Wipe::wipe(&mut bytes);
+            }
+            return built;
         }
         answer(self.refused, self.build.string(v))
     }
 
+    fn visit_string<E: de::Error>(self, mut v: String) -> Result<B::Out, E> {
+        let wipe = self.how.wipes();
+        let built = self.visit_str(&v);
+        if wipe {
+            guatiao::Wipe::wipe(&mut v);
+        }
+        built
+    }
+
     fn visit_bytes<E: de::Error>(self, v: &[u8]) -> Result<B::Out, E> {
         answer(self.refused, self.build.bytes(v))
+    }
+
+    fn visit_byte_buf<E: de::Error>(self, mut v: Vec<u8>) -> Result<B::Out, E> {
+        let wipe = self.how.wipes();
+        let built = self.visit_bytes(&v);
+        if wipe {
+            guatiao::Wipe::wipe(&mut v);
+        }
+        built
     }
 
     fn visit_unit<E: de::Error>(self) -> Result<B::Out, E> {
@@ -257,7 +279,7 @@ impl<'de, B: Build> de::Visitor<'de> for Builder<'_, B> {
         let built = self.build.map(Entries {
             map,
             first,
-            seen: Seen::new(),
+            seen: Seen::new(self.how.wipes()),
             done: false,
             refused: self.refused,
             failed: &failed,
@@ -365,9 +387,15 @@ impl<'de, A: MapAccess<'de>> MapWalker for Entries<'_, 'de, A> {
     }
 
     fn next_key<R>(&mut self, read: impl FnOnce(&str) -> R) -> Result<Option<R>, MapError> {
-        if let Some(first) = self.first.take() {
+        if let Some(mut first) = self.first.take() {
             self.seen.insert(&first);
-            return Ok(Some(read(&first)));
+            let read = read(&first);
+            if self.how.wipes()
+                && let Cow::Owned(owned) = &mut first
+            {
+                guatiao::Wipe::wipe(owned);
+            }
+            return Ok(Some(read));
         }
         if self.done {
             return Ok(None);
@@ -376,6 +404,7 @@ impl<'de, A: MapAccess<'de>> MapWalker for Entries<'_, 'de, A> {
         let key = self.map.next_key_seed(KeyWith(
             |k: &str| seen.insert(k).then(|| read(k)),
             PhantomData,
+            self.how.wipes(),
         ));
         let key = element(self.refused, self.failed, key)?;
         self.done = key.is_none();
@@ -463,7 +492,7 @@ impl<'de> de::Visitor<'de> for FirstKey {
 }
 
 /// A key, handed to `read` while it is borrowed.
-struct KeyWith<F, R>(F, PhantomData<fn() -> R>);
+struct KeyWith<F, R>(F, PhantomData<fn() -> R>, bool);
 
 impl<'de, R, F: FnOnce(&str) -> R> DeserializeSeed<'de> for KeyWith<F, R> {
     type Value = R;
@@ -482,6 +511,15 @@ impl<'de, R, F: FnOnce(&str) -> R> de::Visitor<'de> for KeyWith<F, R> {
 
     fn visit_str<E: de::Error>(self, v: &str) -> Result<R, E> {
         Ok((self.0)(v))
+    }
+
+    fn visit_string<E: de::Error>(self, mut v: String) -> Result<R, E> {
+        let wipe = self.2;
+        let read = self.visit_str(&v);
+        if wipe {
+            guatiao::Wipe::wipe(&mut v);
+        }
+        read
     }
 }
 

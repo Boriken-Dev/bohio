@@ -10,9 +10,10 @@
 //!
 //! The image is one writable segment: headers, the interpreter's path,
 //! string and symbol tables, the symbol versions it needs, one `GLOB_DAT`
-//! relocation per function and the slots they fill, and a 16-byte
-//! thread-local block holding a random mark, by which the host tells the
-//! foreign C library's threads from its own.
+//! relocation per function and the slots they fill, and a 32-byte
+//! thread-local block starting with a random mark, by which the host tells
+//! the foreign C library's threads from its own, and then a word each
+//! thread keeps for the host.
 //!
 //! Every symbol is asked for at the oldest version glibc has on the
 //! architecture (GLIBC_2.2.5 on x86_64, where `dladdr1` is GLIBC_2.3.3;
@@ -82,6 +83,9 @@ const PT_INTERP: u32 = 3;
 const PT_PHDR: u32 = 6;
 const PT_TLS: u32 = 7;
 const PT_GNU_STACK: u32 = 0x6474_e551;
+/// The thread-local block: the 16-byte mark, then the host's word and a
+/// spare one, keeping the block 16-aligned in size.
+const TLS_BLOCK: u64 = 32;
 const PF_W: u32 = 2;
 const PF_R: u32 = 4;
 
@@ -265,6 +269,10 @@ pub(crate) fn write(interpreter: &[u8], needed: &[String], mark: [u64; 2]) -> Wr
     let tls_at = at(&body);
     put64(&mut body, mark[0]);
     put64(&mut body, mark[1]);
+    // Each thread's own words after the mark, zero to start: the host keeps
+    // there the stray mailbox the thread waits in (`world::World::home`).
+    put64(&mut body, 0);
+    put64(&mut body, 0);
     let total = (base + body.len()) as u64;
 
     let mut out = Vec::with_capacity(total as usize);
@@ -306,7 +314,7 @@ pub(crate) fn write(interpreter: &[u8], needed: &[String], mark: [u64; 2]) -> Wr
         dynamic_len as u64,
         8,
     );
-    header(&mut out, PT_TLS, PF_R, tls_at, 16, 16);
+    header(&mut out, PT_TLS, PF_R, tls_at, TLS_BLOCK, 16);
     header(&mut out, PT_GNU_STACK, PF_R | PF_W, 0, 0, 16);
     out.extend_from_slice(&body);
     Written { bytes: out, slots }
@@ -324,6 +332,7 @@ mod tests {
         let elf = Elf::parse(&written.bytes).expect("parses");
         assert_eq!(elf.kind, ET_DYN);
         assert_eq!(elf.interpreter().unwrap(), Some(DEFAULT_LD_SO.as_bytes()));
+        assert_eq!(elf.soname().unwrap(), None, "a program names no soname");
         let needs = elf.version_needs().expect("reads");
         assert!(needs.iter().all(|n| n.file == "libc.so.6"));
         let versions: Vec<&str> = needs.iter().map(|n| n.version.as_str()).collect();
@@ -339,6 +348,17 @@ mod tests {
                 .iter()
                 .all(|&s| s % 8 == 0 && (s as usize) < written.bytes.len())
         );
+    }
+
+    #[test]
+    fn the_system_dynamic_linker_names_itself_as_one() {
+        let Ok(bytes) = std::fs::read(DEFAULT_LD_SO) else {
+            std::eprintln!("skipped: no {DEFAULT_LD_SO} here");
+            return;
+        };
+        let elf = Elf::parse(&bytes).expect("parses");
+        let name = elf.soname().unwrap().expect("a soname");
+        assert!(name.starts_with(b"ld-linux"), "{name:?}");
     }
 
     #[test]

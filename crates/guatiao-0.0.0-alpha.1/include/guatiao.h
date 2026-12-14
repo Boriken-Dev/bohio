@@ -157,8 +157,9 @@ typedef struct guatiao_entry guatiao_entry;
 
 /*
  `guatiao_verify`'s `placement`: map a copy of the
- checked bytes kept in `dir`. Not offered yet: answered
- `GUATIAO_ERR_UNSUPPORTED`.
+ checked bytes kept in `dir` at `<dir>/<hex>/<name>`, reused by a later
+ load of the same bytes and removed only by the host
+ (`guatiao_verified_remove`). Offered everywhere.
  */
 #define GUATIAO_PLACEMENT_COPY 1
 
@@ -171,6 +172,21 @@ typedef struct guatiao_entry guatiao_entry;
  `guatiao_checked`'s `role`: a source file.
  */
 #define GUATIAO_ROLE_SOURCE 1
+
+/*
+ `guatiao_checked`'s `role`: a library a file imports that the registry
+ maps first on Windows, from a source file's `import_dirs` or, under
+ `GUATIAO_IMPORT_SEARCH_PATH`, the wider search; held in place, never
+ copied. What the loader finds itself is not shown to the check.
+ */
+#define GUATIAO_ROLE_IMPORT 2
+
+/*
+ `guatiao_checked`'s `role`: one of a library's own files a source reads
+ through its host's `read_file` (a script, a module, wasm bytes, a
+ manifest); the bytes shown are the bytes the source interprets.
+ */
+#define GUATIAO_ROLE_FILE 3
 
 /*
  A bit of `guatiao_verify`'s `allow`: a copy directory
@@ -197,6 +213,17 @@ typedef struct guatiao_entry guatiao_entry;
  what the bytes declare (`changed-declaration`).
  */
 #define GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION 8
+
+/*
+ A bit of `guatiao_verify`'s `flags`: call `check` on one thread only,
+ the thread of the host's latest call into this registry. A file read
+ on any other thread (a source reading on a thread of its own, such as a
+ script engine's) is refused with `GUATIAO_ERR_REFUSED`, saying so,
+ without `check` being called, and that thread never holds the setting,
+ so `release` runs on the host's thread too. For a check that cannot be
+ called from another thread.
+ */
+#define GUATIAO_VERIFY_SAME_THREAD 1
 
 /*
  Shallow: top-level keys replace, nested maps are not recursed into.
@@ -331,6 +358,11 @@ enum guatiao_status_code
    */
   GUATIAO_ERR_BUSY = 14,
   /*
+   The host's check refused a file a library asked it to read: the
+   check's words are in the error written beside the status.
+   */
+  GUATIAO_ERR_REFUSED = 15,
+  /*
    A callback unwound, or a panic was caught here. The operation did
    not happen; the process is still usable.
    */
@@ -351,14 +383,16 @@ typedef uint32_t guatiao_status_code;
  [`guatiao_registry_free`]. Every other function here takes the pointer
  that gave you.
 
- **Not thread-safe.** One registry is one host's table; a host sharing
- one across threads guards it itself, as it would any other mutable
- object it owns. What a library reaches through its host's `services`
- is a snapshot the registry publishes after every change, guarded on
- its own, so a library asking from any thread never contends with the
- host's own calls — but a library's entry point must not call these
- functions on the handle that is loading it, which is held exclusively
- for the whole call.
+ **One call at a time changes it.** A call that changes the registry
+ (a load, a scan, a refresh, a setting) holds it for the whole call, and
+ any other call on the same handle meanwhile answers
+ `GUATIAO_ERR_BUSY` (a pointer or count answers as for a null handle),
+ whether it comes from another thread or from code the call runs: a
+ library's entry point, the host's check (`guatiao_verify`) or its
+ `release`. Calls that only read run side by side. What a library
+ reaches through its host's `services` is a snapshot the registry
+ publishes after every change, guarded on its own, so a library asking
+ from any thread never contends with the host's own calls.
  */
 typedef struct guatiao_registry guatiao_registry;
 
@@ -673,6 +707,10 @@ typedef struct guatiao_str {
 
  A shim writes one through an out-pointer; the proxy hands it back as
  the `Err` of the trait method. `message` may be empty.
+
+ A sensitive slot's error carries its message in the wiping allocator
+ (the side receiving it moves it there), and a printer shows
+ `[sensitive]` in its place; in Rust `message()` still reads it.
  */
 typedef struct guatiao_provider_error {
   /*
@@ -1052,6 +1090,33 @@ typedef struct guatiao_host_services {
    read it again unless it holds another.
    */
   void (*unpin)(void *ctx, const struct guatiao_provider_info *desc);
+  /*
+   Reads one of a library's own files (a script, a module, a manifest)
+   whole and writes its bytes through `out` as a buffer built in
+   `alloc`; a source interprets those bytes and never opens the path
+   itself. Under the registry's verified loading the bytes are first
+   shown to the host's check as a file (`GUATIAO_ROLE_FILE`), and a
+   refusal is `GUATIAO_ERR_REFUSED` with the check's words in `err`.
+   The check may be called on the thread calling this slot, whichever
+   it is; a check the host bound to its own thread refuses any other
+   (`GUATIAO_ERR_REFUSED`, saying so) without being called. A relative
+   `path` is the current directory's, made absolute before it is read
+   and shown. `GUATIAO_ERR_NOT_FOUND` when the file cannot be read or is
+   not a regular file (the system's words in `err`),
+   `GUATIAO_ERR_BAD_VALUE` for a path that is not UTF-8,
+   `GUATIAO_ERR_ALLOC` for a null or incomplete `alloc`,
+   `GUATIAO_ERR_GONE` once the host's registry is gone. `out` is written
+   ABSENT first. With `out` null nothing is read and the slot answers
+   whether the host checks the files it reads: `GUATIAO_OK` when it
+   does, `GUATIAO_ERR_NOT_FOUND` when it does not; a source with a file
+   it cannot serve from bytes (a compiled module mapped by path) asks
+   this and refuses that file while the answer is yes.
+   */
+  guatiao_status (*read_file)(void *ctx,
+                              struct guatiao_str path,
+                              const struct guatiao_alloc *alloc,
+                              struct guatiao_value *out,
+                              struct guatiao_provider_error *err);
 } guatiao_host_services;
 
 /*
@@ -1344,7 +1409,8 @@ typedef struct guatiao_checked {
    */
   uint32_t struct_size;
   /*
-   `GUATIAO_ROLE_LIBRARY` or `GUATIAO_ROLE_SOURCE`.
+   `GUATIAO_ROLE_LIBRARY`, `GUATIAO_ROLE_SOURCE`, `GUATIAO_ROLE_IMPORT`
+   or `GUATIAO_ROLE_FILE`.
    */
   uint32_t role;
   /*
@@ -1371,10 +1437,26 @@ typedef struct guatiao_checked {
  and the host's check.
 
  `check` answers `GUATIAO_OK` to map the file, or any other status, with
- its words in `err` (written as a provider writes one), to refuse it; it
- runs on the loading thread and must not call the registry that is
- loading. `release`, when not null, is called once with `ctx` when the
- setting is replaced, cleared or the registry freed.
+ its words in `err` (written as a provider writes one), to refuse it.
+
+ **Threads.** `check` runs on whichever thread reads a file: the
+ thread calling the registry, for a library, a scan or a source file;
+ for a source's own files (`GUATIAO_ROLE_FILE`), the thread the source
+ reads on, which may be a thread of its own (a script engine's) or the
+ thread calling a provider (a module imported at call time), so after
+ the call that loaded the library has returned. Calls may come from two
+ threads at once. A call into this registry from `check` or `release`
+ answers `GUATIAO_ERR_BUSY` while another call holds it.
+
+ **`release`**, when not null, is called once with `ctx` after the last
+ call to `check`: when the setting is replaced, cleared or the registry
+ freed, or, when a source's read was still running then, when that read
+ ends, on its thread and after `guatiao_registry_set_verify` or
+ `guatiao_registry_free` has returned. Keep `ctx` until `release`.
+
+ `GUATIAO_VERIFY_SAME_THREAD` in `flags` keeps every call to `check`, and
+ `release`, on the host's own thread instead (the thread of its latest
+ call into this registry): a file read on another thread is refused.
  */
 typedef struct guatiao_verify {
   /*
@@ -1407,6 +1489,11 @@ typedef struct guatiao_verify {
    Frees `ctx`, or null.
    */
   void (*release)(void *ctx);
+  /*
+   `GUATIAO_VERIFY_*` bits that are not weakenings
+   (`GUATIAO_VERIFY_SAME_THREAD`); 0 for none.
+   */
+  uint32_t flags;
 } guatiao_verify;
 
 /*
@@ -2201,10 +2288,15 @@ guatiao_status guatiao_registry_collect(struct guatiao_registry *reg,
  `guatiao_registry_host` handed out stays too, and answers
  `GUATIAO_ERR_GONE` from then on.
 
+ The verified-loading setting is let go first, with the handle still
+ held, so a `release` reaching back into it is answered
+ `GUATIAO_ERR_BUSY`. A free while another call on the handle runs (a
+ check freeing its own registry) does nothing.
+
  # Safety
 
  `reg` is null or a handle from [`guatiao_registry_new`] that has not
- already been freed, and nothing else is using it.
+ already been freed, and no other thread is using it.
  */
 void guatiao_registry_free(struct guatiao_registry *reg);
 
@@ -2708,20 +2800,24 @@ uint32_t guatiao_registry_import_search(const struct guatiao_registry *reg);
 /*
  Checks every file this registry opens from now on with the host's
  `check`, or stops checking when `verify` is null (the default):
- `guatiao_registry_load_file`, a scan, a watched directory and
- `guatiao_registry_add_source_file`. Each file is read once, hashed,
- shown to `check` as a `guatiao_checked`, and mapped from those same
- bytes; a refusal maps nothing and none of its initialisers run. What is
- already open stays as it was opened.
+ `guatiao_registry_load_file`, a scan, a watched directory,
+ `guatiao_registry_add_source_file` and the files a source reads
+ through its host. Each file is read once, hashed, shown to `check` as a
+ `guatiao_checked`, and mapped or interpreted from those same bytes; a
+ refusal maps nothing and none of its initialisers run. What is already
+ open stays as it was opened. The setting being replaced is let go here,
+ with the handle held (its `release` may come later: see
+ `guatiao_verify`). A relative `dir` is made absolute here.
 
  `GUATIAO_ERR_NULL` for a null registry or a null `check`;
  `GUATIAO_ERR_BAD_VALUE` for a `struct_size` below this build's, an
- unknown `placement`, an unknown `allow` bit, or `GUATIAO_PLACEMENT_COPY`
- with an empty or non-UTF-8 `dir`; `GUATIAO_ERR_UNSUPPORTED` for a
- placement this platform does not offer (`GUATIAO_PLACEMENT_HELD`
- outside Windows and Linux, `GUATIAO_PLACEMENT_COPY` everywhere for
- now). On an error nothing changes and `release` is not called: `ctx`
- is still the caller's.
+ unknown `placement`, an unknown `allow` or `flags` bit, or
+ `GUATIAO_PLACEMENT_COPY` with an empty or non-UTF-8 `dir`;
+ `GUATIAO_ERR_UNSUPPORTED` for a placement this platform does not offer
+ (`GUATIAO_PLACEMENT_HELD` outside Windows and Linux);
+ `GUATIAO_ERR_BUSY` while another call holds the registry. On an error
+ nothing changes and `release` is not called: `ctx` is still the
+ caller's.
 
  # Safety
 
@@ -2731,6 +2827,72 @@ uint32_t guatiao_registry_import_search(const struct guatiao_registry *reg);
  */
 guatiao_status guatiao_registry_set_verify(struct guatiao_registry *reg,
                                            const struct guatiao_verify *verify);
+
+/*
+ Every copy verified loading keeps in `dir` (`GUATIAO_PLACEMENT_COPY`),
+ as a list of maps `{"path", "digest": "sha256:...", "name",
+ "modified": "<RFC 3339 instant>"}` in no particular order; no registry
+ is needed. A file being written, and anything that is not a copy, is
+ passed over.
+
+ `GUATIAO_ERR_BAD_VALUE` when `dir` is empty or not UTF-8,
+ `GUATIAO_ERR_NOT_FOUND` when it cannot be read, `GUATIAO_ERR_ALLOC`
+ when `alloc` is null or incomplete; `out` is written ABSENT first.
+
+ # Safety
+
+ `dir` is readable for the call; `alloc` is null or a complete
+ allocator; `out` is null or writable.
+ */
+guatiao_status guatiao_verified_copies(struct guatiao_str dir,
+                                       const struct guatiao_alloc *alloc,
+                                       struct guatiao_value *out);
+
+/*
+ Removes every copy in `dir` that `keep` answers false for, and writes
+ `{"removed": ["<path>", ...], "held": [{"path", "reason"}, ...]}`:
+ `held` lists the copies that could not be removed with the system's
+ reason (on Windows, one a process holds or maps). `keep(ctx, copy)` is
+ called once per copy with its map as `guatiao_verified_copies` writes
+ it, valid for the call; nothing else is removed, and no load ever
+ removes a copy. A `keep` that unwinds keeps that copy.
+
+ `GUATIAO_ERR_NULL` for a null `keep`; `GUATIAO_ERR_BAD_VALUE` when
+ `dir` is empty or not UTF-8; `GUATIAO_ERR_NOT_FOUND` when it cannot be
+ read (nothing was removed); `GUATIAO_ERR_ALLOC` when `alloc` is null or
+ incomplete; `out` is written ABSENT first.
+
+ # Safety
+
+ As [`guatiao_verified_copies`]; `keep` is callable with `ctx` for the
+ call.
+ */
+guatiao_status guatiao_verified_remove(struct guatiao_str dir,
+                                       bool (*keep)(void *ctx, const struct guatiao_value *copy),
+                                       void *ctx,
+                                       const struct guatiao_alloc *alloc,
+                                       struct guatiao_value *out);
+
+/*
+ Removes the files writers left half written in `dir` (a writer that
+ died before renaming its copy into place) last changed at least
+ `older_than_secs` seconds ago, and each `<hex>` directory that leaves
+ empty; writes the same `{"removed", "held"}` map as
+ `guatiao_verified_remove`. No copy is touched.
+
+ `GUATIAO_ERR_BAD_VALUE` when `dir` is empty or not UTF-8;
+ `GUATIAO_ERR_NOT_FOUND` when it cannot be read (nothing was removed);
+ `GUATIAO_ERR_ALLOC` when `alloc` is null or incomplete; `out` is
+ written ABSENT first.
+
+ # Safety
+
+ As [`guatiao_verified_copies`].
+ */
+guatiao_status guatiao_verified_remove_unfinished(struct guatiao_str dir,
+                                                  uint64_t older_than_secs,
+                                                  const struct guatiao_alloc *alloc,
+                                                  struct guatiao_value *out);
 
 /*
  The best provider serving `kind` that can actually run here, as a map.
@@ -3620,7 +3782,11 @@ guatiao_status guatiao_alloc_default(struct guatiao_alloc *out);
  so the tree no longer needs `out`. Build a secret here
  from its first byte: a node built in another allocator keeps that
  allocator when it is stored into a tree that lives here. A slot whose
- kind marks it `sensitive` names this allocator in its carrier.
+ kind marks it `sensitive` names this allocator in its carrier. A
+ provider writing such a slot's failure (the `ProviderError`'s message)
+ builds the message in the allocator the call names for the answer: the
+ side receiving it moves a message into this allocator, overwrites the
+ provider's copy, and a printer shows `[sensitive]` in its place.
 
  **Not to be edited**: use `out` as it is filled, or copy it whole. A
  struct is taken for this allocator by its `ctx` alone, so one with

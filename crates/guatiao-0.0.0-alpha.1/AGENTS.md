@@ -38,8 +38,8 @@ needs no C compiler or linker.
 ```text
 Registry::set_dlopen(Dlopen::{Auto, System, Foreign})   // Auto: Foreign when crt-static on Linux x86_64/aarch64
 Registry::dlopen() -> Dlopen;  Dlopen::resolved(self) -> Dlopen    // Auto decided for this build
-Registry::set_foreign_settings(foreign::Settings)        // used by the first registry to start it
-foreign::Foreign::start(&Settings) -> Result<Foreign, foreign::Error>   // one per process; later calls answer it
+Registry::set_foreign_settings(foreign::Settings)        // starts it, or refuses one running with others; unset: share it
+foreign::Foreign::start(&Settings) -> Result<Foreign, foreign::Error>   // one per process; later equal settings answer it, others AlreadyStarted
 foreign::Foreign::get() -> Option<Foreign>
 foreign.open(path) / open_with(path, OpenFlags) -> Result<foreign::Library, Error>   // dlopen on a worker
 library.symbol(name) / entry() -> Result<Option<Symbol>, Error>;  library.declaration() -> Result<Option<Vec<u8>>, Error>
@@ -71,29 +71,72 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   services and the C exports check first; from a worker they run on the
   host thread whose call it is running, and a call back into the library
   from there goes to the same worker; from a thread the library started,
-  on a host thread kept for that (`Settings::callback_threads`, unbounded
-  by default). A host function given to a library any other way (an
+  on a host thread kept for that (`Settings::callback_threads`, default 64:
+  a call past them waits for one; a call back into the library from there,
+  and that thread's calls into the host meanwhile, stay on the same host
+  thread however deep; libraries whose threads wait on each other through
+  the host can deadlock at the bound; `None` is unbounded). A
+  host function given to a library any other way (an
   allocator or table a C host fills in itself) runs on the foreign thread
   and must touch no thread-local state.
+- **Settings refuse what cannot be meant**: `Settings` is `PartialEq`
+  (every field as written, `ld_so` by the interpreter it names: `None`
+  equals the usual path), and a later `Foreign::start` with settings
+  unequal to the first's answers `Error::AlreadyStarted { setting }` (the
+  first field that differs); a registry given `set_foreign_settings` refuses
+  to load through a loader running with others, one given none shares it,
+  whoever started it. `ld_so` must be absolute
+  and name itself a dynamic linker (`DT_SONAME` starting `ld-linux` or
+  `ld64`), else `Error::NotALinker` (`accept_any_ld_so` takes it anyway).
+  The default environment (`Environment::WithoutLoaderVariables`) drops
+  what glibc drops for a set-id program: `LD_*`, `GLIBC_TUNABLES`,
+  `GCONV_PATH`, `LOCPATH`, `NLSPATH`, `HOSTALIASES`, `RES_OPTIONS`,
+  `LOCALDOMAIN`, `RESOLV_HOST_CONF`, `NIS_PATH`, `GETCONF_DIR`, `TZDIR`,
+  `TMPDIR`, the `MALLOC_*` tunables; `Inherit` keeps them, and an `Exact`
+  entry holding a NUL is refused.
 - **Every bound is a setting** (`Settings`: `ld_so`, `needed`, `workers`,
   `max_workers`, `worker_wait`, `worker_idle`, the stacks and their alignment, `spin`,
-  `stack_arguments`, `callback_threads`, `blocked_signals`, `environment`,
-  `start_timeout`, `error_capacity`, `declaration_window`), and every check a
-  strict default the host may weaken (`read_unsized_declaration`,
+  `stack_arguments`, `callback_threads`, `max_table_copies`, `mark_search`,
+  `blocked_signals`, `environment`, `start_timeout`, `error_capacity`,
+  `declaration_window`), and every check a
+  strict default the host may weaken (`accept_any_ld_so`, `read_unsized_declaration`,
   `open_flags` `NOW | LOCAL`, `allow_reserved_signal_handlers`,
   `fence_program_break`). Refused as unworkable: no workers, fewer
   `max_workers` than `workers`, a stack alignment not a power of two of at
-  least 16, `stack_arguments` not a multiple of 16, no callback threads.
+  least 16, `stack_arguments` not a multiple of 16, no callback threads, a
+  `mark_search` of zero or past 4096, a relative `ld_so`, an `Exact`
+  environment entry holding a NUL. Past `max_table_copies` (default 4096) a
+  table handed over at run time that needs a copy is refused: an object or a
+  table given to `Remote::from_raw` as `KindMismatch::TableCopies { limit }`,
+  answered by a slot as `GUATIAO_ERR_WRONG_KIND`; `ProviderInfo::view` and an
+  unpinned answer of a host's services as no view. A loaded library's own
+  tables are copied whatever the count. `Library::declaration` reads within
+  the readable loaded segment holding it: a size past it is
+  `Error::DeclarationPastImage`, a declaration in no readable segment
+  `Error::DeclarationOutsideImage`.
 - **Gotchas**: one foreign C library per process (the first start's
-  settings hold); a start that fails after `ld.so` was entered
+  settings hold, and a start with others is refused); a start that fails after `ld.so` was entered
   (`StartTimedOut`, `Layout`, `NoMark`, `Spawn`) is final, and every later
   `Foreign::start` answers `Error::StartFailed { first }` (a failure before
   that, such as an unreadable `ld.so`, may be retried); a call after `fork` is `Error::Forked` and one through a
   stub ends the child; glibc takes signal 33 when it starts, and the start
-  refuses a host already handling 32 or 33; a host `setuid` does not reach
+  refuses a host already handling 32 or 33 (checked then only: a handler
+  installed on either later breaks glibc's set-id broadcast and may run on a
+  worker); a host `setuid` does not reach
   the workers; the foreign C library's `atexit` handlers and destructors do
-  not run at exit. Sources (`add_source_file`) still open through the
-  platform's loader.
+  not run at exit, and `ld.so` failing at the start ends the process. Sources
+  (`add_source_file`) still open through the platform's loader.
+- **What a library is trusted with** (the module docs state each): load
+  libraries after any privilege drop, and give a later seccomp filter
+  `SECCOMP_FILTER_FLAG_TSYNC` (Landlock and set-id calls do not reach the
+  workers); under an `execmem` deny the start is refused, but a stub needed
+  later aborts; a table word pointing into a read-execute segment is stubbed,
+  data included; each stub call copies `stack_arguments` bytes of the
+  caller's stack, cutting further arguments and showing host stack bytes to
+  library code; the thread mark is no boundary, and a request from a foreign
+  thread may name any host function; a panic in a served call, or a stub
+  call in a forked child, aborts; a fault in library code runs the host's
+  handler on the foreign thread.
 
 ---
 
@@ -1107,9 +1150,13 @@ SchemaDoc::to_value() / .to_value_in(Alloc) -> Result<Value, ValueError>   // Tr
 .read_only() / .set_read_only(bool)      .deprecated() / .set_deprecated(bool)
 // properties and required
 .properties() -> iter (&str, &SchemaDoc)   .property(key) / .property_mut(key)
+.declares_properties() -> bool   // `properties: {}` told from no `properties`
 .insert_property(key, SchemaDoc, required: bool)   .remove_property(key) -> Option<SchemaDoc>
 .required() -> &[String]   .is_required(key)   .set_required(key, bool)
 .items() / .items_mut() / .set_items(SchemaDoc)
+// a union's arms
+.any_of() -> Option<&[SchemaDoc]>   .any_of_mut() -> Option<&mut Vec<SchemaDoc>>
+.set_any_of(Vec<SchemaDoc>)   .remove_any_of() -> Option<Vec<SchemaDoc>>
 // everything else is a named extra, in the order read
 .extra(key) / .extras() -> iter (&str, &Value)   .set_extra(key, impl Into<Value>) / .remove_extra(key)
 .annotate("x-key", impl Into<Value>)       // set_extra, key must start with `x-`
@@ -1118,9 +1165,10 @@ enum DocError { NotASchema, Reserved { key }, NotAnAnnotation { key }, Value(Val
 
 - **Lossless**: an unedited document writes back equal (key order is kept; a
   key added later goes last). A `properties` that is not a map of schemas, a
-  `required` that is not names, an `items` array stay extras as they were.
-- **Only the typed parts are edited**: `anyOf`, `prefixItems`, `$defs` and
-  `$ref` are extras; `inline_refs` first to edit what a `$ref` points at.
+  `required` that is not names, an `items` array, an `anyOf` holding a
+  non-schema stay as they were (not edited, still written back).
+- **Only the typed parts are edited**: `oneOf`, `prefixItems`, `$defs` and
+  `$ref` are extras (`set_extra("anyOf", ..)` is `DocError::Reserved`); `inline_refs` first to edit what a `$ref` points at.
 - `remove_property` also takes the name off `required`; an emptied `required`
   is dropped; a boolean schema becomes an object schema when a keyword is set.
 - For a wire, `SchemaDoc::to_value()` into `guatiao_serde::SerdeValue`.
@@ -1188,7 +1236,7 @@ SchemaRef::new(&value) -> Option<SchemaRef>
   .dialect() .title() .description() .fields() .find(key) .extra(key) .extras()
   .as_value()
 FieldRef::new(key, &schema) -> Option<FieldRef>   // answers is_required() false
-FieldRef: .key() .kind() .title() .description() .default() .is_sensitive()
+FieldRef: .key() .kind() .format() .declared_type() .title() .description() .default() .is_sensitive()
            .is_read_only() .is_deprecated() .examples() -> &[Value]
            .is_required() .is_nullable() .extra(key) .extras()
            // a hint this crate does not name is read with .extra(key),
@@ -1201,7 +1249,11 @@ Kind::Enum(schema) / Kind::Null / Kind::Union(anyOf) / Kind::Variant { tag, arms
 Kind: .choices() .alternatives() .arms() .items() .positions() .values() .fields() .name()
       // Map vs MapOf: a declared object vs one whose KEYS ARE DATA.
       // Told apart by having `properties`; `.values()` answers MapOf's
-      // one value kind, as `.items()` answers a list's.
+      // one value kind, as `.items()` answers a list's, and on a Map the
+      // kind of an undeclared key: `additionalProperties` absent or `true`
+      // is Unknown (anything), `false` is Missing (nothing), a schema its kind.
+      // `FieldRef::format()` reads `format` on any kind; `declared_type()` is
+      // the one non-null `type` named, None for `{"enum": [..]}` alone.
 ```
 
 Validation enforces, beside the kinds: `prefixItems` with `items: false`,
@@ -1447,7 +1499,7 @@ vtable, ctx, meta, version, available, tables, create, destroy }`;
 `HostInfo { struct_size,
 abi_version, host_id, host_version, alloc, meta, services }`;
 `HostServices { struct_size, ctx, get, list, alloc, get_pinned, list_pinned,
-pin, unpin }`. `ABI_VERSION` is 1.
+pin, unpin, read_file }`. `ABI_VERSION` is 1.
 
 `Providers { ptr, len, stride }` and `Kinds { ptr, len }` — the provider
 array states its stride and the kind array does not, because a `Str`
@@ -1791,6 +1843,7 @@ host.alloc() -> Option<Alloc>                // the host's, or None
 host.meta() -> Option<&'static Map>
 host.get(key) -> Result<Option<ProviderView>, Status>   // read under the size it declares, pinned
 host.list(kind) -> Result<Vec<ProviderView>, Status>    // "" lists all; each pinned
+host.read_file(path) -> Result<Buffer, ProviderError>   // a library's own file, whole
 view.id() / .ctx() / .table_for(kind)
 host.offers::<dyn K>() / host.offer::<dyn K>(key) / host.mismatches::<dyn K>()
 host.snapshot() -> HostInfo                   // a copy
@@ -1814,6 +1867,20 @@ host.snapshot() -> HostInfo                   // a copy
 - `Err(GUATIAO_ERR_NULL)`: the host offers no services (it passed none,
   or a table smaller than this build's). `Err(GUATIAO_ERR_GONE)`: the registry was
   dropped; the block is still readable, the lookups are not.
+- **A library's own files through the host**: `host.read_file(path)` (the
+  `read_file(ctx, path, alloc, out, err)` slot: the bytes written through
+  `out` as a buffer built in `alloc`) reads a file whole, and a source
+  interprets those bytes and never opens the path itself. Under the host
+  registry's `Verify` the bytes are shown to its check first as
+  `Role::File` (C `GUATIAO_ROLE_FILE` 3), and a refusal is
+  `GUATIAO_ERR_REFUSED` (15) with the check's words; nothing is mapped or
+  copied. `GUATIAO_ERR_NOT_FOUND` with the system's words when the file
+  cannot be read, `GUATIAO_ERR_BAD_VALUE` for a path that is not UTF-8,
+  `GUATIAO_ERR_ALLOC` for a null `alloc`, `GUATIAO_ERR_NULL` for a null
+  `out` (or no services), `GUATIAO_ERR_GONE` once the registry is gone;
+  `out` is written ABSENT first. A scoped host reads through the same
+  setting. guatiao-bridge's sources read every manifest, kind document,
+  script, module and wasm file this way.
 - A lookup from `describe` sees the libraries registered before this one.
   A provider that needs a peer looks it up from a vtable call, on every
   call, never at `describe`.
@@ -2081,7 +2148,9 @@ drop(s);                                                             // the libr
   or the header; a header declaring 0 included), `HashMismatch { expected, found }`,
   `NullRequiredSlot(name)`, `ObjectKind`, `Misaligned` (the table's
   address is not aligned for the kind's table type), `Unreadable(reason)`
-  (`ProviderInfo::{as_kind, offer}` over a descriptor the checks refuse).
+  (`ProviderInfo::{as_kind, offer}` over a descriptor the checks refuse),
+  `TableCopies { limit }` (the foreign loader made `max_table_copies`
+  copies already).
   A `floor_hash` of `0` passes only through `from_raw`.
 - **`InstantiateError`** (`#[non_exhaustive]`): `Invalid(ValidationError)`,
   the configuration does not fit `config_schema()` and the provider was
@@ -2360,10 +2429,11 @@ use guatiao::library::{Checked, Placement, Role, Verify, Weakening};
 reg.set_verify(Some(
     Verify::new(Placement::Held, |c: &Checked<'_>| {   // Fn + Send + Sync + 'static
         // c.path: &Path as named, c.bytes: &[u8] (every byte), c.sha256: &[u8; 32],
-        // c.role: Role::Library | Role::Source
+        // c.role: Role::Library | Role::Source | Role::Import | Role::File
         if pinned(c.sha256) { Ok(()) } else { Err("not pinned".into()) }
     })
-    .allow(Weakening::Unheld),                         // repeatable; strict by default
+    .allow(Weakening::Unheld)                          // repeatable; strict by default
+    .on_this_thread(),                                 // optional: see Threads below
 ))?;                                                   // Err(Unsupported { reason })
 reg.set_verify(None)?;                                 // off again; never Err
 ```
@@ -2373,13 +2443,62 @@ reg.set_verify(None)?;                                 // off again; never Err
   file's size meanwhile), SHA-256, a digest already loaded is
   `Skipped::AlreadyLoaded` before anything else, a scanned file is
   re-probed from the bytes, then the check, then the bytes are mapped.
-  Paid at load, never per call. The check runs on the loading thread and
-  must not call the registry that is loading.
+  Paid at load for a library; a source's own file is checked each time
+  the source reads it, which may be at call time (a module imported
+  lazily). A file that is not a regular file (a FIFO, a device) is
+  refused unread. A relative copy `dir` is made absolute by `set_verify`.
+- **Threads.** The check runs on whichever thread reads the file: the
+  thread calling the registry for a library, a scan or a source file;
+  for a source's own files (`Role::File`), the thread the source reads
+  on, which for a script engine (JS, Lua, Rhai) is a thread of its own
+  and for the Python source the thread calling a provider. Two may run
+  at once, so the check is `Send + Sync` and must be ready for that. A
+  read holds a copy of the setting while it runs: the last copy, and
+  whatever the check owns, can be dropped after `set_verify` or the
+  registry's drop returned, on that reading thread.
+  `Verify::on_this_thread()` (and `is_on_one_thread()`) binds the check
+  to the thread that built it: a file read on any other is refused
+  (`GUATIAO_ERR_REFUSED`, "the host's check answers on its own thread
+  only ...") before that thread copies the setting, so the check is
+  never called there and the setting is dropped on the host's thread. A
+  source reading on a thread of its own then cannot load its libraries.
+  Through C the bound thread follows the host's latest call into the
+  registry. The check must not call the registry it checks for; through
+  C such a call answers `GUATIAO_ERR_BUSY`.
+- **Imports mapped first** (Windows, `Role::Import`): each library the
+  registry maps before the file because the narrow search left it missing
+  (from a source file's `import_dirs`, or under `ImportSearch::Path` the
+  wider search, and what such a library forwards to beside it) is held as
+  a held file is, read, hashed and shown to the check where it was found,
+  and mapped by the path its handle names, in place under either placement
+  (never copied: its own neighbours stay beside it), its handle kept with
+  the library's. Every one is read and checked before the first is mapped,
+  so a refusal runs none of them and not the file. One another handle
+  writes is `Unverifiable` unless `Unheld` is allowed (then checked unheld,
+  mapped by its path and reported). What the loader finds by itself
+  (beside the file, beside the host, a directory the process added, the
+  system directory, a module already loaded) is never shown to the check.
+  Elsewhere the platform's loader finds every import itself.
+- **A source's own files** (`Role::File`): every file a source reads
+  through `host.read_file` (its libraries' manifests, scripts, modules,
+  wasm bytes, the kind documents it is configured with) is read once,
+  hashed and shown to the check; the bytes it answers are the ones
+  interpreted, and a refusal is `GUATIAO_ERR_REFUSED` with the check's
+  words, which a refresh reports for that library. A relative path is
+  shown made absolute. `host.checks_files() -> Result<bool, Status>`
+  asks whether the host checks what it reads (C: `read_file` with a
+  null `out` answers `OK` or `NOT_FOUND`): a source with a file it
+  cannot serve from bytes (the Python source's compiled extension
+  modules) refuses that file while it is `true`.
 - **`Placement::Held`**, Windows and Linux only. Windows: the file is
   opened sharing reads only (no write, delete or rename, nor of a
   directory above it), read through that handle, mapped by the path the
   handle names (`\\?\C:\...`), and the handle kept until the library is
-  unloaded. Linux: the bytes are written into a `memfd` sealed against
+  unloaded. Windows' loader answers a module already loaded under that
+  name whatever file is there now, so such a module is taken only when it
+  is an image of the held file itself (a second registry loading the same
+  file); one mapped from that path earlier and replaced since makes the
+  load `Unverifiable`. Linux: the bytes are written into a `memfd` sealed against
   writes, growth, shrinking and further seals, mapped through
   `/proc/self/fd/N` at a number no loaded library is named after (glibc
   answers an earlier library whose name matches), the descriptor closed
@@ -2388,11 +2507,59 @@ reg.set_verify(None)?;                                 // off again; never Err
   whose imports sit beside it (`RUNPATH $ORIGIN`) does not find them on
   Linux. Without `/proc`, or where no executable `memfd` can be made, a
   load is `Unverifiable`. Elsewhere `set_verify` answers `Unsupported`.
-- **`Placement::Copy(dir)`** answers `Unsupported` for now.
+- **`Placement::Copy(dir)`**, everywhere. The bytes read (the original is
+  never held) are kept at `<dir>/<hex>/<name>` (`<hex>` the SHA-256 in 64
+  lowercase hex digits, `<name>` the file name loaded; `dir` made if
+  missing), written whole under a temporary name in `<dir>/<hex>` and
+  renamed into place; a copy already there whose bytes hash to `<hex>` is
+  mapped without writing (`Verified::reused`, from this process or
+  another, across restarts), one that does not is replaced, or the load is
+  `Unverifiable` when it cannot be (Windows: a process holds it). The copy
+  is opened, read back and hashed, and that open file mapped: on Windows
+  held and mapped as `Held` maps a file (so it cannot be removed while
+  loaded); on Linux through `/proc/self/fd/N`, and without `/proc` only
+  when `CopyByPath` is allowed; on macOS and FreeBSD by its path,
+  `CopyByPath` implied and reported. Strictly (`SharedCopyDir` admits
+  otherwise): on unix `dir` and each `<hex>` directory are owned by the
+  effective user and writable by no one else, and every directory above
+  `dir` as it resolves (and the directory holding each link on the way
+  to it) is owned by root or that user and writable by no one else unless
+  sticky (as `/tmp`); on Windows `dir` and each `<hex>` are owned by the
+  process's account (or SYSTEM or the Administrators) and their access
+  lists let no other account add or delete an entry or change the list
+  or owner, and `dir` is no junction or link. A directory the placement
+  makes is made for its owner alone (unix `0700`; Windows an access list
+  of its own inheriting nothing, full control for the account, SYSTEM and
+  the Administrators), so a fresh `dir` passes wherever its parent lies;
+  one that exists keeps its own. A `<hex>` that is a link or a junction is refused under every
+  setting. A reused copy another account owns or may write (unix) is
+  replaced, not reused. On Windows `<dir>\<hex>\` is where the loader
+  looks first for the copy's imports. A library whose imports sit beside
+  its original does not find them beside a copy.
+- **Copies are the host's to remove**, under `load`, no registry needed:
+  `guatiao::library::verified::copies(dir) -> io::Result<Vec<KeptCopy>>`
+  (`KeptCopy { path, sha256: String ("sha256:<hex>"), name: String,
+  modified: SystemTime }`, `#[non_exhaustive]`; files being written and
+  anything not named by a digest passed over) and
+  `remove_copies(dir, keep: impl FnMut(&KeptCopy) -> bool) ->
+  io::Result<Removal>` (`Removal { removed: Vec<PathBuf>, held:
+  Vec<(PathBuf, String)> }`): removes what `keep` answers `false` for and
+  an emptied `<hex>` directory; `held` is what could not be removed, with
+  the system's reason (Windows: a copy a process holds or maps).
+  `remove_unfinished(dir, older_than: Duration) -> io::Result<Removal>`
+  removes the files a writer that died left half written
+  (`.<name>.<pid>-<nanos>-<n>.tmp`) last changed at least `older_than`
+  ago. None of the three follows a link or a junction: a `<hex>` that is
+  one, and anything in a `<hex>` that is not a plain file, is passed
+  over. Nothing else removes a copy: no load, no unload, no drop. No lock
+  file: a copy mapped elsewhere on unix is mapped through its descriptor
+  and outlives its removal; a load racing a removal places its copy
+  again once.
 - **A registry opening files with the foreign loader** (`Dlopen::Foreign`,
   `static-dlopen`) answers `LoadError::Unverifiable` under a `Verify`.
 - **Errors**: `LoadError::Refused { path, sha256, reason }` (the check said
-  no; nothing mapped, no initialiser ran); `LoadError::Unverifiable { path,
+  no, to the file or to an import mapped first, which `path` names; nothing
+  mapped, no initialiser ran); `LoadError::Unverifiable { path,
   reason }` (a strict check failed, the reason naming the weakening that
   would allow it, or the placement cannot work). For a source file:
   `SourceError::CheckRefused { path, sha256, reason }`,
@@ -2405,8 +2572,13 @@ reg.set_verify(None)?;                                 // off again; never Err
   helps only once that writer is gone), `ChangedDeclaration`
   (`changed-declaration`; a scanned file whose bytes declare otherwise
   than its probe showed: the rules or filter run again on the bytes'
-  declaration, a filter is called twice for it), `SharedCopyDir` and
-  `CopyByPath` (for copies, which are not offered yet).
+  declaration, a filter is called twice for it), `SharedCopyDir`
+  (`shared-copy-dir`; unix: a copy directory, or a `<hex>` directory in
+  it, another account owns or can write; that account could replace a copy
+  before or after it is mapped), `CopyByPath` (`copy-by-path`; a copy
+  mapped by its path: Linux without `/proc` when allowed, macOS and FreeBSD
+  always, reported either way; whoever can write `dir` could swap it
+  before the map).
 - **Report**: `Loaded::verified() -> Option<&Verified>`, `Verified { sha256:
   String ("sha256:<64 hex>"), copy: Option<PathBuf>, reused: bool,
   weakened: Vec<Weakening> }` (`#[non_exhaustive]`); `weakened` is empty
@@ -2415,19 +2587,73 @@ reg.set_verify(None)?;                                 // off again; never Err
 - **C**: `guatiao_registry_set_verify(reg, &verify)` (null clears) with
   `guatiao_verify { struct_size, placement (GUATIAO_PLACEMENT_HELD 0,
   _COPY 1), allow (GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR 1, _UNHELD 2,
-  _COPY_BY_PATH 4, _CHANGED_DECLARATION 8), dir, ctx, check, release }`;
+  _COPY_BY_PATH 4, _CHANGED_DECLARATION 8), dir, ctx, check, release,
+  flags (GUATIAO_VERIFY_SAME_THREAD 1) }`;
   `check(ctx, const guatiao_checked *, guatiao_provider_error *err)`
   answers `GUATIAO_OK` or a status with words in `err`; `guatiao_checked {
-  struct_size, role (GUATIAO_ROLE_LIBRARY 0, _SOURCE 1), path, bytes, len,
+  struct_size, role (GUATIAO_ROLE_LIBRARY 0, _SOURCE 1, _IMPORT 2, _FILE 3), path, bytes, len,
   sha256 (32 bytes) }` is valid for the call. Statuses: `ERR_NULL` (null
   registry or `check`), `ERR_BAD_VALUE` (short `struct_size`, unknown
-  placement or `allow` bit, `COPY` with an empty `dir`), `ERR_UNSUPPORTED`
-  (a placement not offered here, `COPY` for now); on an error nothing
-  changes and `release` is not called. `release(ctx)` runs once when the
-  setting is replaced, cleared or the registry freed. A loaded library's
+  placement, `allow` or `flags` bit, `COPY` with an empty `dir`),
+  `ERR_UNSUPPORTED` (`HELD` where it is not offered), `ERR_BUSY` (another
+  call holds the registry); on an error nothing changes and `release` is
+  not called. `check` may be called from any thread, two at once (see
+  Threads); `release(ctx)` runs once, after the last `check`: when the
+  setting is replaced, cleared or the registry freed, or, when a source's
+  read still holds it then, as that read ends, on its thread and after
+  `set_verify`/`guatiao_registry_free` returned. Keep `ctx` until
+  `release`. `GUATIAO_VERIFY_SAME_THREAD` keeps every `check` and the
+  `release` on the thread of the host's latest call into this registry,
+  refusing a read on any other. Any call on the registry from `check` or
+  `release` meanwhile answers `ERR_BUSY`. A loaded library's
   map gains `"verified": {"digest", "copy"?, "reused", "weakened":
   ["unheld", ...]}`; a refusal is `{"failed": "...", "digest":
-  "sha256:..."}` (a scan's failed entries carry `digest` too).
+  "sha256:..."}` (a scan's failed entries carry `digest` too). Copies:
+  `guatiao_verified_copies(dir, alloc, out)` writes a list of `{"path",
+  "digest", "name", "modified": "<RFC 3339 instant>"}`;
+  `guatiao_verified_remove(dir, keep, ctx, alloc, out)` calls `bool
+  keep(void *ctx, const guatiao_value *copy)` with each such map (valid for
+  the call; one that unwinds keeps it) and writes `{"removed": [path, ...],
+  "held": [{"path", "reason"}, ...]}`;
+  `guatiao_verified_remove_unfinished(dir, older_than_secs, alloc, out)`
+  writes the same map for the half-written files it removed. All three:
+  `ERR_BAD_VALUE` for an empty or non-UTF-8 `dir`, `ERR_NOT_FOUND` when it
+  cannot be read, `ERR_ALLOC`; `remove` answers `ERR_NULL` for a null
+  `keep`.
+- **What this does not cover.** The guarantee is that the bytes the
+  check accepted are the bytes mapped or interpreted, against another
+  account or a racing writer changing the original or a copy between
+  the check and the use. Not covered:
+  - the host's own account, administrators and root, and a debugger: on
+    Linux and macOS the host's account can rewrite a copy after it is
+    mapped (its pages are read from the file later);
+  - imports the platform's loader finds by itself: on Linux, macOS and
+    FreeBSD every import (`DT_NEEDED` through `RUNPATH`,
+    `LD_LIBRARY_PATH`, the loader's cache, an object already loaded,
+    libpython among them); on Windows what the loader finds beside the
+    file, beside the host, in the system directory or already loaded,
+    what an import mapped first imports itself (found beside it), and
+    delay-loaded imports and any `LoadLibrary` a library makes as it runs,
+    which use the process's search (a host can narrow it with
+    `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`);
+  - files a library's own code opens: Lua's `dofile`, `loadfile`,
+    `io.open` and `package.loadlib`, Python's `open`, `exec`, `runpy`,
+    `ctypes` and `importlib` called by hand, anything a native library
+    reads; only what a source itself reads for a library (its manifest,
+    its script, the modules its own `require` or `import` resolves) is
+    checked;
+  - a held file on a file system that does not enforce Windows share
+    modes (a `\\wsl$` path, a share whose server's local writers ignore
+    them): the other side can write it while it is held;
+  - `Checked::path` as anything but advice: it is the path as named
+    (lossy UTF-8 through C), possibly a link whose target's directory
+    supplies the imports; only the bytes and their digest are bound to
+    what runs, so pin by digest;
+  - a library mapped through `/proc/self/fd/N` keeps that name in glibc's
+    list, so other code in the process that later opens its own
+    `/proc/self/fd/N` may be answered this library;
+  - `guatiao-remote-server` and a `RemoteSource`'s peers, which load with
+    no check.
 
 ### Can it actually run here?
 
@@ -2790,6 +3016,15 @@ guatiao_registry_set_verify(reg, &verify);                       // a guatiao_ve
 guatiao_registry_free(reg);
 ```
 
+**One call at a time changes a handle.** A call that changes the
+registry (a load, a scan, a refresh, a setting, `free`) holds it for the
+whole call; any other call on the same handle meanwhile, from another
+thread or from code the call runs (a library's entry point, the host's
+check or its `release`), answers `GUATIAO_ERR_BUSY`, or for a call
+answering a pointer or a count what it answers for a null handle, and a
+`guatiao_registry_free` then does nothing. Calls that only read run side
+by side.
+
 `bindings/python/guatiao/` wraps the same calls over ctypes (its own `AGENTS.md`
 is the API reference):
 
@@ -2927,7 +3162,12 @@ library three ways:
   answer as `Answer::Value` in the wiping allocator. Not hashed: `FLOOR_HASH` is the same with or
   without it. A provider building through `<method>_in`, or one whose
   answer is moved there, leaves no copy behind; what it keeps of its own
-  is its own.
+  is its own. **Its `Err` is a secret too**: the side receiving it
+  (the proxy, a run-time table's caller) moves the `ProviderError`'s
+  message into `Alloc::wiping()` and overwrites the provider's copy, and
+  `Debug` and `Display` print `[sensitive]` for a message living there
+  (the status stays shown; `message()` still reads it). A C provider
+  writes such a message in the allocator the call names for the answer.
 
 ```rust
 fn load(&self) -> Result<Map, ProviderError> { self.load_in(Alloc::rust()) }
@@ -3060,8 +3300,12 @@ The statuses (`guatiao_status` is a `uint32_t`; in Rust, `Status` is a
 
 ```
 GUATIAO_OK 0   BAD_VALUE 7   ALLOC 8   WRONG_KIND 9   NOT_FOUND 10
-NULL 11        GONE 12       UNSUPPORTED 13  BUSY 14  INTERNAL 100
+NULL 11        GONE 12       UNSUPPORTED 13  BUSY 14  REFUSED 15
+INTERNAL 100
 ```
+
+`REFUSED` is a host's check refusing a file a library asked it to read
+(`read_file` under verified loading), its words beside it.
 
 **Any `u32` is a `Status`.** A library or host may return a code of its
 own; it compares unequal to every constant, `is_ok()` is false, and it

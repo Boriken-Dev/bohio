@@ -61,15 +61,15 @@ impl ProviderView {
         let callable = super::host_callable;
         // SAFETY: each is the same function, or its stub, which has its type.
         unsafe {
-            self.available = self
-                .available
-                .map(|f| core::mem::transmute::<usize, AvailableSlot>(callable(f as usize)));
+            self.available = self.available.map(|f| {
+                core::mem::transmute::<*const (), AvailableSlot>(callable(f as *const ()))
+            });
             self.create = self
                 .create
-                .map(|f| core::mem::transmute::<usize, CreateFn>(callable(f as usize)));
+                .map(|f| core::mem::transmute::<*const (), CreateFn>(callable(f as *const ())));
             self.destroy = self
                 .destroy
-                .map(|f| core::mem::transmute::<usize, DestroyFn>(callable(f as usize)));
+                .map(|f| core::mem::transmute::<*const (), DestroyFn>(callable(f as *const ())));
         }
     }
 
@@ -455,7 +455,9 @@ impl ProviderInfo<'_> {
     ///
     /// `None` when a check where it enters refuses it: below the floor,
     /// text that is not UTF-8, a pointer that is misaligned or no address
-    /// at all. A host's services answer with views already read
+    /// at all; or when a table addresses a foreign library's code and the
+    /// foreign loader (`static-dlopen`) made as many copies as its
+    /// `max_table_copies` allows. A host's services answer with views already read
     /// ([`Host::get`], [`Host::list`]); this is for a descriptor a library
     /// built itself. Its fields are its producer's contract, as every
     /// descriptor's are.
@@ -475,7 +477,14 @@ impl ProviderInfo<'_> {
         // and the borrow keeps it for the read, which copies all it keeps;
         // the declared size is the limit, and the tables it names passed
         // the read's checks.
-        unsafe { read_provider(raw, self.struct_size as usize, Bounds::ANY) }.map(Lease::alone)
+        let view = unsafe { read_provider(raw, self.struct_size as usize, Bounds::ANY) }?;
+        Lease::alone(view).map_err(|_| {
+            Refusal::new(
+                "a table",
+                "addresses a foreign library's code, and the foreign loader made as many copies \
+                 as its max_table_copies allows",
+            )
+        })
     }
 }
 
@@ -924,7 +933,7 @@ pub(crate) unsafe fn open(
         return unsafe { open_foreign(path, host, settings) };
         #[cfg(not(guatiao_foreign))]
         {
-            let () = *settings;
+            let _: Option<&()> = settings;
             return Err(
                 "this build has no foreign loader (`static-dlopen` on Linux, x86_64 or aarch64)"
                     .into(),
@@ -1013,7 +1022,31 @@ pub(crate) unsafe fn map(
     search: crate::library::registry::ImportSearch,
     import_dirs: &[std::path::PathBuf],
 ) -> Result<libloading::Library, String> {
+    use super::verify::MapError;
+    // SAFETY: forwarded.
+    unsafe { map_with(path, search, import_dirs, &mut super::imports::Plain) }.map_err(
+        |e| match e {
+            MapError::Open(reason) | MapError::Unverifiable(reason) => reason,
+            MapError::Refused { reason, .. } => reason,
+        },
+    )
+}
+
+/// [`map`], each import mapped first read and mapped through `preloader`:
+/// held and checked under a registry's verified loading.
+///
+/// # Safety
+///
+/// As [`open`].
+#[cfg(all(feature = "loader", windows))]
+pub(super) unsafe fn map_with(
+    path: &std::path::Path,
+    search: crate::library::registry::ImportSearch,
+    import_dirs: &[std::path::PathBuf],
+    preloader: &mut dyn super::imports::Preloader,
+) -> Result<libloading::Library, super::verify::MapError> {
     use super::imports::{self, NARROW, Preload};
+    use super::verify::MapError;
     use crate::library::registry::ImportSearch;
     use libloading::os::windows::Library;
     /// What Windows answers for a module it did not find: the file, or
@@ -1033,7 +1066,7 @@ pub(crate) unsafe fn map(
         == Some(ERROR_MOD_NOT_FOUND);
     let mut reason = loader_words(&error);
     if !not_found || !absolute.is_file() {
-        return Err(reason);
+        return Err(MapError::Open(reason));
     }
     let wide = search == ImportSearch::Path;
     let elsewhere = match (import_dirs.is_empty(), wide) {
@@ -1051,7 +1084,7 @@ pub(crate) unsafe fn map(
     let places = imports::places(import_dirs, wide);
     // SAFETY: what the file the caller named imports; nothing is mapped
     // unless every missing import was found.
-    let preloaded = match unsafe { imports::preload(&absolute, &missing, &places, loader_words) } {
+    let preloaded = match unsafe { imports::preload(&absolute, &missing, &places, preloader) } {
         Ok(preloaded) => preloaded,
         Err(Preload::Unfound(names)) => {
             reason.push_str(&format!(
@@ -1059,12 +1092,13 @@ pub(crate) unsafe fn map(
                  process added, in the system directory{elsewhere}",
                 names.join(", ")
             ));
-            return Err(reason);
+            return Err(MapError::Open(reason));
         }
         Err(Preload::Refused(why)) => {
             reason.push_str(&format!("; an import it was missing did not load: {why}"));
-            return Err(reason);
+            return Err(MapError::Open(reason));
         }
+        Err(Preload::Verify(e)) => return Err(e),
     };
     // SAFETY: forwarded; what it was missing is mapped (or was, by another
     // thread, since the first try), so the load binds to it and finds
@@ -1076,16 +1110,16 @@ pub(crate) unsafe fn map(
             drop(preloaded);
             Ok(library.into())
         }
-        Err(e) if missing.is_empty() => Err(format!(
+        Err(e) if missing.is_empty() => Err(MapError::Open(format!(
             "{}; every library it imports is found, so one of theirs is missing (only what \
              the file itself imports is looked for elsewhere)",
             loader_words(&e)
-        )),
-        Err(e) => Err(format!(
+        ))),
+        Err(e) => Err(MapError::Open(format!(
             "{}; after mapping {} first",
             loader_words(&e),
             missing.join(", ")
-        )),
+        ))),
     }
 }
 
@@ -1315,10 +1349,11 @@ type UnloadSlot = unsafe extern "C" fn() -> Status;
 pub(crate) enum Opener<'a> {
     /// The platform's own.
     System,
-    /// The foreign loader, started with these settings if it is not yet;
-    /// an error in a build without one.
+    /// The foreign loader, started with these settings if it is not yet
+    /// (and refused if it runs with others); `None` shares the running one,
+    /// or starts it with its defaults. An error in a build without one.
     #[cfg_attr(not(guatiao_foreign), allow(dead_code))]
-    Foreign(&'a ForeignSettings),
+    Foreign(Option<&'a ForeignSettings>),
 }
 
 /// How the foreign loader starts, in a build that has one.
@@ -1339,15 +1374,24 @@ pub(crate) type ForeignSettings = ();
 unsafe fn open_foreign(
     path: &std::path::Path,
     host: Host,
-    settings: &crate::library::foreign::Settings,
+    settings: Option<&crate::library::foreign::Settings>,
 ) -> Result<Opened, String> {
-    use crate::library::foreign::Foreign;
-    let foreign = Foreign::start(settings).map_err(|e| format!("the foreign loader: {e}"))?;
+    use crate::library::foreign::{Error, Foreign, Settings};
+    let foreign = match settings {
+        Some(settings) => Foreign::start(settings),
+        // Whatever settings it runs with, including those of a start that
+        // won a race with this one.
+        None => Foreign::start(&Settings::default()).or_else(|e| match e {
+            Error::AlreadyStarted { .. } => Foreign::get().ok_or(e),
+            e => Err(e),
+        }),
+    }
+    .map_err(|e| format!("the foreign loader: {e}"))?;
     let library = foreign.open(path).map_err(|e| e.to_string())?;
     let Some(entry) = library.entry().map_err(|e| e.to_string())? else {
         return Ok(Opened::NoEntrySymbol);
     };
-    let entry_at = entry.address() as usize;
+    let entry_at = entry.address().expose_provenance();
     let image = library.placement(entry_at).ok().flatten().and_then(|p| {
         let code: Vec<(u64, u64)> = p.code.iter().map(|&(s, e)| (s as u64, e as u64)).collect();
         super::check::Image::place(
@@ -1357,9 +1401,12 @@ unsafe fn open_foreign(
             entry_at,
         )
     });
+    // `callable` answers an integer: the symbol, exposed as `entry_at`, or a
+    // stub, exposed where it was written.
+    let entry = core::ptr::with_exposed_provenance::<()>(foreign.callable(entry_at));
     // SAFETY: the library's entry symbol has this crate's entry signature;
     // its stub makes the call on a worker.
-    let entry = unsafe { core::mem::transmute::<usize, EntryFn>(foreign.callable(entry_at)) };
+    let entry = unsafe { core::mem::transmute::<*const (), EntryFn>(entry) };
     // SAFETY: as in `open`: the entry reads the host block and answers a
     // descriptor or null.
     let desc = unsafe { entry(host.as_raw()) };
@@ -1369,9 +1416,11 @@ unsafe fn open_foreign(
     // SAFETY: as in `open`; the library stays open for the read.
     match unsafe { read_library(desc, Bounds::of(image.as_ref())) } {
         Ok(mut view) => {
-            // SAFETY: the same function, or its stub, which has its type.
+            // SAFETY: the same function, or its stub, which has its type; the
+            // integer `callable` answers was exposed, as above.
             view.unload = view.unload.map(|f| unsafe {
-                core::mem::transmute::<usize, UnloadSlot>(foreign.callable(f as usize))
+                let f = foreign.callable((f as *const ()).expose_provenance());
+                core::mem::transmute::<*const (), UnloadSlot>(core::ptr::with_exposed_provenance(f))
             });
             Ok(Opened::Loaded(view, Origin::Foreign(library)))
         }
@@ -1940,15 +1989,16 @@ mod tests {
         let library = unsafe { libloading::Library::new(&path) }.expect("it maps");
         // SAFETY: the entry symbol has this crate's entry type; the data
         // symbol is a byte array, read here only as an address.
-        let (entry_at, data_at) = unsafe {
+        let (entry, declares) = unsafe {
             let entry = library
                 .get::<EntryFn>(ENTRY_SYMBOL)
                 .expect("an entry symbol");
             let declares = library
                 .get::<*const u8>(DECLARES_SYMBOL)
                 .expect("a declaration");
-            (*entry as usize, *declares as usize)
+            (*entry, *declares)
         };
+        let (entry_at, data_at) = (entry as usize, declares as usize);
         let layout = crate::library::scan::layout(&path).expect("its file has a layout");
         let image = Image::place(layout.entry, layout.span, &layout.code, entry_at)
             .expect("its layout places at the mapping");
@@ -1957,9 +2007,10 @@ mod tests {
 
         type Available = unsafe extern "C" fn(*mut c_void, *mut Str) -> bool;
         // SAFETY: never called: only its address is read.
-        let into_data: Available = unsafe { core::mem::transmute::<usize, Available>(data_at) };
+        let into_data: Available =
+            unsafe { core::mem::transmute::<*const u8, Available>(declares) };
         // SAFETY: as above.
-        let into_code: Available = unsafe { core::mem::transmute::<usize, Available>(entry_at) };
+        let into_code: Available = unsafe { core::mem::transmute::<EntryFn, Available>(entry) };
 
         let mut value = a_provider(size_of::<ProviderInfo>(), 0);
         value.available = Some(into_data);

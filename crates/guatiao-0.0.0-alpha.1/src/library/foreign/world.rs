@@ -16,11 +16,13 @@
 //!
 //! # Which side a thread is on
 //!
-//! The program `ld.so` starts carries a 16-byte thread-local block holding
-//! a random mark, which the foreign C library copies into every thread it
+//! The program `ld.so` starts carries a thread-local block starting with a
+//! random mark, which the foreign C library copies into every thread it
 //! makes, the library's own included. A thread whose block holds the mark
 //! is foreign. That check reads two words near the thread pointer and no
-//! thread-local of the host's, so it runs on either side.
+//! thread-local of the host's, so it runs on either side. The word after
+//! the mark is the thread's own, where it keeps the stray mailbox it waits
+//! in ([`World::home`]).
 //!
 //! # Calls
 //!
@@ -37,7 +39,7 @@
 //! thread kept for such calls.
 
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ffi::c_void;
@@ -49,7 +51,7 @@ use std::time::Instant;
 
 use super::bare::{self, Frame, Request, Slot, futex_wait, futex_wake, thread_pointer};
 use super::error::Error;
-use super::settings::{OpenFlags, SignalSet};
+use super::settings::{OpenFlags, Settings, SignalSet};
 use super::sys;
 use super::worker::{Control, SpawnRequest};
 
@@ -102,6 +104,24 @@ struct Runner {
     ready: Condvar,
 }
 
+/// The runners and the stray mailboxes waiting for one, under one lock, so
+/// a runner going idle and a mailbox queued for a busy one never miss each
+/// other.
+#[derive(Default)]
+struct Runners {
+    idle: Vec<Arc<Runner>>,
+    waiting: VecDeque<usize>,
+    started: usize,
+}
+
+/// Translated table copies, and how many were ever made: each is kept for
+/// the life of the process.
+#[derive(Default)]
+struct Tables {
+    by_original: Copies,
+    made: usize,
+}
+
 /// The loader's state. Leaked when started; never dropped.
 pub(crate) struct World {
     pub(crate) control: &'static Control,
@@ -129,17 +149,17 @@ pub(crate) struct World {
     /// `next` words, pushed from foreign threads.
     strays: AtomicUsize,
     stray_posts: AtomicU32,
-    idle: Mutex<Vec<Arc<Runner>>>,
-    runners: AtomicUsize,
+    runners: Mutex<Runners>,
     callback_threads: Option<usize>,
+    max_table_copies: usize,
     worker_wait: Option<Duration>,
-    waiting: Mutex<Vec<usize>>,
     /// Every executable segment the foreign linker holds, by start.
     code: RwLock<BTreeMap<usize, usize>>,
     stubs: Mutex<BTreeMap<usize, usize>>,
-    /// Tables copied with their foreign slots made callable, by the
-    /// original's address and size: the original's bytes, and the copy.
-    tables: Mutex<Copies>,
+    /// Tables copied with their foreign slots made callable.
+    tables: Mutex<Tables>,
+    /// What it was started with, which a later start must equal.
+    pub(crate) settings: Settings,
 }
 
 // SAFETY: the raw parts are leaked blocks shared with the foreign side
@@ -169,7 +189,9 @@ pub(crate) struct Parts {
     pub(crate) mark: [u64; 2],
     pub(crate) tls_offset: isize,
     pub(crate) callback_threads: Option<usize>,
+    pub(crate) max_table_copies: usize,
     pub(crate) worker_wait: Option<Duration>,
+    pub(crate) settings: Settings,
 }
 
 impl World {
@@ -196,14 +218,14 @@ impl World {
             serving_count: AtomicUsize::new(0),
             strays: AtomicUsize::new(0),
             stray_posts: AtomicU32::new(0),
-            idle: Mutex::new(Vec::new()),
-            runners: AtomicUsize::new(0),
+            runners: Mutex::new(Runners::default()),
             callback_threads: p.callback_threads,
+            max_table_copies: p.max_table_copies,
             worker_wait: p.worker_wait,
-            waiting: Mutex::new(Vec::new()),
             code: RwLock::new(BTreeMap::new()),
             stubs: Mutex::new(BTreeMap::new()),
-            tables: Mutex::new(BTreeMap::new()),
+            tables: Mutex::new(Tables::default()),
+            settings: p.settings,
         }
     }
 
@@ -217,6 +239,17 @@ impl World {
         // thread-local area, or the host's thread block and thread-locals
         // around its own thread pointer.
         unsafe { at.read_volatile() == self.mark[0] && at.add(1).read_volatile() == self.mark[1] }
+    }
+
+    /// This foreign thread's word after the mark: the stray mailbox it is
+    /// waiting in, or zero. Called on a foreign thread only. TLS-free.
+    #[inline]
+    fn in_stray(&self) -> *mut usize {
+        // The third word of the program's thread-local block, which the
+        // foreign C library gives each of its threads.
+        thread_pointer()
+            .wrapping_add_signed(self.tls_offset)
+            .wrapping_add(2 * size_of::<u64>()) as *mut usize
     }
 
     /// The mailboxes of every worker started so far, those that ended
@@ -456,15 +489,33 @@ impl World {
                 break;
             }
         }
+        // SAFETY: this is a foreign thread, whose block holds the word.
+        let in_stray = unsafe { self.in_stray().read_volatile() };
         match worker {
             // SAFETY: this thread is that slot's worker, inside a job its
             // host thread waits for.
             Some(slot) => unsafe { slot.foreign_call(&mut request, self.spin) },
+            // Inside a call this thread made from a stray mailbox, running
+            // a job the host posted there: the host thread serving it takes
+            // this one too, as a worker's host thread does, so nesting never
+            // needs a second host thread.
+            // SAFETY: the mailbox is on this thread's stack below this
+            // frame, and its host thread waits in that job for exactly this.
+            None if in_stray != 0 => unsafe {
+                (*(in_stray as *const Slot)).foreign_call(&mut request, self.spin)
+            },
             None => {
                 let mailbox = Slot::stray(&mut request);
+                // SAFETY: as above; cleared before the mailbox goes.
+                unsafe {
+                    self.in_stray()
+                        .write_volatile(core::ptr::from_ref(&mailbox) as usize)
+                };
                 self.push_stray(&mailbox);
                 // SAFETY: this thread made the mailbox; a host thread answers.
                 unsafe { mailbox.foreign_wait(self.spin) };
+                // SAFETY: as above.
+                unsafe { self.in_stray().write_volatile(0) };
             }
         }
         match data.out.take() {
@@ -516,26 +567,27 @@ impl World {
         }
     }
 
+    /// Hands a stray mailbox to an idle runner, to a new one while there may
+    /// be more, or else to the queue a busy one takes it from.
     fn assign(&'static self, mailbox: usize) {
-        if let Some(runner) = self
-            .idle
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pop()
-        {
+        let lock = || self.runners.lock().unwrap_or_else(PoisonError::into_inner);
+        let give = |runner: Arc<Runner>| {
             *runner.job.lock().unwrap_or_else(PoisonError::into_inner) = Some(mailbox);
             runner.ready.notify_one();
-            return;
+        };
+        {
+            let mut runners = lock();
+            if let Some(runner) = runners.idle.pop() {
+                drop(runners);
+                give(runner);
+                return;
+            }
+            if runners.started >= self.callback_threads.unwrap_or(usize::MAX) {
+                runners.waiting.push_back(mailbox);
+                return;
+            }
+            runners.started += 1;
         }
-        let limit = self.callback_threads.unwrap_or(usize::MAX);
-        if self.runners.load(Ordering::Acquire) >= limit {
-            self.waiting
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(mailbox);
-            return;
-        }
-        self.runners.fetch_add(1, Ordering::AcqRel);
         let runner = Arc::new(Runner {
             job: Mutex::new(Some(mailbox)),
             ready: Condvar::new(),
@@ -543,7 +595,18 @@ impl World {
         let spawned = std::thread::Builder::new()
             .name("guatiao-foreign-callback".into())
             .spawn(move || self.run(runner));
-        if spawned.is_err() {
+        if spawned.is_ok() {
+            return;
+        }
+        // No thread to be had: a running runner takes the call when free.
+        let mut runners = lock();
+        runners.started -= 1;
+        if let Some(runner) = runners.idle.pop() {
+            drop(runners);
+            give(runner);
+        } else if runners.started > 0 {
+            runners.waiting.push_back(mailbox);
+        } else {
             std::eprintln!("guatiao: no host thread for a foreign thread's call; aborting");
             std::process::abort();
         }
@@ -566,18 +629,13 @@ impl World {
             let slot = unsafe { &*(mailbox as *const Slot) };
             self.serve(slot, slot.request());
             slot.answer();
-            let queued = self
-                .waiting
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .pop();
-            match queued {
-                Some(next) => *me.job.lock().unwrap_or_else(PoisonError::into_inner) = Some(next),
-                None => self
-                    .idle
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(Arc::clone(&me)),
+            let mut runners = self.runners.lock().unwrap_or_else(PoisonError::into_inner);
+            match runners.waiting.pop_front() {
+                Some(next) => {
+                    drop(runners);
+                    *me.job.lock().unwrap_or_else(PoisonError::into_inner) = Some(next);
+                }
+                None => runners.idle.push(Arc::clone(&me)),
             }
         }
     }
@@ -634,13 +692,20 @@ impl World {
 
     /// `table`'s `size` bytes, or a copy of them with every word after the
     /// first eight bytes that addresses foreign code replaced by its stub.
-    pub(crate) fn table(&self, table: usize, size: usize) -> usize {
-        if table == 0 || size <= 8 {
-            return table;
+    /// `Err` with the bound when a new copy is needed, `bounded` holds and
+    /// `max_table_copies` were made already.
+    pub(crate) fn table(
+        &self,
+        table: *const c_void,
+        size: usize,
+        bounded: bool,
+    ) -> Result<*const c_void, usize> {
+        if table.is_null() || size <= 8 {
+            return Ok(table);
         }
         // SAFETY: an object's or a kind's table: `size` readable bytes by
         // the producer's contract, which the caller relies on as well.
-        let bytes = unsafe { core::slice::from_raw_parts(table as *const u8, size) };
+        let bytes = unsafe { core::slice::from_raw_parts(table.cast::<u8>(), size) };
         let word = size_of::<usize>();
         let words: Vec<(usize, usize)> = (8..size)
             .step_by(word)
@@ -653,13 +718,18 @@ impl World {
             .filter(|&(_, v)| v != 0 && self.is_foreign_code(v))
             .collect();
         if words.is_empty() {
-            return table;
+            return Ok(table);
         }
         let mut tables = self.tables.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((seen, copy)) = tables.get(&(table, size))
+        let key = (table.addr(), size);
+        if let Some((seen, copy)) = tables.by_original.get(&key)
             && seen.as_slice() == bytes
         {
-            return *copy;
+            // Exposed when the copy was made, below.
+            return Ok(core::ptr::with_exposed_provenance(*copy));
+        }
+        if bounded && tables.made >= self.max_table_copies {
+            return Err(self.max_table_copies);
         }
         let stubs = self.stubs(&words.iter().map(|&(_, v)| v).collect::<Vec<_>>());
         let mut copy = vec![0u128; size.div_ceil(16)];
@@ -667,18 +737,25 @@ impl World {
         // SAFETY: the copy holds at least `size` bytes and is its own.
         unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), out, size) };
         for (&(at, _), stub) in words.iter().zip(stubs) {
+            // Stored as a pointer, not an integer, so a slot read back from
+            // the copy carries the stub's exposed provenance.
+            let stub = core::ptr::with_exposed_provenance::<()>(stub);
             // SAFETY: a word inside the copy.
-            unsafe { out.add(at).cast::<usize>().write_unaligned(stub) };
+            unsafe { out.add(at).cast::<*const ()>().write_unaligned(stub) };
         }
         // Kept for the life of the process: an object holding it may
         // outlive any cache.
-        let copy = Box::leak(copy.into_boxed_slice()).as_ptr() as usize;
-        tables.insert((table, size), (bytes.to_vec(), copy));
-        copy
+        let copy = Box::leak(copy.into_boxed_slice()).as_ptr().cast::<c_void>();
+        tables
+            .by_original
+            .insert(key, (bytes.to_vec(), copy.expose_provenance()));
+        tables.made += 1;
+        Ok(copy)
     }
 }
 
-/// Writes one stub per target into fresh executable memory.
+/// Writes one stub per target into fresh executable memory, its address
+/// exposed: a stub is called through a pointer made from the integer.
 fn write_stubs(targets: &[usize]) -> std::io::Result<Vec<usize>> {
     const STUB: usize = 32;
     let page = sys::page_size();
@@ -710,7 +787,7 @@ fn write_stubs(targets: &[usize]) -> std::io::Result<Vec<usize>> {
         }
         // SAFETY: inside the mapping just made, which nothing else knows.
         unsafe { core::ptr::copy_nonoverlapping(code.as_ptr(), at.add(i * STUB), STUB) };
-        out.push(at as usize + i * STUB);
+        out.push(at.expose_provenance() + i * STUB);
     }
     bare::sync_code(at as usize, len);
     // SAFETY: the mapping just made; nothing runs from it yet.

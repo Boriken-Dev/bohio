@@ -68,8 +68,14 @@ pub(crate) use self::lease::{Hold, Lease, Pin};
 pub(crate) use self::source::{
     Opening, SourceCell, SourceFileError, open_source_file, open_source_read,
 };
+#[cfg(all(feature = "loader", unix))]
+pub(crate) use self::verify::effective_uid;
 #[cfg(feature = "loader")]
-pub(crate) use self::verify::{MapError, ReadError, ReadFile, open_read, read as read_held};
+pub(crate) use self::verify::{
+    MapError, ReadError, ReadFile, open_read, open_regular, read as read_file,
+};
+#[cfg(all(feature = "loader", windows))]
+pub(crate) use self::verify::{owned_alone, private_dir};
 
 /// Runs `f` on a host thread: here, unless this is one of a foreign C
 /// library's threads (`static-dlopen`), which hands it to the host thread
@@ -85,31 +91,48 @@ pub(crate) fn at_home<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// `address`, callable from this side: a foreign library's function
-/// (`static-dlopen`) through its stub, anything else as it is.
+/// `function`, callable from this side: a foreign library's function
+/// (`static-dlopen`) through its stub, anything else as it is, provenance
+/// and all; a caller transmutes the answer back to the type it passed.
 #[inline]
-pub(crate) fn host_callable(address: usize) -> usize {
+pub(crate) fn host_callable(function: *const ()) -> *const () {
     #[cfg(guatiao_foreign)]
     if let Some(world) = crate::library::foreign::world::world()
-        && address != 0
-        && world.is_foreign_code(address)
+        && !function.is_null()
+        && world.is_foreign_code(function.addr())
     {
-        return world.stubs(&[address])[0];
+        // A stub's address is an integer; `write_stubs` exposed its mapping.
+        return core::ptr::with_exposed_provenance(world.stubs(&[function.addr()])[0]);
     }
-    address
+    function
 }
 
 /// A kind's or an object's table, with every slot that is a foreign
 /// library's function made callable from this side (`static-dlopen`): a
 /// copy kept for the life of the process when there is one; the table
-/// itself otherwise.
+/// itself otherwise. `Err` with the foreign loader's `max_table_copies` when
+/// a new copy is needed and that many were made already.
 ///
 /// The caller vouches that `table` addresses `size` readable bytes.
 #[inline]
-pub(crate) fn host_table(table: *const c_void, size: usize) -> *const c_void {
+pub(crate) fn host_table(table: *const c_void, size: usize) -> Result<*const c_void, usize> {
     #[cfg(guatiao_foreign)]
     if let Some(world) = crate::library::foreign::world::world() {
-        return world.table(table as usize, size) as *const c_void;
+        return world.table(table, size, true);
+    }
+    let _ = size;
+    Ok(table)
+}
+
+/// [`host_table`] for a table of a library the registry loads, which the
+/// host chose to load: copied whatever the count.
+///
+/// The caller vouches that `table` addresses `size` readable bytes.
+#[inline]
+pub(crate) fn loaded_table(table: *const c_void, size: usize) -> *const c_void {
+    #[cfg(guatiao_foreign)]
+    if let Some(world) = crate::library::foreign::world::world() {
+        return world.table(table, size, false).unwrap_or(table);
     }
     let _ = size;
     table
