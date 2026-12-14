@@ -19,7 +19,7 @@ use std::sync::OnceLock;
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-use bohio_api::guatiao::library::foreign::Settings;
+use bohio_api::guatiao::library::foreign::{Error as ForeignError, Foreign, Settings};
 use bohio_api::guatiao::library::{Dlopen, Kind, Loading, Registry, probe};
 use bohio_proto::hash::Algorithm;
 use bohio_transfer::hash::digest_reader;
@@ -95,17 +95,19 @@ impl Default for Report {
     }
 }
 
-/// Tells the registry which loader maps a library and how the foreign one starts, and logs each weakened choice.
+/// Tells the registry which loader maps a library, starts the foreign loader when that is the one, and logs each weakened
+/// choice. The answer is what to tell a person about a foreign loader that refused to start.
 ///
 /// The foreign loader (the system's own `ld.so` and glibc, started inside the process) is what a statically linked Linux
-/// build on x86_64 or aarch64 loads libraries with. The process starts it once, with the settings of the first registry that
+/// build on x86_64 or aarch64 loads libraries with. The process starts it once, with the settings of the first node that
 /// needs it, and one foreign C library takes signal 33.
-fn apply_loader(registry: &mut Registry, config: &ProvidersConfig) {
-    registry.set_dlopen(match config.dlopen {
+fn apply_loader(registry: &mut Registry, config: &ProvidersConfig) -> Option<&'static str> {
+    let dlopen = match config.dlopen {
         DlopenChoice::Auto => Dlopen::Auto,
         DlopenChoice::System => Dlopen::System,
         DlopenChoice::Foreign => Dlopen::Foreign,
-    });
+    };
+    registry.set_dlopen(dlopen);
     if config.dlopen != DlopenChoice::Auto {
         tracing::warn!(
             "non-default: [providers] dlopen is {}: the loader a library is mapped with is not the one this build would choose",
@@ -134,16 +136,38 @@ fn apply_loader(registry: &mut Registry, config: &ProvidersConfig) {
         any(target_arch = "x86_64", target_arch = "aarch64")
     ))]
     {
-        let mut settings = Settings::default();
-        settings.ld_so = chosen.ld_so;
-        settings.allow_reserved_signal_handlers = chosen.allow_reserved_signal_handlers;
-        registry.set_foreign_settings(settings);
+        if matches!(dlopen.resolved(), Dlopen::Foreign) {
+            let mut settings = Settings::default();
+            settings.ld_so = chosen.ld_so;
+            settings.allow_reserved_signal_handlers = chosen.allow_reserved_signal_handlers;
+            return start_foreign(registry, settings);
+        }
     }
-    #[cfg(not(all(
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64")
-    )))]
     let _ = chosen;
+    None
+}
+
+/// Starts the process's foreign loader with `settings`, which the registry then shares.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn start_foreign(registry: &mut Registry, settings: Settings) -> Option<&'static str> {
+    match Foreign::start(&settings) {
+        Ok(_) => None,
+        Err(ForeignError::AlreadyStarted { setting }) => {
+            // The registry is told no settings, so it shares the loader that is running.
+            tracing::warn!(
+                "the foreign loader this process already runs was started with another `{setting}`: it holds for the life of the process, so this node's settings are not applied"
+            );
+            None
+        }
+        Err(error) => {
+            // A registry told the same settings fails the same way, so no library is mapped through a loader this node did not ask for.
+            registry.set_foreign_settings(settings);
+            foreign_advice(&error)
+        }
+    }
 }
 
 /// The two foreign-loader settings this node chooses. A process has one loader, which refuses a registry that names other
@@ -174,21 +198,20 @@ fn process_foreign(
     (held.clone(), held != wanted)
 }
 
-/// Words a person can act on for a foreign-loader refusal the library loader reports as text, or `None` for any other
-/// error.
-fn foreign_advice(error: &str) -> Option<&'static str> {
-    if error.contains("not a dynamic linker")
-        || error.contains("so it is not taken for a dynamic linker")
-    {
-        Some(
+/// Words a person can act on for a foreign loader that refused to start, or `None` for any other error.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn foreign_advice(error: &ForeignError) -> Option<&'static str> {
+    match error {
+        ForeignError::NotALinker { .. } => Some(
             "`[providers] ld_so` does not name a dynamic linker (its own name is not ld-linux* or ld64*): point it at the system's `ld.so` (for example /lib64/ld-linux-x86-64.so.2) or remove the key",
-        )
-    } else if error.contains("foreign loader is already running with another") {
-        Some(
+        ),
+        ForeignError::AlreadyStarted { .. } => Some(
             "this process already started the foreign loader with other `[providers] ld_so` or `allow_reserved_signal_handlers` settings, and a process has one: every node in it must use the same two",
-        )
-    } else {
-        None
+        ),
+        _ => None,
     }
 }
 
@@ -214,6 +237,7 @@ pub(super) fn load(
     }
     let mut checked = ownership::Checked::new();
     let mut map_here = !config.paths.is_empty() && !config.isolate;
+    let mut loader_advice = None;
     if map_here {
         // The linker the foreign loader enters runs as the node as much as a library does: it is checked as one, by the
         // one absolute path that is then handed to the loader.
@@ -244,7 +268,7 @@ pub(super) fn load(
             }
         }
         if map_here {
-            apply_loader(registry, &config);
+            loader_advice = apply_loader(registry, &config);
         }
     }
     let named = config
@@ -261,6 +285,7 @@ pub(super) fn load(
                 config.check_access,
                 &mut checked,
                 isolate,
+                loader_advice,
             );
             if run_apart {
                 hosted.push(super::programs::Hosted {
@@ -328,6 +353,7 @@ fn load_one(
     check_access: bool,
     checked: &mut ownership::Checked,
     isolate: bool,
+    loader_advice: Option<&str>,
 ) -> (Library, bool) {
     let mut library = Library {
         path: file.to_owned(),
@@ -404,7 +430,7 @@ fn load_one(
         Err(error) => {
             library.state = LibraryState::Failed;
             let text = error.to_string();
-            let advice = foreign_advice(&text)
+            let advice = loader_advice
                 .map(|advice| format!("{advice}; "))
                 .unwrap_or_default();
             library.detail = format!(
@@ -449,7 +475,7 @@ fn log(library: &Library) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ForeignChoice, OnceLock, PathBuf, foreign_advice, process_foreign, vouched};
+    use super::{ForeignChoice, OnceLock, PathBuf, process_foreign, vouched};
 
     fn choice(ld_so: Option<&str>, reserved: bool) -> ForeignChoice {
         ForeignChoice {
@@ -472,16 +498,57 @@ mod tests {
         assert!(differs);
     }
 
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     #[test]
     fn a_loader_refusal_the_person_can_fix_says_what_to_change() {
-        let not_linker =
-            "/lib/libc.so.6 names itself libc.so.6, not a dynamic linker (ld-linux*, ld64*)";
-        assert!(foreign_advice(not_linker).is_some_and(|text| text.contains("[providers] ld_so")));
-        let nameless = "/x gives itself no name, so it is not taken for a dynamic linker";
-        assert!(foreign_advice(nameless).is_some());
-        let started = "the foreign loader is already running with another `ld_so`; these settings were not applied";
-        assert!(foreign_advice(started).is_some_and(|text| text.contains("every node")));
-        assert_eq!(foreign_advice("no such file"), None);
+        use super::{ForeignError, foreign_advice};
+        let not_linker = ForeignError::NotALinker {
+            path: PathBuf::from("/lib/libm.so.6"),
+            soname: Some("libm.so.6".to_owned()),
+        };
+        assert!(foreign_advice(&not_linker).is_some_and(|text| text.contains("[providers] ld_so")));
+        let nameless = ForeignError::NotALinker {
+            path: PathBuf::from("/x"),
+            soname: None,
+        };
+        assert!(foreign_advice(&nameless).is_some());
+        let started = ForeignError::AlreadyStarted { setting: "ld_so" };
+        assert!(foreign_advice(&started).is_some_and(|text| text.contains("every node")));
+        assert!(foreign_advice(&ForeignError::Forked).is_none());
+    }
+
+    /// The loader's own refusal of a file that is no linker is what reaches the person, and nothing has been entered.
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    #[test]
+    fn a_library_named_as_the_linker_is_refused_by_the_loader_with_advice() {
+        use super::{Registry, Settings, start_foreign};
+        let Some(library) = [
+            "/lib64/libm.so.6",
+            "/lib/x86_64-linux-gnu/libm.so.6",
+            "/lib/aarch64-linux-gnu/libm.so.6",
+            "/usr/lib64/libm.so.6",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file()) else {
+            eprintln!("SKIPPED: no libm.so.6 at a usual path");
+            return;
+        };
+        let mut settings = Settings::default();
+        settings.ld_so = Some(library);
+        // A stack no address space holds stops a start that got past the linker checks before anything is entered.
+        settings.bootstrap_stack = 1 << 62;
+        let advice = start_foreign(&mut Registry::new("bohio-test", "0"), settings);
+        assert!(
+            advice.is_some_and(|text| text.contains("[providers] ld_so")),
+            "{advice:?}"
+        );
     }
 
     #[test]
