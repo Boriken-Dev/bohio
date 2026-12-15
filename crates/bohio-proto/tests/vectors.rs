@@ -314,7 +314,7 @@ fn sample_transfer() -> TransferInfo {
         transfer.compression_default = Some(Compression::new(Codec::Zstd).level(3));
         transfer.prepared = true;
         transfer.delta = built(|delta: &mut DeltaInfo| {
-            delta.weak = vec!["rsync".into()];
+            delta.rolling = vec!["rsync".into()];
             delta.min_block = 2048;
             delta.max_block = 1_048_576;
             delta.min_size = 1_048_576;
@@ -1244,7 +1244,7 @@ fn read_cases() -> Vec<Case> {
     };
     let signature_batch = SignatureBatch {
         first: 0,
-        weak: vec![0x0001_0002, 7],
+        rolling: vec![0x0001_0002, 7],
         strong: vec![0xde, 0xad, 0xbe, 0xef, 0x01, 0x02, 0x03, 0x04],
     };
     vec![
@@ -1339,7 +1339,7 @@ fn read_cases() -> Vec<Case> {
             &ReadRequest {
                 delta: Some(ReadDelta {
                     block_size: 8192,
-                    weak: "rsync".into(),
+                    rolling: "rsync".into(),
                     strong: Algorithm::Blake3,
                     strong_len: 16,
                     base_size: 64_000_000,
@@ -2108,7 +2108,7 @@ fn hash_cases() -> Vec<Case> {
         index: 2,
         first: 0,
         size: 2048,
-        weak: vec![0x0001_0002, 7],
+        rolling: vec![0x0001_0002, 7],
         strong: vec![0xde, 0xad, 0xbe, 0xef],
     };
     let failed = ItemError::new(
@@ -2153,7 +2153,7 @@ fn hash_cases() -> Vec<Case> {
                 algorithms: vec![Algorithm::Md5, Algorithm::Blake3, Algorithm::Xxh128],
                 blocks: Some(BlockOptions {
                     size: Some(2048),
-                    weak: Some("rsync".into()),
+                    rolling: Some("rsync".into()),
                     strong_len: Some(16),
                 }),
             },

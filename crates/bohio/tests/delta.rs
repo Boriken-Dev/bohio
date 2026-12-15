@@ -489,7 +489,7 @@ fn a_delta_read_with_a_digest_reports_the_new_file_s() {
         hashes: vec![Algorithm::Sha256],
         delta: Some(bohio_proto::fs::ReadDelta {
             block_size: 4096,
-            weak: "rsync".into(),
+            rolling: "rsync".into(),
             strong: Algorithm::Blake3,
             strong_len: 16,
             base_size: 0,

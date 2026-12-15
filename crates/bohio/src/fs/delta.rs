@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use bohio_proto::compress::Compression;
 use bohio_proto::fs::{
-    DeltaCopy, ReadDelta, ReadDone, ReadHeader, ReadInput, ReadOutput, WEAK_RSYNC,
+    DeltaCopy, ROLLING_RSYNC, ReadDelta, ReadDone, ReadHeader, ReadInput, ReadOutput,
 };
 use bohio_proto::{ErrorBody, ErrorCode};
 use bohio_transfer::compress::{Encoder, Piece};
@@ -39,15 +39,15 @@ const INDEX_BYTES_PER_BLOCK: u64 = 8;
 ///
 /// # Errors
 ///
-/// `unsupported` for a weak checksum or strong hash this host lacks, `bad_request` for a block size or length
+/// `unsupported` for a rolling checksum or strong hash this host lacks, `bad_request` for a block size or length
 /// that cannot be used, a batch out of order or a signature that ends short, `busy` for a signature past
 /// `[delta] max_signature_bytes`, and `io` for a stream that ended or stayed idle.
 fn receive_signature(pull: &Pull<'_>) -> Result<Signature, ErrorBody> {
     let delta = pull.delta;
-    if delta.weak != WEAK_RSYNC {
+    if delta.rolling != ROLLING_RSYNC {
         return Err(ErrorBody::new(
             ErrorCode::Unsupported,
-            "this host knows only the rsync weak checksum",
+            "this host knows only the rsync rolling checksum",
         ));
     }
     allowed(pull.context, std::slice::from_ref(&delta.strong))?;
@@ -66,7 +66,7 @@ fn receive_signature(pull: &Pull<'_>) -> Result<Signature, ErrorBody> {
         .map_err(|error| ErrorBody::new(ErrorCode::BadRequest, error.to_string()))?;
     let mut signature = Signature::new(spec, delta.base_size)
         .map_err(|error| ErrorBody::new(ErrorCode::BadRequest, error.to_string()))?;
-    // The matcher's index and filter take about as much again as the weak values do.
+    // The matcher's index and filter take about as much again as the rolling values do.
     let needed = signature
         .blocks_needed()
         .saturating_mul(4 + delta.strong_len + INDEX_BYTES_PER_BLOCK);
@@ -107,7 +107,7 @@ fn end_seen(
                         ));
                     }
                     signature
-                        .push_batch(&batch.weak, &batch.strong)
+                        .push_batch(&batch.rolling, &batch.strong)
                         .map_err(|error| {
                             ErrorBody::new(ErrorCode::BadRequest, error.to_string())
                         })?;

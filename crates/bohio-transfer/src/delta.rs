@@ -20,18 +20,18 @@ pub enum Op {
 
 /// Matches a new file, fed a piece at a time, against the signature of an old one.
 ///
-/// It slides a window of one block over the new file, rolling the weak checksum a byte at a time and
-/// confirming each weak match with the strong hash, so a block that moved (an insertion shifts everything
+/// It slides a window of one block over the new file, rolling the checksum a byte at a time and
+/// confirming each rolling match with the strong hash, so a block that moved (an insertion shifts everything
 /// after it) is found wherever it now lies. Memory is the signature's table, a window of one block, the
 /// pieces not yet matched and one literal of at most the frame size; never the file. Consecutive copies
 /// are merged, and among equal blocks of the old file the one that continues the last copy is preferred.
 #[derive(Debug)]
 pub struct Matcher {
     block: usize,
-    /// The number of every full block, ordered by weak value, then strong hash, then number: a window's
-    /// candidates are found by two binary searches, however many blocks share a weak value.
+    /// The number of every full block, ordered by rolling value, then strong hash, then number: a window's
+    /// candidates are found by two binary searches, however many blocks share a rolling value.
     sorted: Vec<u32>,
-    /// A bit set of the weak values' hashes: most windows never reach the table.
+    /// A bit set of the rolling values' hashes: most windows never reach the table.
     filter: Vec<u64>,
     shift: u32,
     signature: Signature,
@@ -67,14 +67,14 @@ impl Matcher {
         let last = signature.last_len() as usize;
         let short = (count > 0 && last < block).then(|| {
             let index = (count - 1) as usize;
-            (signature.weak()[index], index)
+            (signature.rolling()[index], index)
         });
         let full = if short.is_some() { count - 1 } else { count } as usize;
         let mut sorted: Vec<u32> = (0..full as u32).collect();
         sorted.sort_unstable_by(|a, b| {
             let (a, b) = (*a as usize, *b as usize);
-            (signature.weak()[a], signature.strong(a), a).cmp(&(
-                signature.weak()[b],
+            (signature.rolling()[a], signature.strong(a), a).cmp(&(
+                signature.rolling()[b],
                 signature.strong(b),
                 b,
             ))
@@ -84,7 +84,7 @@ impl Matcher {
         let mut filter = vec![0_u64; bits / 64];
         let shift = 32 - bits.trailing_zeros().min(32);
         for index in &sorted {
-            let at = Self::slot(signature.weak()[*index as usize], shift);
+            let at = Self::slot(signature.rolling()[*index as usize], shift);
             filter[at / 64] |= 1 << (at % 64);
         }
         Ok(Self {
@@ -105,11 +105,11 @@ impl Matcher {
         })
     }
 
-    fn slot(weak: u32, shift: u32) -> usize {
+    fn slot(rolling: u32, shift: u32) -> usize {
         if shift >= 32 {
             0
         } else {
-            (weak.wrapping_mul(0x9E37_79B1) >> shift) as usize
+            (rolling.wrapping_mul(0x9E37_79B1) >> shift) as usize
         }
     }
 
@@ -142,11 +142,11 @@ impl Matcher {
         let tail = self.buf.split_off(self.pos);
         self.buf.clear();
         let mut copied_last = false;
-        if let Some((weak, index)) = self.short {
+        if let Some((rolling, index)) = self.short {
             let last = self.signature.last_len() as usize;
             if tail.len() >= last {
                 let suffix = &tail[tail.len() - last..];
-                if Rolling::new(suffix).value() == weak
+                if Rolling::new(suffix).value() == rolling
                     && self.signature.spec().strong_of(suffix) == self.signature.strong(index)
                 {
                     self.add_literal(&tail[..tail.len() - last]);
@@ -174,9 +174,9 @@ impl Matcher {
                 Some(rolling) => rolling,
                 None => Rolling::new(&self.buf[self.pos..self.pos + block]),
             };
-            let weak = rolling.value();
-            if self.may_match(weak)
-                && let Some(found) = self.find(weak)
+            let sum = rolling.value();
+            if self.may_match(sum)
+                && let Some(found) = self.find(sum)
             {
                 self.emit_copy(found);
                 self.pos += block;
@@ -200,20 +200,20 @@ impl Matcher {
         }
     }
 
-    fn may_match(&self, weak: u32) -> bool {
-        let at = Self::slot(weak, self.shift);
+    fn may_match(&self, rolling: u32) -> bool {
+        let at = Self::slot(rolling, self.shift);
         self.filter[at / 64] >> (at % 64) & 1 == 1
     }
 
-    /// The block of the old file the window at `pos` equals, by weak value and then strong hash.
-    fn find(&self, weak: u32) -> Option<u64> {
-        let weaks = self.signature.weak();
+    /// The block of the old file the window at `pos` equals, by rolling value and then strong hash.
+    fn find(&self, rolling: u32) -> Option<u64> {
+        let rollings = self.signature.rolling();
         let start = self
             .sorted
-            .partition_point(|index| weaks[*index as usize] < weak);
-        // The strong hash costs a block's worth of hashing: only for a window some block shares the weak value with.
+            .partition_point(|index| rollings[*index as usize] < rolling);
+        // The strong hash costs a block's worth of hashing: only for a window some block shares the rolling value with.
         let first = *self.sorted.get(start)?;
-        if weaks[first as usize] != weak {
+        if rollings[first as usize] != rolling {
             return None;
         }
         let window = &self.buf[self.pos..self.pos + self.block];
@@ -221,7 +221,7 @@ impl Matcher {
         if let Some(next) = self.follows
             && let Ok(index) = usize::try_from(next)
             && index < self.sorted.len()
-            && weaks[index] == weak
+            && rollings[index] == rolling
             && self.signature.strong(index) == strong
         {
             return Some(next);
@@ -229,10 +229,11 @@ impl Matcher {
         let at = start
             + self.sorted[start..].partition_point(|index| {
                 let index = *index as usize;
-                (weaks[index], self.signature.strong(index)) < (weak, strong.as_slice())
+                (rollings[index], self.signature.strong(index)) < (rolling, strong.as_slice())
             });
         let found = *self.sorted.get(at)? as usize;
-        (weaks[found] == weak && self.signature.strong(found) == strong).then_some(found as u64)
+        (rollings[found] == rolling && self.signature.strong(found) == strong)
+            .then_some(found as u64)
     }
 
     fn add_literal(&mut self, bytes: &[u8]) {

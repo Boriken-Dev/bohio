@@ -13,8 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bohio_proto::compress::{Codec, Compression};
 use bohio_proto::fs::{
-    DeltaBase, FileKind, Metadata, ReadDelta, ReadInput, ReadOutput, ReadRequest, SignatureBatch,
-    Timestamp, WEAK_RSYNC, WriteMode, WriteRequest,
+    DeltaBase, FileKind, Metadata, ROLLING_RSYNC, ReadDelta, ReadInput, ReadOutput, ReadRequest,
+    SignatureBatch, Timestamp, WriteMode, WriteRequest,
 };
 use bohio_proto::hash::{Algorithm, BlockOptions, Digests, HashItem};
 use bohio_proto::info::TransferInfo;
@@ -41,7 +41,7 @@ pub enum Compare {
     Meta,
     /// Sizes, then the digest of each side by this algorithm (one `transfer.hashes` offers). The times are not looked at.
     Hash(Algorithm),
-    /// Sizes, then the block signature of each side: every block's weak and strong hash must be equal.
+    /// Sizes, then the block signature of each side: every block's rolling and strong hash must be equal.
     Blocks,
 }
 
@@ -231,7 +231,11 @@ fn verify_with(transfer: &TransferInfo, options: &SyncOptions) -> Option<Algorit
 
 /// Whether the host serves what a delta needs.
 fn host_does_deltas(transfer: &TransferInfo, options: &SyncOptions) -> bool {
-    transfer.delta.weak.iter().any(|name| name == WEAK_RSYNC)
+    transfer
+        .delta
+        .rolling
+        .iter()
+        .any(|name| name == ROLLING_RSYNC)
         && transfer.hashes.contains(&options.strong)
 }
 
@@ -315,7 +319,7 @@ pub fn compare_file(
                 std::slice::from_ref(&options.strong),
                 &BlockOptions {
                     size: None,
-                    weak: None,
+                    rolling: None,
                     strong_len: None,
                 },
             )?;
@@ -472,7 +476,7 @@ fn push_delta(
         std::slice::from_ref(&options.strong),
         &BlockOptions {
             size: options.block_size.map(u64::from),
-            weak: None,
+            rolling: None,
             strong_len: options.strong_len.map(|length| length as u64),
         },
     )?;
@@ -788,7 +792,7 @@ fn pull_delta(
     let mut request = read_request(remote, verify.as_ref(), options);
     request.delta = Some(ReadDelta {
         block_size: u64::from(block),
-        weak: WEAK_RSYNC.to_owned(),
+        rolling: ROLLING_RSYNC.to_owned(),
         strong: spec.strong.clone(),
         strong_len: spec.strong_len as u64,
         base_size,
@@ -833,18 +837,18 @@ fn rebuild(
     {
         let mut builder = SignatureBuilder::new(spec.clone())
             .map_err(|error| Error::Compression(error.to_string()))?;
-        let mut weak: Vec<u32> = Vec::new();
+        let mut rolling: Vec<u32> = Vec::new();
         let mut strong: Vec<u8> = Vec::new();
         let mut first = 0_u64;
         let mut flush =
-            |weak: &mut Vec<u32>, strong: &mut Vec<u8>, force: bool| -> Result<(), Error> {
-                if weak.is_empty() || (!force && weak.len() < per_batch) {
+            |rolling: &mut Vec<u32>, strong: &mut Vec<u8>, force: bool| -> Result<(), Error> {
+                if rolling.is_empty() || (!force && rolling.len() < per_batch) {
                     return Ok(());
                 }
-                let count = weak.len() as u64;
+                let count = rolling.len() as u64;
                 let batch = SignatureBatch {
                     first,
-                    weak: std::mem::take(weak),
+                    rolling: std::mem::take(rolling),
                     strong: std::mem::take(strong),
                 };
                 first += count;
@@ -859,16 +863,16 @@ fn rebuild(
                 Err(error) => return Err(Error::local("reading the local file", &error)),
             };
             for block in builder.update(&buffer[..count]) {
-                weak.push(block.weak);
+                rolling.push(block.rolling);
                 strong.extend_from_slice(&block.strong);
-                flush(&mut weak, &mut strong, false)?;
+                flush(&mut rolling, &mut strong, false)?;
             }
         }
         if let Some(block) = builder.finish() {
-            weak.push(block.weak);
+            rolling.push(block.rolling);
             strong.extend_from_slice(&block.strong);
         }
-        flush(&mut weak, &mut strong, true)?;
+        flush(&mut rolling, &mut strong, true)?;
         send_or_why(channel, &ReadInput::SignatureEnd.encode()?, &mut sent)?;
     }
     // The host's answer: the header, then copies and data, then the digest.

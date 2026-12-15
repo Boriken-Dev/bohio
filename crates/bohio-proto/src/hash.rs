@@ -188,9 +188,9 @@ pub struct BlockOptions {
     /// The block size in bytes; the host chooses from the item's size when absent.
     #[serde(default)]
     pub size: Option<u64>,
-    /// The weak hash's name, `rsync`; the host's only one when absent.
+    /// The rolling hash's name, `rsync`; the host's only one when absent.
     #[serde(default)]
-    pub weak: Option<String>,
+    pub rolling: Option<String>,
     /// How many bytes of each strong hash are kept: the digest's length up to 16 when absent.
     #[serde(default)]
     pub strong_len: Option<u64>,
@@ -266,9 +266,9 @@ pub struct HashBlocks {
     pub first: u64,
     /// The block size in bytes.
     pub size: u64,
-    /// The weak hash of each block; empty when the host sends none.
+    /// The rolling hash of each block; empty when the host sends none.
     #[serde(default)]
-    pub weak: Vec<u32>,
+    pub rolling: Vec<u32>,
     /// The strong hashes, joined: each block's is `strong_len` bytes.
     #[serde(with = "bytes", default)]
     pub strong: Vec<u8>,

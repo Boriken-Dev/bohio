@@ -49,8 +49,8 @@ use crate::error::{Error, ErrorBody};
 use crate::hash::{Algorithm, Digests, ItemError};
 use crate::{decode, encode};
 
-/// The name of the weak checksum a delta uses: rsync's rolling sum of two 16-bit halves.
-pub const WEAK_RSYNC: &str = "rsync";
+/// The name of the rolling checksum a delta uses: rsync's rolling sum of two 16-bit halves.
+pub const ROLLING_RSYNC: &str = "rsync";
 
 /// Consecutive blocks of the old file a delta takes as they are: the host's `0x09` frame of a delta read
 /// and the client's `0x15` frame of a delta write.
@@ -67,8 +67,8 @@ pub struct DeltaCopy {
 pub struct ReadDelta {
     /// The bytes in each block of the client's old copy but the last.
     pub block_size: u64,
-    /// The weak checksum, `rsync`.
-    pub weak: String,
+    /// The rolling checksum, `rsync`.
+    pub rolling: String,
     /// The strong hash of each block.
     pub strong: Algorithm,
     /// How many leading bytes of each strong hash the signature keeps.
@@ -82,9 +82,9 @@ pub struct ReadDelta {
 pub struct SignatureBatch {
     /// The number of the first block of this batch, from `0`; batches arrive in order.
     pub first: u64,
-    /// The weak value of each block.
+    /// The rolling value of each block.
     #[serde(default)]
-    pub weak: Vec<u32>,
+    pub rolling: Vec<u32>,
     /// The strong hashes, joined: each block's is `strong_len` bytes.
     #[serde(with = "bytes", default)]
     pub strong: Vec<u8>,

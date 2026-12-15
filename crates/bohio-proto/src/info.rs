@@ -244,13 +244,13 @@ pub struct TransferInfo {
 }
 
 /// What the host offers for deltas (`bohio-read/1` with `delta`, `bohio-write/1` in mode `delta`, and block
-/// hashes from `bohio-hash/1`). A host that serves none reports `weak` empty.
+/// hashes from `bohio-hash/1`). A host that serves none reports `rolling` empty.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct DeltaInfo {
-    /// The weak checksums it computes: `rsync`. Empty when it serves no deltas.
-    pub weak: Vec<String>,
+    /// The rolling checksums it computes: `rsync`. Empty when it serves no deltas.
+    pub rolling: Vec<String>,
     /// The smallest block size it chooses for a signature, and the largest it accepts or chooses.
     pub min_block: u64,
     /// See `min_block`.

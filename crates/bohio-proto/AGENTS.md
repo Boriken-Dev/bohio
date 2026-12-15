@@ -78,10 +78,10 @@ pub struct Entry { pub name: String, pub metadata: Metadata }                   
 pub struct Listing { pub entries: Vec<Entry>, pub next: Option<String>, pub skipped: u64 }   // ascending by name; `next` = pass as `after`
 pub struct ReadRequest { source: Option<String> /* the files source; absent: the host's default; the same on the write, hash, walk and search requests */, path, offset: u64 /* 0 */, length: Option<u64>, hashes: Vec<Algorithm>, compression: Option<Compression>, prepare: bool, resume: Option<Resume>, delta: Option<ReadDelta> }   // open metadata of bohio-read/1; ReadRequest::whole(path)
 pub struct ReadHeader { size: u64, length: u64 /* decompressed */, compression: Option<Compression> /* what the host used, never auto */, compressed_length: Option<u64>, token: Option<String>, delta: bool /* copy frames and data add up to length */ }   // ReadHeader::raw(size, length)
-pub const WEAK_RSYNC: &str = "rsync";
+pub const ROLLING_RSYNC: &str = "rsync";
 pub struct DeltaCopy { pub block: u64, pub count: u64 }                              // consecutive blocks of the old file; the last block may be shorter
-pub struct ReadDelta { block_size: u64, weak: String /* "rsync" */, strong: Algorithm, strong_len: u64, base_size: u64 }   // `delta` of a ReadRequest: the client sends its signature after the open
-pub struct SignatureBatch { first: u64, weak: Vec<u32>, strong: Vec<u8> /* strong_len bytes per block, joined */ }
+pub struct ReadDelta { block_size: u64, rolling: String /* "rsync" */, strong: Algorithm, strong_len: u64, base_size: u64 }   // `delta` of a ReadRequest: the client sends its signature after the open
+pub struct SignatureBatch { first: u64, rolling: Vec<u32>, strong: Vec<u8> /* strong_len bytes per block, joined */ }
 pub struct DeltaBase { size: u64, modified: Option<Timestamp>, hashes: Digests }   // what a delta write was made against
 #[non_exhaustive] pub struct ReadDone { pub hashes: Digests }                        // the digests the request named, of the bytes sent
 #[non_exhaustive] pub enum ReadOutput { Header(ReadHeader), Data(Vec<u8>), Compressed(Vec<u8>) /* 0x06 */, Progress(Progress) /* 0x08 */, Copy(DeltaCopy) /* 0x09 */, Done(ReadDone), Error(ErrorBody) }
@@ -127,8 +127,8 @@ pub type Digests = BTreeMap<Algorithm, String>;                // lowercase hex 
 pub struct HashRequest { algorithms: Vec<Algorithm>, blocks: Option<BlockOptions> }   // open metadata of bohio-hash/1; HashRequest::new(algorithms)
 pub struct HashItem { path, offset: u64, length: Option<u64>, if_size: Option<u64>, if_modified: Option<Timestamp> }   // HashItem::whole(path)
 pub struct HashResult { index: u64, size: u64, modified: Option<Timestamp>, length: u64, unchanged: bool, hashes: Digests, block_size: Option<u64>, strong_len: Option<u64> }   // the last two with `blocks` asked for
-pub struct BlockOptions { size: Option<u64>, weak: Option<String>, strong_len: Option<u64> }   // the signature of each item: strong hash = the request's first algorithm cut to strong_len
-pub struct HashBlocks { index, first, size: u64, weak: Vec<u32>, strong: Vec<u8> }   // 0x02: the next blocks of an item's signature, before that item's result
+pub struct BlockOptions { size: Option<u64>, rolling: Option<String>, strong_len: Option<u64> }   // the signature of each item: strong hash = the request's first algorithm cut to strong_len
+pub struct HashBlocks { index, first, size: u64, rolling: Vec<u32>, strong: Vec<u8> }   // 0x02: the next blocks of an item's signature, before that item's result
 pub struct ItemError { index: u64, code: ErrorCode, message: String }               // ItemError::new(index, body), .body()
 pub struct HashDone { pub items: u64 }
 #[non_exhaustive] pub enum HashOutput { Result(HashResult), Blocks(HashBlocks), ItemError(ItemError), Done(HashDone), Error(ErrorBody) }   // tags 0x01..0x05
@@ -200,7 +200,7 @@ pub struct Info { protocol, service: Service{name, version}, host_id: Option<Str
                   transfer: TransferInfo{hashes: Vec<Algorithm>, hash_limits: HashLimits{max_streams: u64, rate: u64 /* 0 unlimited */},
                          compression: Vec<CompressionInfo{algorithm: Codec, levels: Levels{min, max}, default_level: i32, window_log_max: u32}>,
                          compression_default: Option<Compression>, prepared: bool,
-                         delta: DeltaInfo{weak: Vec<String>, min_block, max_block, min_size, max_signature_bytes: u64}},
+                         delta: DeltaInfo{rolling: Vec<String>, min_block, max_block, min_size, max_signature_bytes: u64}},
                   forward: ForwardInfo{enabled, connect, listen}, gui: GuiInfo }
 ```
 

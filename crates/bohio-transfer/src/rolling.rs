@@ -1,6 +1,6 @@
-//! rsync's weak checksum, rolled one byte at a time.
+//! rsync's rolling checksum, rolled one byte at a time.
 
-/// The weak checksum of a window of bytes, which moves one byte forward in constant time.
+/// The rolling checksum of a window of bytes, which moves one byte forward in constant time.
 ///
 /// For a window `x[0..L]`: `a = sum(x[i]) mod 2^16` and `b = sum((L - i) * x[i]) mod 2^16`, and the
 /// value is `a + 2^16 * b` (Tridgell and Mackerras, "The rsync algorithm", 1996; no offset is added

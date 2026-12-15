@@ -7,7 +7,7 @@ use bohio_proto::hash::{
     Algorithm, BlockOptions, Digests, HashInput, HashItem, HashOutput, HashRequest, HashResult,
 };
 use bohio_proto::{ErrorBody, protocol};
-use bohio_transfer::signature::{Signature, SignatureSpec, WEAK_RSYNC};
+use bohio_transfer::signature::{ROLLING_RSYNC, Signature, SignatureSpec};
 use coqui_transport::Channel;
 
 use crate::{Error, Open};
@@ -102,13 +102,13 @@ pub fn hash_items(
 pub struct Blocks {
     /// The host's answer for the item: the file's size and modification time when it was opened, and the digests.
     pub result: HashResult,
-    /// The weak and strong hash of every block of the hashed range.
+    /// The rolling and strong hash of every block of the hashed range.
     pub signature: Signature,
     /// How many bytes of frames arrived: what the signature cost on the wire.
     pub wire_bytes: u64,
 }
 
-/// The block signature of the file `item` names, made on the host: its blocks' weak and strong hashes
+/// The block signature of the file `item` names, made on the host: its blocks' rolling and strong hashes
 /// (the strong hash is `algorithms[0]` cut to `options.strong_len`), for matching a local file against it.
 /// `options.size` is the block size, and the host chooses from the file's size when it is absent.
 ///
@@ -131,7 +131,7 @@ pub fn hash_blocks(
     )
 }
 
-/// As [`hash_blocks`], taking at most `max_signature_bytes` of weak values and strong hashes from the host
+/// As [`hash_blocks`], taking at most `max_signature_bytes` of rolling values and strong hashes from the host
 /// (`hash_blocks` takes [`crate::fs::DEFAULT_MAX_SIGNATURE_BYTES`]); `0` takes any amount. `timeout` is the longest the wait
 /// for each of the host's frames lasts (`hash_blocks` takes [`crate::DEFAULT_TIMEOUT`]; `None` waits without limit).
 ///
@@ -155,7 +155,7 @@ pub fn hash_blocks_within(
         algorithms: algorithms.to_vec(),
         source: None,
         blocks: Some(BlockOptions {
-            weak: Some(WEAK_RSYNC.to_owned()),
+            rolling: Some(ROLLING_RSYNC.to_owned()),
             ..options.clone()
         }),
     };
@@ -165,7 +165,7 @@ pub fn hash_blocks_within(
     let outcome = (|| {
         channel.send_timeout(&HashInput::Item(item).encode()?, None)?;
         channel.send_timeout(&HashInput::End.encode()?, None)?;
-        let mut weak: Vec<u32> = Vec::new();
+        let mut rolling: Vec<u32> = Vec::new();
         let mut hashes: Vec<u8> = Vec::new();
         let mut wire = 0_u64;
         let mut result = None;
@@ -176,12 +176,12 @@ pub fn hash_blocks_within(
             wire += frame.len() as u64;
             match HashOutput::decode(&frame) {
                 Ok(HashOutput::Blocks(batch)) => {
-                    if batch.first != weak.len() as u64 {
+                    if batch.first != rolling.len() as u64 {
                         return Err(bad());
                     }
-                    weak.extend_from_slice(&batch.weak);
+                    rolling.extend_from_slice(&batch.rolling);
                     hashes.extend_from_slice(&batch.strong);
-                    let held = (weak.len() as u64 * 4).saturating_add(hashes.len() as u64);
+                    let held = (rolling.len() as u64 * 4).saturating_add(hashes.len() as u64);
                     if max_signature_bytes > 0 && held > max_signature_bytes {
                         return Err(Error::Local(
                             "the host's block signature is larger than this client takes"
@@ -207,7 +207,7 @@ pub fn hash_blocks_within(
         )
         .map_err(|_| bad())?;
         let mut signature = Signature::new(spec, result.length).map_err(|_| bad())?;
-        signature.push_batch(&weak, &hashes).map_err(|_| bad())?;
+        signature.push_batch(&rolling, &hashes).map_err(|_| bad())?;
         if !signature.is_complete() {
             return Err(bad());
         }

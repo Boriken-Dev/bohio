@@ -1,7 +1,7 @@
-//! The delta algorithm as data: `vectors/delta.json` at the repository root holds weak sums, a signature and a
+//! The delta algorithm as data: `vectors/delta.json` at the repository root holds rolling sums, a signature and a
 //! stream of steps, and a client in any language reproduces them.
 //!
-//! The weak sums are written from the definition (`a = sum(x[i])`, `b = sum((L - i) * x[i])`, both mod 2^16, value
+//! The rolling sums are written from the definition (`a = sum(x[i])`, `b = sum((L - i) * x[i])`, both mod 2^16, value
 //! `a + 2^16 * b`), never from the rolling code; the test then checks the rolling code against them. As in the
 //! wire's vectors, a clean tree after `cargo test` means the file is current.
 
@@ -23,7 +23,7 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-/// The weak sum from its definition: `(a, b, value)`.
+/// The rolling sum from its definition: `(a, b, value)`.
 fn definition(window: &[u8]) -> (u64, u64, u64) {
     let length = window.len() as u64;
     let a = window.iter().map(|byte| u64::from(*byte)).sum::<u64>() % 65_536;
@@ -43,7 +43,7 @@ fn generated(length: u64) -> Vec<u8> {
         .collect()
 }
 
-fn weak_vector(name: &str, input: &[u8]) -> Value {
+fn rolling_vector(name: &str, input: &[u8]) -> Value {
     let (a, b, value) = definition(input);
     assert_eq!(u64::from(Rolling::new(input).value()), value, "{name}");
     json!({
@@ -51,7 +51,7 @@ fn weak_vector(name: &str, input: &[u8]) -> Value {
         "input_hex": hex(input),
         "a": a,
         "b": b,
-        "weak": format!("{value:08x}"),
+        "rolling": format!("{value:08x}"),
     })
 }
 
@@ -73,7 +73,7 @@ fn document() -> Value {
     let mut blocks = Vec::new();
     for block in builder.update(base).into_iter().chain(builder.finish()) {
         blocks.push(
-            json!({ "weak": format!("{:08x}", block.weak), "strong_hex": hex(&block.strong) }),
+            json!({ "rolling": format!("{:08x}", block.rolling), "strong_hex": hex(&block.strong) }),
         );
         signature.push(&block).unwrap();
     }
@@ -102,19 +102,19 @@ fn document() -> Value {
 
     json!({
         "protocol": "rsync delta of bohio-read/1 and bohio-write/1",
-        "encoding": "weak is the 32-bit value in 8 hex digits, the checksum a + 65536 * b of docs/protocol.md \"Deltas\"; a vector's input is hex",
-        "weak_vectors": [
-            weak_vector("empty", b""),
-            weak_vector("abc", b"abc"),
-            weak_vector("one_byte", &[0xff]),
-            weak_vector("wraps_at_16_bits", &vec![0xff_u8; 300]),
+        "encoding": "rolling is the 32-bit value in 8 hex digits, the checksum a + 65536 * b of docs/protocol.md \"Deltas\"; a vector's input is hex",
+        "rolling_vectors": [
+            rolling_vector("empty", b""),
+            rolling_vector("abc", b"abc"),
+            rolling_vector("one_byte", &[0xff]),
+            rolling_vector("wraps_at_16_bits", &vec![0xff_u8; 300]),
         ],
         "rolled": {
             "name": "a 64 KiB window rolled one byte",
             "generator": "byte i is (i * i / 7 + 5 * i + 11) mod 256, for i from 0 to 65536 inclusive",
             "window": 65_536,
-            "weak_at_0": format!("{rolled_before:08x}"),
-            "weak_at_1": format!("{rolled_after:08x}"),
+            "rolling_at_0": format!("{rolled_before:08x}"),
+            "rolling_at_1": format!("{rolled_after:08x}"),
         },
         "signature": {
             "name": "blocks of 8, blake3 cut to 4 bytes",
@@ -135,7 +135,7 @@ fn document() -> Value {
 }
 
 #[test]
-fn the_delta_vectors_are_current_and_the_weak_sums_follow_the_definition() {
+fn the_delta_vectors_are_current_and_the_rolling_sums_follow_the_definition() {
     let rendered = {
         let mut text = serde_json::to_string_pretty(&document()).unwrap();
         text.push('\n');
@@ -150,13 +150,13 @@ fn the_delta_vectors_are_current_and_the_weak_sums_follow_the_definition() {
         }
         let on_disk: Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        // The three weak sums the file must hold: an empty block, `abc` and a window of 64 KiB rolled one byte.
-        let weak = on_disk["weak_vectors"].as_array().unwrap();
-        assert_eq!(weak[0]["weak"], "00000000");
-        assert_eq!(weak[1]["weak"], "024a0126");
+        // The three rolling sums the file must hold: an empty block, `abc` and a window of 64 KiB rolled one byte.
+        let rolling = on_disk["rolling_vectors"].as_array().unwrap();
+        assert_eq!(rolling[0]["rolling"], "00000000");
+        assert_eq!(rolling[1]["rolling"], "024a0126");
         assert_ne!(
-            on_disk["rolled"]["weak_at_0"],
-            on_disk["rolled"]["weak_at_1"]
+            on_disk["rolled"]["rolling_at_0"],
+            on_disk["rolled"]["rolling_at_1"]
         );
     }
 }

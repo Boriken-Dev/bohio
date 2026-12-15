@@ -113,7 +113,7 @@ fn a_block_signature_past_the_callers_bound_is_refused() {
             index: 0,
             first: 0,
             size: 4096,
-            weak: vec![0; 3000],
+            rolling: vec![0; 3000],
             strong: vec![0; 3000 * 8],
         };
         let _ = host.send(&HashOutput::Blocks(blocks).encode().unwrap());

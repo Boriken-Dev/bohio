@@ -97,7 +97,7 @@ pub fn collect(config: &NodeConfig, path: &OsStr) -> Info {
         search.deadline_ms =
             u64::try_from(config.search.deadline.0.as_millis()).unwrap_or(u64::MAX);
         let delta = &mut transfer.delta;
-        delta.weak = vec![bohio_proto::fs::WEAK_RSYNC.to_owned()];
+        delta.rolling = vec![bohio_proto::fs::ROLLING_RSYNC.to_owned()];
         delta.min_block = u64::from(config.delta.min_block);
         delta.max_block = u64::from(config.delta.max_block);
         delta.min_size = config.delta.min_size;

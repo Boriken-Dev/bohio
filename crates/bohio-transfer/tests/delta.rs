@@ -35,7 +35,7 @@ impl Rng {
     }
 }
 
-/// The weak checksum straight from its definition: no rolling.
+/// The rolling checksum straight from its definition: no rolling.
 fn direct(window: &[u8]) -> u32 {
     let len = window.len() as u64;
     let a: u64 = window.iter().map(|byte| u64::from(*byte)).sum::<u64>() % 65536;
@@ -95,7 +95,7 @@ fn literal_bytes(ops: &[Op]) -> usize {
 }
 
 #[test]
-fn the_weak_sum_of_a_window_is_the_definition_and_rolling_keeps_it() {
+fn the_rolling_sum_of_a_window_is_the_definition_and_rolling_keeps_it() {
     let mut rng = Rng(11);
     assert_eq!(Rolling::new(&[]).value(), 0);
     assert_eq!(Rolling::new(b"abc").value(), direct(b"abc"));
@@ -432,16 +432,16 @@ fn any_edit_of_any_file_rebuilds_for_block_sizes_from_2k_to_1m() {
 }
 
 #[test]
-fn a_signature_of_equal_weak_values_that_never_match_is_matched_in_bounded_time() {
+fn a_signature_of_equal_rolling_values_that_never_match_is_matched_in_bounded_time() {
     const BLOCKS: u64 = 1 << 15;
     let spec = SignatureSpec::new(1, Algorithm::Blake3, 1).unwrap();
-    let weak = Rolling::new(&[0]).value();
+    let rolling = Rolling::new(&[0]).value();
     let wrong = spec.strong_of(&[0])[0].wrapping_add(1);
     let mut signature = Signature::new(spec, BLOCKS).unwrap();
     for _ in 0..BLOCKS {
         signature
             .push(&BlockSig {
-                weak,
+                rolling,
                 strong: vec![wrong],
             })
             .unwrap();

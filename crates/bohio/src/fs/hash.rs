@@ -11,7 +11,7 @@ use bohio_proto::hash::{
 };
 use bohio_proto::{ErrorBody, ErrorCode};
 use bohio_transfer::hash::Hasher;
-use bohio_transfer::signature::{SignatureBuilder, SignatureSpec, WEAK_RSYNC, block_size_for};
+use bohio_transfer::signature::{ROLLING_RSYNC, SignatureBuilder, SignatureSpec, block_size_for};
 use coqui_transport::{Channel, Failure};
 
 use super::ops::{self, Roots};
@@ -79,10 +79,10 @@ fn encode(output: &HashOutput) -> Vec<u8> {
 ///
 /// The [`ErrorBody`] sent as the stream's `error` frame: `bad_request` for an undecodable request or
 /// no algorithm or block options the host cannot use (a block size past `[delta] max_block`, a strong hash
-/// length past the digest), `unsupported` for an algorithm the host does not offer or a weak checksum it does
+/// length past the digest), `unsupported` for an algorithm the host does not offer or a rolling checksum it does
 /// not know, `denied` before any item, and `busy` at `[hash] max_streams`.
 ///
-/// With `blocks` each item's `result` is preceded by `blocks` frames: the weak and strong hash of every block of
+/// With `blocks` each item's `result` is preceded by `blocks` frames: the rolling and strong hash of every block of
 /// the hashed range (the block size from the options, else from the range's length within `[delta] min_block` and
 /// `max_block`), `[delta]`'s signature of the file.
 pub fn serve_hash(
@@ -220,13 +220,13 @@ impl BlockPlan {
         strong: &Algorithm,
     ) -> Result<Self, ErrorBody> {
         if options
-            .weak
+            .rolling
             .as_deref()
-            .is_some_and(|name| name != WEAK_RSYNC)
+            .is_some_and(|name| name != ROLLING_RSYNC)
         {
             return Err(ErrorBody::new(
                 ErrorCode::Unsupported,
-                "this host knows only the rsync weak checksum",
+                "this host knows only the rsync rolling checksum",
             ));
         }
         let (min, max) = (files.delta.min_block, files.delta.max_block);
@@ -286,7 +286,7 @@ struct Batches<'a> {
     index: u64,
     first: u64,
     size: u64,
-    weak: Vec<u32>,
+    rolling: Vec<u32>,
     strong: Vec<u8>,
     per_frame: usize,
     poll: Duration,
@@ -294,27 +294,27 @@ struct Batches<'a> {
 }
 
 impl Batches<'_> {
-    fn push(&mut self, weak: u32, strong: &[u8]) -> Result<(), ItemFailure> {
-        self.weak.push(weak);
+    fn push(&mut self, rolling: u32, strong: &[u8]) -> Result<(), ItemFailure> {
+        self.rolling.push(rolling);
         self.strong.extend_from_slice(strong);
-        if self.weak.len() >= self.per_frame {
+        if self.rolling.len() >= self.per_frame {
             self.flush()?;
         }
         Ok(())
     }
 
     fn flush(&mut self) -> Result<(), ItemFailure> {
-        if self.weak.is_empty() {
+        if self.rolling.is_empty() {
             return Ok(());
         }
         let blocks = HashBlocks {
             index: self.index,
             first: self.first,
             size: self.size,
-            weak: std::mem::take(&mut self.weak),
+            rolling: std::mem::take(&mut self.rolling),
             strong: std::mem::take(&mut self.strong),
         };
-        self.first += blocks.weak.len() as u64;
+        self.first += blocks.rolling.len() as u64;
         let frame = encode(&HashOutput::Blocks(blocks));
         if send_waiting(self.channel, &frame, self.poll, self.idle) {
             Ok(())
@@ -398,7 +398,7 @@ fn item_result(
                 index,
                 first: 0,
                 size: u64::from(spec.block_size),
-                weak: Vec::new(),
+                rolling: Vec::new(),
                 strong: Vec::new(),
                 per_frame,
                 poll,
@@ -431,7 +431,7 @@ fn item_result(
         hasher.update(&buffer[..count]);
         if let Some((builder, batches)) = blocks.as_mut() {
             for block in builder.update(&buffer[..count]) {
-                batches.push(block.weak, &block.strong)?;
+                batches.push(block.rolling, &block.strong)?;
             }
         }
         remaining -= count as u64;
@@ -443,7 +443,7 @@ fn item_result(
         block_size = Some(batches.size);
         strong_len = plan.map(|plan| plan.strong_len as u64);
         if let Some(block) = builder.finish() {
-            batches.push(block.weak, &block.strong)?;
+            batches.push(block.rolling, &block.strong)?;
         }
         batches.flush()?;
     }

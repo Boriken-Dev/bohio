@@ -31,7 +31,7 @@
     },
     {
       "direction": "client_to_host",
-      "hex": "a26a616c676f726974686d7383636d643566626c616b65336678786831323866626c6f636b73a36473697a65190800647765616b657273796e636a7374726f6e675f6c656e10",
+      "hex": "a26a616c676f726974686d7383636d643566626c616b65336678786831323866626c6f636b73a36473697a6519080067726f6c6c696e67657273796e636a7374726f6e675f6c656e10",
       "kind": "open",
       "name": "open_several_with_blocks",
       "type": "hash.Request",
@@ -42,9 +42,9 @@
           "xxh128"
         ],
         "blocks": {
+          "rolling": "rsync",
           "size": 2048,
-          "strong_len": 16,
-          "weak": "rsync"
+          "strong_len": 16
         }
       }
     },
@@ -168,7 +168,7 @@
     },
     {
       "direction": "host_to_client",
-      "hex": "02a565696e64657802656669727374006473697a65190800647765616b821a0001000207667374726f6e6744deadbeef",
+      "hex": "02a565696e64657802656669727374006473697a6519080067726f6c6c696e67821a0001000207667374726f6e6744deadbeef",
       "kind": "frame",
       "name": "blocks",
       "type": "hash.Output",
@@ -176,16 +176,16 @@
         "message": {
           "first": 0,
           "index": 2,
+          "rolling": [
+            65538,
+            7
+          ],
           "size": 2048,
           "strong": [
             222,
             173,
             190,
             239
-          ],
-          "weak": [
-            65538,
-            7
           ]
         },
         "tag": 2

@@ -1,11 +1,11 @@
-//! Block signatures: the weak and strong hash of each block of a file, which is what a delta is matched against.
+//! Block signatures: the rolling and strong hash of each block of a file, which is what a delta is matched against.
 
 use bohio_proto::hash::Algorithm;
 
 use crate::hash::Hasher;
 use crate::rolling::Rolling;
 
-pub use bohio_proto::fs::WEAK_RSYNC;
+pub use bohio_proto::fs::ROLLING_RSYNC;
 
 /// Why a signature's parameters cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -20,11 +20,11 @@ pub enum SpecError {
     /// The strong hash length is zero or longer than the algorithm's digest.
     #[error("the strong hash length is from 1 to the digest's {0} bytes")]
     StrongLen(usize),
-    /// The weak checksum is not `rsync`.
-    #[error("the weak checksum `{0}` is not known")]
-    Weak(String),
-    /// A batch of strong hashes does not hold one of the signature's length per weak value.
-    #[error("the strong hashes do not match the weak values")]
+    /// The rolling checksum is not `rsync`.
+    #[error("the rolling checksum `{0}` is not known")]
+    Rolling(String),
+    /// A batch of strong hashes does not hold one of the signature's length per rolling value.
+    #[error("the strong hashes do not match the rolling values")]
     Batch,
     /// More blocks than a signature can number.
     #[error("the signature holds more blocks than it can number")]
@@ -127,11 +127,11 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-/// The weak and strong hash of one block.
+/// The rolling and strong hash of one block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockSig {
     /// [`Rolling`]'s value over the block.
-    pub weak: u32,
+    pub rolling: u32,
     /// The strong hash, `strong_len` bytes.
     pub strong: Vec<u8>,
 }
@@ -164,7 +164,7 @@ impl SignatureBuilder {
 
     fn sign(&self, block: &[u8]) -> BlockSig {
         BlockSig {
-            weak: Rolling::new(block).value(),
+            rolling: Rolling::new(block).value(),
             strong: self.spec.strong_of(block),
         }
     }
@@ -204,7 +204,7 @@ impl SignatureBuilder {
 pub struct Signature {
     spec: SignatureSpec,
     size: u64,
-    weak: Vec<u32>,
+    rolling: Vec<u32>,
     strong: Vec<u8>,
 }
 
@@ -219,7 +219,7 @@ impl Signature {
         Ok(Self {
             spec,
             size,
-            weak: Vec::new(),
+            rolling: Vec::new(),
             strong: Vec::new(),
         })
     }
@@ -241,7 +241,7 @@ impl Signature {
 
     /// How many blocks were added.
     pub fn blocks(&self) -> u64 {
-        self.weak.len() as u64
+        self.rolling.len() as u64
     }
 
     /// Whether every block of the file is there.
@@ -249,7 +249,7 @@ impl Signature {
         self.blocks() == self.blocks_needed()
     }
 
-    /// How many bytes the signature takes on the wire: a weak value and a strong hash per block.
+    /// How many bytes the signature takes on the wire: a rolling value and a strong hash per block.
     pub fn wire_len(&self) -> u64 {
         self.blocks() * (4 + self.spec.strong_len as u64)
     }
@@ -261,28 +261,28 @@ impl Signature {
     /// [`SpecError::Batch`] when the strong hash is not `strong_len` bytes, [`SpecError::TooMany`] past the
     /// blocks the size needs.
     pub fn push(&mut self, block: &BlockSig) -> Result<(), SpecError> {
-        self.push_batch(&[block.weak], &block.strong)
+        self.push_batch(&[block.rolling], &block.strong)
     }
 
-    /// Adds the next blocks: their weak values, and their strong hashes joined.
+    /// Adds the next blocks: their rolling values, and their strong hashes joined.
     ///
     /// # Errors
     ///
     /// As [`Signature::push`].
-    pub fn push_batch(&mut self, weak: &[u32], strong: &[u8]) -> Result<(), SpecError> {
-        if strong.len() != weak.len() * self.spec.strong_len {
+    pub fn push_batch(&mut self, rolling: &[u32], strong: &[u8]) -> Result<(), SpecError> {
+        if strong.len() != rolling.len() * self.spec.strong_len {
             return Err(SpecError::Batch);
         }
-        if self.blocks() + weak.len() as u64 > self.blocks_needed() {
+        if self.blocks() + rolling.len() as u64 > self.blocks_needed() {
             return Err(SpecError::TooMany);
         }
-        self.weak.extend_from_slice(weak);
+        self.rolling.extend_from_slice(rolling);
         self.strong.extend_from_slice(strong);
         Ok(())
     }
 
-    pub(crate) fn weak(&self) -> &[u32] {
-        &self.weak
+    pub(crate) fn rolling(&self) -> &[u32] {
+        &self.rolling
     }
 
     pub(crate) fn strong(&self, block: usize) -> &[u8] {

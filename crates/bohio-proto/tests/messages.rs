@@ -559,7 +559,7 @@ fn every_transfer_message_round_trips() {
         }),
         delta: Some(ReadDelta {
             block_size: 2048,
-            weak: "rsync".into(),
+            rolling: "rsync".into(),
             strong: Algorithm::Blake3,
             strong_len: 16,
             base_size: 99,
@@ -696,7 +696,7 @@ fn every_transfer_message_round_trips() {
     for input in [
         ReadInput::Signature(SignatureBatch {
             first: 4,
-            weak: vec![1, u32::MAX],
+            rolling: vec![1, u32::MAX],
             strong: vec![1, 2, 3, 4],
         }),
         ReadInput::SignatureEnd,
@@ -808,7 +808,7 @@ fn every_hash_message_round_trips() {
     let mut request = HashRequest::new([Algorithm::Md5, Algorithm::Blake3]);
     request.blocks = Some(BlockOptions {
         size: Some(2048),
-        weak: Some("rsync".into()),
+        rolling: Some("rsync".into()),
         strong_len: Some(16),
     });
     for request in [request, HashRequest::new([])] {
@@ -843,7 +843,7 @@ fn every_hash_message_round_trips() {
             index: 1,
             first: 3,
             size: 2048,
-            weak: vec![1, u32::MAX],
+            rolling: vec![1, u32::MAX],
             strong: vec![0, 1, 255, 7],
         }),
         HashOutput::ItemError(ItemError::new(2, ErrorBody::new(ErrorCode::NotFound, "no"))),
@@ -920,7 +920,7 @@ fn a_byte_string_longer_than_the_decoders_scratch_buffer_round_trips() {
         index: 0,
         first: 0,
         size: 2048,
-        weak: vec![7; 12_500],
+        rolling: vec![7; 12_500],
         strong: strong.clone(),
     });
     assert_eq!(
@@ -929,7 +929,7 @@ fn a_byte_string_longer_than_the_decoders_scratch_buffer_round_trips() {
     );
     let batch = bohio_proto::fs::ReadInput::Signature(SignatureBatch {
         first: 9,
-        weak: vec![1, 2],
+        rolling: vec![1, 2],
         strong,
     });
     assert_eq!(
