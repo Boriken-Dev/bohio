@@ -12,7 +12,7 @@ asks for more than a host allows is clamped by the host, which says what it used
 | --- | --- | --- | --- |
 | `default` | nothing in particular | the built-in values | nothing compressed, one stream, the link's own windows |
 | `lan` | a local network | larger frames, a larger bulk window and one compression context for a bundle | no compression, two streams |
-| `weak-host` | a machine that cannot compress or hash much | the cheap compressor, low caps, one hash and one walk at a time | lz4, a cheap digest, one stream |
+| `small-host` | a machine that cannot compress or hash much | the cheap compressor, low caps, one hash and one walk at a time | lz4, a cheap digest, one stream |
 | `slow-link` | a slow or distant path | the best ratio the host can make, long windows, a growing window | zstd level 19 with a long window, a digest to compare, four streams |
 | `fat-link` | a long path with room in it | a larger bulk window | an 8 MiB bulk window |
 
@@ -48,7 +48,7 @@ max_window = 33554432   # 32 MiB, in bytes
 ```
 
 A value the profile supplies is checked with the rest, and when it conflicts with what your file sets, the error names the
-layer: `profile slow-link` for a value only the profile supplied, otherwise your file. A weaker or stronger choice than the
+layer: `profile slow-link` for a value only the profile supplied, otherwise your file. A choice that differs from the
 profile's is never an error; only a meaningless value is. A `max_window` only the profile supplies is a default and not your
 bound: a `window` or `bulk_window` your file raises past it raises it too, while a `max_window` your file sets is yours and a
 larger window is refused.
@@ -74,7 +74,7 @@ Each is a starting point, and the "why" is what it costs.
 Compression is otherwise left as it is: nothing is compressed unless a client asks, and a LAN client asks for none. The host's
 `[compression] default` (what a request for `auto` means) stays zstd level 3, because it must name an algorithm.
 
-### `weak-host`
+### `small-host`
 
 | Key | Value | Why |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ Compression is otherwise left as it is: nothing is compressed unless a client as
 | `[delta] max_signature_bytes` | 8 MiB | a smaller signature may be held per delta read |
 
 `allowed` names zstd and lz4, so a build without either refuses this profile, naming `compression.allowed` and the layer
-`profile weak-host`.
+`profile small-host`.
 
 ### `slow-link`
 
@@ -126,7 +126,7 @@ reader falls behind.
 | Profile | Link | Result |
 | --- | --- | --- |
 | `fat-link` | an in-process emulation of the `fat` path (133 ms each way, 200 Mbit/s), Windows ARM64, a loaded machine, 3 samples | a 64 MiB warm read took a median 17.9 s at the default settings and 3.0 s with `link.bulk_window` 8 MiB (`benchmarks/results/latency-781323cd-fat.json`, `latency-781323cd-fat-bulk8MiB.json`); the harness's own sanity check, not a measurement of record. The same read with `bohio-bench local --profile fat-link` and with `--profile default`, one after the other on the same machine, took 3.0 s and 17.8 s (`benchmarks/results/profiles-564c570e-fat-fat-link.json`, `profiles-564c570e-fat-default.json`) |
-| `lan`, `weak-host`, `slow-link` | not yet measured on their links | the values are starting points; the bench workflow's runs of `lan`, `weak` and `slow`/`wan` are what will confirm or move them |
+| `lan`, `small-host`, `slow-link` | not yet measured on their links | the values are starting points; the bench workflow's runs of `lan`, `small` and `slow`/`wan` are what will confirm or move them |
 
 `bohio-bench local ... --profile NAME` runs the host under the profile and takes this side's link bounds and compression
 request from it; a `--set` key wins over the profile.

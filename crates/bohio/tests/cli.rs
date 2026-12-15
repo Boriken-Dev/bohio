@@ -397,9 +397,9 @@ fn served(layers: &[&Path]) -> (Result<(), String>, String) {
     }
 }
 
-/// A host started with weakened link and forward settings says so on standard error, one `non-default:` line for each.
+/// A host started with link and forward settings off their default says so on standard error, one `non-default:` line for each.
 #[test]
-fn serve_logs_each_weakened_link_or_forward_check() {
+fn serve_logs_each_link_or_forward_setting_off_its_default() {
     let directory = scratch("nondefault");
     let data = directory.join("data");
     let config = directory.join("host.cfg");
@@ -1033,7 +1033,7 @@ fn config_check_json_lists_the_transfer_keys_as_objects() {
 
 #[test]
 fn every_profile_example_passes_config_check_and_an_unknown_profile_does_not() {
-    for name in ["lan", "weak-host", "slow-link", "fat-link"] {
+    for name in ["lan", "small-host", "slow-link", "fat-link"] {
         let output = bohio(&["config", "check", "--config", &profile_example(name)]);
         assert_eq!(
             output.status.code(),

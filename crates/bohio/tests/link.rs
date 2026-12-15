@@ -2907,19 +2907,19 @@ fn a_client_profile_sets_what_the_flags_leave_out() {
     let plain = remote(&client, &host, &["put", &local_text, &theirs("a.txt")]);
     assert!(wire_of(&plain) >= size, "{}", plain.stdout);
 
-    // A weak machine's profile asks for lz4; the file shrinks.
-    let weak = remote(
+    // A small machine's profile asks for lz4; the file shrinks.
+    let small = remote(
         &client,
         &host,
         &[
             "--profile",
-            "weak-host",
+            "small-host",
             "put",
             &local_text,
             &theirs("b.txt"),
         ],
     );
-    assert!(wire_of(&weak) * 2 < size, "{}", weak.stdout);
+    assert!(wire_of(&small) * 2 < size, "{}", small.stdout);
     assert_eq!(std::fs::read_to_string(root.join("b.txt")).unwrap(), text);
 
     // A flag beats the profile.
@@ -2928,7 +2928,7 @@ fn a_client_profile_sets_what_the_flags_leave_out() {
         &host,
         &[
             "--profile",
-            "weak-host",
+            "small-host",
             "put",
             "--compress",
             "none",
@@ -2944,7 +2944,7 @@ fn a_client_profile_sets_what_the_flags_leave_out() {
         .open(&client.config)
         .unwrap();
     config
-        .write_all(b"\n[client]\nprofile = \"weak-host\"\n")
+        .write_all(b"\n[client]\nprofile = \"small-host\"\n")
         .unwrap();
     drop(config);
     let from_file = remote(&client, &host, &["put", &local_text, &theirs("d.txt")]);

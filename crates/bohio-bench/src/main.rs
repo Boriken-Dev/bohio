@@ -85,7 +85,7 @@ struct Common {
     /// `link.window=4MiB`. Both sides' windows and frames must agree, so set them here; `link.bulk_window` is the receiver's own and may differ.
     #[arg(long = "set", value_name = "KEY=VALUE")]
     set: Vec<String>,
-    /// A profile (`lan`, `weak-host`, `slow-link`, `fat-link`): the host runs under it (`[profile] name`), and this side's
+    /// A profile (`lan`, `small-host`, `slow-link`, `fat-link`): the host runs under it (`[profile] name`), and this side's
     /// link bounds and compression request are the profile's. A `--set` key wins over it, as a file's key wins over a profile.
     #[arg(long, value_name = "NAME")]
     profile: Option<String>,

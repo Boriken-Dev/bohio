@@ -19,8 +19,8 @@ pub enum Profile {
     Default,
     /// A local network: no compression, two streams, a larger receive window for bulk streams.
     Lan,
-    /// A weak machine: the cheap compression, the cheap digest, one stream.
-    WeakHost,
+    /// A small machine: the cheap compression, the cheap digest, one stream.
+    SmallHost,
     /// A slow or distant path: squeeze before sending, compare by digest, several streams.
     SlowLink,
     /// A long path with room in it: one bulk stream is limited by its window, so the window is larger.
@@ -32,18 +32,18 @@ impl Profile {
     pub const ALL: [Self; 5] = [
         Self::Default,
         Self::Lan,
-        Self::WeakHost,
+        Self::SmallHost,
         Self::SlowLink,
         Self::FatLink,
     ];
 
-    /// The name a configuration and a flag use: `default`, `lan`, `weak-host`, `slow-link` or `fat-link`.
+    /// The name a configuration and a flag use: `default`, `lan`, `small-host`, `slow-link` or `fat-link`.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Default => "default",
             Self::Lan => "lan",
-            Self::WeakHost => "weak-host",
+            Self::SmallHost => "small-host",
             Self::SlowLink => "slow-link",
             Self::FatLink => "fat-link",
         }
@@ -71,7 +71,7 @@ impl Profile {
                 defaults.parallel = 2;
                 defaults.bulk_window = Some(4 * MIB);
             }
-            Self::WeakHost => {
+            Self::SmallHost => {
                 defaults.compression = Some(Compression::new(Codec::Lz4));
                 defaults.compare = Some(Compare::Hash(Algorithm::Xxh128));
             }
@@ -151,10 +151,10 @@ mod tests {
         let lan = Profile::Lan.defaults();
         assert_eq!((lan.compression, lan.parallel), (None, 2));
 
-        let weak = Profile::WeakHost.defaults();
-        assert_eq!(weak.compression, Some(Compression::new(Codec::Lz4)));
-        assert_eq!(weak.compare, Some(Compare::Hash(Algorithm::Xxh128)));
-        assert_eq!(weak.parallel, 1);
+        let small = Profile::SmallHost.defaults();
+        assert_eq!(small.compression, Some(Compression::new(Codec::Lz4)));
+        assert_eq!(small.compare, Some(Compare::Hash(Algorithm::Xxh128)));
+        assert_eq!(small.parallel, 1);
 
         let slow = Profile::SlowLink.defaults();
         assert_eq!(

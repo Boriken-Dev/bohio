@@ -1,7 +1,7 @@
 #!/bin/sh
 # Two network namespaces joined by a veth pair, with `tc netem` on each end, for the benchmarks.
 #
-#   sudo sh benchmarks/netem.sh up <lan|wan|fat|lossy|slow|weak>
+#   sudo sh benchmarks/netem.sh up <lan|wan|fat|lossy|slow|small>
 #   sudo sh benchmarks/netem.sh down
 #
 # bh-host (192.0.2.1, end bhh0) and bh-client (192.0.2.2, end bhc0). bhh0 shapes what the host sends,
@@ -12,7 +12,7 @@
 #   fat    133 ms each way, 200 mbit: one 1 MiB window is the limit
 #   lossy  50 ms each way, 1% loss
 #   slow   300 ms each way, 1 mbit down (host to client), 256 kbit up
-#   weak   the wan link; the caller runs the host under a CPU quota
+#   small   the wan link; the caller runs the host under a CPU quota
 #
 # Everything lives in the two namespaces: nothing of the machine's own network is touched.
 set -eu
@@ -56,7 +56,7 @@ up() {
     ip netns exec "$CLIENT" ethtool -K bhc0 tso off gso off gro off >/dev/null 2>&1 || true
     case "$link" in
     lan) ;;
-    wan | weak)
+    wan | small)
         shape "$HOST" bhh0 delay 133ms rate 20mbit
         shape "$CLIENT" bhc0 delay 133ms rate 20mbit
         ;;
@@ -88,7 +88,7 @@ case "${1:-}" in
 up) up "${2:?a link name}" ;;
 down) down ;;
 *)
-    echo "usage: netem.sh up <lan|wan|fat|lossy|slow|weak> | down" >&2
+    echo "usage: netem.sh up <lan|wan|fat|lossy|slow|small> | down" >&2
     exit 2
     ;;
 esac

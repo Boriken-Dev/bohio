@@ -235,7 +235,7 @@ claude mcp add bohio -- bohio mcp --config agent.cfg --host "lab=tcp://host.exam
 - [Security](security.md): what the service holds, what a peer is granted, where isolation stops, and the known limits.
 - [Agents and MCP](agent-tools.md): the tools an agent has on a host, and `bohio mcp` for any MCP client.
 - [Machine-readable output](cli-json.md): `--format json` for every command, and its shapes.
-- [Profiles](profiles.md): named starting points for the transfer settings: a LAN, a weak host, a slow link, a long fast path.
+- [Profiles](profiles.md): named starting points for the transfer settings: a LAN, a small host, a slow link, a long fast path.
 - [Embedding a node](embedding.md): running a node inside another application, from its own settings, key and peers.
 - [Using it from hostctl](hostctl.md): how a hostctl provider maps `run`, paths, shells and capability selection onto Bohío.
 - [The Rust API reference](https://boriken-dev.github.io/bohio/rust/): every public item of `bohio`, `bohio-client` and `bohio-proto`.

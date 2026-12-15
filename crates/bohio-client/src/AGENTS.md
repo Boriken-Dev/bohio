@@ -161,14 +161,14 @@ pub use bohio_proto::gui::{Snapshot, Watch};   // the wire frames, Default: `sna
 ## Profiles (`bohio_client::profile`)
 
 ```rust
-#[non_exhaustive] pub enum Profile { Default, Lan, WeakHost, SlowLink, FatLink }   // Copy, Default (= Default), Eq, Hash
-impl Profile { pub const ALL: [Self; 5]; pub const fn name(self) -> &'static str /*"default", "lan", "weak-host", "slow-link", "fat-link"*/;
+#[non_exhaustive] pub enum Profile { Default, Lan, SmallHost, SlowLink, FatLink }   // Copy, Default (= Default), Eq, Hash
+impl Profile { pub const ALL: [Self; 5]; pub const fn name(self) -> &'static str /*"default", "lan", "small-host", "slow-link", "fat-link"*/;
     pub fn parse(name: &str) -> Option<Self>; pub fn names() -> String /*comma-separated*/; pub fn defaults(self) -> ClientDefaults; }
 #[non_exhaustive] pub struct ClientDefaults { pub compression: Option<Compression>, pub delta: sync::DeltaMode, pub compare: Option<sync::Compare>, pub parallel: usize /*>= 1*/,
     pub bulk_window: Option<u32>, pub prepare_min: Option<u64> }   // Default: nothing compressed, Auto, no comparison, 1, None, None
 ```
 
-What a client asks for where the caller names nothing; never a limit. `lan`: two streams, a 4 MiB bulk window. `weak-host`: lz4, `Compare::Hash(Xxh128)`. `slow-link`: zstd level 19 with `window_log` 27, `Compare::Hash(Blake3)`, four streams, a 4 MiB bulk window, `prepare_min` 16 MiB (a compressed read of a file at least that large is prepared in full first). `fat-link`: an 8 MiB bulk window. `bulk_window` is for `link::Settings::bulk_window` (the receive window this side grants a bulk stream it receives); the caller applies each field where it chooses.
+What a client asks for where the caller names nothing; never a limit. `lan`: two streams, a 4 MiB bulk window. `small-host`: lz4, `Compare::Hash(Xxh128)`. `slow-link`: zstd level 19 with `window_log` 27, `Compare::Hash(Blake3)`, four streams, a 4 MiB bulk window, `prepare_min` 16 MiB (a compressed read of a file at least that large is prepared in full first). `fat-link`: an 8 MiB bulk window. `bulk_window` is for `link::Settings::bulk_window` (the receive window this side grants a bulk stream it receives); the caller applies each field where it chooses.
 
 ## Sync (`bohio_client::sync`)
 

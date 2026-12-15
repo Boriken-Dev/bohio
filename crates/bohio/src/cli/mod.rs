@@ -537,7 +537,7 @@ pub(crate) struct RemoteArgs {
     /// For `wss://` and `webtransport://`: accept a certificate whose validity starts or ends within this long of this
     /// machine's clock (`30`, `5m`, `1h`; a bare number is seconds), for a clock that differs from the host's. Default
     /// none: a certificate made just now, by a host whose clock is ahead, is refused until this clock reaches its start,
-    /// and one that has just expired is refused. Allowing it weakens only the dates, never the hash or the issuer.
+    /// and one that has just expired is refused. Allowing it affects only the dates, never the hash or the issuer.
     #[arg(long, value_name = "SPAN", value_parser = parse_span)]
     pub clock_skew: Option<std::time::Duration>,
     /// For a `webtransport://` host: a `ws://` or `wss://` endpoint to dial when the UDP path is
@@ -556,7 +556,7 @@ pub(crate) struct RemoteArgs {
     /// `[client] transfer_timeout` (5m).
     #[arg(long, value_name = "TIME", value_parser = parse_span)]
     pub transfer_timeout: Option<std::time::Duration>,
-    /// The profile whose client defaults apply to what a flag leaves unset: `default`, `lan`, `weak-host`, `slow-link` or
+    /// The profile whose client defaults apply to what a flag leaves unset: `default`, `lan`, `small-host`, `slow-link` or
     /// `fat-link` (compression, delta, comparison, streams, receive window of a bulk stream, when a compressed read is
     /// prepared first). A flag, and a key `bohio.cfg` sets itself, win over it. Default `[client] profile`.
     #[arg(long, value_name = "NAME", value_parser = parse_profile)]

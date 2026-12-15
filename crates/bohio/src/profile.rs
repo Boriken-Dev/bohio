@@ -18,7 +18,7 @@ use crate::config::NodeConfig;
 pub const fn table(profile: Profile) -> &'static str {
     match profile {
         Profile::Lan => LAN,
-        Profile::WeakHost => WEAK_HOST,
+        Profile::SmallHost => SMALL_HOST,
         Profile::SlowLink => SLOW_LINK,
         Profile::FatLink => FAT_LINK,
         _ => "",
@@ -42,7 +42,7 @@ bundle_context = "shared"
 
 /// A host that cannot compress or hash much: the cheap compressor, low caps, one hash and one walk at a time, a small
 /// window that does not grow, and a small signature.
-const WEAK_HOST: &str = r#"
+const SMALL_HOST: &str = r#"
 [compression]
 allowed = ["lz4", "zstd"]
 default = { algorithm = "lz4" }

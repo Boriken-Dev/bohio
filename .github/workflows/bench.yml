@@ -23,7 +23,7 @@ on:
       links:
         description: "Emulated links, space separated"
         required: false
-        default: "lan wan fat lossy slow weak"
+        default: "lan wan fat lossy slow small"
       a_settings:
         description: "KEY=VALUE settings for A only, space separated (for example link.bulk_window=8MiB), so a setting B does not know can be measured against B's defaults"
         required: false
@@ -112,7 +112,7 @@ jobs:
             sudo sh a/benchmarks/netem.sh up "$link"
             drop="ip netns exec bh-host setpriv --reuid=$uid --regid=$gid --clear-groups"
             prefix="sudo -n $drop"
-            if [ "$link" = weak ]; then
+            if [ "$link" = small ]; then
               sudo systemd-run --scope --quiet -p CPUQuota=25% sh -c 'cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/cpu.max'
               prefix="sudo -n systemd-run --scope --quiet -p CPUQuota=25% $drop"
             fi

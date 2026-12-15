@@ -2,7 +2,7 @@
 # Prints the `--scenario` arguments to run on an emulated link, and the corpus sizes it needs: the sizes
 # keep a job inside its timeout (the slow links move little).
 #
-#   sh benchmarks/scenarios.sh <lan|wan|fat|lossy|slow|weak>
+#   sh benchmarks/scenarios.sh <lan|wan|fat|lossy|slow|small>
 set -eu
 
 pairs() {
@@ -23,7 +23,7 @@ fat)
         write_16MiB exec_out_16MiB checksum_16MiB remote_read_16MiB \
         raw_connect raw_down_64MiB raw_warm_down_64MiB raw_up_16MiB raw_warm_up_16MiB cpu_sha256_256MiB timeline_read_16MiB
     ;;
-wan | weak)
+wan | small)
     pairs connect info stat_x20_serial open_close_x20 read_1MiB_cold read_16MiB_warm \
         write_1MiB exec_echo checksum_1MiB remote_read_1MiB \
         raw_connect raw_down_16MiB raw_warm_down_16MiB raw_up_1MiB raw_warm_up_1MiB cpu_sha256_256MiB timeline_read_1MiB
