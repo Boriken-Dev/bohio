@@ -715,13 +715,13 @@ fn settings_are_validated_when_the_source_is_built() {
         }
     }
     assert!(bad.is_empty(), "accepted: {bad:?}");
-    // Weaker choices are values, not errors.
-    let mut weak = base;
-    weak.user = Some("u".to_owned());
-    weak.host_key_check = "off".to_owned();
-    weak.keepalive = Interval::from_secs(0);
-    weak.max_channels = 50;
-    assert!(Ssh::try_from(weak).is_ok());
+    // Choices off the defaults are values, not errors.
+    let mut changed = base;
+    changed.user = Some("u".to_owned());
+    changed.host_key_check = "off".to_owned();
+    changed.keepalive = Interval::from_secs(0);
+    changed.max_channels = 50;
+    assert!(Ssh::try_from(changed).is_ok());
 }
 
 #[test]

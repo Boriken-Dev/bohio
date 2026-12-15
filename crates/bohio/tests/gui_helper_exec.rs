@@ -349,12 +349,12 @@ fn an_upload_reuses_its_own_file_and_refuses_another_by_default() {
         .to_string();
     assert!(refused.contains("helper_upload_overwrite"), "{refused}");
     assert_eq!(std::fs::read(&path).unwrap(), b"not the helper");
-    let weaker = Upload {
+    let off_default = Upload {
         overwrite: true,
         ..upload.clone()
     };
     assert_eq!(
-        helper_upload::upload(&sources, "native", &weaker, &stop).expect("replaced"),
+        helper_upload::upload(&sources, "native", &off_default, &stop).expect("replaced"),
         path
     );
     assert_eq!(
@@ -492,12 +492,12 @@ fn a_helper_built_for_another_platform_is_refused_and_not_put() {
     assert_eq!(std::fs::read_dir(target.path()).unwrap().count(), 0);
 
     // The operator who knows better turns the check off.
-    let weaker = Upload {
+    let off_default = Upload {
         check_platform: false,
         answer_max: 4096,
         ..checked(target.path(), file)
     };
-    helper_upload::upload(&sources, "native", &weaker, &stop).expect("unchecked");
+    helper_upload::upload(&sources, "native", &off_default, &stop).expect("unchecked");
 }
 
 #[cfg(unix)]

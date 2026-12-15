@@ -85,7 +85,7 @@ Provider id `ssh`. `[source.<name>] provider = "ssh"` and:
 | `ssh_program`, `ssh_args` | `ssh` on `PATH`, none | the `openssh` client's program, and arguments put after the options this provider sets and before the host |
 
 A key it does not have, or a value that cannot work (a zero timeout, a port of 0, a malformed pin), is refused naming `source.<name>.<key>`
-before the provider is built. Everything else weaker than the default is accepted and logged as `non-default:` by the built-in provider.
+before the provider is built. Everything else that differs from the default is accepted and logged as `non-default:` by the built-in provider.
 Building the source never touches the network or a key file; the first `describe`, terminal or process connects.
 
 ## Behaviour

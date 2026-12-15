@@ -360,7 +360,7 @@ mod owner {
 }
 
 #[test]
-fn an_empty_path_and_a_layer_above_the_lowest_weakening_the_check_are_refused() {
+fn an_empty_path_and_a_layer_above_the_lowest_changing_the_check_are_refused() {
     let config = NodeConfig {
         providers: ProvidersConfig {
             paths: vec![PathBuf::new()],
@@ -383,7 +383,7 @@ fn an_empty_path_and_a_layer_above_the_lowest_weakening_the_check_are_refused() 
     let layered = bohio::config::Layers::load(&[lowest, above]).expect("the layers load");
     assert!(
         layered.config.providers.check_access,
-        "a higher layer may not weaken the check"
+        "a higher layer may not change the check"
     );
 }
 

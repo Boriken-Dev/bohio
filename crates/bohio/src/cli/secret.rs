@@ -37,7 +37,7 @@ impl CommandSecrets {
         }
     }
 
-    /// Reads `file:` references as `[secrets]` says, logging each weakening.
+    /// Reads `file:` references as `[secrets]` says, logging each setting off its default.
     pub(super) fn with_settings(mut self, settings: &crate::config::SecretsConfig) -> Self {
         self.check_access = settings.check_access;
         self.group_readable = settings.group_readable;

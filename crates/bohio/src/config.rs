@@ -12,7 +12,7 @@ mod discovery;
 mod gui;
 mod hosts;
 mod layers;
-mod weakened;
+mod non_default;
 
 pub use access::{AccessConfig, NATIVE, SourceTable, SourceTables};
 pub use discovery::{
@@ -218,7 +218,7 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ProfileConfig {
-    /// One of `default`, `lan`, `weak-host`, `slow-link` or `fat-link`. The highest layer that sets it names the
+    /// One of `default`, `lan`, `small-host`, `slow-link` or `fat-link`. The highest layer that sets it names the
     /// profile; `default` is the built-in behaviour, which compresses nothing unless a client asks. Default `default`.
     pub name: String,
 }
@@ -254,8 +254,8 @@ pub struct ServiceConfig {
     /// `bohio serve --trust-owner` (or `BOHIO_TRUST_OWNER`) alone, as a file cannot vouch for its own owner. Default none.
     pub trusted_owners: Vec<String>,
     /// Keys (`section.key`, such as `secrets.check_access`) that a layer above the lowest may set although they govern layering
-    /// or weaken a check; a higher layer's value for any other of those keys is ignored and logged. Whoever writes a higher
-    /// layer, a peer holding `fs.write` on it included, may then weaken the check. Lowest layer only. Default none.
+    /// or set a check; a higher layer's value for any other of those keys is ignored and logged. Whoever writes a higher
+    /// layer, a peer holding `fs.write` on it included, may then change the check. Lowest layer only. Default none.
     pub upper_layer_keys: Vec<String>,
     /// Windows: how long the service manager is told a start or a stop may take, and how long `bohio service
     /// uninstall` waits for a running service to stop before it removes it. A host with many links to end may need
@@ -983,13 +983,13 @@ impl Default for HashConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct DeltaConfig {
     /// The smallest block a signature the host makes uses, and the smallest a client's signature for a delta read
-    /// may use (a smaller one is `bad_request`: each position whose weak checksum matches costs a hash of a block).
+    /// may use (a smaller one is `bad_request`: each position whose rolling checksum matches costs a hash of a block).
     /// At least 1; a small block finds more of what stayed and makes a larger signature. Default `2048`.
     pub min_block: u32,
     /// The largest block a signature uses, and the largest a peer may ask for; a block is held in
     /// memory twice per stream. At least `min_block`. Default `1048576`.
     pub max_block: u32,
-    /// The most bytes of signature a delta read takes from the client (a weak value and a strong hash
+    /// The most bytes of signature a delta read takes from the client (a rolling value and a strong hash
     /// per block, and about 8 bytes more per block for the matcher's index); one past it is `busy`. At least 1. Default `67108864` (64 MiB).
     pub max_signature_bytes: u64,
     /// The size of file from which a client's `auto` uses a delta instead of a whole transfer: a delta of a
@@ -1037,7 +1037,7 @@ impl DeltaConfig {
 ///
 /// A client names the compression of each stream (`read`, `write`, `exec` output and input) and the
 /// host applies these caps and reports what it used. Compression costs the host CPU and memory, so
-/// every cost is a setting: a weak host allows `lz4` alone and a low `max_level`, a host on a thin
+/// every cost is a setting: a small host allows `lz4` alone and a low `max_level`, a host on a thin
 /// link allows high zstd levels and long windows. The control and shell streams are never compressed.
 /// Whatever a peer sends compressed is decoded within `window_log_max` and `max_expansion`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1747,7 +1747,7 @@ pub struct ClientConfig {
     pub sync_bundle_items: usize,
     /// The profile whose client defaults (compression, delta, comparison, streams, bulk window, when to prepare) apply
     /// to what a flag of `bohio remote` leaves unset; `remote --profile` overrides it. One of `default`, `lan`,
-    /// `weak-host`, `slow-link` or `fat-link`. Unset: `default`. A key this file sets itself (`parallel_streams`,
+    /// `small-host`, `slow-link` or `fat-link`. Unset: `default`. A key this file sets itself (`parallel_streams`,
     /// `[link] bulk_window`) wins over the profile.
     pub profile: Option<String>,
 }
@@ -1815,7 +1815,7 @@ impl ClientConfig {
         {
             return Err((
                 "client.profile",
-                "is not a profile: the names are default, lan, weak-host, slow-link and fat-link",
+                "is not a profile: the names are default, lan, small-host, slow-link and fat-link",
             ));
         }
         Ok(())
@@ -2127,7 +2127,7 @@ pub struct ProvidersConfig {
     /// Run every library of `paths` in a process of its own, hosted by `library_host`, instead of mapping it into the node.
     /// Default `false` in every build. A hosted library needs neither the node's C library nor its linker, so it serves a node
     /// the library could not be mapped into; it costs a process, and the providers it offers are one instance each (a source
-    /// naming one takes `provider` alone). `true` is not a weakening: the library runs as the node's account either way.
+    /// naming one takes `provider` alone). `true` changes nothing about access: the library runs as the node's account either way.
     pub isolate: bool,
     /// Libraries (files, or directories of libraries) run in a process of their own whatever `isolate` says, as if listed in
     /// `paths` with `isolate` set. Default empty.

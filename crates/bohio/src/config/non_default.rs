@@ -1,9 +1,9 @@
-//! The link and forward settings an operator weakens: each is a choice, and the host says so once at start.
+//! The link and forward settings an operator has off their default: each is a choice, and the host says so once at start.
 
 use super::{Config, ListenConfig};
 
 impl Config {
-    /// One line for each link or forward check this configuration weakens, `non-default: [section] key = value: cost`,
+    /// One line for each link or forward setting this configuration has off its default, `non-default: [section] key = value: cost`,
     /// for `serve` to log at start. `entries` are the listeners it is about to bind (the file's and the command line's).
     #[must_use]
     pub fn non_default(&self, entries: &[ListenConfig]) -> Vec<String> {
@@ -64,7 +64,7 @@ mod tests {
     }
 
     #[test]
-    fn the_defaults_weaken_nothing() {
+    fn the_defaults_differ_from_nothing() {
         assert!(
             Config::default()
                 .non_default(&[entry("tcp://127.0.0.1:0")])
@@ -73,7 +73,7 @@ mod tests {
     }
 
     #[test]
-    fn each_weakened_check_has_its_line() {
+    fn each_setting_off_its_default_has_its_line() {
         let mut config = Config::default();
         config.forward.socket_mode = super::super::Mode(0o666);
         config.forward.ipc_same_user = false;

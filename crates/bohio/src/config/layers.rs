@@ -88,7 +88,7 @@ impl Layered {
 #[derive(Debug, Clone, Copy)]
 pub struct Layers;
 
-/// The keys the lowest layer alone sets, by table: those that govern layering and the access checks, weaken a check on code
+/// The keys the lowest layer alone sets, by table: those that govern layering and the access checks, set a check on code
 /// the node runs or on a secret, or say whose desktop helper a node serves. A higher layer's value for one is ignored and
 /// logged unless the lowest layer names the key in `[service] upper_layer_keys` (as `section.key`).
 const LOWEST_ONLY: [(&str, &[&str]); 5] = [

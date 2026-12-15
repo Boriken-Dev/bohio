@@ -61,7 +61,7 @@ pub enum UploadError {
     /// The file is built for something other than what the machine runs.
     #[error("{0}")]
     PlatformMismatch(String),
-    /// A check the operator may weaken refused the upload; the message names the setting.
+    /// A check the operator may turn off refused the upload; the message names the setting.
     #[error("{0}")]
     Refused(String),
     /// The machine failed or answered something this cannot use.
@@ -447,16 +447,16 @@ pub fn upload(
             mode & 0o7777
         )));
     }
-    for (weakened, key) in [
+    for (off_default, key) in [
         (upload.overwrite, "helper_upload_overwrite"),
         (upload.shared_dir, "helper_upload_shared_dir"),
         (upload.sticky_dir, "helper_upload_sticky_dir"),
         (!upload.check_platform, "helper_upload_check_platform"),
     ] {
-        if weakened {
+        if off_default {
             tracing::warn!(
                 source,
-                "non-default: [gui] {key} weakens a check of the helper's upload"
+                "non-default: [gui] {key} differs from its default, a check of the helper's upload"
             );
         }
     }

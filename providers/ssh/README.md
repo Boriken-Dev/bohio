@@ -26,7 +26,7 @@ cargo add bohio-provider-ssh --git https://github.com/Boriken-Dev/bohio
 
 | Item | Purpose |
 | --- | --- |
-| `SshSettings` | the provider's settings: every key, its default and what a weaker choice costs |
+| `SshSettings` | the provider's settings: every key, its default and what a choice off the default costs |
 
 `providers/ssh/AGENTS.md` is the API header and lists every key.
 

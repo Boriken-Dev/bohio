@@ -178,7 +178,7 @@ pub(super) fn serve(args: &ServeArgs, environment: &Environment) -> Result<(), S
     serve_endpoints(&found, environment, &entries, &AtomicBool::new(false))
 }
 
-/// Says at start, once each, which link and forward checks the configuration weakens.
+/// Says at start, once each, which link and forward checks the configuration turns off or changes.
 fn log_non_default(config: &Config, entries: &[ListenConfig]) {
     for line in config.non_default(entries) {
         tracing::warn!("{line}");

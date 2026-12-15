@@ -144,7 +144,7 @@ pub struct GuiConfig {
     /// How long a peer allowed on a session is not asked again. `0s` asks for every stream. Default `15m`.
     pub approval_ttl: Span,
     /// The most times a peer may make the person at the desk decide in a minute; past it an open is `denied` ("not approved") without
-    /// asking, and logged once a minute. A higher value is the weaker one. At least 1. Default `3`.
+    /// asking, and logged once a minute. A higher value asks less often. At least 1. Default `3`.
     pub approval_asks_per_minute: u32,
     /// The `pipe://` endpoint of a helper's own approval channel, which a helper whose `approval` is `local` serves for its
     /// user alone (`bohio gui --helper allow ID`). A Unix socket is mode `0600` and either way a connection from another

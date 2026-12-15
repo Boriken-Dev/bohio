@@ -170,7 +170,7 @@ impl SerialOptions {
 /// certificate that matches a pin or chains to a CA file is accepted.
 ///
 /// A certificate is also held to its dates. `clock_skew` is how far this machine's clock may differ from the
-/// certificate's maker: a certificate that starts, or ends, within it is accepted. Zero is strict, and then a
+/// certificate's maker: a certificate that starts, or ends, within it is accepted. At zero the dates are checked as given, and then a
 /// certificate made just now on a host whose clock is ahead is refused until this clock reaches its start.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]

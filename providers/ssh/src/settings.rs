@@ -24,7 +24,7 @@ pub(crate) enum HostKeyCheck {
 }
 
 /// `[source.<name>]` of an ssh source: the host, how to log in, and the bounds of what is done to it. Every key but
-/// `host` is optional. The defaults check everything; a weaker choice is the operator's and is logged as `non-default:`.
+/// `host` is optional. The defaults check everything; a choice off the default is the operator's and is logged as `non-default:`.
 #[derive(ToValue, FromValue, Schema, Clone, PartialEq, Eq)]
 #[map(crate = ::bohio_api::guatiao)]
 pub struct SshSettings {
@@ -654,7 +654,7 @@ impl SshSettings {
         })
     }
 
-    /// The choices that are weaker or looser than the defaults, as the lines the node logs when it builds the source.
+    /// The choices that differ from the defaults, as the lines the node logs when it builds the source.
     pub(crate) fn non_default(&self) -> Vec<String> {
         let mut found = Vec::new();
         if self.host_key_check != "strict" {

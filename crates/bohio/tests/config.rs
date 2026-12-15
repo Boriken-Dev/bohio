@@ -640,7 +640,7 @@ allow_id_bits = true
     );
 }
 
-/// Whoever writes a higher layer must not set the keys that govern layering and weaken checks: the value is ignored, not
+/// Whoever writes a higher layer must not set the keys that govern layering and the access checks: the value is ignored, not
 /// the configuration refused, unless the lowest layer allows the key.
 #[test]
 fn a_governing_key_set_above_the_lowest_layer_is_ignored_unless_the_lowest_layer_allows_it() {
@@ -893,7 +893,7 @@ fn the_waiting_list_bounds_are_read_and_reach_the_store() {
 }
 
 #[test]
-fn a_weaker_choice_of_each_new_setting_is_accepted_and_reaches_its_user() {
+fn a_choice_off_the_default_of_each_new_setting_is_accepted_and_reaches_its_user() {
     let config = parse(
         "[link]\naccept_wait = \"1s\"\naccept_poll = \"1ms\"\nserial_reopen = 0\n\
          [pairing]\npending = 1000\npending_per_source = 500\nipv6_prefix = 128\nexchange_timeout = \"1h\"\n\
@@ -1119,7 +1119,7 @@ fn a_window_limit_that_means_nothing_is_refused_naming_its_key() {
 }
 
 #[test]
-fn a_weaker_compression_choice_is_a_choice_not_an_error() {
+fn a_compression_choice_off_the_default_is_a_choice_not_an_error() {
     // Nothing allowed, no trial, no expansion bound, a window at the floor: each is meaningful, with a cost the
     // documentation names, so each loads.
     let config = parse(
@@ -1340,18 +1340,19 @@ fn every_profile_loads_with_the_values_it_names() {
         bohio::config::BundleContext::PerItem
     );
 
-    let weak = load("weak-host");
-    assert_eq!(weak.hash.max_streams, 1);
-    assert_eq!(weak.walk.max_streams, 1);
-    assert_eq!(weak.filesystem.max_transfers, 4);
-    assert_eq!(weak.link.max_window, Some(MIB));
-    assert!(!weak.link.auto_window);
-    assert_eq!(weak.delta.max_signature_bytes, 8 * 1024 * 1024);
-    assert_eq!(weak.compression.max_level, 3);
-    assert_eq!(weak.compression.window_log_max, 20);
-    assert_eq!(weak.compression.default.algorithm.name(), "lz4");
+    let small = load("small-host");
+    assert_eq!(small.hash.max_streams, 1);
+    assert_eq!(small.walk.max_streams, 1);
+    assert_eq!(small.filesystem.max_transfers, 4);
+    assert_eq!(small.link.max_window, Some(MIB));
+    assert!(!small.link.auto_window);
+    assert_eq!(small.delta.max_signature_bytes, 8 * 1024 * 1024);
+    assert_eq!(small.compression.max_level, 3);
+    assert_eq!(small.compression.window_log_max, 20);
+    assert_eq!(small.compression.default.algorithm.name(), "lz4");
     assert_eq!(
-        weak.compression
+        small
+            .compression
             .allowed
             .iter()
             .map(|codec| codec.name().to_owned())
@@ -1506,7 +1507,7 @@ fn an_error_in_a_value_only_the_profile_supplied_names_the_profile() {
     }
     // The same conflict with a ceiling the file sets itself names the file.
     let conflict = "[profile]
-name = \"weak-host\"
+name = \"small-host\"
 [link]
 window = 4194304
 max_window = 2097152
@@ -1567,7 +1568,7 @@ fn a_profile_sets_no_peer_and_every_key_it_sets_is_one_config_check_prints() {
 
 #[test]
 fn the_profile_example_files_load_under_their_own_profile() {
-    for name in ["lan", "weak-host", "slow-link", "fat-link"] {
+    for name in ["lan", "small-host", "slow-link", "fat-link"] {
         let layered = Layers::load(&[profile_example(name)]).unwrap();
         assert_eq!(layered.profile.name(), name);
     }
@@ -1598,14 +1599,14 @@ fn the_client_and_mcp_bounds_have_documented_defaults_the_file_can_change() {
 
 #[test]
 fn a_file_that_raises_a_window_past_a_profiles_ceiling_raises_the_ceiling_with_it() {
-    let weak = parse("[profile]\nname = \"weak-host\"\n[link]\nwindow = 2097152\n").unwrap();
-    assert_eq!(weak.link.max_window, Some(2 * MIB));
+    let small = parse("[profile]\nname = \"small-host\"\n[link]\nwindow = 2097152\n").unwrap();
+    assert_eq!(small.link.max_window, Some(2 * MIB));
     let lan = parse("[profile]\nname = \"lan\"\n[link]\nbulk_window = 16777216\n").unwrap();
     assert_eq!(lan.link.max_window, Some(16 * MIB));
     // A ceiling the file sets itself is its own: a window past it is still refused.
     assert!(parse("[profile]\nname = \"lan\"\n[link]\nmax_window = 524288\n").is_err());
     let own =
-        parse("[profile]\nname = \"weak-host\"\n[link]\nmax_window = 4194304\nwindow = 2097152\n")
+        parse("[profile]\nname = \"small-host\"\n[link]\nmax_window = 4194304\nwindow = 2097152\n")
             .unwrap();
     assert_eq!(own.link.max_window, Some(4 * MIB));
 }

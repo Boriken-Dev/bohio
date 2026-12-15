@@ -5,7 +5,7 @@
 //! no Bohío kind, is never mapped. Loading goes through guatiao's [`Registry::load_file`], which holds no `unsafe` of ours:
 //! nothing here needs it. One library failing loads nothing from it and leaves the others to load.
 //!
-//! Every check is a default the operator may weaken: a library or its directory that another account may write is refused
+//! Every check is a default the operator may turn off: a library or its directory that another account may write is refused
 //! while `[providers] check_access` holds, and loaded with a `non-default:` line in the log and the report when it does not.
 
 #![forbid(unsafe_code)]
@@ -95,8 +95,8 @@ impl Default for Report {
     }
 }
 
-/// Tells the registry which loader maps a library, starts the foreign loader when that is the one, and logs each weakened
-/// choice. The answer is what to tell a person about a foreign loader that refused to start.
+/// Tells the registry which loader maps a library, starts the foreign loader when that is the one, and logs each
+/// non-default choice. The answer is what to tell a person about a foreign loader that refused to start.
 ///
 /// The foreign loader (the system's own `ld.so` and glibc, started inside the process) is what a statically linked Linux
 /// build on x86_64 or aarch64 loads libraries with. The process starts it once, with the settings of the first node that

@@ -6,7 +6,7 @@
 //! [`RemoteSource`], so what it offers is registered as a provider exactly as a mapped library's is. A program that exits is
 //! reported `failed` with how it ended and is started again on the next use, within its `restart_limit`.
 //!
-//! Every check is a default the operator may weaken: a program file or its directory that another account may write is
+//! Every check is a default the operator may turn off: a program file or its directory that another account may write is
 //! refused while `[providers] check_access` holds, and run with a `non-default:` line in the log when it does not.
 
 #![forbid(unsafe_code)]
