@@ -11,12 +11,16 @@ use rustls::DigitallySignedStruct;
 use rustls::DistinguishedName;
 use rustls::SignatureScheme;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::crypto::{
+    CryptoProvider, verify_tls12_signature, verify_tls13_signature,
+    verify_tls13_signature_with_raw_key,
+};
+use rustls::pki_types::{CertificateDer, ServerName, SubjectPublicKeyInfoDer, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 
+use crate::certificate::{key_for, label_of};
 use crate::error::{PeerError, Refusal};
-use crate::policy::Policy;
+use crate::policy::{CertificateType, Policy};
 use crate::roots::Roots;
 use coqui_peer::{Digest, PeerId, TrustStore, WaitingLimits};
 
@@ -48,11 +52,23 @@ impl Pins {
 
     /// Whether the certificate with this DER encoding is pinned.
     pub fn matches(&self, der: &[u8]) -> bool {
+        self.matches_as(der, CertificateType::X509)
+    }
+
+    /// Whether `der` is pinned, a certificate or a raw public key as `kind` says: a fixed pin
+    /// matches the hash of either, and a store holds each under its own label.
+    pub(crate) fn matches_as(&self, der: &[u8], kind: CertificateType) -> bool {
         match &self.0 {
             PinsKind::Fixed(pins) => {
                 // Every pin is compared, in constant time, whatever matches first.
                 let mut found = false;
-                for digest in [Digest::Sha256, Digest::Sha384, Digest::Sha512, Digest::Sha1] {
+                for digest in [
+                    Digest::Sha256,
+                    Digest::Sha384,
+                    Digest::Sha512,
+                    Digest::Sha1,
+                    Digest::Md5,
+                ] {
                     let mut ours = None;
                     for pin in pins.iter().filter(|pin| pin.digest() == digest) {
                         let ours = ours.get_or_insert_with(|| digest.of(der));
@@ -65,18 +81,18 @@ impl Pins {
                 let id = PeerId::of(der);
                 store
                     .accepted_key(&id)
-                    .is_some_and(|key| key.method == crate::METHOD)
+                    .is_some_and(|key| key.method == crate::METHOD && key.label == label_of(kind))
             }
         }
     }
 
     /// Whether the certificate is the pending successor of an accepted certificate in a
     /// store-backed set.
-    fn pending_successor(&self, der: &[u8]) -> bool {
+    fn pending_successor(&self, der: &[u8], kind: CertificateType) -> bool {
         match &self.0 {
             PinsKind::Store(store) => store
                 .successor_key(&PeerId::of(der))
-                .is_some_and(|key| key.method == crate::METHOD),
+                .is_some_and(|key| key.method == crate::METHOD && key.label == label_of(kind)),
             PinsKind::Fixed(_) => false,
         }
     }
@@ -124,9 +140,9 @@ impl Pins {
         }
     }
 
-    fn record_waiting(&self, der: &[u8], source: Option<SocketAddr>) {
+    fn record_waiting(&self, der: &[u8], source: Option<SocketAddr>, kind: CertificateType) {
         if let PinsKind::Store(store) = &self.0
-            && let Ok(key) = crate::certificate_key(der)
+            && let Ok(key) = key_for(kind, der)
         {
             store.record_waiting(&key, source);
         }
@@ -221,13 +237,30 @@ struct PinnedChecks {
 impl PinnedChecks {
     fn of(policy: &Policy) -> Self {
         Self {
-            validity: policy.check_validity,
+            // A raw public key has no dates.
+            validity: policy.check_validity && policy.certificate == CertificateType::X509,
             chain_allowed: policy.allow_chain_when_pinned,
         }
     }
 }
 
 impl Trust {
+    /// Refuses a trust that decides by a certificate's chain or names when the policy's peers
+    /// authenticate with raw public keys, which have neither.
+    fn check_certificate_type(&self, policy: &Policy) -> Result<(), PeerError> {
+        if policy.certificate != CertificateType::RawPublicKey {
+            return Ok(());
+        }
+        match self {
+            Self::Pinned(_) | Self::AnyWithKeyProof => Ok(()),
+            _ => Err(PeerError::Policy(
+                "certificate = raw_public_key has no certificate chain or name for this trust to \
+                 check; use Trust::Pinned or Trust::AnyWithKeyProof"
+                    .to_owned(),
+            )),
+        }
+    }
+
     /// The client verifier, recording waiting entries under `source` when it is given and
     /// under the scope's otherwise.
     pub(crate) fn client_verifier(
@@ -235,6 +268,7 @@ impl Trust {
         policy: &Policy,
         source: Option<SocketAddr>,
     ) -> Result<PeerClientVerifier, PeerError> {
+        self.check_certificate_type(policy)?;
         let provider = policy.crypto_provider()?;
         let (pins, ca, any): (Option<Pins>, MaybeCa, bool) = match self {
             Self::Pinned(pins) => (Some(pins.clone()), None, false),
@@ -262,6 +296,7 @@ impl Trust {
                 ca,
                 any,
                 checks: PinnedChecks::of(policy),
+                kind: policy.certificate,
                 provider,
             }),
             source,
@@ -308,7 +343,7 @@ impl Trust {
             .collect();
         let now = UnixTime::now();
         if let Some(pins) = &verifier.parts.pins
-            && pins.matches(leaf)
+            && pins.matches_as(leaf, verifier.parts.kind)
         {
             return check_pinned(&certificate, &chain, now, verifier.parts.checks).map_err(refused);
         }
@@ -342,6 +377,7 @@ pub struct PeerServerVerifier {
     roots: Option<Arc<dyn ServerCertVerifier>>,
     any: bool,
     checks: PinnedChecks,
+    kind: CertificateType,
     provider: Arc<CryptoProvider>,
 }
 
@@ -356,6 +392,7 @@ impl PeerServerVerifier {
     /// when it holds no certificate or one that cannot be a root, or the platform verifier
     /// cannot start.
     pub fn new(trust: &Trust, policy: &Policy) -> Result<Arc<Self>, PeerError> {
+        trust.check_certificate_type(policy)?;
         let provider = policy.crypto_provider()?;
         let (pins, roots, any) = match trust {
             Trust::Pinned(pins) => (Some(pins.clone()), None, false),
@@ -375,6 +412,7 @@ impl PeerServerVerifier {
             roots,
             any,
             checks: PinnedChecks::of(policy),
+            kind: policy.certificate,
             provider,
         }))
     }
@@ -384,8 +422,8 @@ impl PeerServerVerifier {
     fn settle_successor(&self, certificate: &CertificateDer<'_>) -> Result<(), rustls::Error> {
         if let Some(pins) = &self.pins
             && !self.any
-            && !pins.matches(certificate.as_ref())
-            && pins.pending_successor(certificate.as_ref())
+            && !pins.matches_as(certificate.as_ref(), self.kind)
+            && pins.pending_successor(certificate.as_ref(), self.kind)
             && !pins.prove(certificate.as_ref())
         {
             return Err(pins.refusal().into_rustls());
@@ -409,14 +447,14 @@ impl ServerCertVerifier for PeerServerVerifier {
         if self
             .pins
             .as_ref()
-            .is_some_and(|pins| pins.matches(certificate.as_ref()))
+            .is_some_and(|pins| pins.matches_as(certificate.as_ref(), self.kind))
         {
             check_pinned(certificate, intermediates, now, self.checks)?;
             Ok(ServerCertVerified::assertion())
         } else if self
             .pins
             .as_ref()
-            .is_some_and(|pins| pins.pending_successor(certificate.as_ref()))
+            .is_some_and(|pins| pins.pending_successor(certificate.as_ref(), self.kind))
         {
             // Settled only once the signature below proves the server holds its key.
             check_pinned(certificate, intermediates, now, self.checks)?;
@@ -437,6 +475,9 @@ impl ServerCertVerifier for PeerServerVerifier {
         certificate: &CertificateDer<'_>,
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        if self.kind == CertificateType::RawPublicKey {
+            return Err(raw_needs_tls13());
+        }
         let algorithms = &self.provider.signature_verification_algorithms;
         let verified = verify_tls12_signature(message, certificate, signed, algorithms)?;
         self.settle_successor(certificate)?;
@@ -450,7 +491,7 @@ impl ServerCertVerifier for PeerServerVerifier {
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
         let algorithms = &self.provider.signature_verification_algorithms;
-        let verified = verify_tls13_signature(message, certificate, signed, algorithms)?;
+        let verified = verify_tls13(message, certificate, signed, algorithms, self.kind)?;
         self.settle_successor(certificate)?;
         Ok(verified)
     }
@@ -459,6 +500,10 @@ impl ServerCertVerifier for PeerServerVerifier {
         self.provider
             .signature_verification_algorithms
             .supported_schemes()
+    }
+
+    fn requires_raw_public_keys(&self) -> bool {
+        self.kind == CertificateType::RawPublicKey
     }
 }
 
@@ -491,6 +536,7 @@ struct ClientParts {
     ca: Option<crate::ca::Ca>,
     any: bool,
     checks: PinnedChecks,
+    kind: CertificateType,
     provider: Arc<CryptoProvider>,
 }
 
@@ -603,7 +649,7 @@ impl PeerClientVerifier {
         self.parts
             .pins
             .as_ref()
-            .is_some_and(|pins| pins.matches(der))
+            .is_some_and(|pins| pins.matches_as(der, self.parts.kind))
     }
 
     /// Why a certificate that is neither pinned nor CA-trusted is refused.
@@ -668,7 +714,7 @@ impl PeerClientVerifier {
             return Ok(verified);
         }
         if let Some(pins) = &self.parts.pins
-            && pins.pending_successor(certificate.as_ref())
+            && pins.pending_successor(certificate.as_ref(), self.parts.kind)
         {
             // Announced by an accepted peer, and now proven: promoted, or recorded as proven
             // for the caller to approve. Not a stranger to queue either way.
@@ -681,6 +727,7 @@ impl PeerClientVerifier {
             pins.record_waiting(
                 certificate.as_ref(),
                 self.source.or_else(crate::source::current),
+                self.parts.kind,
             );
         }
         Err(self.refusal().into_rustls())
@@ -713,7 +760,7 @@ impl ClientCertVerifier for PeerClientVerifier {
             .parts
             .pins
             .as_ref()
-            .is_some_and(|pins| pins.pending_successor(certificate.as_ref()))
+            .is_some_and(|pins| pins.pending_successor(certificate.as_ref(), self.parts.kind))
         {
             // Settled in `settle`, once the signature proves the client holds its key.
             check_pinned(certificate, intermediates, now, self.parts.checks)?;
@@ -743,6 +790,9 @@ impl ClientCertVerifier for PeerClientVerifier {
         certificate: &CertificateDer<'_>,
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        if self.parts.kind == CertificateType::RawPublicKey {
+            return Err(raw_needs_tls13());
+        }
         let algorithms = &self.parts.provider.signature_verification_algorithms;
         let verified = verify_tls12_signature(message, certificate, signed, algorithms);
         self.settle(certificate, verified)
@@ -755,7 +805,7 @@ impl ClientCertVerifier for PeerClientVerifier {
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
         let algorithms = &self.parts.provider.signature_verification_algorithms;
-        let verified = verify_tls13_signature(message, certificate, signed, algorithms);
+        let verified = verify_tls13(message, certificate, signed, algorithms, self.parts.kind);
         self.settle(certificate, verified)
     }
 
@@ -764,6 +814,35 @@ impl ClientCertVerifier for PeerClientVerifier {
             .provider
             .signature_verification_algorithms
             .supported_schemes()
+    }
+
+    fn requires_raw_public_keys(&self) -> bool {
+        self.parts.kind == CertificateType::RawPublicKey
+    }
+}
+
+/// The error of a TLS 1.2 signature check under raw public keys, which only TLS 1.3 verifies.
+fn raw_needs_tls13() -> rustls::Error {
+    rustls::Error::General("raw public keys are verified in TLS 1.3 only".to_owned())
+}
+
+/// A TLS 1.3 handshake signature checked against `certificate`: a certificate's key, or, for a
+/// raw public key, the `SubjectPublicKeyInfo` itself.
+fn verify_tls13(
+    message: &[u8],
+    certificate: &CertificateDer<'_>,
+    signed: &DigitallySignedStruct,
+    algorithms: &rustls::crypto::WebPkiSupportedAlgorithms,
+    kind: CertificateType,
+) -> Result<HandshakeSignatureValid, rustls::Error> {
+    match kind {
+        CertificateType::X509 => verify_tls13_signature(message, certificate, signed, algorithms),
+        CertificateType::RawPublicKey => verify_tls13_signature_with_raw_key(
+            message,
+            &SubjectPublicKeyInfoDer::from(certificate.as_ref()),
+            signed,
+            algorithms,
+        ),
     }
 }
 

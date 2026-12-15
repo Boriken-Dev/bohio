@@ -17,7 +17,7 @@ use crate::sys;
 /// On Windows the pipe's descriptor gives the current user alone access, the bind fails if the name
 /// exists, and clients on other hosts are refused. On Unix the socket is `0600` from the moment its path
 /// exists, the directories on its way can be written only by its owner, and a socket left behind is
-/// removed only when nothing listens on it. Each can be loosened on the [`ListenerBuilder`](crate::ListenerBuilder), and is then
+/// removed only when nothing listens on it. Each can be changed on the [`ListenerBuilder`](crate::ListenerBuilder), and is then
 /// listed and logged.
 ///
 /// Dropping it ends listening. A Unix socket's path goes with it; its `<path>.lock` stays.

@@ -1,6 +1,7 @@
 use core::fmt;
 use std::io;
 
+use coqui_peer::Digest;
 use coqui_peer::pair::{PairRefusal, PairingError};
 
 /// Sanitized failures while loading, storing or using a peer identity. No message holds key
@@ -14,8 +15,9 @@ pub enum PeerError {
     Certificate,
     /// A TLS configuration or handshake was refused.
     Tls,
-    /// A fingerprint is an MD5 digest, which no policy allows.
-    WeakDigest,
+    /// A fingerprint is made with a digest outside the set allowed where it is read; the
+    /// variant names it.
+    DigestNotAllowed(Digest),
     /// A policy setting is invalid or unsupported; the message names it and lists what is
     /// supported. It never holds key material.
     Policy(String),
@@ -74,13 +76,19 @@ impl fmt::Display for PeerError {
                 (None, None) => formatter.write_str("holds no certificate"),
             };
         }
+        if let Self::DigestNotAllowed(digest) = self {
+            return write!(
+                formatter,
+                "fingerprint uses {digest}, which is not among the allowed digests"
+            );
+        }
         formatter.write_str(match self {
             Self::Pairing(_) => "pairing failed",
             Self::CaFile { .. } => "CA file cannot be used",
             Self::InvalidId => "peer id is invalid",
             Self::Certificate => "certificate or private key is invalid",
             Self::Tls => "TLS configuration or handshake failed",
-            Self::WeakDigest => "fingerprint is an MD5 digest, which is not supported",
+            Self::DigestNotAllowed(_) => "fingerprint digest is not allowed",
             Self::Policy(message) => message,
             Self::TrustPattern => "certificate trust pattern is invalid",
             Self::NotWaiting => "certificate is not waiting for acceptance",
@@ -102,7 +110,7 @@ impl From<coqui_peer::Error> for PeerError {
     fn from(error: coqui_peer::Error) -> Self {
         match error {
             coqui_peer::Error::InvalidId => Self::InvalidId,
-            coqui_peer::Error::WeakDigest => Self::WeakDigest,
+            coqui_peer::Error::DigestNotAllowed(digest) => Self::DigestNotAllowed(digest),
             coqui_peer::Error::UnknownDigest(_) => Self::Policy(error.to_string()),
             coqui_peer::Error::NotWaiting => Self::NotWaiting,
             coqui_peer::Error::AlreadyAccepted => Self::AlreadyAccepted,
@@ -196,15 +204,25 @@ pub enum Refusal {
     /// local address a rule with a destination or port needs, is unknown: the list is not
     /// decided, and the connection is refused.
     AddressUnknown,
+    /// The two sides authenticate with different certificate types: one with X.509
+    /// certificates, the other with raw public keys (RFC 7250). The side that finds out ends the
+    /// handshake with this refusal and the other sees the `handshake_failure` alert. A server
+    /// that serves both picks its configuration from the `ClientHello`
+    /// ([`offers_raw_public_key`](crate::offers_raw_public_key)).
+    CertificateType,
 }
 
 impl Refusal {
-    /// The refusal inside `error`, when one of this crate's verifiers produced it.
+    /// The refusal inside `error`, when one of this crate's verifiers produced it, or the
+    /// certificate type extensions of the two sides disagree.
     pub fn from_rustls(error: &rustls::Error) -> Option<Self> {
         match error {
             rustls::Error::InvalidCertificate(rustls::CertificateError::Other(other)) => {
                 other.0.downcast_ref::<Self>().copied()
             }
+            rustls::Error::PeerIncompatible(
+                rustls::PeerIncompatible::IncorrectCertificateTypeExtension,
+            ) => Some(Self::CertificateType),
             _ => None,
         }
     }
@@ -233,6 +251,9 @@ impl fmt::Display for Refusal {
             Self::PeerDenied { .. } => "access control list denies the client's certificate",
             Self::AddressUnknown => {
                 "access control list needs the connection's addresses, which are unknown"
+            }
+            Self::CertificateType => {
+                "peer authenticates with another certificate type (X.509 or raw public key)"
             }
         })
     }

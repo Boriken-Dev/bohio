@@ -17,11 +17,11 @@ use coqui_peer::{
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, ServerConfig, ServerConnection, StreamOwned};
 
-use crate::certificate::certificate_key;
+use crate::certificate::key_for;
 use crate::config::{ClientAuth, ClientBuilder, ServerBuilder, crypto_provider, failed};
 use crate::error::PeerError;
 use crate::identity::{Identity, PeerIdentity};
-use crate::policy::Policy;
+use crate::policy::{CertificateType, Policy};
 use crate::settings::Alpn;
 use crate::stream::{PeerAddr, SERVER_NAME, accept_from_as, dial_named};
 use crate::trust::{Pins, Trust};
@@ -196,13 +196,18 @@ pub(crate) fn channel(
     peer: &PeerIdentity,
     verified: bool,
     alpn: &[u8],
+    kind: CertificateType,
 ) -> Result<Channel, PeerError> {
     if connection.alpn_protocol() != Some(alpn) {
         return Err(PeerError::Tls);
     }
+    let own = match kind {
+        CertificateType::X509 => local.certificate_der(),
+        CertificateType::RawPublicKey => local.public_key_der(),
+    };
     Ok(Channel {
-        local: certificate_key(local.certificate_der())?,
-        remote: Some(certificate_key(&peer.certificate)?),
+        local: key_for(kind, own)?,
+        remote: Some(key_for(kind, &peer.certificate)?),
         verified,
         binding: Some(exporter.to_vec()),
     })
@@ -349,6 +354,7 @@ pub fn pair_dial<S: Read + Write + ReadTimeout + WriteTimeout>(
         &peer,
         verified,
         config.alpn.as_bytes(),
+        config.policy.certificate,
     )?;
     let mut dial = PairDial {
         tls,
@@ -412,6 +418,7 @@ fn pair_accept_as<S: Read + Write + ReadTimeout + WriteTimeout>(
         &peer,
         false,
         config.alpn.as_bytes(),
+        config.policy.certificate,
     )?;
     let mut responder = PairingResponder::new(channel, store, desk, source);
     let result = respond(&mut tls, &mut responder, desk, until);
@@ -471,7 +478,26 @@ fn respond<S: Read + Write + ReadTimeout + WriteTimeout>(
 ///
 /// [`PeerError::Certificate`] for an unusable certificate, [`PeerError::Io`].
 pub fn announce(stream: &mut impl Write, successor: &Identity) -> Result<(), PeerError> {
-    let key = certificate_key(successor.certificate_der())?;
+    announce_as(stream, successor, CertificateType::X509)
+}
+
+/// [`announce`] for a connection whose peers authenticate as `kind`: with
+/// [`RawPublicKey`](CertificateType::RawPublicKey) the successor is announced by its raw public
+/// key, which is what its next handshake presents.
+///
+/// # Errors
+///
+/// As [`announce`].
+pub fn announce_as(
+    stream: &mut impl Write,
+    successor: &Identity,
+    kind: CertificateType,
+) -> Result<(), PeerError> {
+    let der = match kind {
+        CertificateType::X509 => successor.certificate_der(),
+        CertificateType::RawPublicKey => successor.public_key_der(),
+    };
+    let key = key_for(kind, der)?;
     write_frame(stream, &Rotation::announce(&key)).map_err(PeerError::Io)
 }
 

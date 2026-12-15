@@ -6,9 +6,10 @@
 //! [`fill`](crate::fill): a profile read from a file or a form is filled like any other type.
 //!
 //! An expectation is a variant tagged `expect`, its arms named in `snake_case` (`equal`,
-//! `within`, `one_of`, `as_strict_as`, `no_stricter_than`, `subset_of`, `items_equal`,
-//! `required`, `absent`, `arms`, `any`); a profile is an open map from a key's text to an
-//! expectation. The tests hold both to the description a derive would write for the same
+//! `within`, `one_of`, `at_least`, `at_most`, `subset_of`, `items_equal`,
+//! `required`, `absent`, `arms`, `any`); a rule is that variant with one more key in every
+//! arm, `on_unmet` (`report`, the default, or `refuse`); a profile is an open map from a key's
+//! text to a rule. The tests hold them to the description a derive would write for the same
 //! shapes.
 
 use alloc::collections::BTreeMap;
@@ -16,20 +17,21 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 
-use super::{Expect, Profile};
+use super::{Expect, Profile, Rule};
 use crate::datum::Datum;
-use crate::describe::{Arm, Describe, Description, Field, LeafError, Variant};
+use crate::describe::{Arm, Describe, Description, Field, Leaf, LeafError, Variant};
 use crate::fill::{Fill, FillError, FillErrorKind, LeafSlot, ListSlot, MapSlot, OptionSlot};
 use crate::inspect::{Entries, Inspect};
 use crate::path::{KeyPath, Segment};
+use crate::report::Response;
 
 const TAG: &str = "expect";
 const ARMS: [&str; 11] = [
     "equal",
     "within",
     "one_of",
-    "as_strict_as",
-    "no_stricter_than",
+    "at_least",
+    "at_most",
     "subset_of",
     "items_equal",
     "required",
@@ -50,8 +52,8 @@ fn arm_of(expect: &Expect) -> usize {
         Expect::Equal(_) => 0,
         Expect::Within { .. } => 1,
         Expect::OneOf(_) => 2,
-        Expect::AsStrictAs(_) => 3,
-        Expect::NoStricterThan(_) => 4,
+        Expect::AtLeast(_) => 3,
+        Expect::AtMost(_) => 4,
         Expect::SubsetOf(_) => 5,
         Expect::ItemsEqual(_) => 6,
         Expect::Required => 7,
@@ -77,8 +79,8 @@ impl Describe for Expect {
                 ],
             ),
             Arm::new("one_of", values()),
-            Arm::new("as_strict_as", value()),
-            Arm::new("no_stricter_than", value()),
+            Arm::new("at_least", value()),
+            Arm::new("at_most", value()),
             Arm::new("subset_of", values()),
             Arm::new("items_equal", values()),
             Arm::new("required", Vec::new()),
@@ -207,7 +209,7 @@ impl Fill<Expect> for ExpectFill {
     fn set_default(&mut self, value: Expect) {
         self.default = Some(arm_of(&value));
         match value {
-            Expect::Equal(v) | Expect::AsStrictAs(v) | Expect::NoStricterThan(v) => {
+            Expect::Equal(v) | Expect::AtLeast(v) | Expect::AtMost(v) => {
                 Fill::<String>::set_default(&mut self.value, v);
             }
             Expect::Within { min, max } => {
@@ -233,8 +235,8 @@ impl Fill<Expect> for ExpectFill {
                 let value = Fill::<String>::build(self.value, &key("value"), missing)?;
                 Some(match arm {
                     0 => Expect::Equal(value),
-                    3 => Expect::AsStrictAs(value),
-                    _ => Expect::NoStricterThan(value),
+                    3 => Expect::AtLeast(value),
+                    _ => Expect::AtMost(value),
                 })
             }
             1 => {
@@ -279,7 +281,7 @@ impl Fill<Expect> for ExpectFill {
     fn put(&mut self, value: Expect) {
         self.arm = Some(arm_of(&value));
         match value {
-            Expect::Equal(v) | Expect::AsStrictAs(v) | Expect::NoStricterThan(v) => {
+            Expect::Equal(v) | Expect::AtLeast(v) | Expect::AtMost(v) => {
                 Fill::<String>::put(&mut self.value, v);
             }
             Expect::Within { min, max } => {
@@ -311,7 +313,7 @@ impl Fill<Expect> for ExpectFill {
             ..ExpectFill::default()
         };
         match value {
-            Expect::Equal(v) | Expect::AsStrictAs(v) | Expect::NoStricterThan(v) => {
+            Expect::Equal(v) | Expect::AtLeast(v) | Expect::AtMost(v) => {
                 fill.value = LeafSlot::from_value(v);
             }
             Expect::Within { min, max } => {
@@ -335,7 +337,7 @@ impl Inspect for Expect {
         let text = |t: &String| Datum::new("String", t.as_str());
         match (&*first.name(), self) {
             (TAG, _) => rest.is_empty().then(|| Datum::new("String", name)),
-            ("value", Expect::Equal(v) | Expect::AsStrictAs(v) | Expect::NoStricterThan(v)) => {
+            ("value", Expect::Equal(v) | Expect::AtLeast(v) | Expect::AtMost(v)) => {
                 rest.is_empty().then(|| text(v))
             }
             ("min", Expect::Within { min, .. }) => {
@@ -360,7 +362,7 @@ impl Inspect for Expect {
             None => {
                 let mut keys = alloc::vec![String::from(TAG)];
                 match self {
-                    Expect::Equal(_) | Expect::AsStrictAs(_) | Expect::NoStricterThan(_) => {
+                    Expect::Equal(_) | Expect::AtLeast(_) | Expect::AtMost(_) => {
                         keys.push(String::from("value"));
                     }
                     Expect::Within { min, max } => {
@@ -393,7 +395,7 @@ impl Describe for Profile {
     type Fill = ProfileFill;
 
     fn description() -> Description {
-        Description::map(Expect::description())
+        Description::map(Rule::description())
     }
 }
 
@@ -401,7 +403,7 @@ impl Describe for Profile {
 ///
 /// A key that is not a path is reported missing by `build`.
 pub struct ProfileFill {
-    entries: MapSlot<BTreeMap<String, Expect>, Expect, ExpectFill>,
+    entries: MapSlot<BTreeMap<String, Rule>, Rule, RuleFill>,
 }
 
 impl Default for ProfileFill {
@@ -418,11 +420,11 @@ impl fmt::Debug for ProfileFill {
     }
 }
 
-fn entries_of(profile: Profile) -> BTreeMap<String, Expect> {
+fn entries_of(profile: Profile) -> BTreeMap<String, Rule> {
     profile
         .entries()
         .iter()
-        .map(|(key, expect)| (key.to_string(), expect.clone()))
+        .map(|(key, rule)| (key.to_string(), rule.clone()))
         .collect()
 }
 
@@ -457,10 +459,10 @@ impl Fill<Profile> for ProfileFill {
         let entries = self.entries.build(at, missing)?;
         let mut profile = Profile::new();
         let mut complete = true;
-        for (key, expect) in entries {
+        for (key, rule) in entries {
             match key.parse::<KeyPath>() {
                 Ok(path) => {
-                    profile.insert(path, expect);
+                    profile.insert(path, rule);
                 }
                 Err(_) => {
                     missing.push(at.child(Segment::Key(key)));
@@ -517,6 +519,174 @@ impl Inspect for Profile {
                     .1
                     .entries(rest)
             }
+        }
+    }
+}
+
+const ON_UNMET: &str = "on_unmet";
+
+impl Describe for Rule {
+    type Fill = RuleFill;
+
+    fn description() -> Description {
+        let variant = match Expect::description().kind() {
+            crate::describe::Kind::Variant(variant) => variant.clone(),
+            _ => unreachable!("an expectation is a variant"),
+        };
+        let arms: Vec<Arm> = variant
+            .arms()
+            .iter()
+            .cloned()
+            .map(|mut arm| {
+                let mut on_unmet = field::<Response>(ON_UNMET);
+                on_unmet.default_value(Response::Report);
+                arm.fields.push(on_unmet);
+                arm
+            })
+            .collect();
+        Description::variant(Variant::new(TAG, arms))
+    }
+}
+
+/// A [`Rule`] being filled: an [`ExpectFill`] and the `on_unmet` slot, which defaults to
+/// `report`.
+pub struct RuleFill {
+    expect: ExpectFill,
+    on_unmet: LeafSlot<Response>,
+}
+
+impl Default for RuleFill {
+    fn default() -> Self {
+        let mut on_unmet = LeafSlot::default();
+        Fill::<Response>::set_default(&mut on_unmet, Response::Report);
+        RuleFill {
+            expect: ExpectFill::default(),
+            on_unmet,
+        }
+    }
+}
+
+impl fmt::Debug for RuleFill {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RuleFill")
+            .field("expect", &self.expect)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Inspect for RuleFill {
+    fn at(&self, at: &[Segment]) -> Option<Datum> {
+        match at.split_first() {
+            Some((first, rest)) if &*first.name() == ON_UNMET => self.on_unmet.at(rest),
+            _ => self.expect.at(at),
+        }
+    }
+
+    fn entries(&self, at: &[Segment]) -> Option<Entries> {
+        match self.expect.entries(at)? {
+            Entries::Keys(mut keys) if at.is_empty() => {
+                keys.push(String::from(ON_UNMET));
+                Some(Entries::Keys(keys))
+            }
+            other => Some(other),
+        }
+    }
+}
+
+impl Fill<Rule> for RuleFill {
+    fn set(&mut self, at: &[Segment], text: &str) -> Result<(), FillError> {
+        match at.split_first() {
+            Some((first, rest)) if &*first.name() == ON_UNMET => {
+                Fill::<Response>::set(&mut self.on_unmet, rest, text)
+                    .map_err(|e| e.under(first.clone()))
+            }
+            _ => Fill::<Expect>::set(&mut self.expect, at, text),
+        }
+    }
+
+    fn set_items(&mut self, at: &[Segment], items: &[String]) -> Result<(), FillError> {
+        match at.split_first() {
+            Some((first, rest)) if &*first.name() == ON_UNMET => {
+                Fill::<Response>::set_items(&mut self.on_unmet, rest, items)
+                    .map_err(|e| e.under(first.clone()))
+            }
+            _ => Fill::<Expect>::set_items(&mut self.expect, at, items),
+        }
+    }
+
+    fn clear(&mut self, at: &[Segment]) -> Result<(), FillError> {
+        match at.split_first() {
+            Some((first, rest)) if &*first.name() == ON_UNMET => {
+                Fill::<Response>::clear(&mut self.on_unmet, rest)
+                    .map_err(|e| e.under(first.clone()))
+            }
+            _ => Fill::<Expect>::clear(&mut self.expect, at),
+        }
+    }
+
+    fn set_default(&mut self, value: Rule) {
+        Fill::<Response>::set_default(&mut self.on_unmet, value.on_unmet());
+        Fill::<Expect>::set_default(&mut self.expect, value.into_expect());
+    }
+
+    fn build(self, at: &KeyPath, missing: &mut Vec<KeyPath>) -> Option<Rule> {
+        let expect = Fill::<Expect>::build(self.expect, at, missing);
+        let on_unmet = Fill::<Response>::build(
+            self.on_unmet,
+            &at.child(Segment::Key(ON_UNMET.into())),
+            missing,
+        );
+        Some(Rule::new(expect?).responding(on_unmet?))
+    }
+
+    fn put_any(&mut self, at: &[Segment], value: &mut dyn core::any::Any) -> Result<(), FillError> {
+        match at.split_first() {
+            None => crate::fill::put_whole::<Rule, Self>(self, value),
+            Some((first, rest)) if &*first.name() == ON_UNMET => {
+                Fill::<Response>::put_any(&mut self.on_unmet, rest, value)
+                    .map_err(|e| e.under(first.clone()))
+            }
+            _ => Fill::<Expect>::put_any(&mut self.expect, at, value),
+        }
+    }
+
+    fn put(&mut self, value: Rule) {
+        Fill::<Response>::put(&mut self.on_unmet, value.on_unmet());
+        Fill::<Expect>::put(&mut self.expect, value.into_expect());
+    }
+
+    fn holds_none(&self, at: &[Segment]) -> bool {
+        match at.split_first() {
+            Some((first, _)) if &*first.name() == ON_UNMET => false,
+            _ => Fill::<Expect>::holds_none(&self.expect, at),
+        }
+    }
+
+    fn from_value(value: Rule) -> Self {
+        RuleFill {
+            on_unmet: LeafSlot::from_value(value.on_unmet()),
+            expect: ExpectFill::from_value(value.into_expect()),
+        }
+    }
+}
+
+impl Inspect for Rule {
+    fn at(&self, at: &[Segment]) -> Option<Datum> {
+        match at.split_first() {
+            Some((first, rest)) if &*first.name() == ON_UNMET => rest
+                .is_empty()
+                .then(|| Datum::new(Response::TYPE, self.on_unmet().to_text())),
+            _ => self.expect().at(at),
+        }
+    }
+
+    fn entries(&self, at: &[Segment]) -> Option<Entries> {
+        match self.expect().entries(at)? {
+            Entries::Keys(mut keys) if at.is_empty() => {
+                keys.push(String::from(ON_UNMET));
+                Some(Entries::Keys(keys))
+            }
+            other => Some(other),
         }
     }
 }

@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **TLS raw public keys (RFC 7250).** `Policy::certificate` (`CertificateType::{X509, RawPublicKey}`,
+  text `x509` / `raw_public_key`, `x509` in every preset) makes the peers of a configuration authenticate
+  with their `SubjectPublicKeyInfo` instead of a certificate, negotiated with the `server_certificate_type`
+  and `client_certificate_type` extensions in both directions. A peer is pinned by the SHA-256 id of its key
+  (`Identity::public_key_der`, `public_key_fingerprint`, `raw_peer_identity`), kept in the trust store as
+  `KeyMaterial { method: "tls", label: "PUBLIC KEY" }` (`public_key_key`,
+  `TrustStoreExt::{accept_public_key, record_waiting_public_key}`; store format v3 is unchanged), and no
+  certificate dates are checked. Only pinned trust and `AnyWithKeyProof` apply (a trust needing a chain or
+  names is `PeerError::Policy`), TLS 1.3 alone is offered, and the cipher profiles bound the key through
+  their signature schemes. An X.509 peer and a raw-key peer refuse each other with the new
+  `Refusal::CertificateType`; `offers_raw_public_key(&ClientHello)` lets one port serve both. Pairing follows
+  the policy, and `announce_as` announces a successor by its key. `PeerIdentity::is_raw_public_key` tells
+  which a verified peer used.
 - **Builders.** `ServerBuilder::new()` (`identity`, `client_auth`) and `ClientBuilder::new()` (`server`,
   `identity`) build a configuration by setting name (`alpn`, `policy`, `fill`, `fill_from`), then
   `build()`; `ServerBuilder::configs()` gives the `ServerConfigs` of a listener. They are derived by
@@ -21,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `Trust` converts into it). `Identity::builder()` (`not_before`, `not_after`, `valid_for`, then
   `generate()`) does the same for a generated identity; `valid_for` and `not_after` set one end,
   and the last called wins.
+- `IdentityBuilder::key_algorithm(KeyAlgorithm)` chooses the key of a generated identity: `P256`
+  (default, what `Identity::generate` and `open_or_create` make), `P384` (`cnsa-1.0`) and, with
+  `aws-lc`, `MlDsa87` (`cnsa-2.0`). `KeyAlgorithm` is `#[non_exhaustive]`.
 - `TlsSettings { alpn, policy }`, `Policy` and `PairConfig` derive `coqui_builder::Describe` in every
   build, so a `coqui_builder::Partial` of each is filled from text (coqui-builder's `serde` feature
   reads TOML, JSON and the other serde formats; `Env` reads the environment) and built, with the
@@ -36,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Breaking: `PeerError::WeakDigest` is `PeerError::DigestNotAllowed(Digest)`**, which names the digest a fingerprint was made with when it is outside the allowed set. `Digest::Md5` pins are matched when a policy lists `md5` in `pin_digests` (no preset does, so the default is unchanged: an MD5 pin is refused by `check_pin` and a build), and `Policy::parse_pin(text)` reads a pin's text with `pin_digests` as the digests it may use. `coqui-peer`, `coqui-net-acl` and `coqui-builder` are at revisions b3129d7, 5dde160 and fe34266.
 - **Breaking: the text form of `Policy` is read through coqui-builder.** The `serde` feature reads
   `Policy` through it and never writes one.
   The flat `waiting_per_source`, `waiting_total` and `waiting_rerecord_secs` are the table `waiting`

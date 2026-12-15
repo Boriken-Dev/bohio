@@ -1,4 +1,4 @@
-# coqui-transport-pipe/. at 939dbdc3b1ba8e6680f03d519f4f8185b1a0d88a, with what it inherits written out.
+# coqui-transport-pipe/. at 00aa9f6045b7f6db3f54f19664489a8e5f82e396, with what it inherits written out.
 test = [{ name = "asynch", required-features = ["tokio"] }, { name = "channel", required-features = ["channel"] }]
 [package]
 name = "coqui-transport-pipe"
@@ -26,11 +26,11 @@ channel = []
 [dependencies]
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda"
 features = ["derive"]
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "be72492c89a5a657deb8027aee3c6db27ac14b2f"
+rev = "b3129d7491a8d041f7e03b483f0bdf5b48abe6fb"
 [dependencies.tracing]
 version = "0.1"
 default-features = false
@@ -42,7 +42,7 @@ features = ["net", "io-util", "time"]
 optional = true
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "996d917b6bed237fe0a54b6a05bdcdd1dd307a62"
+rev = "3eb6ba03b4b9dbc1020d6847ab6452bc19d5019a"
 default-features = false
 [target]
 [target."cfg(windows)"]
@@ -69,14 +69,14 @@ serde_json = "1"
 tempfile = "3"
 [dev-dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda"
 features = ["derive", "serde"]
 [dev-dependencies.coqui-peer-noise]
 git = "https://github.com/Boriken-Dev/coqui-peer-noise"
-rev = "ed93715e900b68b040db6e8f8dcdf1a60a38b182"
+rev = "c82fcee06a4335e5c7e314fe5a24f23b719fc01b"
 [dev-dependencies.coqui-peer-tls]
 git = "https://github.com/Boriken-Dev/coqui-peer-tls"
-rev = "124f700c3d5ce8c335e838aacd2d1d1b42947214"
+rev = "f0a039db2879cc1fbd0c7fa6ff1dae398514e0d4"
 features = ["generate", "tokio"]
 [dev-dependencies.proptest]
 version = "1"

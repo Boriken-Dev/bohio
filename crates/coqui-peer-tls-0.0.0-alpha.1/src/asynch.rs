@@ -24,6 +24,7 @@ use crate::error::PeerError;
 use crate::error::Refusal;
 use crate::identity::{Identity, PeerIdentity};
 use crate::pairing::{PairConfig, ResponderTrust, ends, left, sooner};
+use crate::policy::CertificateType;
 use crate::source::scoped;
 use crate::stream::{Addressed, PeerAddr, default_server_name, handshake_error, identity_of};
 
@@ -302,6 +303,7 @@ where
         &peer,
         verified,
         config.alpn.as_bytes(),
+        config.policy.certificate,
     )?;
     let mut dial = PairDial {
         tls,
@@ -401,6 +403,7 @@ where
         &peer,
         false,
         config.alpn.as_bytes(),
+        config.policy.certificate,
     )?;
     let mut responder = PairingResponder::new(channel, store, desk, source);
     let result = respond(&mut tls, &mut responder, desk, until).await;
@@ -468,7 +471,24 @@ pub async fn announce<S: AsyncWrite + Unpin>(
     stream: &mut S,
     successor: &Identity,
 ) -> Result<(), PeerError> {
-    let key = crate::certificate_key(successor.certificate_der())?;
+    announce_as(stream, successor, CertificateType::X509).await
+}
+
+/// [`crate::announce_as`] over an async stream.
+///
+/// # Errors
+///
+/// As [`crate::announce_as`].
+pub async fn announce_as<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    successor: &Identity,
+    kind: CertificateType,
+) -> Result<(), PeerError> {
+    let der = match kind {
+        CertificateType::X509 => successor.certificate_der(),
+        CertificateType::RawPublicKey => successor.public_key_der(),
+    };
+    let key = crate::certificate::key_for(kind, der)?;
     write_frame(stream, &Rotation::announce(&key))
         .await
         .map_err(PeerError::Io)

@@ -14,7 +14,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::datum::Shown;
-use crate::describe::{Description, PatternSegment};
+use crate::describe::{Description, Leaf, LeafError, PatternSegment};
 use crate::path::{KeyPath, Segment};
 use crate::profile::Expect;
 
@@ -34,20 +34,59 @@ pub enum Reason {
     Above,
     /// The value is none of the allowed ones.
     NotOneOf,
-    /// The value is looser than the expectation.
-    Looser,
+    /// The value ranks below the bound that was expected to be reached.
+    BelowRank,
+    /// The value ranks above the bound that was expected not to be passed.
+    AboveRank,
     /// The list holds an item that is not allowed.
     NotSubset,
     /// The variant is an arm that is not allowed.
     ArmNotAllowed,
     /// The profile names a place the type does not have.
     UnknownKey,
-    /// The setting has no stricter order, or the values cannot be ordered.
+    /// The setting declares no rank, or the values cannot be ordered.
     NoOrdering,
     /// The setting was given and the platform could not apply it.
     NotApplied,
     /// A check's own reason.
     Custom(String),
+}
+
+/// What a rule asks to be done with a value outside it: say so, or refuse it.
+///
+/// A profile carries it per rule (`on_unmet`); the check only labels each finding with it, and
+/// the application acts on the label. The default is [`Report`](Response::Report).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Response {
+    /// The value outside the rule is reported and the application goes on.
+    #[default]
+    Report,
+    /// The value outside the rule is refused: the application does not accept it.
+    Refuse,
+}
+
+impl Leaf for Response {
+    const TYPE: &'static str = "Response";
+
+    fn to_text(&self) -> String {
+        String::from(match self {
+            Response::Report => "report",
+            Response::Refuse => "refuse",
+        })
+    }
+
+    fn from_text(text: &str) -> Result<Response, LeafError> {
+        match text {
+            "report" => Ok(Response::Report),
+            "refuse" => Ok(Response::Refuse),
+            _ => Err(LeafError::UnknownName),
+        }
+    }
+
+    fn choices() -> Option<&'static [&'static str]> {
+        Some(&["report", "refuse"])
+    }
 }
 
 /// One expectation checked, or one place that differs.
@@ -58,10 +97,11 @@ pub struct Finding {
     value: Shown,
     expected: Expect,
     reason: Option<Reason>,
+    response: Response,
 }
 
 impl Finding {
-    /// A finding at `key`. A met finding has no reason.
+    /// A finding at `key`, with the response [`Response::Report`]. A met finding has no reason.
     pub fn new(
         key: KeyPath,
         met: bool,
@@ -75,7 +115,15 @@ impl Finding {
             value,
             expected,
             reason,
+            response: Response::Report,
         }
+    }
+
+    /// This finding with `response` as what its rule asks to be done when it is unmet.
+    #[must_use]
+    pub fn with_response(mut self, response: Response) -> Finding {
+        self.response = response;
+        self
     }
 
     /// Where.
@@ -101,6 +149,11 @@ impl Finding {
     /// Why it was not met.
     pub fn reason(&self) -> Option<&Reason> {
         self.reason.as_ref()
+    }
+
+    /// What the rule asks to be done when it is unmet; a met finding carries it too.
+    pub fn response(&self) -> Response {
+        self.response
     }
 }
 
@@ -128,6 +181,7 @@ impl Report {
             value,
             expected,
             reason,
+            response,
         } = finding;
         let at: Vec<Segment> = key.segments().to_vec();
         let secret = match &value {
@@ -152,6 +206,7 @@ impl Report {
             value,
             expected,
             reason,
+            response,
         });
     }
 
@@ -163,6 +218,11 @@ impl Report {
     /// The findings whose expectation was not met.
     pub fn unmet(&self) -> impl Iterator<Item = &Finding> {
         self.findings.iter().filter(|f| !f.met)
+    }
+
+    /// The unmet findings whose rule asks for [`Response::Refuse`].
+    pub fn refused(&self) -> impl Iterator<Item = &Finding> {
+        self.unmet().filter(|f| f.response == Response::Refuse)
     }
 
     /// Whether every expectation holds.

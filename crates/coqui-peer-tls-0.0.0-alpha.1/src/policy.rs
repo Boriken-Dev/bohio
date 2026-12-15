@@ -54,6 +54,79 @@ impl FromStr for TlsVersion {
     }
 }
 
+/// What a peer authenticates with: an X.509 certificate, or a raw public key (RFC 7250).
+///
+/// Text form: `x509`, `raw_public_key`. The choice is the whole connection's: both directions
+/// use it (the server's own, and the client's when it presents an identity), negotiated with
+/// the `server_certificate_type` and `client_certificate_type` extensions. A peer that holds
+/// one type and meets a peer that holds the other is refused, by the side that finds out as
+/// [`Refusal::CertificateType`](crate::Refusal::CertificateType); rustls offers no list of both
+/// types.
+///
+/// With a raw public key the peer sends its `SubjectPublicKeyInfo` and nothing else: it has no
+/// dates, names, issuer or chain, so [`check_validity`](Policy::check_validity) and
+/// [`allow_chain_when_pinned`](Policy::allow_chain_when_pinned) have nothing to decide, trust
+/// that needs a certificate ([`Trust::Roots`](crate::Trust::Roots), the CA trusts) is a
+/// [`PeerError::Policy`], and a peer is pinned by the SHA-256 id of its `SubjectPublicKeyInfo`.
+/// rustls verifies a raw key in TLS 1.3 only, so only TLS 1.3 is offered whatever
+/// [`tls_versions`](Policy::tls_versions) lists, and a policy without it is a
+/// [`PeerError::Policy`]. The cipher profiles apply as to a certificate: the key must sign with a
+/// scheme the profile verifies (`cnsa-1.0` takes ECDSA P-384, `cnsa-2.0` ML-DSA-87).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CertificateType {
+    /// `x509`: a certificate, as before. The default.
+    #[default]
+    X509,
+    /// `raw_public_key`: the key alone, RFC 7250.
+    RawPublicKey,
+}
+
+impl CertificateType {
+    /// The text form: `x509` or `raw_public_key`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::X509 => "x509",
+            Self::RawPublicKey => "raw_public_key",
+        }
+    }
+}
+
+impl fmt::Display for CertificateType {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl FromStr for CertificateType {
+    type Err = PeerError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.trim() {
+            "x509" => Ok(Self::X509),
+            "raw_public_key" => Ok(Self::RawPublicKey),
+            _ => Err(PeerError::Policy(
+                "unknown certificate type; known: x509, raw_public_key".to_owned(),
+            )),
+        }
+    }
+}
+
+/// Whether a client's `ClientHello` offers raw public keys (RFC 7250) in either direction: the
+/// server certificate type it will accept, or the client certificate type it will send.
+///
+/// A server that serves peers of both types on one port chooses between a raw-public-key
+/// configuration and an X.509 one by this, in the function it gives to
+/// `asynch::accept_with` (feature `tokio`) or a rustls `Acceptor`: rustls offers one
+/// certificate type per configuration, not a choice.
+pub fn offers_raw_public_key(hello: &rustls::server::ClientHello<'_>) -> bool {
+    use rustls::server::CertificateType as Offered;
+    let raw = |types: Option<&[Offered]>| {
+        types.is_some_and(|types| types.contains(&Offered::RawPublicKey))
+    };
+    raw(hello.server_cert_types()) || raw(hello.client_cert_types())
+}
+
 /// What a TLS configuration and a trust decision are allowed to do.
 ///
 /// Start from [`Policy::modern`], [`Policy::intermediate`], [`Policy::legacy`] or a policy of
@@ -90,6 +163,10 @@ pub struct Policy {
     /// The crypto provider; `Crypto::Ring` in every preset. Text key `crypto`.
     #[map(default = base().crypto, as_text)]
     pub crypto: Crypto,
+    /// What peers authenticate with: [`CertificateType::X509`] (the default in every preset) or
+    /// [`CertificateType::RawPublicKey`]. Text key `certificate`.
+    #[map(default = base().certificate, as_text)]
+    pub certificate: CertificateType,
     /// Digests a pin may use. Pins are compared in constant time whatever their digest.
     #[map(default = base().pin_digests)]
     pub pin_digests: Vec<Digest>,
@@ -152,6 +229,7 @@ impl Policy {
             kx_groups: None,
             cipher_profiles: vec![CipherProfile::Mozilla],
             crypto: Crypto::Ring,
+            certificate: CertificateType::X509,
             pin_digests: vec![Digest::Sha256, Digest::Sha384, Digest::Sha512],
             check_validity: true,
             allow_chain_when_pinned: false,
@@ -266,6 +344,17 @@ impl Policy {
             Some(acl) => crate::gate::decide_address(acl, source, local, false),
             None => Ok(()),
         }
+    }
+
+    /// Reads a pin's text with [`pin_digests`](Self::pin_digests) as the digests it may be made
+    /// with, so a policy that lists `md5` reads an MD5 fingerprint and one that does not refuses it.
+    ///
+    /// # Errors
+    ///
+    /// [`PeerError::InvalidId`] for text that is no peer id, [`PeerError::DigestNotAllowed`] for
+    /// a digest outside the list.
+    pub fn parse_pin(&self, text: &str) -> Result<PeerId, PeerError> {
+        Ok(PeerId::parse_allowing(text, &self.pin_digests)?)
     }
 
     /// Whether this policy lets a pin use the digest of `fingerprint`.

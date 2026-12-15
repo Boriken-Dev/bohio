@@ -1,6 +1,8 @@
 use core::fmt;
 use std::io;
 
+use crate::id::Digest;
+
 /// Failures of ids, key material and the trust store. No message holds key material or a
 /// path.
 #[derive(Debug)]
@@ -8,8 +10,8 @@ use std::io;
 pub enum Error {
     /// A [`PeerId`](crate::PeerId) is malformed.
     InvalidId,
-    /// An id is an MD5 digest, which is not supported.
-    WeakDigest,
+    /// An id is made with a digest outside the set the read allows; the variant names it.
+    DigestNotAllowed(Digest),
     /// A digest name is unknown. The variant carries the name; `Display` does not quote it.
     UnknownDigest(String),
     /// Stored key material is malformed, too large, or does not hash to its id.
@@ -45,8 +47,11 @@ impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidId => formatter.write_str("peer id is invalid"),
-            Self::WeakDigest => {
-                formatter.write_str("peer id is an MD5 digest, which is not supported")
+            Self::DigestNotAllowed(digest) => {
+                write!(
+                    formatter,
+                    "peer id uses {digest}, which is not among the allowed digests"
+                )
             }
             Self::UnknownDigest(_) => {
                 formatter.write_str("unknown digest name; supported: sha256, sha384, sha512, sha1")

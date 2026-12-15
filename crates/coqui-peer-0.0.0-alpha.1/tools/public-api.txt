@@ -329,11 +329,13 @@ pub type coqui_peer::transport::PeerFrame::Decoder = coqui_transport::frame::len
 pub fn coqui_peer::transport::PeerFrame::decoder(&self, usize) -> coqui_transport::frame::length::LengthDecoder
 pub fn coqui_peer::transport::PeerFrame::encode(&self, &[u8], usize) -> core::result::Result<alloc::vec::Vec<u8>, coqui_transport::frame::FrameError>
 #[non_exhaustive] pub enum coqui_peer::Digest
+pub coqui_peer::Digest::Md5
 pub coqui_peer::Digest::Sha1
 pub coqui_peer::Digest::Sha256
 pub coqui_peer::Digest::Sha384
 pub coqui_peer::Digest::Sha512
 impl coqui_peer::Digest
+pub const coqui_peer::Digest::DEFAULT_ALLOWED: [coqui_peer::Digest; 4]
 pub const fn coqui_peer::Digest::name(self) -> &'static str
 pub fn coqui_peer::Digest::of(self, &[u8]) -> coqui_peer::PeerId
 pub const fn coqui_peer::Digest::size(self) -> usize
@@ -357,6 +359,7 @@ impl<E: core::error::Error + 'static> core::fmt::Display for coqui_peer::DriveEr
 pub fn coqui_peer::DriveError<E>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub enum coqui_peer::Error
 pub coqui_peer::Error::AlreadyAccepted
+pub coqui_peer::Error::DigestNotAllowed(coqui_peer::Digest)
 pub coqui_peer::Error::Expired
 pub coqui_peer::Error::InvalidCode
 pub coqui_peer::Error::InvalidId
@@ -371,7 +374,6 @@ pub coqui_peer::Error::NotWaiting
 pub coqui_peer::Error::Random
 pub coqui_peer::Error::SuccessorTaken
 pub coqui_peer::Error::UnknownDigest(alloc::string::String)
-pub coqui_peer::Error::WeakDigest
 impl core::convert::From<coqui_peer::Error> for coqui_peer::pair::PairingError
 pub fn coqui_peer::pair::PairingError::from(coqui_peer::Error) -> Self
 impl core::error::Error for coqui_peer::Error
@@ -415,6 +417,7 @@ pub coqui_peer::Invitation::secret: [u8; 32]
 pub coqui_peer::Invitation::uses: u32
 impl coqui_peer::Invitation
 pub fn coqui_peer::Invitation::id(&self) -> coqui_peer::InvitationId
+pub fn coqui_peer::Invitation::redeemed([u8; 32], std::time::SystemTime, u32, &str) -> core::result::Result<Self, coqui_peer::Error>
 impl core::fmt::Debug for coqui_peer::Invitation
 pub fn coqui_peer::Invitation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::ops::drop::Drop for coqui_peer::Invitation
@@ -455,6 +458,7 @@ pub const fn coqui_peer::PeerId::digest(&self) -> coqui_peer::Digest
 pub fn coqui_peer::PeerId::from_bytes([u8; 32]) -> Self
 pub fn coqui_peer::PeerId::hex(&self) -> alloc::string::String
 pub fn coqui_peer::PeerId::of(&[u8]) -> Self
+pub fn coqui_peer::PeerId::parse_allowing(&str, &[coqui_peer::Digest]) -> core::result::Result<Self, coqui_peer::Error>
 pub fn coqui_peer::PeerId::to_base32_grouped(&self) -> alloc::string::String
 impl core::cmp::PartialEq for coqui_peer::PeerId
 pub fn coqui_peer::PeerId::eq(&self, &Self) -> bool

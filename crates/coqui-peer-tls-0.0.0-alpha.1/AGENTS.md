@@ -7,7 +7,7 @@ package and is self-contained. Development documentation lives with the source a
 
 | Feature | Adds | Needed for | Default |
 | --- | --- | --- | --- |
-| `generate` | `rcgen`, `time` | `Identity::generate`, `Identity::builder`, `IdentityBuilder`, `open_or_create` | off |
+| `generate` | `rcgen`, `time` | `Identity::generate`, `Identity::builder`, `IdentityBuilder`, `KeyAlgorithm`, `open_or_create` | off |
 | `fields` | `x509-parser` | `CertificateFields`, `Name`, `San` | off |
 | `ca` | `fields`, `globset` | `Trust::Ca`, `Trust::PinnedOrCa`, `CaPolicy` | off |
 | `tokio` | `tokio` (`net`, `io-util`, `time`), `tokio-rustls`, `coqui-peer/tokio` | module `asynch` | off |
@@ -46,8 +46,9 @@ pub use coqui_peer::{Digest, PeerId, KeyMaterial, TrustStore, WaitingEntry, Wait
 
 The id of a certificate is `PeerId::of(der)` (SHA-256) or `Digest::Sha384.of(der)`. Text
 forms, `canonical()`, `hex()`, `to_base32_grouped()` and the parsing rules (`sha256:<hex>`, bare
-hex, colon pairs, grouped base32; MD5 is `PeerError::WeakDigest`) are the core crate's. Whether a
-policy lets a pin use a digest is a `Policy` matter.
+hex, colon pairs, grouped base32; a digest outside the allowed set is `PeerError::DigestNotAllowed(digest)`, and `"md5"`
+is named by `Digest::Md5`) are the core crate's. Which digests a pin may use is a `Policy` matter: `pin_digests`
+(MD5 is not in any preset) and `Policy::parse_pin`, which reads a pin's text with those digests allowed.
 
 ## Identity (`coqui_peer_tls::{Identity, PeerIdentity}`)
 
@@ -63,22 +64,28 @@ impl Identity {
     pub fn certificate_der(&self) -> &[u8];                           // the leaf
     pub fn intermediates_der(&self) -> impl ExactSizeIterator<Item = &[u8]>;   // empty unless from_pem_chain
     pub fn peer_identity(&self) -> PeerIdentity;
+    pub fn public_key_der(&self) -> &[u8];                            // the leaf's SubjectPublicKeyInfo: what raw public keys send
+    pub fn public_key_fingerprint(&self) -> PeerId;                   // SHA-256 of it: what a peer pins under raw public keys
+    pub fn raw_peer_identity(&self) -> PeerIdentity;                  // as a remote peer sees this side after a raw-key handshake
     pub fn certificate_chain(&self) -> Vec<CertificateDer<'static>>;  // leaf, then intermediates
     pub fn private_key_der(&self) -> PrivateKeyDer<'static>;          // a copy; Debug elides it
     // feature generate: self-signed ECDSA P-256, CN "coqui-peer", DNS SAN SERVER_NAME,
     // subjectKeyIdentifier, basicConstraints CA:FALSE
     pub fn generate() -> Result<Identity, PeerError>;                 // rcgen's default validity (decades)
     pub fn builder() -> IdentityBuilder;                               // a validity window of your own
-    pub fn open_or_create(path: &Path) -> Result<Identity, PeerError>;
+    pub fn open_or_create(path: &Path) -> Result<Identity, PeerError>;  // always P-256; an existing file is read as it is
 }
 #[must_use] pub struct IdentityBuilder;   // Clone, Debug, Default
 impl IdentityBuilder {
     pub fn not_before(self, SystemTime) -> Self;     // default: rcgen's
     pub fn not_after(self, SystemTime) -> Self;      // the end of the validity, as valid_for: the last one called wins
     pub fn valid_for(self, Duration) -> Self;        // from not_before, from now when unset
+    pub fn key_algorithm(self, KeyAlgorithm) -> Self;   // default P256; see KeyAlgorithm
     pub fn generate(self) -> Result<Identity, PeerError>;
 }
-pub struct PeerIdentity { pub fingerprint: PeerId, pub certificate: Vec<u8> }   // DER
+#[non_exhaustive] pub enum KeyAlgorithm { P256 /* default */, P384, MlDsa87 /* feature aws-lc */ }   // Debug, Clone, Copy, PartialEq, Eq, Hash, Default
+pub struct PeerIdentity { pub fingerprint: PeerId, pub certificate: Vec<u8> }   // DER; the SubjectPublicKeyInfo for a raw-key peer
+impl PeerIdentity { pub fn is_raw_public_key(&self) -> bool; }   // by the shape of `certificate`
 ```
 
 - **Chains.** `from_pem_chain` takes a CA-issued leaf with its intermediates (a web-PKI server a
@@ -242,13 +249,17 @@ crate keeps certificates in it as `KeyMaterial` with method `tls` and label `CER
 ```rust
 pub const METHOD: &str = "tls";
 pub fn certificate_key(der: &[u8]) -> Result<KeyMaterial, PeerError>;
+pub fn public_key_key(spki: &[u8]) -> Result<KeyMaterial, PeerError>;   // method tls, label PUBLIC KEY (raw public keys)
 pub trait TrustStoreExt {
     fn accept_certificate(&self, der: &[u8]) -> Result<PeerId, PeerError>;
     fn record_waiting_certificate(&self, der: &[u8], source: Option<SocketAddr>);
+    fn accept_public_key(&self, spki: &[u8]) -> Result<PeerId, PeerError>;
+    fn record_waiting_public_key(&self, spki: &[u8], source: Option<SocketAddr>);
 }                                                  // implemented for TrustStore
 ```
 
-A store-backed `Pins` counts a peer as accepted only when its entry names method `tls`.
+A store-backed `Pins` counts a peer as accepted only when its entry names method `tls` and the
+label of what the policy's peers present (`CERTIFICATE`, or `PUBLIC KEY` under raw public keys).
 `record_waiting` is bounded as in the core: per source IP, the rerecord interval, a total.
 
 ## Policy (`coqui_peer_tls::Policy`)
@@ -260,6 +271,7 @@ A store-backed `Pins` counts a peer as accepted only when its entry names method
     pub kx_groups: Option<Vec<String>>,        // e.g. "X25519"; None = all
     pub cipher_profiles: Vec<CipherProfile>,   // allowed algorithm profiles; [Mozilla] in every preset
     pub crypto: Crypto,                        // the provider; Crypto::Ring in every preset
+    pub certificate: CertificateType,          // X509 in every preset; RawPublicKey: see "Raw public keys"
     pub pin_digests: Vec<Digest>,
     pub check_validity: bool,
     pub allow_chain_when_pinned: bool,
@@ -275,6 +287,7 @@ impl Policy {
     pub fn non_defaults(&self) -> Vec<NonDefault>;   // names are key paths: "waiting.per_source"
     pub fn non_defaults_against(&self, baseline: &Policy) -> Vec<NonDefault>;
     pub fn check_pin(&self, fingerprint: &PeerId) -> Result<(), PeerError>;
+    pub fn parse_pin(&self, text: &str) -> Result<PeerId, PeerError>;   // PeerId::parse_allowing(text, &self.pin_digests)
     pub fn check(&self) -> Result<(), PeerError>;   // what a configuration build checks, without one
     pub fn crypto_provider(&self) -> Result<Arc<CryptoProvider>, PeerError>;
     pub fn supported_cipher_suites(&self) -> Result<Vec<String>, PeerError>;   // of the provider `crypto` selects
@@ -296,6 +309,7 @@ impl TlsVersion { pub const fn as_str(self) -> &'static str; }   // "1.2", "1.3"
 | `waiting` (`per_source`, `total`, `rerecord`) | 16, 1000, 60 s | same | same |
 | `cipher_suites`, `kx_groups`, `acl` | none | none | none |
 | `cipher_profiles`, `crypto` | `[mozilla]`, `ring` | same | same |
+| `certificate` | `x509` | `x509` | `x509` |
 
 `check` runs the checks a configuration build runs (versions, suites and groups against the
 provider and this build; with `acl`, that every rule's fingerprint is a SHA-256 peer id) and
@@ -362,10 +376,59 @@ handshake signatures). Profiles and the provider are choices, not non-default se
   rustls; the draft does not use it); whether AWS-LC's certificate covers ML-KEM hybrids and
   ML-DSA is unconfirmed, so a `fips-140-3-validated` + `cnsa-2.0` build the module does not
   report FIPS is refused as usual.
-- **Identities**: generated ones are ECDSA P-256 made with ring, outside any FIPS module, and
-  neither CNSA profile accepts them: bring a P-384 or RSA-3072 identity for `cnsa-1.0`, an
-  ML-DSA-87 one (with its ML-DSA-87 CA chain) for `cnsa-2.0`, and a validated deployment brings
-  its own. `Identity::from_pem` loads a key ring cannot (ML-DSA) when `aws-lc` is on.
+- **Identities**: generated ones are ECDSA P-256 by default, outside any FIPS module, and
+  neither CNSA profile accepts that: `Identity::builder().key_algorithm(KeyAlgorithm::P384)` makes one
+  for `cnsa-1.0`, `KeyAlgorithm::MlDsa87` (with `aws-lc`) one for `cnsa-2.0` (a CA chain for either is
+  your own), and a validated deployment brings its own. `Identity::from_pem` loads a key ring cannot (ML-DSA) when `aws-lc` is on.
+
+### Raw public keys (`coqui_peer_tls::{CertificateType, offers_raw_public_key}`)
+
+```rust
+#[non_exhaustive] pub enum CertificateType { X509 /* default */, RawPublicKey }   // text "x509", "raw_public_key"; Display, FromStr, Copy
+impl CertificateType { pub const fn as_str(self) -> &'static str; }
+pub fn offers_raw_public_key(hello: &rustls::server::ClientHello<'_>) -> bool;   // either direction
+```
+
+`Policy::certificate = CertificateType::RawPublicKey` (text key `certificate`) makes the peers of
+every configuration built under the policy authenticate with their `SubjectPublicKeyInfo` as RFC 7250
+says, and nothing else: no certificate, dates, names or chain. It is opt-in and the whole
+connection's choice, both directions (the server's key, and the client's when it presents an
+identity), negotiated with the `server_certificate_type` and `client_certificate_type`
+extensions. An `Identity` is still one certificate and its key; under raw public keys only the key
+leaves (`Identity::public_key_der`), so the identity file and `Identity::generate` are unchanged
+and the certificate's dates are ignored.
+
+- **Identity of a peer.** `PeerId` is `sha256:` of the `SubjectPublicKeyInfo` DER
+  (`Identity::public_key_fingerprint`), not of the certificate, so a pin made for one is no pin for
+  the other. `PeerIdentity.certificate` and `Established.key.bytes` hold the SPKI;
+  `Established.key` is `KeyMaterial { method: "tls", label: "PUBLIC KEY", bytes }`, so the store format v3
+  is unchanged. `Pins::fixed` pins by that id; a store-backed `Pins` accepts only an entry labelled
+  `PUBLIC KEY`, and records a stranger that proved its key as waiting under that label
+  (`TrustStoreExt::{accept_public_key, record_waiting_public_key}`; `store.accept(&id)` as ever).
+- **Trust.** `Trust::Pinned` and `Trust::AnyWithKeyProof` only. A trust that decides by a chain or names
+  (`Roots`, `PinnedOrRoots`, `Ca`, `PinnedOrCa`) is `PeerError::Policy` when a verifier or configuration is
+  built: a raw key has none to check. `check_validity` and `allow_chain_when_pinned` have nothing to
+  decide and are not consulted.
+- **Versions.** rustls verifies a raw key's signature in TLS 1.3 only, so a raw-key configuration offers
+  TLS 1.3 whatever else `tls_versions` lists; a policy without 1.3 (or whose profiles leave it no suite)
+  is `PeerError::Policy` (also from `Policy::check`).
+- **Profiles.** The cipher profiles apply as they do to a certificate, through the signature schemes
+  they verify: `cnsa-1.0` takes an ECDSA P-384 key (`KeyAlgorithm::P384`) and refuses a P-256 one,
+  `cnsa-2.0` (with `Crypto::AwsLc`) takes ML-DSA-87 and refuses P-384.
+  No profile refuses raw public keys as such, and none can check what a bare key does not carry
+  (a certificate's own signature algorithm, key usage or lifetime).
+- **Meeting a certificate peer.** rustls offers one type per configuration, not a list, so a raw-key peer
+  and an X.509 peer refuse each other: the side that finds out ends the handshake with
+  `Refusal::CertificateType` (`PeerError::refusal()`), the other sees the `handshake_failure` alert. A
+  server that serves both on one port picks its configuration from the hello:
+  `asynch::accept_with(io, |hello| if offers_raw_public_key(hello) { raw } else { x509 })`. A server that
+  requires raw-key clients refuses one that presents no key, and one that presents a certificate.
+- **Pairing and rotation** follow the policy: `PairConfig::policy` with raw keys pairs by keys (an
+  invitation's inviter is pinned by `public_key_fingerprint`; the store records `PUBLIC KEY` entries), and
+  `announce_as(stream, &successor, CertificateType::RawPublicKey)` announces the successor's key
+  (`announce` is `announce_as` with `X509`; the same in `asynch`).
+- Not provided: a raw-key identity without a certificate, and a configuration that accepts both types
+  (use the hello).
 
 ### Settings as data
 
@@ -388,7 +451,7 @@ impl TryFrom<&[u8]> for Alpn { type Error = PeerError; }   // the same, and non-
 `Policy` keys: `tls_versions` (`"1.2"`, `"1.3"`), `cipher_suites`,
 `kx_groups`, `cipher_profiles` (the profiles' text names; an unknown one is an error listing the
 known), `crypto` (`"ring"`, `"aws-lc"`), `pin_digests` (`"sha256"`, `"sha384"`, `"sha512"`,
-`"sha1"`), `check_validity`, `allow_chain_when_pinned`, `allow_resumption`, `require_ems`,
+`"sha1"`, `"md5"`), `check_validity`, `allow_chain_when_pinned`, `allow_resumption`, `require_ems`,
 `waiting` (a table: `per_source`, `total`, `rerecord`) and `acl` (see `coqui-net-acl`). A duration
 (`rerecord`, `timeout`) is read as `60`, `30s`, `250ms` or `1.5h` (a number is seconds); `[secs, nanos]` is not read.
 `PairConfig` keys: `policy`, `alpn` (text of 1 to 255 bytes), `timeout` (a duration, or `never`).
@@ -628,11 +691,12 @@ pub fn pair_dial<S: Read + Write + ReadTimeout + WriteTimeout>(S, &Identity, Pai
 impl<S> PairDial<S> { pub fn shown(&self) -> Option<&Shown>; pub fn finish(self, &TrustStore) -> Result<Paired, PeerError>; }
 pub fn pair_accept<S: Read + Write + PeerAddr + ReadTimeout + WriteTimeout>(S, &Identity, &TrustStore, &PairingDesk, &PairConfig) -> Result<Paired, PeerError>;
 pub fn announce(&mut impl Write, successor: &Identity) -> Result<(), PeerError>;
+pub fn announce_as(&mut impl Write, successor: &Identity, kind: CertificateType) -> Result<(), PeerError>;
 pub fn receive_announcement(&mut impl Read, &TrustStore, sender: &PeerIdentity) -> Result<PeerId, PeerError>;
 impl Identity { pub fn renew_before(&self, margin: Duration) -> bool; pub fn renew_before_at(&self, Duration, SystemTime) -> bool; }
 // feature tokio, module asynch: pair_dial -> asynch::PairDial (shown, async finish), pair_accept,
 // pair_respond(server::TlsStream<S>, Option<SocketAddr>, &Identity, &TrustStore,
-// &PairingDesk, &PairConfig), announce, receive_announcement
+// &PairingDesk, &PairConfig), announce, announce_as, receive_announcement
 ```
 
 **Pairing connection.** `pair_server_config` admits any client certificate whose key is proven,
@@ -726,7 +790,7 @@ For peers in other languages. All files are UTF-8 with LF line endings.
 ## Errors
 
 ```rust
-#[non_exhaustive] pub enum PeerError { InvalidId, Certificate, Tls, WeakDigest, Policy(String),
+#[non_exhaustive] pub enum PeerError { InvalidId, Certificate, Tls, DigestNotAllowed(Digest), Policy(String),
     TrustPattern, NotWaiting, AlreadyAccepted, Path, Unsupported, Pairing(pair::PairingError), Io(io::Error),
     CaFile { path: Option<PathBuf>, certificate: Option<usize>, read: Option<io::Error> } }
 impl PeerError { pub fn refusal(&self) -> Option<Refusal>; pub fn pair_refusal(&self) -> Option<pair::PairRefusal>; }
@@ -739,6 +803,7 @@ impl PeerError { pub fn refusal(&self) -> Option<Refusal>; pub fn pair_refusal(&
     AddressDenied { rule: Option<usize> },   // the policy's ACL denies the addresses (rule index; None = default)
     PeerDenied { rule: Option<usize> },      // the policy's ACL denies the client certificate from these addresses
     AddressUnknown,    // the policy has an ACL and the source, or a local address a rule needs, is unknown
+    CertificateType,   // one side uses X.509 certificates, the other raw public keys (RFC 7250)
 }
 impl Refusal { pub fn from_rustls(error: &rustls::Error) -> Option<Refusal>; }
 ```
@@ -756,6 +821,7 @@ What each refusal looks like (server side unless stated; the refused side never 
 | `NameMismatch` (a client refusing a server) | in the client's server verifier | the client: as `PeerDenied` | `certificate_unknown` | the server: `AlertReceived(CertificateUnknown)` |
 | `PeerDenied`, `AddressUnknown` with `ServerConfigs::for_connection` / `PeerClientVerifier::builder(..).addresses(..)` (quinn) | in the verifier, from the addresses the configuration or verifier holds | the host's rustls error `InvalidCertificate(CertificateError::Other(..))`; `Refusal::from_rustls` is it, and `ConnectionConfig::refusal()` | `certificate_unknown` | as `PeerDenied` |
 | `AddressDenied` with `ServerConfigs::for_connection` | at the `ClientHello`, from the configuration's addresses | rustls's own `Error::General`; `ConnectionConfig::refusal()` is it; check `Policy::admits_address` first | `access_denied` | as `AddressDenied` |
+| `CertificateType` (X.509 against raw public keys) | in rustls, before any verifier, by the side that finds out (usually the server) | `PeerError::Io`, kind `InvalidData`, wrapping `PeerIncompatible(IncorrectCertificateTypeExtension)`; `refusal()` is it | `handshake_failure` | `PeerError::Io` with `AlertReceived(HandshakeFailure)` |
 | no `Refusal`: an unusable CA or roots file | when the configuration or verifier is built, before any connection | `PeerError::CaFile { path, certificate, read }` | none | nothing |
 
 A host driving rustls or quinn itself sees the verifier's refusals as rustls errors

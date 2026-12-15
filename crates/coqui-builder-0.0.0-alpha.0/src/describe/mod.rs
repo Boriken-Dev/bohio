@@ -17,7 +17,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-pub use kind::{Arm, Field, Group, Kind, LeafInfo, Notes, Stricter, Union, Variant};
+pub use kind::{Arm, Field, Group, Kind, LeafInfo, Notes, Rank, Union, Variant};
 pub use leaf::{Codec, Leaf, LeafError, Native, assert_round_trip};
 
 use crate::fill::Fill;

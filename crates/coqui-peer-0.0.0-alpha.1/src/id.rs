@@ -11,8 +11,10 @@ use crate::error::Error;
 ///
 /// [`Sha256`](Digest::Sha256) is the id of a peer by default. The others exist so a pin written
 /// elsewhere can be read; whether a method accepts them is its own allow-list (a list of
-/// `Digest` values). MD5 is not supported at all. Methods whose keys are named by another
-/// algorithm add variants here, which is why the enum is non-exhaustive.
+/// `Digest` values). [`Digest::DEFAULT_ALLOWED`] is the set [`PeerId`]'s `FromStr` reads, and
+/// [`PeerId::parse_allowing`] reads another set, so MD5 is read only where a caller lists it.
+/// Methods whose keys are named by another algorithm add variants here, which is why the enum
+/// is non-exhaustive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, coqui_builder::Leaf)]
 #[map(rename_all = "lowercase")]
 #[non_exhaustive]
@@ -25,16 +27,23 @@ pub enum Digest {
     Sha512,
     /// SHA-1, 20 bytes. Legacy interoperability only.
     Sha1,
+    /// MD5, 16 bytes. Names a fingerprint another tool prints; not in
+    /// [`DEFAULT_ALLOWED`](Digest::DEFAULT_ALLOWED), so it is read or pinned only where a caller lists it.
+    Md5,
 }
 
 impl Digest {
-    /// The lowercase name used in text: `sha256`, `sha384`, `sha512`, `sha1`.
+    /// The digests [`PeerId`]'s `FromStr` reads: every one but [`Md5`](Digest::Md5).
+    pub const DEFAULT_ALLOWED: [Digest; 4] = [Self::Sha256, Self::Sha384, Self::Sha512, Self::Sha1];
+
+    /// The lowercase name used in text: `sha256`, `sha384`, `sha512`, `sha1`, `md5`.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Sha256 => "sha256",
             Self::Sha384 => "sha384",
             Self::Sha512 => "sha512",
             Self::Sha1 => "sha1",
+            Self::Md5 => "md5",
         }
     }
 
@@ -45,6 +54,7 @@ impl Digest {
             Self::Sha384 => 48,
             Self::Sha512 => 64,
             Self::Sha1 => 20,
+            Self::Md5 => 16,
         }
     }
 
@@ -58,6 +68,7 @@ impl Digest {
             Self::Sha384 => out.copy_from_slice(&Sha384::digest(data)),
             Self::Sha512 => out.copy_from_slice(&Sha512::digest(data)),
             Self::Sha1 => out.copy_from_slice(&sha1::Sha1::digest(data)),
+            Self::Md5 => out.copy_from_slice(&md5::Md5::digest(data)),
         }
         PeerId {
             digest: self,
@@ -66,9 +77,15 @@ impl Digest {
     }
 
     fn of_length(len: usize) -> Option<Self> {
-        [Self::Sha256, Self::Sha384, Self::Sha512, Self::Sha1]
-            .into_iter()
-            .find(|digest| digest.size() == len)
+        [
+            Self::Sha256,
+            Self::Sha384,
+            Self::Sha512,
+            Self::Sha1,
+            Self::Md5,
+        ]
+        .into_iter()
+        .find(|digest| digest.size() == len)
     }
 }
 
@@ -117,7 +134,7 @@ impl FromStr for Digest {
             "sha384" => Ok(Self::Sha384),
             "sha512" => Ok(Self::Sha512),
             "sha1" => Ok(Self::Sha1),
-            "md5" => Err(Error::WeakDigest),
+            "md5" => Ok(Self::Md5),
             other => Err(Error::UnknownDigest(other.to_owned())),
         }
     }
@@ -136,8 +153,9 @@ impl FromStr for Digest {
 /// - for SHA-256 only, 52 base32 characters, grouped in fours by `-` or not
 ///   ([`to_base32_grouped`](PeerId::to_base32_grouped)), meant to be read aloud.
 ///
-/// Text that is the length of an MD5 digest, or names `md5`, is [`Error::WeakDigest`].
-/// Equality is constant time.
+/// `FromStr` reads the digests of [`Digest::DEFAULT_ALLOWED`]: text that is the length of an MD5
+/// digest, or names `md5`, is [`Error::DigestNotAllowed`]. [`parse_allowing`](PeerId::parse_allowing)
+/// reads the digests a caller lists, MD5 among them. Equality is constant time.
 #[derive(Clone, Copy, Eq, PartialOrd, Ord)]
 pub struct PeerId {
     digest: Digest,
@@ -171,6 +189,21 @@ impl PeerId {
         Self {
             digest: Digest::Sha256,
             bytes: padded,
+        }
+    }
+
+    /// Reads `value` as [`FromStr`] does, with `allowed` as the digests it may be made with.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidId`] for text that is no id, [`Error::DigestNotAllowed`] for an id made
+    /// with a digest outside `allowed`.
+    pub fn parse_allowing(value: &str, allowed: &[Digest]) -> Result<Self, Error> {
+        let id = parse(value)?;
+        if allowed.contains(&id.digest) {
+            Ok(id)
+        } else {
+            Err(Error::DigestNotAllowed(id.digest))
         }
     }
 
@@ -227,46 +260,47 @@ impl FromStr for PeerId {
     type Err = Error;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let value = value.trim();
-        let lower = value.to_ascii_lowercase();
-        let (named, body) = match lower.split_once(':') {
-            Some((name, rest))
-                if !name.is_empty()
-                    && name.bytes().all(|b| b.is_ascii_alphanumeric())
-                    && name.len() > 2 =>
-            {
-                (Some(name.parse::<Digest>()?), rest)
-            }
-            _ => (None, lower.as_str()),
-        };
-        // Colon-separated pairs: `AA:BB:...`.
-        let hex: String = if body.contains(':') {
-            let pairs: Vec<&str> = body.split(':').collect();
-            if !pairs
-                .iter()
-                .all(|pair| pair.len() == 2 && pair.bytes().all(|b| b.is_ascii_hexdigit()))
-            {
-                return Err(Error::InvalidId);
-            }
-            pairs.concat()
-        } else {
-            body.to_owned()
-        };
-        let is_hex = hex.bytes().all(|byte| byte.is_ascii_hexdigit());
-        if let Some(digest) = named {
-            return from_hex(&hex, Some(digest));
-        }
-        if is_hex && matches!(hex.len(), 32 | 40 | 64 | 96 | 128) {
-            return from_hex(&hex, None);
-        }
-        from_base32(value)
+        Self::parse_allowing(value, &Digest::DEFAULT_ALLOWED)
     }
 }
 
-fn from_hex(hex: &str, named: Option<Digest>) -> Result<PeerId, Error> {
-    if hex.len() == 32 && named.is_none() {
-        return Err(Error::WeakDigest);
+fn parse(value: &str) -> Result<PeerId, Error> {
+    let value = value.trim();
+    let lower = value.to_ascii_lowercase();
+    let (named, body) = match lower.split_once(':') {
+        Some((name, rest))
+            if !name.is_empty()
+                && name.bytes().all(|b| b.is_ascii_alphanumeric())
+                && name.len() > 2 =>
+        {
+            (Some(name.parse::<Digest>()?), rest)
+        }
+        _ => (None, lower.as_str()),
+    };
+    // Colon-separated pairs: `AA:BB:...`.
+    let hex: String = if body.contains(':') {
+        let pairs: Vec<&str> = body.split(':').collect();
+        if !pairs
+            .iter()
+            .all(|pair| pair.len() == 2 && pair.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err(Error::InvalidId);
+        }
+        pairs.concat()
+    } else {
+        body.to_owned()
+    };
+    let is_hex = hex.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if let Some(digest) = named {
+        return from_hex(&hex, Some(digest));
     }
+    if is_hex && matches!(hex.len(), 32 | 40 | 64 | 96 | 128) {
+        return from_hex(&hex, None);
+    }
+    from_base32(value)
+}
+
+fn from_hex(hex: &str, named: Option<Digest>) -> Result<PeerId, Error> {
     let digest = Digest::of_length(hex.len() / 2).ok_or(Error::InvalidId)?;
     if !hex.len().is_multiple_of(2) || named.is_some_and(|named| named != digest) {
         return Err(Error::InvalidId);
@@ -346,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_and_md5_ids_are_refused() {
+    fn malformed_ids_are_refused_and_md5_ids_are_not_read_by_default() {
         let id = PeerId::of(b"certificate");
         for bad in ["", "not-a-id", "sha256:abcd", "AA:BB:C", "sha256:zz"] {
             assert!(
@@ -355,15 +389,65 @@ mod tests {
             );
         }
         let md5 = "b".repeat(32);
-        for weak in [md5.clone(), format!("md5:{md5}"), vec!["AB"; 16].join(":")] {
+        for text in [md5.clone(), format!("md5:{md5}"), vec!["AB"; 16].join(":")] {
             assert!(
-                matches!(weak.parse::<PeerId>(), Err(Error::WeakDigest)),
-                "{weak}"
+                matches!(
+                    text.parse::<PeerId>(),
+                    Err(Error::DigestNotAllowed(Digest::Md5))
+                ),
+                "{text}"
             );
         }
         let mut noncanonical = id.to_base32_grouped().replace('-', "");
         let last = noncanonical.pop().unwrap();
         noncanonical.push(if last == 'A' { 'B' } else { 'R' });
         assert!(noncanonical.parse::<PeerId>().is_err());
+    }
+
+    #[test]
+    fn md5_ids_are_read_where_the_caller_lists_md5() {
+        // The MD5 of the empty input.
+        let empty = Digest::Md5.of(b"");
+        assert_eq!(empty.hex(), "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(empty.digest(), Digest::Md5);
+        assert_eq!(empty.as_bytes().len(), 16);
+        let allowed = [Digest::Sha256, Digest::Md5];
+        let hex = empty.hex();
+        let pairs = hex
+            .as_bytes()
+            .chunks(2)
+            .map(|pair| core::str::from_utf8(pair).unwrap().to_uppercase())
+            .collect::<Vec<_>>()
+            .join(":");
+        for text in [hex.clone(), format!("md5:{hex}"), pairs] {
+            assert_eq!(
+                PeerId::parse_allowing(&text, &allowed).unwrap(),
+                empty,
+                "{text}"
+            );
+            assert!(
+                matches!(
+                    text.parse::<PeerId>(),
+                    Err(Error::DigestNotAllowed(Digest::Md5))
+                ),
+                "{text}"
+            );
+        }
+        assert_eq!(empty.canonical(), format!("md5:{hex}"));
+        assert_eq!(empty.canonical().parse::<PeerId>().ok(), None);
+        assert_eq!(
+            PeerId::parse_allowing(&empty.canonical(), &allowed).unwrap(),
+            empty
+        );
+        // The list is the whole allowance: SHA-1 is out when the caller leaves it out.
+        let sha1 = Digest::Sha1.of(b"x").canonical();
+        assert!(sha1.parse::<PeerId>().is_ok());
+        assert!(matches!(
+            PeerId::parse_allowing(&sha1, &allowed),
+            Err(Error::DigestNotAllowed(Digest::Sha1))
+        ));
+        // The default is the digests but MD5.
+        assert!(!Digest::DEFAULT_ALLOWED.contains(&Digest::Md5));
+        assert!(PeerId::of(b"x").canonical().parse::<PeerId>().is_ok());
     }
 }

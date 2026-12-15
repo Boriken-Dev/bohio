@@ -16,17 +16,18 @@ use crate::fill::Fill;
 use crate::inspect::Inspect;
 use crate::path::Segment;
 
-/// Which way a setting gets stricter: a larger value, or a smaller one.
+/// Which way a setting's values are ranked: the larger value ranks higher, or the smaller one.
 ///
-/// A [`Profile`](crate::profile::Profile) compares two values along this order. An unset
-/// optional setting ranks loosest.
+/// A [`Profile`](crate::profile::Profile) compares two values by rank ([`AtLeast`](crate::profile::Expect::AtLeast) and
+/// [`AtMost`](crate::profile::Expect::AtMost)). An unset optional setting, and one
+/// holding its `none` text, has no value and ranks below every value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum Stricter {
-    /// A higher value is stricter (a minimum length, an attempt count).
-    Higher,
-    /// A lower value is stricter (a timeout, a limit).
-    Lower,
+pub enum Rank {
+    /// A larger value ranks higher (a minimum length, an attempt count).
+    Ascending,
+    /// A smaller value ranks higher (a timeout, a limit).
+    Descending,
 }
 
 /// What a description says about a setting beyond its shape.
@@ -51,8 +52,8 @@ pub struct Notes {
     pub order: Option<i64>,
     /// A form hides this one until asked.
     pub advanced: bool,
-    /// Which way the setting gets stricter.
-    pub stricter: Option<Stricter>,
+    /// Which way the setting's values are ranked.
+    pub rank: Option<Rank>,
     /// The fewest characters a text may have.
     pub min_length: Option<u64>,
     /// The most characters a text may have.

@@ -24,6 +24,7 @@ pub fn coqui_peer_tls::asynch::PairDial<S>::shown(&self) -> core::option::Option
 pub async fn coqui_peer_tls::asynch::accept<S>(alloc::sync::Arc<rustls::server::server_conn::ServerConfig>, S) -> core::result::Result<(tokio_rustls::server::TlsStream<S>, coqui_peer_tls::PeerIdentity), coqui_peer_tls::PeerError> where S: tokio::io::async_read::AsyncRead + tokio::io::async_write::AsyncWrite + core::marker::Unpin + coqui_peer_tls::PeerAddr
 pub async fn coqui_peer_tls::asynch::accept_with<S>(S, impl core::ops::function::FnOnce(&rustls::server::server_conn::ClientHello<'_>) -> alloc::sync::Arc<rustls::server::server_conn::ServerConfig>) -> core::result::Result<(tokio_rustls::server::TlsStream<S>, coqui_peer_tls::PeerIdentity), coqui_peer_tls::PeerError> where S: tokio::io::async_read::AsyncRead + tokio::io::async_write::AsyncWrite + core::marker::Unpin + coqui_peer_tls::PeerAddr
 pub async fn coqui_peer_tls::asynch::announce<S: tokio::io::async_write::AsyncWrite + core::marker::Unpin>(&mut S, &coqui_peer_tls::Identity) -> core::result::Result<(), coqui_peer_tls::PeerError>
+pub async fn coqui_peer_tls::asynch::announce_as<S: tokio::io::async_write::AsyncWrite + core::marker::Unpin>(&mut S, &coqui_peer_tls::Identity, coqui_peer_tls::CertificateType) -> core::result::Result<(), coqui_peer_tls::PeerError>
 pub async fn coqui_peer_tls::asynch::dial<S>(alloc::sync::Arc<rustls::client::client_conn::ClientConfig>, S) -> core::result::Result<(tokio_rustls::client::TlsStream<S>, coqui_peer_tls::PeerIdentity), coqui_peer_tls::PeerError> where S: tokio::io::async_read::AsyncRead + tokio::io::async_write::AsyncWrite + core::marker::Unpin
 pub async fn coqui_peer_tls::asynch::dial_named<S>(alloc::sync::Arc<rustls::client::client_conn::ClientConfig>, rustls_pki_types::server_name::ServerName<'static>, S) -> core::result::Result<(tokio_rustls::client::TlsStream<S>, coqui_peer_tls::PeerIdentity), coqui_peer_tls::PeerError> where S: tokio::io::async_read::AsyncRead + tokio::io::async_write::AsyncWrite + core::marker::Unpin
 pub async fn coqui_peer_tls::asynch::pair_accept<S>(S, &coqui_peer_tls::Identity, &coqui_peer::store::TrustStore, &coqui_peer::pair::desk::PairingDesk, &coqui_peer_tls::PairConfig) -> core::result::Result<coqui_peer::pair::Paired, coqui_peer_tls::PeerError> where S: tokio::io::async_read::AsyncRead + tokio::io::async_write::AsyncWrite + core::marker::Unpin + coqui_peer_tls::PeerAddr
@@ -39,6 +40,7 @@ pub trait coqui_peer_tls::prelude::PolicySetters: coqui_builder::builder::Holds<
 pub fn coqui_peer_tls::prelude::PolicySetters::acl(self, impl core::convert::Into<core::option::Option<coqui_net_acl::Acl>>) -> Self
 pub fn coqui_peer_tls::prelude::PolicySetters::allow_chain_when_pinned(self, bool) -> Self
 pub fn coqui_peer_tls::prelude::PolicySetters::allow_resumption(self, bool) -> Self
+pub fn coqui_peer_tls::prelude::PolicySetters::certificate(self, impl core::convert::Into<coqui_peer_tls::CertificateType>) -> Self
 pub fn coqui_peer_tls::prelude::PolicySetters::check_validity(self, bool) -> Self
 pub fn coqui_peer_tls::prelude::PolicySetters::cipher_profiles(self, impl core::convert::Into<alloc::vec::Vec<coqui_peer_tls::CipherProfile>>) -> Self
 pub fn coqui_peer_tls::prelude::PolicySetters::cipher_suites(self, impl core::convert::Into<core::option::Option<alloc::vec::Vec<alloc::string::String>>>) -> Self
@@ -51,6 +53,16 @@ pub fn coqui_peer_tls::prelude::PolicySetters::waiting(self, impl core::convert:
 pub trait coqui_peer_tls::prelude::TlsSettingsSetters: coqui_builder::builder::Holds<coqui_peer_tls::TlsSettings> + core::marker::Sized
 pub fn coqui_peer_tls::prelude::TlsSettingsSetters::alpn(self, impl core::convert::Into<alloc::vec::Vec<coqui_peer_tls::Alpn>>) -> Self
 pub fn coqui_peer_tls::prelude::TlsSettingsSetters::policy(self, impl core::convert::Into<coqui_peer_tls::Policy>) -> Self
+#[non_exhaustive] pub enum coqui_peer_tls::CertificateType
+pub coqui_peer_tls::CertificateType::RawPublicKey
+pub coqui_peer_tls::CertificateType::X509
+impl coqui_peer_tls::CertificateType
+pub const fn coqui_peer_tls::CertificateType::as_str(self) -> &'static str
+impl core::fmt::Display for coqui_peer_tls::CertificateType
+pub fn coqui_peer_tls::CertificateType::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::str::traits::FromStr for coqui_peer_tls::CertificateType
+pub type coqui_peer_tls::CertificateType::Err = coqui_peer_tls::PeerError
+pub fn coqui_peer_tls::CertificateType::from_str(&str) -> core::result::Result<Self, Self::Err>
 #[non_exhaustive] pub enum coqui_peer_tls::CipherProfile
 pub coqui_peer_tls::CipherProfile::Cnsa1
 pub coqui_peer_tls::CipherProfile::Cnsa2
@@ -84,6 +96,10 @@ pub fn coqui_peer_tls::Crypto::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 impl core::str::traits::FromStr for coqui_peer_tls::Crypto
 pub type coqui_peer_tls::Crypto::Err = coqui_peer_tls::PeerError
 pub fn coqui_peer_tls::Crypto::from_str(&str) -> core::result::Result<Self, Self::Err>
+#[non_exhaustive] pub enum coqui_peer_tls::KeyAlgorithm
+pub coqui_peer_tls::KeyAlgorithm::MlDsa87
+pub coqui_peer_tls::KeyAlgorithm::P256
+pub coqui_peer_tls::KeyAlgorithm::P384
 #[non_exhaustive] pub enum coqui_peer_tls::PeerError
 pub coqui_peer_tls::PeerError::AlreadyAccepted
 pub coqui_peer_tls::PeerError::CaFile
@@ -91,6 +107,7 @@ pub coqui_peer_tls::PeerError::CaFile::certificate: core::option::Option<usize>
 pub coqui_peer_tls::PeerError::CaFile::path: core::option::Option<std::path::PathBuf>
 pub coqui_peer_tls::PeerError::CaFile::read: core::option::Option<core::io::error::Error>
 pub coqui_peer_tls::PeerError::Certificate
+pub coqui_peer_tls::PeerError::DigestNotAllowed(coqui_peer::id::Digest)
 pub coqui_peer_tls::PeerError::InvalidId
 pub coqui_peer_tls::PeerError::Io(core::io::error::Error)
 pub coqui_peer_tls::PeerError::NotWaiting
@@ -100,7 +117,6 @@ pub coqui_peer_tls::PeerError::Policy(alloc::string::String)
 pub coqui_peer_tls::PeerError::Tls
 pub coqui_peer_tls::PeerError::TrustPattern
 pub coqui_peer_tls::PeerError::Unsupported
-pub coqui_peer_tls::PeerError::WeakDigest
 impl coqui_peer_tls::PeerError
 pub fn coqui_peer_tls::PeerError::pair_refusal(&self) -> core::option::Option<coqui_peer::pair::PairRefusal>
 pub fn coqui_peer_tls::PeerError::refusal(&self) -> core::option::Option<coqui_peer_tls::Refusal>
@@ -116,6 +132,7 @@ pub fn coqui_peer_tls::PeerError::fmt(&self, &mut core::fmt::Formatter<'_>) -> c
 pub coqui_peer_tls::Refusal::AddressDenied
 pub coqui_peer_tls::Refusal::AddressDenied::rule: core::option::Option<usize>
 pub coqui_peer_tls::Refusal::AddressUnknown
+pub coqui_peer_tls::Refusal::CertificateType
 pub coqui_peer_tls::Refusal::ChainWhenPinned
 pub coqui_peer_tls::Refusal::NameMismatch
 pub coqui_peer_tls::Refusal::NotAccepted
@@ -279,6 +296,9 @@ pub fn coqui_peer_tls::Identity::from_pem_chain(&str) -> core::result::Result<Se
 pub fn coqui_peer_tls::Identity::intermediates_der(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = &[u8]>
 pub fn coqui_peer_tls::Identity::peer_identity(&self) -> coqui_peer_tls::PeerIdentity
 pub fn coqui_peer_tls::Identity::private_key_der(&self) -> rustls_pki_types::PrivateKeyDer<'static>
+pub fn coqui_peer_tls::Identity::public_key_der(&self) -> &[u8]
+pub fn coqui_peer_tls::Identity::public_key_fingerprint(&self) -> coqui_peer::id::PeerId
+pub fn coqui_peer_tls::Identity::raw_peer_identity(&self) -> coqui_peer_tls::PeerIdentity
 pub fn coqui_peer_tls::Identity::read(&std::path::Path) -> core::result::Result<core::option::Option<Self>, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::Identity::to_pem(&self) -> core::result::Result<alloc::string::String, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::Identity::write_new(&self, &std::path::Path) -> core::result::Result<(), coqui_peer_tls::PeerError>
@@ -292,6 +312,7 @@ pub fn coqui_peer_tls::Identity::fmt(&self, &mut core::fmt::Formatter<'_>) -> co
 pub struct coqui_peer_tls::IdentityBuilder
 impl coqui_peer_tls::IdentityBuilder
 pub fn coqui_peer_tls::IdentityBuilder::generate(self) -> core::result::Result<coqui_peer_tls::Identity, coqui_peer_tls::PeerError>
+pub fn coqui_peer_tls::IdentityBuilder::key_algorithm(self, coqui_peer_tls::KeyAlgorithm) -> Self
 pub fn coqui_peer_tls::IdentityBuilder::not_after(self, std::time::SystemTime) -> Self
 pub fn coqui_peer_tls::IdentityBuilder::not_before(self, std::time::SystemTime) -> Self
 pub fn coqui_peer_tls::IdentityBuilder::valid_for(self, core::time::Duration) -> Self
@@ -312,6 +333,7 @@ pub struct coqui_peer_tls::PeerClientVerifier
 impl coqui_peer_tls::PeerClientVerifier
 pub fn coqui_peer_tls::PeerClientVerifier::builder(&coqui_peer_tls::Trust) -> coqui_peer_tls::PeerClientVerifierBuilder
 impl rustls::verify::ClientCertVerifier for coqui_peer_tls::PeerClientVerifier
+pub fn coqui_peer_tls::PeerClientVerifier::requires_raw_public_keys(&self) -> bool
 pub fn coqui_peer_tls::PeerClientVerifier::root_hint_subjects(&self) -> &[rustls::msgs::handshake::DistinguishedName]
 pub fn coqui_peer_tls::PeerClientVerifier::supported_verify_schemes(&self) -> alloc::vec::Vec<rustls::enums::SignatureScheme>
 pub fn coqui_peer_tls::PeerClientVerifier::verify_client_cert(&self, &rustls_pki_types::CertificateDer<'_>, &[rustls_pki_types::CertificateDer<'_>], rustls_pki_types::UnixTime) -> core::result::Result<rustls::verify::ClientCertVerified, rustls::error::Error>
@@ -325,12 +347,15 @@ pub fn coqui_peer_tls::PeerClientVerifierBuilder::policy(self, coqui_peer_tls::P
 pub struct coqui_peer_tls::PeerIdentity
 pub coqui_peer_tls::PeerIdentity::certificate: alloc::vec::Vec<u8>
 pub coqui_peer_tls::PeerIdentity::fingerprint: coqui_peer::id::PeerId
+impl coqui_peer_tls::PeerIdentity
+pub fn coqui_peer_tls::PeerIdentity::is_raw_public_key(&self) -> bool
 impl core::fmt::Debug for coqui_peer_tls::PeerIdentity
 pub fn coqui_peer_tls::PeerIdentity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct coqui_peer_tls::PeerServerVerifier
 impl coqui_peer_tls::PeerServerVerifier
 pub fn coqui_peer_tls::PeerServerVerifier::new(&coqui_peer_tls::Trust, &coqui_peer_tls::Policy) -> core::result::Result<alloc::sync::Arc<Self>, coqui_peer_tls::PeerError>
 impl rustls::verify::ServerCertVerifier for coqui_peer_tls::PeerServerVerifier
+pub fn coqui_peer_tls::PeerServerVerifier::requires_raw_public_keys(&self) -> bool
 pub fn coqui_peer_tls::PeerServerVerifier::supported_verify_schemes(&self) -> alloc::vec::Vec<rustls::enums::SignatureScheme>
 pub fn coqui_peer_tls::PeerServerVerifier::verify_server_cert(&self, &rustls_pki_types::CertificateDer<'_>, &[rustls_pki_types::CertificateDer<'_>], &rustls_pki_types::server_name::ServerName<'_>, &[u8], rustls_pki_types::UnixTime) -> core::result::Result<rustls::verify::ServerCertVerified, rustls::error::Error>
 pub fn coqui_peer_tls::PeerServerVerifier::verify_tls12_signature(&self, &[u8], &rustls_pki_types::CertificateDer<'_>, &rustls::verify::DigitallySignedStruct) -> core::result::Result<rustls::verify::HandshakeSignatureValid, rustls::error::Error>
@@ -344,6 +369,7 @@ pub fn coqui_peer_tls::Pins::store(coqui_peer::store::TrustStore) -> Self
 pub coqui_peer_tls::Policy::acl: core::option::Option<coqui_net_acl::Acl>
 pub coqui_peer_tls::Policy::allow_chain_when_pinned: bool
 pub coqui_peer_tls::Policy::allow_resumption: bool
+pub coqui_peer_tls::Policy::certificate: coqui_peer_tls::CertificateType
 pub coqui_peer_tls::Policy::check_validity: bool
 pub coqui_peer_tls::Policy::cipher_profiles: alloc::vec::Vec<coqui_peer_tls::CipherProfile>
 pub coqui_peer_tls::Policy::cipher_suites: core::option::Option<alloc::vec::Vec<alloc::string::String>>
@@ -361,6 +387,7 @@ pub fn coqui_peer_tls::Policy::check_pin(&self, &coqui_peer::id::PeerId) -> core
 pub fn coqui_peer_tls::Policy::crypto_provider(&self) -> core::result::Result<alloc::sync::Arc<rustls::crypto::CryptoProvider>, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::Policy::non_defaults(&self) -> alloc::vec::Vec<coqui_builder::non_default::NonDefault>
 pub fn coqui_peer_tls::Policy::non_defaults_against(&self, &Self) -> alloc::vec::Vec<coqui_builder::non_default::NonDefault>
+pub fn coqui_peer_tls::Policy::parse_pin(&self, &str) -> core::result::Result<coqui_peer::id::PeerId, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::Policy::supported_cipher_suites(&self) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::Policy::supported_kx_groups(&self) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, coqui_peer_tls::PeerError>
 impl coqui_peer_tls::Policy
@@ -449,21 +476,28 @@ pub fn coqui_peer_tls::Addressed<S>::local_addr(&self) -> core::option::Option<c
 pub fn coqui_peer_tls::Addressed<S>::peer_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
 pub trait coqui_peer_tls::TrustStoreExt
 pub fn coqui_peer_tls::TrustStoreExt::accept_certificate(&self, &[u8]) -> core::result::Result<coqui_peer::id::PeerId, coqui_peer_tls::PeerError>
+pub fn coqui_peer_tls::TrustStoreExt::accept_public_key(&self, &[u8]) -> core::result::Result<coqui_peer::id::PeerId, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::TrustStoreExt::record_waiting_certificate(&self, &[u8], core::option::Option<core::net::socket_addr::SocketAddr>)
+pub fn coqui_peer_tls::TrustStoreExt::record_waiting_public_key(&self, &[u8], core::option::Option<core::net::socket_addr::SocketAddr>)
 impl coqui_peer_tls::TrustStoreExt for coqui_peer::store::TrustStore
 pub fn coqui_peer::store::TrustStore::accept_certificate(&self, &[u8]) -> core::result::Result<coqui_peer::id::PeerId, coqui_peer_tls::PeerError>
+pub fn coqui_peer::store::TrustStore::accept_public_key(&self, &[u8]) -> core::result::Result<coqui_peer::id::PeerId, coqui_peer_tls::PeerError>
 pub fn coqui_peer::store::TrustStore::record_waiting_certificate(&self, &[u8], core::option::Option<core::net::socket_addr::SocketAddr>)
+pub fn coqui_peer::store::TrustStore::record_waiting_public_key(&self, &[u8], core::option::Option<core::net::socket_addr::SocketAddr>)
 pub fn coqui_peer_tls::accept<S: alloc::io::read::Read + core::io::write::Write + coqui_peer_tls::PeerAddr>(alloc::sync::Arc<rustls::server::server_conn::ServerConfig>, S) -> core::result::Result<(rustls::stream::StreamOwned<rustls::server::server_conn::connection::ServerConnection, S>, coqui_peer_tls::PeerIdentity), coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::announce(&mut impl core::io::write::Write, &coqui_peer_tls::Identity) -> core::result::Result<(), coqui_peer_tls::PeerError>
+pub fn coqui_peer_tls::announce_as(&mut impl core::io::write::Write, &coqui_peer_tls::Identity, coqui_peer_tls::CertificateType) -> core::result::Result<(), coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::certificate_key(&[u8]) -> core::result::Result<coqui_peer::key::KeyMaterial, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::crypto_provider() -> alloc::sync::Arc<rustls::crypto::CryptoProvider>
 pub fn coqui_peer_tls::default_server_name() -> rustls_pki_types::server_name::ServerName<'static>
 pub fn coqui_peer_tls::dial<S: alloc::io::read::Read + core::io::write::Write>(alloc::sync::Arc<rustls::client::client_conn::ClientConfig>, S) -> core::result::Result<(rustls::stream::StreamOwned<rustls::client::client_conn::connection::ClientConnection, S>, coqui_peer_tls::PeerIdentity), coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::dial_named<S: alloc::io::read::Read + core::io::write::Write>(alloc::sync::Arc<rustls::client::client_conn::ClientConfig>, rustls_pki_types::server_name::ServerName<'static>, S) -> core::result::Result<(rustls::stream::StreamOwned<rustls::client::client_conn::connection::ClientConnection, S>, coqui_peer_tls::PeerIdentity), coqui_peer_tls::PeerError>
+pub fn coqui_peer_tls::offers_raw_public_key(&rustls::server::server_conn::ClientHello<'_>) -> bool
 pub fn coqui_peer_tls::pair_accept<S: alloc::io::read::Read + core::io::write::Write + coqui_peer_tls::PeerAddr + coqui_peer::drive::ReadTimeout + coqui_peer::drive::WriteTimeout>(S, &coqui_peer_tls::Identity, &coqui_peer::store::TrustStore, &coqui_peer::pair::desk::PairingDesk, &coqui_peer_tls::PairConfig) -> core::result::Result<coqui_peer::pair::Paired, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::pair_client_config(&coqui_peer_tls::Identity, &coqui_peer::pair::Pairing, &coqui_peer_tls::ResponderTrust, &coqui_peer_tls::PairConfig) -> core::result::Result<(rustls::client::client_conn::ClientConfig, rustls_pki_types::server_name::ServerName<'static>), coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::pair_dial<S: alloc::io::read::Read + core::io::write::Write + coqui_peer::drive::ReadTimeout + coqui_peer::drive::WriteTimeout>(S, &coqui_peer_tls::Identity, coqui_peer::pair::Pairing, &coqui_peer_tls::ResponderTrust, &coqui_peer_tls::PairConfig) -> core::result::Result<coqui_peer_tls::PairDial<S>, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::pair_server_config(&coqui_peer_tls::Identity, &coqui_peer_tls::PairConfig) -> core::result::Result<rustls::server::server_conn::ServerConfig, coqui_peer_tls::PeerError>
+pub fn coqui_peer_tls::public_key_key(&[u8]) -> core::result::Result<coqui_peer::key::KeyMaterial, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::random() -> coqui_peer::random::Random
 pub fn coqui_peer_tls::receive_announcement(&mut impl alloc::io::read::Read, &coqui_peer::store::TrustStore, &coqui_peer_tls::PeerIdentity) -> core::result::Result<coqui_peer::id::PeerId, coqui_peer_tls::PeerError>
 pub fn coqui_peer_tls::with_addresses<R>(core::option::Option<core::net::socket_addr::SocketAddr>, core::option::Option<core::net::socket_addr::SocketAddr>, impl core::ops::function::FnOnce() -> R) -> R

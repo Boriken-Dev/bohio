@@ -1,4 +1,4 @@
-# coqui-transport-serial/. at 1aee983b99537b3b975b1fb082c94dce9874457f, with what it inherits written out.
+# coqui-transport-serial/. at 9a3f936f32757697e0c179e95b367a1d241b772e, with what it inherits written out.
 [package]
 name = "coqui-transport-serial"
 version = "0.0.0-alpha.0"
@@ -25,11 +25,11 @@ rs485 = ["serial2/rs4xx"]
 crc = "3.4"
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda"
 features = ["derive"]
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "996d917b6bed237fe0a54b6a05bdcdd1dd307a62"
+rev = "3eb6ba03b4b9dbc1020d6847ab6452bc19d5019a"
 default-features = false
 [dependencies.serial2]
 version = "0.2.39"
@@ -43,7 +43,7 @@ toml = "1"
 serde_json = "1"
 [dev-dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda"
 features = ["derive", "serde"]
 [dev-dependencies.proptest]
 version = "1"

@@ -22,6 +22,40 @@ pub(crate) fn validity(der: &[u8]) -> Result<(i64, i64), &'static str> {
     Ok((not_before, not_after))
 }
 
+/// The certificate's `SubjectPublicKeyInfo`, whole (tag and length included): the bytes a raw
+/// public key (RFC 7250) is sent as and identified by.
+pub(crate) fn subject_public_key_info(der: &[u8]) -> Result<&[u8], &'static str> {
+    let (certificate, rest) = element(der, 0x30)?;
+    if !rest.is_empty() {
+        return Err("trailing bytes after the certificate");
+    }
+    let (tbs, _) = element(certificate, 0x30)?;
+    let mut cursor = tbs;
+    if cursor.first() == Some(&0xa0) {
+        cursor = element(cursor, 0xa0)?.1;
+    }
+    cursor = element(cursor, 0x02)?.1; // serial number
+    cursor = element(cursor, 0x30)?.1; // signature algorithm
+    cursor = element(cursor, 0x30)?.1; // issuer
+    cursor = element(cursor, 0x30)?.1; // validity
+    cursor = element(cursor, 0x30)?.1; // subject
+    let (_, rest) = element(cursor, 0x30)?;
+    Ok(&cursor[..cursor.len() - rest.len()])
+}
+
+/// Whether `der` is a `SubjectPublicKeyInfo` and not a certificate: both are a sequence whose
+/// first element is a sequence, and what follows is a bit string in the first and a sequence
+/// in the other.
+pub(crate) fn is_public_key_info(der: &[u8]) -> bool {
+    let Ok((outer, rest)) = element(der, 0x30) else {
+        return false;
+    };
+    let Ok((_, after)) = element(outer, 0x30) else {
+        return false;
+    };
+    rest.is_empty() && after.first() == Some(&0x03)
+}
+
 /// Splits one element with `tag` off the front: its content, and what follows it.
 fn element(input: &[u8], tag: u8) -> Result<(&[u8], &[u8]), &'static str> {
     let (&first, rest) = input.split_first().ok_or("truncated")?;

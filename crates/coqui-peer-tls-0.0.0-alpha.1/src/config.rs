@@ -2,19 +2,20 @@ use alloc::sync::Arc;
 use core::fmt;
 use core::net::SocketAddr;
 
-use rustls::client::Resumption;
 use rustls::client::danger::ServerCertVerifier;
+use rustls::client::{AlwaysResolvesClientRawPublicKeys, Resumption};
 use rustls::crypto::CryptoProvider;
 use rustls::server::danger::ClientCertVerifier;
 use rustls::server::{
-    NoServerSessionStorage, ProducesTickets, ResolvesServerCert, StoresServerSessions,
+    AlwaysResolvesServerRawPublicKeys, NoServerSessionStorage, ProducesTickets, ResolvesServerCert,
+    StoresServerSessions,
 };
 use rustls::{ClientConfig, ServerConfig, SupportedProtocolVersion};
 
 use crate::connection::{Client, Keeping, ServerConfigs, Slot};
 use crate::error::PeerError;
 use crate::identity::Identity;
-use crate::policy::Policy;
+use crate::policy::{CertificateType, Policy};
 use crate::settings::TlsSettings;
 use crate::trust::{PeerServerVerifier, Trust};
 use coqui_builder::builder::BuildError;
@@ -246,11 +247,16 @@ impl TryFrom<ClientParts<'_>> for Built<ClientConfig> {
             .map_err(|_| PeerError::Tls)?
             .dangerous()
             .with_custom_certificate_verifier(verifier);
-        let mut config = match identity {
-            Some(identity) => builder
+        let mut config = match (identity, policy.certificate) {
+            (Some(identity), CertificateType::RawPublicKey) => {
+                builder.with_client_cert_resolver(Arc::new(AlwaysResolvesClientRawPublicKeys::new(
+                    identity.raw_public_key(&selection.provider)?,
+                )))
+            }
+            (Some(identity), CertificateType::X509) => builder
                 .with_client_auth_cert(identity.certificate_chain(), identity.private_key_der())
                 .map_err(|_| PeerError::Certificate)?,
-            None => builder.with_no_client_auth(),
+            (None, _) => builder.with_no_client_auth(),
         };
         config.alpn_protocols = alpn;
         config.require_ems = policy.require_ems;
@@ -297,12 +303,18 @@ impl Base {
         let (versions, provider) = (selection.versions.clone(), Arc::clone(&selection.provider));
         // Built once to check the key against the certificate and to take the resolver and
         // rustls's session state from.
-        let mut template = ServerConfig::builder_with_provider(Arc::clone(&provider))
+        let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
             .with_protocol_versions(&versions)
             .map_err(|_| PeerError::Tls)?
-            .with_no_client_auth()
-            .with_single_cert(identity.certificate_chain(), identity.private_key_der())
-            .map_err(|_| PeerError::Certificate)?;
+            .with_no_client_auth();
+        let mut template = match policy.certificate {
+            CertificateType::RawPublicKey => builder.with_cert_resolver(Arc::new(
+                AlwaysResolvesServerRawPublicKeys::new(identity.raw_public_key(&provider)?),
+            )),
+            CertificateType::X509 => builder
+                .with_single_cert(identity.certificate_chain(), identity.private_key_der())
+                .map_err(|_| PeerError::Certificate)?,
+        };
         template.require_ems = policy.require_ems;
         crate::profiles::require_fips(&selection, template.fips())?;
         let session_storage: Arc<dyn StoresServerSessions> = if policy.allow_resumption {

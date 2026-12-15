@@ -23,7 +23,7 @@ See the [documentation](https://boriken-dev.github.io/coqui-transport-pipe/).
   refused rather than joined, clients on other hosts are refused, and a client connects at the identification level,
   so a server cannot act as it. On Unix a `0600` socket from the moment its path exists, in a directory only its owner
   can write, with a socket left behind removed only when nothing listens on it.
-- **Your choice, and visible**: every default can be loosened on a builder; what differs from its default is listed by `non_defaults()`
+- **Your choice, and visible**: every default can be changed on a builder; what differs from its default is listed by `non_defaults()`
   and logged at `debug` through `tracing`. The crate reports and the caller decides: only the application knows whether a
   shared socket or a long timeout was meant.
 - **Every `coqui-peer` driver**: `Read + Write`, `ReadTimeout` and `WriteTimeout` for streams, so deadlines hold;

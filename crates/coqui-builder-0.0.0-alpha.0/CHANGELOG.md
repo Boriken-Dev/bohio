@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   value and in the expectation, through list items, open-map values and arms.
 - `NonDefault`, `non_defaults` and `differences`: every setting that differs from its default or
   from a second value, compared as typed values, never as text.
-- `Profile` and `Expect` (`Equal`, `Within`, `OneOf`, `AsStrictAs`, `NoStricterThan`, `SubsetOf`,
+- `Profile` and `Expect` (`Equal`, `Within`, `OneOf`, `AtLeast`, `AtMost`, `SubsetOf`,
   `ItemsEqual`, `Required`, `Absent`, `Arms`, `Any`), each holding texts that the field's own
   parser reads when the profile is bound (`Profile::bind`): build one by hand, from a type's
   defaults (`Profile::defaults`) or from a value (`Profile::against`), `merge` them, and check a
@@ -81,7 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `#[derive(Describe)]` and `#[derive(Leaf)]` (feature `derive`) with the attributes of
   guatiao's derives (`rename`, `rename_all`, `skip`, `default`, `flatten`, `transparent`,
   `deny_unknown_fields`, `tag`, `untagged`, `other`, `as_text`, `with`, `#[schema(..)]`), plus
-  `none` (the text that writes the `None` of an `Option`) and `#[builder(stricter, setter,
+  `none` (the text that writes the `None` of an `Option`) and `#[builder(rank, setter,
   crate)]`.
 - A migration guide (`docs/migrating.md`): from derives that write a value and a schema to
   `Describe`, from a hand-written builder to `#[derive(Builder)]` and `Configured`, and from a
@@ -96,6 +96,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Breaking: a setting's order is neutral. `Stricter` (`Higher`, `Lower`) is now `Rank` (`Ascending`,
+  `Descending`), `Notes::stricter` is `Notes::rank`, and the derive's `#[builder(stricter = "higher" | "lower")]`
+  is `#[builder(rank = "ascending" | "descending")]`. `Expect::AsStrictAs` and `Expect::NoStricterThan` are
+  `Expect::AtLeast` and `Expect::AtMost` (`as_strict_as` and `no_stricter_than` in a profile's data are
+  `at_least` and `at_most`): the value's rank is at or above, or at or below, the bound's. `Reason::Looser` is
+  `Reason::BelowRank` (for `AtLeast`) and `Reason::AboveRank` (for `AtMost`, where `Above` and `Below` were
+  given). An unset optional ranks below every value. No old name is kept.
+- Breaking: a profile holds a `Rule` per key, an `Expect` and a `Response`. `Profile::insert`, `remove` and
+  `entries` take and give `Rule`; `get` still gives the `Expect`, and `rule` the `Rule`. `expecting` and `insert`
+  take anything that is `Into<Rule>`, so an `Expect` still goes in and reports. A profile read from data has the
+  key `on_unmet` in each entry.
 - A setter for a field written as a primitive scalar (`bool`, `char`, the integers, `f32`, `f64`), on the
   settings and on a builder input (an `Option<u32>` input takes the `u32`), takes that type itself, so
   `.max(8)` infers. Every other type keeps `impl Into<T>`. A call that passed another type through `Into`

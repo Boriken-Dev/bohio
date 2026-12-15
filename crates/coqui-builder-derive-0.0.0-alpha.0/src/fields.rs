@@ -280,19 +280,19 @@ impl FieldPlan {
             }
         });
         let default = self.default_stmt();
-        let stricter = self.attrs.stricter.map(|higher| {
-            let way = if higher {
-                quote!(Higher)
+        let rank = self.attrs.rank.map(|ascending| {
+            let way = if ascending {
+                quote!(Ascending)
             } else {
-                quote!(Lower)
+                quote!(Descending)
             };
-            quote! { __d.notes_mut().stricter = ::core::option::Option::Some(__cb::describe::Stricter::#way); }
+            quote! { __d.notes_mut().rank = ::core::option::Option::Some(__cb::describe::Rank::#way); }
         });
         quote! {
             {
                 let mut __d = #description;
                 #notes
-                #stricter
+                #rank
                 let mut __f = __cb::describe::Field::new(#key, __d);
                 __f.optional = #optional;
                 __f.required = !__f.optional;

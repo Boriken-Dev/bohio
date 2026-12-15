@@ -8,13 +8,13 @@ use super::{Expect, Profile};
 
 pub(super) fn merge(base: &Profile, later: &Profile) -> Profile {
     let mut out = base.clone();
-    for (key, expect) in later.entries() {
-        match expect {
+    for (key, rule) in later.entries() {
+        match rule.expect() {
             Expect::Any => {
                 out.remove(key);
             }
-            other => {
-                out.insert(key.clone(), other.clone());
+            _ => {
+                out.insert(key.clone(), rule.clone());
             }
         }
     }

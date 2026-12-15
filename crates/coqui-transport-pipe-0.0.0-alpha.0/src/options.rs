@@ -263,7 +263,7 @@ impl ListenerSettings {
 
     /// Settings changed from their default that this platform cannot honour, reported rather than
     /// dropped: the ones that are meaningless here (a Windows buffer size on Unix, a Unix backlog on
-    /// Windows, a setting that only loosens a check this platform does not make). A setting that
+    /// Windows, a setting that only turns off a check this platform does not make). A setting that
     /// would be stricter than the default is not here: it is [`Error::InvalidOptions`] at bind.
     #[must_use]
     pub fn not_applied(&self) -> Vec<NonDefault> {

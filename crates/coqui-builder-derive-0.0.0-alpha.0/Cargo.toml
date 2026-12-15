@@ -1,4 +1,4 @@
-# coqui-builder/crates/coqui-builder-derive at c1875f8276bd6366c38e9133fdb1181a0ffbaaad, with what it inherits written out.
+# coqui-builder/crates/coqui-builder-derive at fe34266ebf4d5d80ea083bfe28b7683304587fda, with what it inherits written out.
 [package]
 name = "coqui-builder-derive"
 description = "Derives for coqui-builder: describe, fill and build any struct field by field"

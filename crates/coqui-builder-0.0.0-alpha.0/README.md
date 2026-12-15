@@ -28,8 +28,10 @@ whether a value meets what is expected, with every secret hidden. See the
 - **Non-defaults as data** — `non_defaults` lists each setting that differs from its default
   as `{setting, value, default}`, each a type and its text (`u32(64)`); a secret is `String(***)`.
   Values are compared as typed values, so `30s` equals `30000ms`.
-- **Profiles** — expect an exact value, a range, a set, a stricter-or-looser order, an
-  optional group present or absent, or an arm of a variant; check a value and read why not.
+- **Profiles** — expect an exact value, a range, a set, a place along a declared rank (`AtLeast`,
+  `AtMost`), an optional group present or absent, or an arm of a variant; each rule says whether a
+  value outside it is reported or refused (`on_unmet`, report by default); check a value and read
+  why not.
 - **No dependencies** — `no_std` with `alloc`; the derive, `zeroize` and `serde` are features.
 
 ## Installation

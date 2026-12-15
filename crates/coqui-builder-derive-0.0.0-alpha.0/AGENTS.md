@@ -87,7 +87,7 @@ canonical text, as `Leaf::same` states.
 comment is the description unless one is given. On a tagged variant: `title`, `description`;
 on a unit variant: `label`.
 
-`#[builder(..)]` on a field: `stricter = "higher" | "lower"`, `setter = "name"`. On a type:
+`#[builder(..)]` on a field: `rank = "ascending" | "descending"`, `setter = "name"`. On a type:
 `crate = path`, `setters_on = Type` (repeatable).
 
 `setters_on = XBuilder` (or `<'a, C: Tr> XBuilder<'a, C>`, parsed as `syn::Generics` then `syn::Type`; the

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `coqui-transport` and `coqui-builder` are at revisions 3eb6ba0 and fe34266.
+
 ### Added
 
 - Tests of `coqui-transport`'s versioned frame (`mux::Mux`) over `Cobs`: through a wire that damages a frame, where a message channel

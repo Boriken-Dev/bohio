@@ -23,6 +23,9 @@ and the sans-IO handshake trait; this crate adds X.509 and rustls. See the
 - **Trust you choose**: pinned fingerprints, a CA with subject and SAN globs, both, or any
   certificate whose key the peer proves; a client can verify a server by the web PKI, with a
   CA bundle or the operating system's verifier, alone or beside pins.
+- **Raw public keys**: opt in with `Policy::certificate`, and peers authenticate with a bare
+  `SubjectPublicKeyInfo` (RFC 7250), pinned by its SHA-256 id, with no CA and no certificate
+  lifetime in the decision.
 - **Pairing**: an untrusted peer that proves its key is recorded as waiting in the trust store,
   and an operator accepts it by fingerprint; or two devices pair by an invitation, a PIN or a
   device flow on a connection of their own, bound to it by the TLS exporter.
@@ -144,6 +147,7 @@ it. A builder's own `non_defaults()` is over `TlsSettings`, so its keys carry th
 | `require_ems` | true | true | false |
 | `waiting` (`per_source` / `total` / `rerecord`) | 16 / 1000 / 60 s | same | same |
 | `acl` | none | none | none |
+| `certificate` | `x509` | `x509` | `x509` |
 
 Allowing TLS 1.2 costs nothing between peers that speak 1.3: they negotiate 1.3, and TLS 1.3's
 downgrade protection keeps an attacker from forcing 1.2; every 1.2 suite offered is ECDHE with
@@ -152,6 +156,37 @@ only 1.2; choose it to keep client certificates from passive observers (TLS 1.2 
 unencrypted) when such peers exist. `legacy` adds SHA-1 pins and TLS 1.2 without the extended
 master secret; a peer that cannot take a TLS 1.3 `ClientHello` at all is served by
 `tls_versions = ["1.2"]`.
+
+### Raw public keys
+
+`Policy::certificate` is `x509` in every preset. Set it to `CertificateType::RawPublicKey` (text
+`raw_public_key`) and the peers of every configuration built under the policy send their
+`SubjectPublicKeyInfo` instead of a certificate, negotiated with the `server_certificate_type` and
+`client_certificate_type` extensions of RFC 7250:
+
+```rust,no_run
+use coqui_peer_tls::{CertificateType, Identity, Pins, Policy, Trust};
+# fn demo(peer: &Identity) {
+let mut policy = Policy::modern();
+policy.certificate = CertificateType::RawPublicKey;
+// A peer is pinned by the id of its key, not of its certificate.
+let trust = Trust::Pinned(Pins::fixed([peer.public_key_fingerprint()]));
+# let _ = (policy, trust);
+# }
+```
+
+- An identity is still a certificate and its key; only the key is sent, so the certificate's dates
+  and names are not looked at (`check_validity` and `allow_chain_when_pinned` have nothing to decide).
+- Only pinned trust and `AnyWithKeyProof` apply: a trust that needs a chain or a name (roots, a CA)
+  is a `PeerError::Policy`. A store records a stranger that proved its key as `PUBLIC KEY` material
+  and accepts it by id as it does a certificate; pairing and rotation (`announce_as`) follow the policy.
+- rustls verifies raw keys in TLS 1.3 only, so TLS 1.3 is what is offered; a policy without it is a
+  `PeerError::Policy`.
+- The cipher profiles bound the key through the signature schemes they verify, as for a
+  certificate: `cnsa-1.0` takes an ECDSA P-384 key, `cnsa-2.0` an ML-DSA-87 one (`aws-lc`).
+- rustls offers one type per configuration, so an X.509 peer and a raw-key peer refuse each
+  other, the side that finds out with `Refusal::CertificateType`. A server for both picks its
+  configuration from the hello with `offers_raw_public_key`.
 
 ### Cipher profiles
 
@@ -171,8 +206,9 @@ what it claims:
 | `cnsa-1.0` | CNSSP 15 / RFC 9151 as far as rustls goes: AES-256-GCM, P-384, SHA-384. |
 | `cnsa-2.0` | CNSA 2.0 (ML-KEM-1024, ML-DSA-87, AES-256) in the shape of draft-becker-cnsa2-tls-profile-05; needs `crypto = "aws-lc"`. |
 
-The CNSA profiles need an identity of your own (P-384 or RSA 3072+, or ML-DSA-87): generated
-identities are P-256. The crate's API header lists every algorithm and what each profile does
+The CNSA profiles need a P-384 or ML-DSA-87 identity (or RSA 3072+ of your own): a generated
+identity is P-256 unless `Identity::builder().key_algorithm(KeyAlgorithm::P384)` (or `MlDsa87`, with
+`aws-lc`) says otherwise. The crate's API header lists every algorithm and what each profile does
 not meet.
 
 Session resumption is off in every preset: rustls does not check the peer's certificate again
@@ -215,6 +251,7 @@ One builder per configuration, the settings named for what they are, then `build
 | a stream that cannot name its addresses | `accept(config, Addressed::new(io, source).local(local))` |
 | a pairing configuration | `PairConfig::default()`, then assign `alpn`, `timeout` or `policy` |
 | a generated identity with a validity window | `Identity::builder().valid_for(..).generate()`, or `.not_before(..).not_after(..)` |
+| a generated identity with another key | `Identity::builder().key_algorithm(KeyAlgorithm::P384).generate()`; `MlDsa87` with `aws-lc` |
 
 Each configuration builder has `.alpn(..)` and `.policy(..)` (the keys of `TlsSettings`, set by name),
 and `.fill(Partial<TlsSettings>)` and `.fill_from(&mut source)` for a file or the environment; the last

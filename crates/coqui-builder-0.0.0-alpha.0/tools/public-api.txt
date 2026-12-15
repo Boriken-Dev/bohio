@@ -101,9 +101,9 @@ pub coqui_builder::describe::LeafError::UnknownName
 impl core::error::Error for coqui_builder::describe::LeafError
 impl core::fmt::Display for coqui_builder::describe::LeafError
 pub fn coqui_builder::describe::LeafError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-#[non_exhaustive] pub enum coqui_builder::describe::Stricter
-pub coqui_builder::describe::Stricter::Higher
-pub coqui_builder::describe::Stricter::Lower
+#[non_exhaustive] pub enum coqui_builder::describe::Rank
+pub coqui_builder::describe::Rank::Ascending
+pub coqui_builder::describe::Rank::Descending
 #[non_exhaustive] pub struct coqui_builder::describe::Arm
 pub coqui_builder::describe::Arm::description: core::option::Option<alloc::string::String>
 pub coqui_builder::describe::Arm::fields: alloc::vec::Vec<coqui_builder::describe::Field>
@@ -196,10 +196,10 @@ pub coqui_builder::describe::Notes::min_length: core::option::Option<u64>
 pub coqui_builder::describe::Notes::multiple_of: core::option::Option<f64>
 pub coqui_builder::describe::Notes::order: core::option::Option<i64>
 pub coqui_builder::describe::Notes::pattern: core::option::Option<alloc::string::String>
+pub coqui_builder::describe::Notes::rank: core::option::Option<coqui_builder::describe::Rank>
 pub coqui_builder::describe::Notes::read_only: bool
 pub coqui_builder::describe::Notes::section: core::option::Option<alloc::string::String>
 pub coqui_builder::describe::Notes::sensitive: bool
-pub coqui_builder::describe::Notes::stricter: core::option::Option<coqui_builder::describe::Stricter>
 pub coqui_builder::describe::Notes::title: core::option::Option<alloc::string::String>
 pub struct coqui_builder::describe::Resolved<'a>
 impl<'a> coqui_builder::describe::Resolved<'a>
@@ -262,6 +262,11 @@ pub type coqui_builder::Expect::Fill = coqui_builder::profile::ExpectFill
 pub const coqui_builder::Expect::LEAF: bool
 pub const coqui_builder::Expect::OPTIONAL: bool
 pub fn coqui_builder::Expect::description() -> coqui_builder::describe::Description
+impl coqui_builder::describe::Describe for coqui_builder::Rule
+pub type coqui_builder::Rule::Fill = coqui_builder::profile::RuleFill
+pub const coqui_builder::Rule::LEAF: bool
+pub const coqui_builder::Rule::OPTIONAL: bool
+pub fn coqui_builder::Rule::description() -> coqui_builder::describe::Description
 impl coqui_builder::describe::Describe for coqui_builder::profile::Profile
 pub type coqui_builder::profile::Profile::Fill = coqui_builder::profile::ProfileFill
 pub const coqui_builder::profile::Profile::LEAF: bool
@@ -333,6 +338,15 @@ pub fn char::labels() -> &'static [(&'static str, &'static str)]
 pub fn char::order(&Self, &Self) -> core::option::Option<core::cmp::Ordering>
 pub fn char::same(&Self, &Self) -> bool
 pub fn char::to_text(&self) -> alloc::string::String
+impl coqui_builder::Leaf for coqui_builder::report::Response
+pub const coqui_builder::report::Response::ORDERED: bool
+pub const coqui_builder::report::Response::TYPE: &'static str
+pub fn coqui_builder::report::Response::choices() -> core::option::Option<&'static [&'static str]>
+pub fn coqui_builder::report::Response::from_text(&str) -> core::result::Result<coqui_builder::report::Response, coqui_builder::describe::LeafError>
+pub fn coqui_builder::report::Response::labels() -> &'static [(&'static str, &'static str)]
+pub fn coqui_builder::report::Response::order(&Self, &Self) -> core::option::Option<core::cmp::Ordering>
+pub fn coqui_builder::report::Response::same(&Self, &Self) -> bool
+pub fn coqui_builder::report::Response::to_text(&self) -> alloc::string::String
 impl coqui_builder::Leaf for core::net::ip_addr::IpAddr
 pub const core::net::ip_addr::IpAddr::ORDERED: bool
 pub const core::net::ip_addr::IpAddr::TYPE: &'static str
@@ -670,6 +684,14 @@ pub fn coqui_builder::profile::ExpectFill::put(&mut self, coqui_builder::Expect)
 pub fn coqui_builder::profile::ExpectFill::set(&mut self, &[coqui_builder::path::Segment], &str) -> core::result::Result<(), coqui_builder::fill::FillError>
 pub fn coqui_builder::profile::ExpectFill::set_default(&mut self, coqui_builder::Expect)
 pub fn coqui_builder::profile::ExpectFill::set_items(&mut self, &[coqui_builder::path::Segment], &[alloc::string::String]) -> core::result::Result<(), coqui_builder::fill::FillError>
+impl coqui_builder::fill::Fill<coqui_builder::Rule> for coqui_builder::profile::RuleFill
+pub fn coqui_builder::profile::RuleFill::build(self, &coqui_builder::path::KeyPath, &mut alloc::vec::Vec<coqui_builder::path::KeyPath>) -> core::option::Option<coqui_builder::Rule>
+pub fn coqui_builder::profile::RuleFill::clear(&mut self, &[coqui_builder::path::Segment]) -> core::result::Result<(), coqui_builder::fill::FillError>
+pub fn coqui_builder::profile::RuleFill::from_value(coqui_builder::Rule) -> Self
+pub fn coqui_builder::profile::RuleFill::put(&mut self, coqui_builder::Rule)
+pub fn coqui_builder::profile::RuleFill::set(&mut self, &[coqui_builder::path::Segment], &str) -> core::result::Result<(), coqui_builder::fill::FillError>
+pub fn coqui_builder::profile::RuleFill::set_default(&mut self, coqui_builder::Rule)
+pub fn coqui_builder::profile::RuleFill::set_items(&mut self, &[coqui_builder::path::Segment], &[alloc::string::String]) -> core::result::Result<(), coqui_builder::fill::FillError>
 impl coqui_builder::fill::Fill<coqui_builder::profile::Profile> for coqui_builder::profile::ProfileFill
 pub fn coqui_builder::profile::ProfileFill::build(self, &coqui_builder::path::KeyPath, &mut alloc::vec::Vec<coqui_builder::path::KeyPath>) -> core::option::Option<coqui_builder::profile::Profile>
 pub fn coqui_builder::profile::ProfileFill::clear(&mut self, &[coqui_builder::path::Segment]) -> core::result::Result<(), coqui_builder::fill::FillError>
@@ -742,6 +764,9 @@ pub fn coqui_builder::inspect::Inspect::entries(&self, &[coqui_builder::path::Se
 impl coqui_builder::inspect::Inspect for coqui_builder::Expect
 pub fn coqui_builder::Expect::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::Expect::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl coqui_builder::inspect::Inspect for coqui_builder::Rule
+pub fn coqui_builder::Rule::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
+pub fn coqui_builder::Rule::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
 impl coqui_builder::inspect::Inspect for coqui_builder::profile::ExpectFill
 pub fn coqui_builder::profile::ExpectFill::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::profile::ExpectFill::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
@@ -751,6 +776,9 @@ pub fn coqui_builder::profile::Profile::entries(&self, &[coqui_builder::path::Se
 impl coqui_builder::inspect::Inspect for coqui_builder::profile::ProfileFill
 pub fn coqui_builder::profile::ProfileFill::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::profile::ProfileFill::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl coqui_builder::inspect::Inspect for coqui_builder::profile::RuleFill
+pub fn coqui_builder::profile::RuleFill::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
+pub fn coqui_builder::profile::RuleFill::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
 impl<M, V, F: coqui_builder::inspect::Inspect> coqui_builder::inspect::Inspect for coqui_builder::fill::MapSlot<M, V, F>
 pub fn coqui_builder::fill::MapSlot<M, V, F>::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::fill::MapSlot<M, V, F>::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
@@ -909,10 +937,10 @@ pub mod coqui_builder::profile
 pub coqui_builder::profile::Expect::Absent
 pub coqui_builder::profile::Expect::Any
 pub coqui_builder::profile::Expect::Arms(alloc::vec::Vec<alloc::string::String>)
-pub coqui_builder::profile::Expect::AsStrictAs(alloc::string::String)
+pub coqui_builder::profile::Expect::AtLeast(alloc::string::String)
+pub coqui_builder::profile::Expect::AtMost(alloc::string::String)
 pub coqui_builder::profile::Expect::Equal(alloc::string::String)
 pub coqui_builder::profile::Expect::ItemsEqual(alloc::vec::Vec<alloc::string::String>)
-pub coqui_builder::profile::Expect::NoStricterThan(alloc::string::String)
 pub coqui_builder::profile::Expect::OneOf(alloc::vec::Vec<alloc::string::String>)
 pub coqui_builder::profile::Expect::Required
 pub coqui_builder::profile::Expect::SubsetOf(alloc::vec::Vec<alloc::string::String>)
@@ -937,6 +965,8 @@ pub fn coqui_builder::profile::ExpectFill::set_items(&mut self, &[coqui_builder:
 impl coqui_builder::inspect::Inspect for coqui_builder::Expect
 pub fn coqui_builder::Expect::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::Expect::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl core::convert::From<coqui_builder::Expect> for coqui_builder::Rule
+pub fn coqui_builder::Rule::from(coqui_builder::Expect) -> coqui_builder::Rule
 pub struct coqui_builder::profile::BindError
 impl coqui_builder::BindError
 pub fn coqui_builder::BindError::key(&self) -> &coqui_builder::path::KeyPath
@@ -963,15 +993,16 @@ impl coqui_builder::profile::Profile
 pub fn coqui_builder::profile::Profile::against<T: coqui_builder::describe::Describe + coqui_builder::inspect::Inspect>(&T) -> coqui_builder::profile::Profile
 pub fn coqui_builder::profile::Profile::bind<T: coqui_builder::describe::Describe>(&self) -> core::result::Result<(), coqui_builder::BindError>
 pub fn coqui_builder::profile::Profile::defaults<T: coqui_builder::describe::Describe>() -> coqui_builder::profile::Profile
-pub fn coqui_builder::profile::Profile::entries(&self) -> &[(coqui_builder::path::KeyPath, coqui_builder::Expect)]
-pub fn coqui_builder::profile::Profile::expecting(self, &str, coqui_builder::Expect) -> core::result::Result<coqui_builder::profile::Profile, coqui_builder::path::PathError>
+pub fn coqui_builder::profile::Profile::entries(&self) -> &[(coqui_builder::path::KeyPath, coqui_builder::Rule)]
+pub fn coqui_builder::profile::Profile::expecting(self, &str, impl core::convert::Into<coqui_builder::Rule>) -> core::result::Result<coqui_builder::profile::Profile, coqui_builder::path::PathError>
 pub fn coqui_builder::profile::Profile::get(&self, &coqui_builder::path::KeyPath) -> core::option::Option<&coqui_builder::Expect>
-pub fn coqui_builder::profile::Profile::insert(&mut self, coqui_builder::path::KeyPath, coqui_builder::Expect) -> core::option::Option<coqui_builder::Expect>
+pub fn coqui_builder::profile::Profile::insert(&mut self, coqui_builder::path::KeyPath, impl core::convert::Into<coqui_builder::Rule>) -> core::option::Option<coqui_builder::Rule>
 pub fn coqui_builder::profile::Profile::is_empty(&self) -> bool
 pub fn coqui_builder::profile::Profile::len(&self) -> usize
 pub fn coqui_builder::profile::Profile::merge(&self, &coqui_builder::profile::Profile) -> coqui_builder::profile::Profile
 pub fn coqui_builder::profile::Profile::new() -> coqui_builder::profile::Profile
-pub fn coqui_builder::profile::Profile::remove(&mut self, &coqui_builder::path::KeyPath) -> core::option::Option<coqui_builder::Expect>
+pub fn coqui_builder::profile::Profile::remove(&mut self, &coqui_builder::path::KeyPath) -> core::option::Option<coqui_builder::Rule>
+pub fn coqui_builder::profile::Profile::rule(&self, &coqui_builder::path::KeyPath) -> core::option::Option<&coqui_builder::Rule>
 impl coqui_builder::profile::Profile
 pub fn coqui_builder::profile::Profile::judge(&self, &coqui_builder::describe::Description, &dyn coqui_builder::inspect::Inspect, &mut coqui_builder::report::Report)
 impl coqui_builder::describe::Describe for coqui_builder::profile::Profile
@@ -1009,14 +1040,57 @@ impl core::default::Default for coqui_builder::profile::ProfileFill
 pub fn coqui_builder::profile::ProfileFill::default() -> Self
 impl core::fmt::Debug for coqui_builder::profile::ProfileFill
 pub fn coqui_builder::profile::ProfileFill::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct coqui_builder::profile::Rule
+impl coqui_builder::Rule
+pub fn coqui_builder::Rule::expect(&self) -> &coqui_builder::Expect
+pub fn coqui_builder::Rule::into_expect(self) -> coqui_builder::Expect
+pub fn coqui_builder::Rule::new(coqui_builder::Expect) -> coqui_builder::Rule
+pub fn coqui_builder::Rule::on_unmet(&self) -> coqui_builder::report::Response
+pub fn coqui_builder::Rule::refusing(self) -> coqui_builder::Rule
+pub fn coqui_builder::Rule::responding(self, coqui_builder::report::Response) -> coqui_builder::Rule
+impl coqui_builder::describe::Describe for coqui_builder::Rule
+pub type coqui_builder::Rule::Fill = coqui_builder::profile::RuleFill
+pub const coqui_builder::Rule::LEAF: bool
+pub const coqui_builder::Rule::OPTIONAL: bool
+pub fn coqui_builder::Rule::description() -> coqui_builder::describe::Description
+impl coqui_builder::fill::Fill<coqui_builder::Rule> for coqui_builder::profile::RuleFill
+pub fn coqui_builder::profile::RuleFill::build(self, &coqui_builder::path::KeyPath, &mut alloc::vec::Vec<coqui_builder::path::KeyPath>) -> core::option::Option<coqui_builder::Rule>
+pub fn coqui_builder::profile::RuleFill::clear(&mut self, &[coqui_builder::path::Segment]) -> core::result::Result<(), coqui_builder::fill::FillError>
+pub fn coqui_builder::profile::RuleFill::from_value(coqui_builder::Rule) -> Self
+pub fn coqui_builder::profile::RuleFill::put(&mut self, coqui_builder::Rule)
+pub fn coqui_builder::profile::RuleFill::set(&mut self, &[coqui_builder::path::Segment], &str) -> core::result::Result<(), coqui_builder::fill::FillError>
+pub fn coqui_builder::profile::RuleFill::set_default(&mut self, coqui_builder::Rule)
+pub fn coqui_builder::profile::RuleFill::set_items(&mut self, &[coqui_builder::path::Segment], &[alloc::string::String]) -> core::result::Result<(), coqui_builder::fill::FillError>
+impl coqui_builder::inspect::Inspect for coqui_builder::Rule
+pub fn coqui_builder::Rule::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
+pub fn coqui_builder::Rule::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl core::convert::From<coqui_builder::Expect> for coqui_builder::Rule
+pub fn coqui_builder::Rule::from(coqui_builder::Expect) -> coqui_builder::Rule
+pub struct coqui_builder::profile::RuleFill
+impl coqui_builder::fill::Fill<coqui_builder::Rule> for coqui_builder::profile::RuleFill
+pub fn coqui_builder::profile::RuleFill::build(self, &coqui_builder::path::KeyPath, &mut alloc::vec::Vec<coqui_builder::path::KeyPath>) -> core::option::Option<coqui_builder::Rule>
+pub fn coqui_builder::profile::RuleFill::clear(&mut self, &[coqui_builder::path::Segment]) -> core::result::Result<(), coqui_builder::fill::FillError>
+pub fn coqui_builder::profile::RuleFill::from_value(coqui_builder::Rule) -> Self
+pub fn coqui_builder::profile::RuleFill::put(&mut self, coqui_builder::Rule)
+pub fn coqui_builder::profile::RuleFill::set(&mut self, &[coqui_builder::path::Segment], &str) -> core::result::Result<(), coqui_builder::fill::FillError>
+pub fn coqui_builder::profile::RuleFill::set_default(&mut self, coqui_builder::Rule)
+pub fn coqui_builder::profile::RuleFill::set_items(&mut self, &[coqui_builder::path::Segment], &[alloc::string::String]) -> core::result::Result<(), coqui_builder::fill::FillError>
+impl coqui_builder::inspect::Inspect for coqui_builder::profile::RuleFill
+pub fn coqui_builder::profile::RuleFill::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
+pub fn coqui_builder::profile::RuleFill::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl core::default::Default for coqui_builder::profile::RuleFill
+pub fn coqui_builder::profile::RuleFill::default() -> Self
+impl core::fmt::Debug for coqui_builder::profile::RuleFill
+pub fn coqui_builder::profile::RuleFill::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub mod coqui_builder::report
 #[non_exhaustive] pub enum coqui_builder::report::Reason
 pub coqui_builder::report::Reason::Above
+pub coqui_builder::report::Reason::AboveRank
 pub coqui_builder::report::Reason::ArmNotAllowed
 pub coqui_builder::report::Reason::Below
+pub coqui_builder::report::Reason::BelowRank
 pub coqui_builder::report::Reason::Custom(alloc::string::String)
 pub coqui_builder::report::Reason::Differs
-pub coqui_builder::report::Reason::Looser
 pub coqui_builder::report::Reason::Missing
 pub coqui_builder::report::Reason::NoOrdering
 pub coqui_builder::report::Reason::NotApplied
@@ -1024,6 +1098,18 @@ pub coqui_builder::report::Reason::NotOneOf
 pub coqui_builder::report::Reason::NotSubset
 pub coqui_builder::report::Reason::Present
 pub coqui_builder::report::Reason::UnknownKey
+#[non_exhaustive] pub enum coqui_builder::report::Response
+pub coqui_builder::report::Response::Refuse
+pub coqui_builder::report::Response::Report
+impl coqui_builder::Leaf for coqui_builder::report::Response
+pub const coqui_builder::report::Response::ORDERED: bool
+pub const coqui_builder::report::Response::TYPE: &'static str
+pub fn coqui_builder::report::Response::choices() -> core::option::Option<&'static [&'static str]>
+pub fn coqui_builder::report::Response::from_text(&str) -> core::result::Result<coqui_builder::report::Response, coqui_builder::describe::LeafError>
+pub fn coqui_builder::report::Response::labels() -> &'static [(&'static str, &'static str)]
+pub fn coqui_builder::report::Response::order(&Self, &Self) -> core::option::Option<core::cmp::Ordering>
+pub fn coqui_builder::report::Response::same(&Self, &Self) -> bool
+pub fn coqui_builder::report::Response::to_text(&self) -> alloc::string::String
 pub struct coqui_builder::report::Finding
 impl coqui_builder::report::Finding
 pub fn coqui_builder::report::Finding::expected(&self) -> &coqui_builder::Expect
@@ -1031,7 +1117,9 @@ pub fn coqui_builder::report::Finding::key(&self) -> &coqui_builder::path::KeyPa
 pub fn coqui_builder::report::Finding::met(&self) -> bool
 pub fn coqui_builder::report::Finding::new(coqui_builder::path::KeyPath, bool, coqui_builder::datum::Shown, coqui_builder::Expect, core::option::Option<coqui_builder::report::Reason>) -> coqui_builder::report::Finding
 pub fn coqui_builder::report::Finding::reason(&self) -> core::option::Option<&coqui_builder::report::Reason>
+pub fn coqui_builder::report::Finding::response(&self) -> coqui_builder::report::Response
 pub fn coqui_builder::report::Finding::value(&self) -> &coqui_builder::datum::Shown
+pub fn coqui_builder::report::Finding::with_response(self, coqui_builder::report::Response) -> coqui_builder::report::Finding
 impl core::convert::From<&coqui_builder::report::Finding> for coqui_builder::non_default::NonDefault
 pub fn coqui_builder::non_default::NonDefault::from(&coqui_builder::report::Finding) -> coqui_builder::non_default::NonDefault
 pub struct coqui_builder::report::Report
@@ -1042,6 +1130,7 @@ pub fn coqui_builder::report::Report::is_met(&self) -> bool
 pub fn coqui_builder::report::Report::len(&self) -> usize
 pub fn coqui_builder::report::Report::new(&coqui_builder::describe::Description) -> coqui_builder::report::Report
 pub fn coqui_builder::report::Report::push(&mut self, coqui_builder::report::Finding)
+pub fn coqui_builder::report::Report::refused(&self) -> impl core::iter::traits::iterator::Iterator<Item = &coqui_builder::report::Finding>
 pub fn coqui_builder::report::Report::unmet(&self) -> impl core::iter::traits::iterator::Iterator<Item = &coqui_builder::report::Finding>
 pub mod coqui_builder::secret
 pub struct coqui_builder::secret::Secret<T: zeroize::Zeroize>
@@ -1121,10 +1210,10 @@ pub coqui_builder::Entries::Len(usize)
 pub coqui_builder::Expect::Absent
 pub coqui_builder::Expect::Any
 pub coqui_builder::Expect::Arms(alloc::vec::Vec<alloc::string::String>)
-pub coqui_builder::Expect::AsStrictAs(alloc::string::String)
+pub coqui_builder::Expect::AtLeast(alloc::string::String)
+pub coqui_builder::Expect::AtMost(alloc::string::String)
 pub coqui_builder::Expect::Equal(alloc::string::String)
 pub coqui_builder::Expect::ItemsEqual(alloc::vec::Vec<alloc::string::String>)
-pub coqui_builder::Expect::NoStricterThan(alloc::string::String)
 pub coqui_builder::Expect::OneOf(alloc::vec::Vec<alloc::string::String>)
 pub coqui_builder::Expect::Required
 pub coqui_builder::Expect::SubsetOf(alloc::vec::Vec<alloc::string::String>)
@@ -1149,6 +1238,8 @@ pub fn coqui_builder::profile::ExpectFill::set_items(&mut self, &[coqui_builder:
 impl coqui_builder::inspect::Inspect for coqui_builder::Expect
 pub fn coqui_builder::Expect::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::Expect::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl core::convert::From<coqui_builder::Expect> for coqui_builder::Rule
+pub fn coqui_builder::Rule::from(coqui_builder::Expect) -> coqui_builder::Rule
 #[non_exhaustive] pub enum coqui_builder::PathError
 pub coqui_builder::PathError::BadEscape
 pub coqui_builder::PathError::BadEscape::at: usize
@@ -1174,11 +1265,12 @@ impl core::fmt::Display for coqui_builder::path::PathError
 pub fn coqui_builder::path::PathError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub enum coqui_builder::Reason
 pub coqui_builder::Reason::Above
+pub coqui_builder::Reason::AboveRank
 pub coqui_builder::Reason::ArmNotAllowed
 pub coqui_builder::Reason::Below
+pub coqui_builder::Reason::BelowRank
 pub coqui_builder::Reason::Custom(alloc::string::String)
 pub coqui_builder::Reason::Differs
-pub coqui_builder::Reason::Looser
 pub coqui_builder::Reason::Missing
 pub coqui_builder::Reason::NoOrdering
 pub coqui_builder::Reason::NotApplied
@@ -1186,6 +1278,18 @@ pub coqui_builder::Reason::NotOneOf
 pub coqui_builder::Reason::NotSubset
 pub coqui_builder::Reason::Present
 pub coqui_builder::Reason::UnknownKey
+#[non_exhaustive] pub enum coqui_builder::Response
+pub coqui_builder::Response::Refuse
+pub coqui_builder::Response::Report
+impl coqui_builder::Leaf for coqui_builder::report::Response
+pub const coqui_builder::report::Response::ORDERED: bool
+pub const coqui_builder::report::Response::TYPE: &'static str
+pub fn coqui_builder::report::Response::choices() -> core::option::Option<&'static [&'static str]>
+pub fn coqui_builder::report::Response::from_text(&str) -> core::result::Result<coqui_builder::report::Response, coqui_builder::describe::LeafError>
+pub fn coqui_builder::report::Response::labels() -> &'static [(&'static str, &'static str)]
+pub fn coqui_builder::report::Response::order(&Self, &Self) -> core::option::Option<core::cmp::Ordering>
+pub fn coqui_builder::report::Response::same(&Self, &Self) -> bool
+pub fn coqui_builder::report::Response::to_text(&self) -> alloc::string::String
 pub enum coqui_builder::Segment
 pub coqui_builder::Segment::Index(usize)
 pub coqui_builder::Segment::Key(alloc::string::String)
@@ -1301,7 +1405,9 @@ pub fn coqui_builder::report::Finding::key(&self) -> &coqui_builder::path::KeyPa
 pub fn coqui_builder::report::Finding::met(&self) -> bool
 pub fn coqui_builder::report::Finding::new(coqui_builder::path::KeyPath, bool, coqui_builder::datum::Shown, coqui_builder::Expect, core::option::Option<coqui_builder::report::Reason>) -> coqui_builder::report::Finding
 pub fn coqui_builder::report::Finding::reason(&self) -> core::option::Option<&coqui_builder::report::Reason>
+pub fn coqui_builder::report::Finding::response(&self) -> coqui_builder::report::Response
 pub fn coqui_builder::report::Finding::value(&self) -> &coqui_builder::datum::Shown
+pub fn coqui_builder::report::Finding::with_response(self, coqui_builder::report::Response) -> coqui_builder::report::Finding
 impl core::convert::From<&coqui_builder::report::Finding> for coqui_builder::non_default::NonDefault
 pub fn coqui_builder::non_default::NonDefault::from(&coqui_builder::report::Finding) -> coqui_builder::non_default::NonDefault
 pub struct coqui_builder::KeyPath
@@ -1382,15 +1488,16 @@ impl coqui_builder::profile::Profile
 pub fn coqui_builder::profile::Profile::against<T: coqui_builder::describe::Describe + coqui_builder::inspect::Inspect>(&T) -> coqui_builder::profile::Profile
 pub fn coqui_builder::profile::Profile::bind<T: coqui_builder::describe::Describe>(&self) -> core::result::Result<(), coqui_builder::BindError>
 pub fn coqui_builder::profile::Profile::defaults<T: coqui_builder::describe::Describe>() -> coqui_builder::profile::Profile
-pub fn coqui_builder::profile::Profile::entries(&self) -> &[(coqui_builder::path::KeyPath, coqui_builder::Expect)]
-pub fn coqui_builder::profile::Profile::expecting(self, &str, coqui_builder::Expect) -> core::result::Result<coqui_builder::profile::Profile, coqui_builder::path::PathError>
+pub fn coqui_builder::profile::Profile::entries(&self) -> &[(coqui_builder::path::KeyPath, coqui_builder::Rule)]
+pub fn coqui_builder::profile::Profile::expecting(self, &str, impl core::convert::Into<coqui_builder::Rule>) -> core::result::Result<coqui_builder::profile::Profile, coqui_builder::path::PathError>
 pub fn coqui_builder::profile::Profile::get(&self, &coqui_builder::path::KeyPath) -> core::option::Option<&coqui_builder::Expect>
-pub fn coqui_builder::profile::Profile::insert(&mut self, coqui_builder::path::KeyPath, coqui_builder::Expect) -> core::option::Option<coqui_builder::Expect>
+pub fn coqui_builder::profile::Profile::insert(&mut self, coqui_builder::path::KeyPath, impl core::convert::Into<coqui_builder::Rule>) -> core::option::Option<coqui_builder::Rule>
 pub fn coqui_builder::profile::Profile::is_empty(&self) -> bool
 pub fn coqui_builder::profile::Profile::len(&self) -> usize
 pub fn coqui_builder::profile::Profile::merge(&self, &coqui_builder::profile::Profile) -> coqui_builder::profile::Profile
 pub fn coqui_builder::profile::Profile::new() -> coqui_builder::profile::Profile
-pub fn coqui_builder::profile::Profile::remove(&mut self, &coqui_builder::path::KeyPath) -> core::option::Option<coqui_builder::Expect>
+pub fn coqui_builder::profile::Profile::remove(&mut self, &coqui_builder::path::KeyPath) -> core::option::Option<coqui_builder::Rule>
+pub fn coqui_builder::profile::Profile::rule(&self, &coqui_builder::path::KeyPath) -> core::option::Option<&coqui_builder::Rule>
 impl coqui_builder::profile::Profile
 pub fn coqui_builder::profile::Profile::judge(&self, &coqui_builder::describe::Description, &dyn coqui_builder::inspect::Inspect, &mut coqui_builder::report::Report)
 impl coqui_builder::describe::Describe for coqui_builder::profile::Profile
@@ -1420,7 +1527,34 @@ pub fn coqui_builder::report::Report::is_met(&self) -> bool
 pub fn coqui_builder::report::Report::len(&self) -> usize
 pub fn coqui_builder::report::Report::new(&coqui_builder::describe::Description) -> coqui_builder::report::Report
 pub fn coqui_builder::report::Report::push(&mut self, coqui_builder::report::Finding)
+pub fn coqui_builder::report::Report::refused(&self) -> impl core::iter::traits::iterator::Iterator<Item = &coqui_builder::report::Finding>
 pub fn coqui_builder::report::Report::unmet(&self) -> impl core::iter::traits::iterator::Iterator<Item = &coqui_builder::report::Finding>
+pub struct coqui_builder::Rule
+impl coqui_builder::Rule
+pub fn coqui_builder::Rule::expect(&self) -> &coqui_builder::Expect
+pub fn coqui_builder::Rule::into_expect(self) -> coqui_builder::Expect
+pub fn coqui_builder::Rule::new(coqui_builder::Expect) -> coqui_builder::Rule
+pub fn coqui_builder::Rule::on_unmet(&self) -> coqui_builder::report::Response
+pub fn coqui_builder::Rule::refusing(self) -> coqui_builder::Rule
+pub fn coqui_builder::Rule::responding(self, coqui_builder::report::Response) -> coqui_builder::Rule
+impl coqui_builder::describe::Describe for coqui_builder::Rule
+pub type coqui_builder::Rule::Fill = coqui_builder::profile::RuleFill
+pub const coqui_builder::Rule::LEAF: bool
+pub const coqui_builder::Rule::OPTIONAL: bool
+pub fn coqui_builder::Rule::description() -> coqui_builder::describe::Description
+impl coqui_builder::fill::Fill<coqui_builder::Rule> for coqui_builder::profile::RuleFill
+pub fn coqui_builder::profile::RuleFill::build(self, &coqui_builder::path::KeyPath, &mut alloc::vec::Vec<coqui_builder::path::KeyPath>) -> core::option::Option<coqui_builder::Rule>
+pub fn coqui_builder::profile::RuleFill::clear(&mut self, &[coqui_builder::path::Segment]) -> core::result::Result<(), coqui_builder::fill::FillError>
+pub fn coqui_builder::profile::RuleFill::from_value(coqui_builder::Rule) -> Self
+pub fn coqui_builder::profile::RuleFill::put(&mut self, coqui_builder::Rule)
+pub fn coqui_builder::profile::RuleFill::set(&mut self, &[coqui_builder::path::Segment], &str) -> core::result::Result<(), coqui_builder::fill::FillError>
+pub fn coqui_builder::profile::RuleFill::set_default(&mut self, coqui_builder::Rule)
+pub fn coqui_builder::profile::RuleFill::set_items(&mut self, &[coqui_builder::path::Segment], &[alloc::string::String]) -> core::result::Result<(), coqui_builder::fill::FillError>
+impl coqui_builder::inspect::Inspect for coqui_builder::Rule
+pub fn coqui_builder::Rule::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
+pub fn coqui_builder::Rule::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl core::convert::From<coqui_builder::Expect> for coqui_builder::Rule
+pub fn coqui_builder::Rule::from(coqui_builder::Expect) -> coqui_builder::Rule
 pub struct coqui_builder::Secret<T: zeroize::Zeroize>
 impl<T: zeroize::Zeroize> coqui_builder::secret::Secret<T>
 pub fn coqui_builder::secret::Secret<T>::expose(&self) -> &T
@@ -1498,6 +1632,11 @@ pub type coqui_builder::Expect::Fill = coqui_builder::profile::ExpectFill
 pub const coqui_builder::Expect::LEAF: bool
 pub const coqui_builder::Expect::OPTIONAL: bool
 pub fn coqui_builder::Expect::description() -> coqui_builder::describe::Description
+impl coqui_builder::describe::Describe for coqui_builder::Rule
+pub type coqui_builder::Rule::Fill = coqui_builder::profile::RuleFill
+pub const coqui_builder::Rule::LEAF: bool
+pub const coqui_builder::Rule::OPTIONAL: bool
+pub fn coqui_builder::Rule::description() -> coqui_builder::describe::Description
 impl coqui_builder::describe::Describe for coqui_builder::profile::Profile
 pub type coqui_builder::profile::Profile::Fill = coqui_builder::profile::ProfileFill
 pub const coqui_builder::profile::Profile::LEAF: bool
@@ -1550,6 +1689,14 @@ pub fn coqui_builder::profile::ExpectFill::put(&mut self, coqui_builder::Expect)
 pub fn coqui_builder::profile::ExpectFill::set(&mut self, &[coqui_builder::path::Segment], &str) -> core::result::Result<(), coqui_builder::fill::FillError>
 pub fn coqui_builder::profile::ExpectFill::set_default(&mut self, coqui_builder::Expect)
 pub fn coqui_builder::profile::ExpectFill::set_items(&mut self, &[coqui_builder::path::Segment], &[alloc::string::String]) -> core::result::Result<(), coqui_builder::fill::FillError>
+impl coqui_builder::fill::Fill<coqui_builder::Rule> for coqui_builder::profile::RuleFill
+pub fn coqui_builder::profile::RuleFill::build(self, &coqui_builder::path::KeyPath, &mut alloc::vec::Vec<coqui_builder::path::KeyPath>) -> core::option::Option<coqui_builder::Rule>
+pub fn coqui_builder::profile::RuleFill::clear(&mut self, &[coqui_builder::path::Segment]) -> core::result::Result<(), coqui_builder::fill::FillError>
+pub fn coqui_builder::profile::RuleFill::from_value(coqui_builder::Rule) -> Self
+pub fn coqui_builder::profile::RuleFill::put(&mut self, coqui_builder::Rule)
+pub fn coqui_builder::profile::RuleFill::set(&mut self, &[coqui_builder::path::Segment], &str) -> core::result::Result<(), coqui_builder::fill::FillError>
+pub fn coqui_builder::profile::RuleFill::set_default(&mut self, coqui_builder::Rule)
+pub fn coqui_builder::profile::RuleFill::set_items(&mut self, &[coqui_builder::path::Segment], &[alloc::string::String]) -> core::result::Result<(), coqui_builder::fill::FillError>
 impl coqui_builder::fill::Fill<coqui_builder::profile::Profile> for coqui_builder::profile::ProfileFill
 pub fn coqui_builder::profile::ProfileFill::build(self, &coqui_builder::path::KeyPath, &mut alloc::vec::Vec<coqui_builder::path::KeyPath>) -> core::option::Option<coqui_builder::profile::Profile>
 pub fn coqui_builder::profile::ProfileFill::clear(&mut self, &[coqui_builder::path::Segment]) -> core::result::Result<(), coqui_builder::fill::FillError>
@@ -1604,6 +1751,9 @@ pub fn coqui_builder::Inspect::entries(&self, &[coqui_builder::path::Segment]) -
 impl coqui_builder::inspect::Inspect for coqui_builder::Expect
 pub fn coqui_builder::Expect::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::Expect::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl coqui_builder::inspect::Inspect for coqui_builder::Rule
+pub fn coqui_builder::Rule::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
+pub fn coqui_builder::Rule::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
 impl coqui_builder::inspect::Inspect for coqui_builder::profile::ExpectFill
 pub fn coqui_builder::profile::ExpectFill::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::profile::ExpectFill::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
@@ -1613,6 +1763,9 @@ pub fn coqui_builder::profile::Profile::entries(&self, &[coqui_builder::path::Se
 impl coqui_builder::inspect::Inspect for coqui_builder::profile::ProfileFill
 pub fn coqui_builder::profile::ProfileFill::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::profile::ProfileFill::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl coqui_builder::inspect::Inspect for coqui_builder::profile::RuleFill
+pub fn coqui_builder::profile::RuleFill::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
+pub fn coqui_builder::profile::RuleFill::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
 impl<M, V, F: coqui_builder::inspect::Inspect> coqui_builder::inspect::Inspect for coqui_builder::fill::MapSlot<M, V, F>
 pub fn coqui_builder::fill::MapSlot<M, V, F>::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::fill::MapSlot<M, V, F>::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
@@ -1685,6 +1838,15 @@ pub fn char::labels() -> &'static [(&'static str, &'static str)]
 pub fn char::order(&Self, &Self) -> core::option::Option<core::cmp::Ordering>
 pub fn char::same(&Self, &Self) -> bool
 pub fn char::to_text(&self) -> alloc::string::String
+impl coqui_builder::Leaf for coqui_builder::report::Response
+pub const coqui_builder::report::Response::ORDERED: bool
+pub const coqui_builder::report::Response::TYPE: &'static str
+pub fn coqui_builder::report::Response::choices() -> core::option::Option<&'static [&'static str]>
+pub fn coqui_builder::report::Response::from_text(&str) -> core::result::Result<coqui_builder::report::Response, coqui_builder::describe::LeafError>
+pub fn coqui_builder::report::Response::labels() -> &'static [(&'static str, &'static str)]
+pub fn coqui_builder::report::Response::order(&Self, &Self) -> core::option::Option<core::cmp::Ordering>
+pub fn coqui_builder::report::Response::same(&Self, &Self) -> bool
+pub fn coqui_builder::report::Response::to_text(&self) -> alloc::string::String
 impl coqui_builder::Leaf for core::net::ip_addr::IpAddr
 pub const core::net::ip_addr::IpAddr::ORDERED: bool
 pub const core::net::ip_addr::IpAddr::TYPE: &'static str

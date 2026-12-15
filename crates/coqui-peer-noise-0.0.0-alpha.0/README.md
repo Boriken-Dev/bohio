@@ -119,6 +119,13 @@ Everything is at the crate root.
 | `PairingMethod`, `PairingHandshake`, `PairingSession`, `PairDial`, `JoinExchange` | a stranger's handshake, and the sealed pairing drivers it ends in |
 | `pair` | `coqui_peer::pair`, which runs on a `PairingSession` |
 
+## Bindings
+
+| Binding | What |
+| --- | --- |
+| [`bindings/js/coqui-peer-noise`](https://github.com/Boriken-Dev/coqui-peer-noise/tree/main/bindings/js/coqui-peer-noise) | the method in dependency-free JavaScript over WebCrypto, in both roles |
+| [`bindings/wasm`](https://github.com/Boriken-Dev/coqui-peer-noise/tree/main/bindings/wasm) | this crate compiled to WebAssembly for a page, as a dialer: the proof and the PIN pairing a message at a time, with the private key left in a non-extractable WebCrypto key, and the session |
+
 ## Wire protocol
 
 [PROTOCOL.md](https://github.com/Boriken-Dev/coqui-peer-noise/blob/main/PROTOCOL.md) says what this is, which parts are
@@ -133,10 +140,11 @@ cargo clippy --no-default-features -- -D warnings
 cargo test --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 cd bindings/js/coqui-peer-noise && npm test
+cd bindings/wasm && npm test
 ```
 
 `npm test` includes the Rust examples in both roles and a real browser, which skip with a message where cargo or a
-browser is absent. `COQUI_PEER_NOISE_REQUIRE_PEERS=1` makes that a failure. A run through a real nginx is by hand:
+browser is absent. `bindings/wasm`'s `npm test` builds the binding (it needs the `wasm32-unknown-unknown` target and the `wasm-bindgen` command line at the version its `Cargo.toml` pins) and runs it in Node against the JavaScript module. `COQUI_PEER_NOISE_REQUIRE_PEERS=1` makes an absent peer or tool a failure. A run through a real nginx is by hand:
 [`tools/proxy-run`](https://github.com/Boriken-Dev/coqui-peer-noise/tree/main/tools/proxy-run).
 
 ### Releasing

@@ -50,7 +50,7 @@ pub(crate) const SCHEMA_ARM_KEYS: &[&str] = &["title", "description"];
 /// Keys of `#[schema(..)]` on a variant of an enum of unit variants.
 pub(crate) const SCHEMA_CHOICE_KEYS: &[&str] = &["label"];
 /// Keys of `#[builder(..)]` on a field.
-pub(crate) const BUILDER_FIELD_KEYS: &[&str] = &["stricter", "setter"];
+pub(crate) const BUILDER_FIELD_KEYS: &[&str] = &["rank", "setter"];
 /// Keys of `#[builder(..)]` on a type.
 pub(crate) const BUILDER_TYPE_KEYS: &[&str] = &["crate", "setters_on"];
 
@@ -118,7 +118,7 @@ pub(crate) struct FieldAttrs {
     pub(crate) as_text: bool,
     pub(crate) none: Option<String>,
     pub(crate) schema: SchemaAttrs,
-    pub(crate) stricter: Option<bool>,
+    pub(crate) rank: Option<bool>,
     pub(crate) setter: Option<String>,
 }
 
@@ -305,15 +305,15 @@ impl FieldAttrs {
             }
             if attr.path().is_ident("builder") {
                 attr.parse_nested_meta(|meta| {
-                    if meta.path.is_ident("stricter") {
+                    if meta.path.is_ident("rank") {
                         let text = string(&meta)?;
-                        out.stricter = Some(match text.as_str() {
-                            "higher" => true,
-                            "lower" => false,
+                        out.rank = Some(match text.as_str() {
+                            "ascending" => true,
+                            "descending" => false,
                             _ => {
                                 return Err(meta.error(
-                                    "`stricter` takes \"higher\" or \"lower\": which way the \
-                                     setting gets stricter",
+                                    "`rank` takes \"ascending\" or \"descending\": which way \
+                                     the setting's values are ranked",
                                 ));
                             }
                         });

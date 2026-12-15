@@ -9,7 +9,7 @@ use rustls::crypto::{CryptoProvider, SupportedKxGroup};
 use rustls::{CipherSuite, NamedGroup, SupportedCipherSuite, SupportedProtocolVersion};
 
 use crate::error::PeerError;
-use crate::policy::{Policy, TlsVersion};
+use crate::policy::{CertificateType, Policy, TlsVersion};
 
 mod tables;
 
@@ -459,6 +459,23 @@ pub(crate) fn select(policy: &Policy) -> Result<Selection, PeerError> {
             "no cipher suite is left for any allowed TLS version".to_owned(),
         ));
     }
+    // rustls verifies a raw public key's signature in TLS 1.3 only.
+    let versions = if policy.certificate == CertificateType::RawPublicKey {
+        let versions: Vec<_> = versions
+            .into_iter()
+            .filter(|version| version.version == rustls::ProtocolVersion::TLSv1_3)
+            .collect();
+        if versions.is_empty() {
+            return Err(PeerError::Policy(
+                "certificate = raw_public_key needs TLS 1.3: tls_versions must list it and the \
+                 profiles must give it a suite"
+                    .to_owned(),
+            ));
+        }
+        versions
+    } else {
+        versions
+    };
     if groups.is_empty() {
         return Err(PeerError::Policy(
             "no key-exchange group is allowed".to_owned(),

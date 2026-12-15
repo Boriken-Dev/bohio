@@ -11,8 +11,8 @@ package and is self-contained. Development documentation lives with the source a
 | `channel` | nothing | `Stream: coqui_transport::Split`, with `ReadHalf` and `WriteHalf`, so `StreamChannel::start` runs on a stream | off |
 
 MSRV Rust 1.89. A default build depends on `coqui-builder` (by git revision, with its `derive` feature: the settings types,
-their builders and `NonDefault`), `coqui-peer` (by git revision, `be72492`), `coqui-transport` (by git
-revision, `996d917`, no features), `tracing`, on Windows `windows-sys`, and on Unix `socket2` and `libc`. Version
+their builders and `NonDefault`), `coqui-peer` (by git revision, `b3129d7`), `coqui-transport` (by git
+revision, `3eb6ba0`, no features), `tracing`, on Windows `windows-sys`, and on Unix `socket2` and `libc`. Version
 `0.0.0-alpha.0`, unreleased: depend on a git revision, and name the same `coqui-builder`, `coqui-peer` and `coqui-transport`
 revisions if you use them directly. This is a transport of `coqui-peer` and of `coqui-transport`, not a method: it
 proves no key, and a method runs over it.

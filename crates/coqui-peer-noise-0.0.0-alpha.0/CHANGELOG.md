@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `coqui-peer` and `coqui-builder` are at revisions b3129d7 and fe34266.
 - **Breaking: the builders are coqui-builder's.** `Noise::builder()` and `PairingMethod::builder()` take no arguments: the identity is
   an input (`Noise::builder().identity(identity)`), as are `responders`, `initiators` and `random`. `build()` returns
   `Result<Noise, Missing>` and `Result<PairingMethod, BuildError<Error>>` (`Missing` names `identity`; `Failed` holds
@@ -37,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `bindings/wasm`, the `coqui-peer-noise-wasm` crate: this crate compiled to WebAssembly for a page, a dialer driven one message at a time. `NoiseKey` is the public half of a non-extractable WebCrypto X25519 key, `NoiseRun` a proof or a PIN pairing (`step`, `pendingDh`, `provideDh`, `peerId`, `peerKey`, `failure`, `takeSession`) and `NoiseSession` the records. The `test-peer` feature adds a responder for tests. Its header is `bindings/wasm/AGENTS.md`; its tests run in Node against the JavaScript module as the other end. It is a package of this repository: name it by the same git revision as the crate.
 - `Trust::Asked(Arc<dyn Admit>)`, the `Admit` trait and `Trust::asked(closure)`: the host decides whether a proven key is admitted, on either side, once per handshake and never for a key whose proof failed, with `answering` (true on the responder) and the `source` given to `respond`. It records nothing itself, so a host keeps its own accepted list and still queues a proven stranger.
 - `Identity::from_public_key`, `Identity::holds_private_key`, `NoiseHandshake::pending_static_dh` and `provide_static_dh` (and the same two on `PairingHandshake`): a dialer whose private key cannot leave its holder (a browser's non-extractable WebCrypto key) pauses at the one Diffie-Hellman that uses it, takes the holder's result and finishes the same handshake. The result is refused if it is all zeros.
 - `PairingSession::joiner` and `JoinExchange`: a joiner's pairing exchange a record at a time, for a caller with no blocking

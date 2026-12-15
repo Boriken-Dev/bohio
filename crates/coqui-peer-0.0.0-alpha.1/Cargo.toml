@@ -1,4 +1,4 @@
-# coqui-peer/. at be72492c89a5a657deb8027aee3c6db27ac14b2f, with what it inherits written out.
+# coqui-peer/. at b3129d7491a8d041f7e03b483f0bdf5b48abe6fb, with what it inherits written out.
 [package]
 name = "coqui-peer"
 version = "0.0.0-alpha.1"
@@ -28,6 +28,9 @@ coqui-transport = ["dep:coqui-transport"]
 version = "2"
 default-features = false
 features = ["alloc"]
+[dependencies.md-5]
+version = "0.11.0"
+default-features = false
 [dependencies.sha1]
 version = "0.11.0"
 default-features = false
@@ -48,7 +51,7 @@ features = ["derive", "std"]
 optional = true
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda"
 features = ["derive"]
 [dependencies.tokio]
 version = "1"
@@ -74,7 +77,7 @@ features = ["getrandom"]
 optional = true
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "1283116a22de6a8918faa3d0ebd78b8b6777ff0a"
+rev = "3eb6ba03b4b9dbc1020d6847ab6452bc19d5019a"
 optional = true
 [dev-dependencies]
 tempfile = "3"
@@ -87,5 +90,5 @@ default-features = false
 features = ["macros", "rt", "io-util", "sync", "time"]
 [dev-dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda"
 features = ["derive", "serde"]

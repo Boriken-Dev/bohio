@@ -6,7 +6,7 @@ use coqui_peer::{Established, Framing, Handshake, Method};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, Connection, ServerConfig, ServerConnection};
 
-use crate::certificate::certificate_key;
+use crate::certificate::key_of_presented;
 use crate::error::PeerError;
 use crate::identity::PeerIdentity;
 use crate::source::scoped;
@@ -215,7 +215,7 @@ impl Handshake for TlsHandshake {
         let peer = identity_of(self.connection.peer_certificates())?;
         Ok(Established {
             peer: peer.fingerprint,
-            key: Some(certificate_key(&peer.certificate)?),
+            key: Some(key_of_presented(&peer.certificate)?),
             session: self.connection,
         })
     }

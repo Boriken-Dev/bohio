@@ -60,8 +60,8 @@ pub use inspect::{Entries, Inspect};
 pub use non_default::{NonDefault, differences, non_defaults};
 pub use partial::{Missing, Partial};
 pub use path::{KeyPath, PathError, Segment};
-pub use profile::{BindError, Expect, Profile};
-pub use report::{Finding, Reason, Report};
+pub use profile::{BindError, Expect, Profile, Rule};
+pub use report::{Finding, Reason, Report, Response};
 #[cfg(feature = "zeroize")]
 #[cfg_attr(docsrs, doc(cfg(feature = "zeroize")))]
 pub use secret::Secret;

@@ -29,11 +29,11 @@ pub enum Expect {
     },
     /// The value is one of these.
     OneOf(Vec<String>),
-    /// The value is at least as strict as this one, along the setting's `stricter` order.
-    AsStrictAs(String),
-    /// The value is no stricter than this one, along the setting's `stricter` order.
-    NoStricterThan(String),
-    /// Every item of the list is among these: fewer is stricter.
+    /// The value ranks at or above this one, along the setting's declared [`Rank`](crate::describe::Rank).
+    AtLeast(String),
+    /// The value ranks at or below this one, along the setting's declared [`Rank`](crate::describe::Rank).
+    AtMost(String),
+    /// Every item of the list is among these.
     SubsetOf(Vec<String>),
     /// The list holds exactly these items, in order.
     ItemsEqual(Vec<String>),
@@ -61,8 +61,8 @@ impl Expect {
                 max: max.as_ref().map(|_| star()),
             },
             Expect::OneOf(items) => Expect::OneOf(stars(items)),
-            Expect::AsStrictAs(_) => Expect::AsStrictAs(star()),
-            Expect::NoStricterThan(_) => Expect::NoStricterThan(star()),
+            Expect::AtLeast(_) => Expect::AtLeast(star()),
+            Expect::AtMost(_) => Expect::AtMost(star()),
             Expect::SubsetOf(items) => Expect::SubsetOf(stars(items)),
             Expect::ItemsEqual(items) => Expect::ItemsEqual(stars(items)),
             other => other.clone(),

@@ -36,7 +36,7 @@ mod stream;
 mod trust;
 mod x509;
 
-pub use certificate::{METHOD, TrustStoreExt, certificate_key};
+pub use certificate::{METHOD, TrustStoreExt, certificate_key, public_key_key};
 pub use config::{
     Built, ClientAuth, ClientBuilder, ClientParts, ServerAuth, ServerBuilder, ServerParts,
     crypto_provider,
@@ -54,14 +54,14 @@ pub use error::{PeerError, Refusal};
 #[cfg(feature = "fields")]
 pub use fields::{CertificateFields, Name, San};
 pub use handshake::{Tls, TlsHandshake};
-#[cfg(feature = "generate")]
-pub use identity::IdentityBuilder;
 pub use identity::{Identity, PeerIdentity};
+#[cfg(feature = "generate")]
+pub use identity::{IdentityBuilder, KeyAlgorithm};
 pub use pairing::{
-    EXPORTER_LABEL, PAIR_ALPN, PairConfig, PairDial, ResponderTrust, announce, pair_accept,
-    pair_client_config, pair_dial, pair_server_config, random, receive_announcement,
+    EXPORTER_LABEL, PAIR_ALPN, PairConfig, PairDial, ResponderTrust, announce, announce_as,
+    pair_accept, pair_client_config, pair_dial, pair_server_config, random, receive_announcement,
 };
-pub use policy::{Policy, TlsVersion};
+pub use policy::{CertificateType, Policy, TlsVersion, offers_raw_public_key};
 pub use profiles::{CipherProfile, Crypto};
 pub use roots::Roots;
 pub use settings::{Alpn, TlsSettings};

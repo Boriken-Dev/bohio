@@ -38,12 +38,14 @@ picks the format.
 ## Ids (`coqui_peer::{PeerId, Digest}`)
 
 ```rust
-#[non_exhaustive] pub enum Digest { Sha256, Sha384, Sha512, Sha1 }
-impl Digest { pub const fn name(self) -> &'static str; pub const fn size(self) -> usize;
-              pub fn of(self, data: &[u8]) -> PeerId; }     // FromStr: "sha256", ...; "md5" is an error
+#[non_exhaustive] pub enum Digest { Sha256, Sha384, Sha512, Sha1, Md5 }
+impl Digest { pub const DEFAULT_ALLOWED: [Digest; 4];       // Sha256, Sha384, Sha512, Sha1: what PeerId's FromStr reads
+              pub const fn name(self) -> &'static str; pub const fn size(self) -> usize;
+              pub fn of(self, data: &[u8]) -> PeerId; }     // FromStr: "sha256", ..., "md5" (a name, not an allowance)
 pub struct PeerId;      // Copy, Eq (constant time), Ord, Hash, Display = canonical, FromStr
 impl PeerId {
     pub fn of(data: &[u8]) -> PeerId;                // SHA-256 of a public key or certificate encoding
+    pub fn parse_allowing(text: &str, allowed: &[Digest]) -> Result<PeerId, Error>;  // FromStr with `allowed` as the digests
     pub fn from_bytes(bytes: [u8; 32]) -> PeerId;    // SHA-256
     pub fn digest(&self) -> Digest;  pub fn as_bytes(&self) -> &[u8];
     pub fn hex(&self) -> String;                     // 64 lowercase hex for sha256
@@ -55,8 +57,10 @@ impl PeerId {
 Canonical text is `<alg>:<hash>`: `sha256:<64 lowercase hex>`. `FromStr` accepts `sha256:<hex>`
 (also `sha384:`, `sha512:`, `sha1:`), bare hex of 64, 96, 128 or 40 characters, colon-separated
 hex pairs (`AA:BB:...`, with or without the prefix), and 52 base32 characters for SHA-256
-(groups optional). An MD5 digest (name `md5` or 32 hex characters) is `Error::WeakDigest`.
-Which digests a method accepts is its own allow-list of `Digest` values. Compare ids through
+(groups optional). `FromStr` reads the digests of `Digest::DEFAULT_ALLOWED`; an id made with another, MD5
+(name `md5` or 32 hex characters) included, is `Error::DigestNotAllowed(digest)`. `PeerId::parse_allowing(text, allowed)`
+reads the digests a caller lists, so `&[Digest::Md5]` reads an MD5 fingerprint another tool printed. Which digests a
+method accepts is its own allow-list of `Digest` values. Compare ids through
 `==`, not through strings.
 
 ## Key material (`coqui_peer::KeyMaterial`)
@@ -120,7 +124,7 @@ impl TrustStore {
 }
 pub struct InvitationOptions { pub valid_for: Duration, pub uses: u32 }        // Default: 24 h, 1
 pub struct Invitation { pub secret: [u8; 32], pub expires: SystemTime, pub uses: u32, pub label: String }
-impl Invitation { pub fn id(&self) -> InvitationId; }                           // Debug hides the secret
+impl Invitation { pub fn id(&self) -> InvitationId; pub fn redeemed(secret: [u8; 32], expires: SystemTime, uses_left: u32, label: &str) -> Result<Invitation, Error>; }   // Debug hides the secret; redeemed is how a PairingStore of another crate builds its redeem answer, label checked as invite does (InvalidOptions)
 pub struct InvitationId;   // Copy, Ord, Display/FromStr = 64 hex; InvitationId::of(&secret) = SHA-256
 pub struct InvitationEntry { pub id: InvitationId, pub expires: SystemTime, pub uses: u32, pub label: String }
 pub const MAX_LABEL: usize = 128;
@@ -584,7 +588,7 @@ secret `0xa0..=0xbf`.
 
 ## Errors
 
-`Error` (non-exhaustive): `InvalidId`, `WeakDigest`, `UnknownDigest(String)`, `Material`,
+`Error` (non-exhaustive): `InvalidId`, `DigestNotAllowed(Digest)`, `UnknownDigest(String)`, `Material`,
 `NotWaiting`, `AlreadyAccepted`, `NotAccepted`, `NoSuccessor`, `SuccessorTaken`, `NotProven`,
 `NotInvited`, `Expired`, `InvalidOptions`, `InvalidCode`, `Random`, `Io(io::Error)`.
 `Display` is one lowercase clause and never includes key material, secrets, paths or the input

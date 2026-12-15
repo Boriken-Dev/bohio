@@ -24,8 +24,18 @@ use coqui_peer::pem;
 pub struct PeerIdentity {
     /// The certificate's fingerprint.
     pub fingerprint: PeerId,
-    /// The certificate, DER encoded.
+    /// The certificate, DER encoded; with a raw public key (see
+    /// [`CertificateType`](crate::CertificateType)), the `SubjectPublicKeyInfo`, DER encoded.
     pub certificate: Vec<u8>,
+}
+
+impl PeerIdentity {
+    /// Whether this peer authenticated with a raw public key (RFC 7250), so
+    /// [`certificate`](Self::certificate) holds its `SubjectPublicKeyInfo`, and its
+    /// [`fingerprint`](Self::fingerprint) is the id of that.
+    pub fn is_raw_public_key(&self) -> bool {
+        crate::x509::is_public_key_info(&self.certificate)
+    }
 }
 
 impl fmt::Debug for PeerIdentity {
@@ -49,6 +59,7 @@ impl fmt::Debug for PeerIdentity {
 pub struct Identity {
     fingerprint: PeerId,
     certificate: CertificateDer<'static>,
+    public_key: Vec<u8>,
     intermediates: Vec<CertificateDer<'static>>,
     key: PrivateKeyDer<'static>,
 }
@@ -67,6 +78,7 @@ impl Clone for Identity {
         Self {
             fingerprint: self.fingerprint,
             certificate: self.certificate.clone(),
+            public_key: self.public_key.clone(),
             intermediates: self.intermediates.clone(),
             key: self.key.clone_key(),
         }
@@ -129,9 +141,13 @@ impl Identity {
             return Err(PeerError::Certificate);
         }
         let certificate = certificates.remove(0);
+        let public_key = crate::x509::subject_public_key_info(certificate.as_ref())
+            .map_err(|_| PeerError::Certificate)?
+            .to_vec();
         Ok(Self {
             fingerprint: PeerId::of(certificate.as_ref()),
             certificate,
+            public_key,
             intermediates: certificates,
             key,
         })
@@ -194,6 +210,54 @@ impl Identity {
         self.certificate.as_ref()
     }
 
+    /// The certificate's `SubjectPublicKeyInfo`, DER encoded: what this side sends when the
+    /// policy's [`certificate`](crate::Policy::certificate) is
+    /// [`RawPublicKey`](crate::CertificateType::RawPublicKey).
+    pub fn public_key_der(&self) -> &[u8] {
+        &self.public_key
+    }
+
+    /// The id of the [`public_key_der`](Self::public_key_der) (SHA-256): what a peer pins when
+    /// it authenticates this side by its raw public key.
+    pub fn public_key_fingerprint(&self) -> PeerId {
+        PeerId::of(&self.public_key)
+    }
+
+    /// This identity as a remote peer sees it after a raw-public-key handshake.
+    pub fn raw_peer_identity(&self) -> PeerIdentity {
+        PeerIdentity {
+            fingerprint: self.public_key_fingerprint(),
+            certificate: self.public_key.clone(),
+        }
+    }
+
+    /// The key as a raw-public-key resolver presents it: the `SubjectPublicKeyInfo` in place of
+    /// a certificate, with the private key loaded by `provider`.
+    ///
+    /// # Errors
+    ///
+    /// [`PeerError::Certificate`] when `provider` cannot load the key, or loads one whose public
+    /// key is not the certificate's.
+    pub(crate) fn raw_public_key(
+        &self,
+        provider: &rustls::crypto::CryptoProvider,
+    ) -> Result<Arc<rustls::sign::CertifiedKey>, PeerError> {
+        let key = provider
+            .key_provider
+            .load_private_key(self.key.clone_key())
+            .map_err(|_| PeerError::Certificate)?;
+        if key
+            .public_key()
+            .is_some_and(|public| public.as_ref() != self.public_key.as_slice())
+        {
+            return Err(PeerError::Certificate);
+        }
+        Ok(Arc::new(rustls::sign::CertifiedKey::new(
+            vec![CertificateDer::from(self.public_key.clone())],
+            key,
+        )))
+    }
+
     /// The intermediates presented after the certificate, DER encoded, in order; none for an
     /// identity read by [`from_pem`](Identity::from_pem) or generated.
     pub fn intermediates_der(&self) -> impl ExactSizeIterator<Item = &[u8]> {
@@ -241,12 +305,48 @@ impl Identity {
 /// validity period is at most 14 days, use `valid_for(Duration::from_secs(14 * 86_400))` at most
 /// and replace the identity before it expires; a peer whose clock runs behind sees it as not yet
 /// valid, so an earlier `not_before`, within the same 14 days, covers that.
+///
+/// The key algorithm is [`key_algorithm`](Self::key_algorithm); the default is ECDSA P-256.
 #[cfg(feature = "generate")]
 #[derive(Debug, Clone, Default)]
 #[must_use]
 pub struct IdentityBuilder {
     not_before: Option<SystemTime>,
     end: Option<End>,
+    algorithm: KeyAlgorithm,
+}
+
+/// The key algorithm of a generated identity, chosen with
+/// [`IdentityBuilder::key_algorithm`].
+///
+/// P-256 is the default: it is what [`Identity::generate`] and
+/// [`Identity::open_or_create`] make. The CNSA profiles need more: `cnsa-1.0` P-384,
+/// `cnsa-2.0` ML-DSA-87.
+#[cfg(feature = "generate")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum KeyAlgorithm {
+    /// ECDSA over P-256 with SHA-256.
+    #[default]
+    P256,
+    /// ECDSA over P-384 with SHA-384.
+    P384,
+    /// ML-DSA-87 (FIPS 204). Only with the `aws-lc` feature; a peer uses it with
+    /// [`Crypto::AwsLc`](crate::Crypto::AwsLc), as ring has no ML-DSA.
+    #[cfg(feature = "aws-lc")]
+    MlDsa87,
+}
+
+#[cfg(feature = "generate")]
+impl KeyAlgorithm {
+    fn signature(self) -> &'static rcgen::SignatureAlgorithm {
+        match self {
+            Self::P256 => &rcgen::PKCS_ECDSA_P256_SHA256,
+            Self::P384 => &rcgen::PKCS_ECDSA_P384_SHA384,
+            #[cfg(feature = "aws-lc")]
+            Self::MlDsa87 => &rcgen::PKCS_ML_DSA_87,
+        }
+    }
 }
 
 /// Where the validity ends.
@@ -275,6 +375,12 @@ impl IdentityBuilder {
     /// Replaces [`not_after`](Self::not_after).
     pub fn valid_for(mut self, validity: Duration) -> Self {
         self.end = Some(End::After(validity));
+        self
+    }
+
+    /// The key algorithm. Default [`KeyAlgorithm::P256`].
+    pub fn key_algorithm(mut self, algorithm: KeyAlgorithm) -> Self {
+        self.algorithm = algorithm;
         self
     }
 
@@ -318,7 +424,7 @@ impl IdentityBuilder {
         {
             return Err(PeerError::Certificate);
         }
-        Identity::generate_from(parameters)
+        Identity::generate_from(parameters, self.algorithm)
     }
 }
 
@@ -335,7 +441,7 @@ impl Identity {
     ///
     /// [`PeerError::Certificate`] when key generation fails.
     pub fn generate() -> Result<Self, PeerError> {
-        Self::generate_from(Self::parameters()?)
+        Self::generate_from(Self::parameters()?, KeyAlgorithm::default())
     }
 
     /// A builder for a self-signed identity with a validity window of your own; see
@@ -357,8 +463,12 @@ impl Identity {
         Ok(parameters)
     }
 
-    fn generate_from(parameters: rcgen::CertificateParams) -> Result<Self, PeerError> {
-        let key = rcgen::KeyPair::generate().map_err(|_| PeerError::Certificate)?;
+    fn generate_from(
+        parameters: rcgen::CertificateParams,
+        algorithm: KeyAlgorithm,
+    ) -> Result<Self, PeerError> {
+        let key = rcgen::KeyPair::generate_for(algorithm.signature())
+            .map_err(|_| PeerError::Certificate)?;
         let certificate = parameters
             .self_signed(&key)
             .map_err(|_| PeerError::Certificate)?;

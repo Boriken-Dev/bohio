@@ -1,4 +1,4 @@
-# coqui-net-acl/. at 839435acc29b76ec0190b7099f870863313d3fcd, with what it inherits written out.
+# coqui-net-acl/. at 5dde160a0e116d6f1486f717cc44448ad3415f5b, with what it inherits written out.
 [package]
 name = "coqui-net-acl"
 version = "0.0.0-alpha.0"
@@ -29,7 +29,7 @@ features = ["derive", "std"]
 optional = true
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda"
 default-features = false
 features = ["derive"]
 optional = true
@@ -37,6 +37,6 @@ optional = true
 toml = "0.9"
 [dev-dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda"
 default-features = false
 features = ["derive", "serde"]

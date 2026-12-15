@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Wording: defaults are said to be changed or turned off on a builder, and a setting off its default is "non-default", not "weaker"; the family's pins and `coqui-builder` (fe34266) moved.
 - **The settings, the builders and the report are `coqui-builder`'s.** `ListenerSettings` and `ConnectSettings` derive
   `Describe` where they derived guatiao's `ToValue`, `FromValue` and `Schema`, so the crate no longer depends on
   guatiao. A text form changes: a duration is a number with an optional unit (`30`, `250ms`), not `[secs, nanos]` or

@@ -746,7 +746,7 @@ fn client_user(server: RawHandle) -> Option<String> {
                 }
                 let mut token = null_mut();
                 // SAFETY: the pseudo-handle is valid; opened as this process, since the client's token
-                // may be too weak to open itself.
+                // lacks the right to open itself.
                 let opened =
                     unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &raw mut token) };
                 let user = (opened != 0).then(|| {

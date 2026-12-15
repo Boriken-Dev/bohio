@@ -21,8 +21,8 @@ environment once.
 The root re-exports the common task: `Describe` and `Leaf` (traits, and the derives with
 `derive`), `Description`, `Fields`, `Datum`, `Shown`, `KeyPath`, `Segment`, `PathError`,
 `Fill`, `FillError`, `Partial`, `Missing`, `Source`, `SourceError`, `Unknown`, `Entries`,
-`Env` (`std`), `Secret` (`zeroize`), `Inspect`, `Report`, `Finding`, `Reason`, `Check`, `Checks`, `Profile`,
-`Expect`, `BindError`, `NonDefault`, `non_defaults`, `differences`, `Configured` (and, with
+`Env` (`std`), `Secret` (`zeroize`), `Inspect`, `Report`, `Finding`, `Reason`, `Response`, `Check`, `Checks`, `Profile`,
+`Expect`, `Rule`, `BindError`, `NonDefault`, `non_defaults`, `differences`, `Configured` (and, with
 `derive`, `Builder`). The modules `describe`, `fill`, `path`, `datum`, `partial`, `source`,
 `env`, `inspect`, `report`, `check`, `profile`, `non_default`, `builder` and (`zeroize`) `secret` are public; the
 others' items are reached there (`builder::Holds`, `builder::BuildError`).
@@ -104,9 +104,9 @@ pub struct LeafInfo;   // ty(), choices(), labels(), label(&str), is_ordered(), 
 pub struct Field { key, required, optional, default: Option<String>,
                    default_items: Option<Vec<String>>, none: Option<String>, description }
 pub struct Notes { title, description, sensitive, read_only, deprecated, examples, section, order,
-                   advanced, stricter: Option<Stricter>, min_length, max_length, pattern, format,
+                   advanced, rank: Option<Rank>, min_length, max_length, pattern, format,
                    multiple_of, min_items, max_items }                       // non_exhaustive
-pub enum Stricter { Higher, Lower }
+pub enum Rank { Ascending, Descending }   // non_exhaustive: which way the setting's values are ranked
 ```
 
 A `Union` is an untagged enum with a text side (the unit names and the single-value arms, one
@@ -389,7 +389,7 @@ Custom checks read values through this trait.
 ```rust
 pub struct Report;    // new(&Description), push(Finding), findings(), unmet(), is_met(), len()
 pub struct Finding;   // new(key, met, value: Shown, expected: Expect, reason); accessors
-pub enum Reason { Differs, Missing, Present, Below, Above, NotOneOf, Looser, NotSubset,
+pub enum Reason { Differs, Missing, Present, Below, Above, NotOneOf, BelowRank, AboveRank, NotSubset,
                   ArmNotAllowed, UnknownKey, NoOrdering, NotApplied, Custom(String) } // non_exhaustive
 pub trait Check<T: ?Sized> {
     fn check(&self, subject: &T, report: &mut Report);
@@ -422,20 +422,35 @@ Findings come in the order of their path segments as text.
 
 ```rust
 pub enum Expect { Equal(String), Within{min: Option<String>, max: Option<String>}, OneOf(Vec<String>),
-                  AsStrictAs(String), NoStricterThan(String), SubsetOf(Vec<String>),
+                  AtLeast(String), AtMost(String), SubsetOf(Vec<String>),
                   ItemsEqual(Vec<String>), Required, Absent, Arms(Vec<String>), Any }  // non_exhaustive
-pub struct Profile;   // new(), expecting(key, Expect) -> Result<Profile, PathError>,
-                      // insert/remove/get/entries/len/is_empty, bind::<T>() -> Result<(), BindError>,
+pub struct Rule;      // new(Expect), responding(Response), refusing(), expect(), on_unmet(), into_expect();
+                      // From<Expect>: a rule that reports
+pub enum Response { Report, Refuse }   // Default = Report; non_exhaustive; a Leaf: "report", "refuse"
+pub struct Profile;   // new(), expecting(key, impl Into<Rule>) -> Result<Profile, PathError>,
+                      // insert(key, impl Into<Rule>) -> Option<Rule>, remove -> Option<Rule>,
+                      // get -> Option<&Expect>, rule -> Option<&Rule>, entries -> &[(KeyPath, Rule)],
+                      // len/is_empty, bind::<T>() -> Result<(), BindError>,
                       // defaults::<T>(), against(&T), merge(&Profile) -> Profile
 ```
+
+A rule is an `Expect` and what is asked to be done with a value outside it, `on_unmet`: `Report`
+(the default) or `Refuse`. It is data of the profile: read from a file or a form as the key
+`on_unmet` beside `expect` (`report` when left out). A check does not act on it: every `Finding`
+carries it (`Finding::response()`, `Finding::with_response`; `Finding::new` gives `Report`) and
+the application decides what to do with a refused one (`Report::refused()` lists the unmet
+findings whose rule asks to refuse; a met finding carries the response too). `merge` takes the
+later rule whole, response included. `defaults` and `against` write rules that report.
 
 An expectation holds texts, read by the field's own parser when the profile is checked, so
 `Equal("30s")` meets a duration of 30000 ms. A text the field refuses is a `Reason::Custom`
 finding, and `bind::<T>()` refuses it up front with a `BindError` (key and reason). `Equal`
 and `OneOf` are for a leaf, `ItemsEqual` and `SubsetOf` for a list of leaves, `Arms` for a
-variant. Keys are unique. `AsStrictAs` and `NoStricterThan` follow the setting's `stricter`
-order (`#[builder(stricter = "higher" | "lower")]`) and rank an unset optional (or its `none`
-text) loosest; a setting with no order is `NoOrdering`. `Required` and `Absent` judge a leaf
+variant. Keys are unique. `AtLeast` and `AtMost` compare along the setting's declared rank
+(`#[builder(rank = "ascending" | "descending")]`: ascending, a larger value ranks higher;
+descending, a smaller one does). `AtLeast(b)` holds when the value's rank is at or above `b`'s
+(else `BelowRank`), `AtMost(b)` when it is at or below (else `AboveRank`). An unset optional (or
+its `none` text) ranks below every value. A setting with no declared rank is `NoOrdering`. `Required` and `Absent` judge a leaf
 or an optional group. An expectation on an optional group or a variant gates the keys below
 it. A key the type lacks is `Reason::UnknownKey`. `merge` takes the later per key, keeps the
 rest, and `Any` clears. `defaults` and `against` write one expectation per leaf (`ItemsEqual`
@@ -445,7 +460,7 @@ secret. `against` writes an `Equal` per entry of an open map; `defaults` writes 
 one. The text that writes an optional's `None` (`none = ".."`) is a value `Equal`, `OneOf`
 and `against` understand. `Arms` names must be arms of the variant it is bound to.
 
-`Expect` and `Profile` are `Describe` and `Inspect` by hand, held equal to a derived twin by
+`Rule` and `Profile` (and `Expect`, the rule without `on_unmet`) are `Describe` and `Inspect` by hand, held equal to a derived twin by
 the tests, so a profile can be read from a file or a form like any other settings type.
 
 ## The derive (`#[derive(Describe)]`, `#[derive(Leaf)]`, feature `derive`)
@@ -480,7 +495,7 @@ names the type a datum shows, `#[leaf(ordered)]` takes the order from `PartialOr
 | `#[schema(title, description, section, order, advanced, sensitive, read_only, deprecated, examples(..))]` | field | notes; a doc comment is the description |
 | `#[schema(min_length, max_length, pattern, format, multiple_of, min_items, max_items)]` | field | bounds |
 | `#[schema(title, description)]`, `#[schema(label)]` | arm, unit variant | as named; a unit variant's `label` (else its doc comment) is in `LeafInfo::labels`, also on an untagged enum's unit variants |
-| `#[builder(stricter = "higher" \| "lower")]`, `#[builder(setter = "name")]` | field | the order; the setter's method name |
+| `#[builder(rank = "ascending" \| "descending")]`, `#[builder(setter = "name")]` | field | the rank direction; the setter's method name |
 | `#[builder(crate = path)]` | type | where `coqui_builder` is re-exported |
 | `#[builder(setters_on = Type)]`, `#[builder(setters_on = <'a, C: Tr> Type<'a, C>)]` | struct with setters | repeatable; an inherent `impl` on that builder with every setter (same names, docs and argument types as the trait's, each delegating to it), so a caller needs no import. The impl must be in the builder's crate (a foreign builder is E0116); the trait stays for those. Refused on an enum, a newtype, a transparent struct and a generic settings type |
 
@@ -521,7 +536,7 @@ Only `Env::new(prefix)` reads any: the variables of this process that start with
   description records defaults as texts of leaves and lists of leaves, so `non_defaults`
   of such a default lists its entries.
 - A `with` module is a text converter only; it declares no order, so `Within`,
-  `AsStrictAs` and `NoStricterThan` cannot bind to its field.
+  `AtLeast` and `AtMost` cannot bind to its field.
 - A flattened field that repeats a key of the outer struct panics when the description is
   built, in a debug build (a debug assertion naming the key); a release build keeps both.
 - `Env` matches a variable to a key by reading its segments in lower case, with `_` as `-`,

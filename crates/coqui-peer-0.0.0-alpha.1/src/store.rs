@@ -196,6 +196,31 @@ pub struct Invitation {
 }
 
 impl Invitation {
+    /// An invitation as a [`PairingStore`](crate::pair::PairingStore) of another crate answers
+    /// [`redeem`](crate::pair::PairingStore::redeem): the `secret` that was presented, when it
+    /// `expires`, the `uses_left` after this redemption (zero for the last) and its `label`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidOptions`] when `label` is not one line of at most [`MAX_LABEL`] bytes
+    /// without surrounding spaces, as [`TrustStore::invite`] requires.
+    pub fn redeemed(
+        secret: [u8; 32],
+        expires: SystemTime,
+        uses_left: u32,
+        label: &str,
+    ) -> Result<Self, Error> {
+        if !valid_label(label) {
+            return Err(Error::InvalidOptions);
+        }
+        Ok(Self {
+            secret,
+            expires,
+            uses: uses_left,
+            label: label.to_owned(),
+        })
+    }
+
     /// The invitation's id.
     pub fn id(&self) -> InvitationId {
         InvitationId::of(&self.secret)
@@ -218,6 +243,10 @@ impl fmt::Debug for Invitation {
             .field("label", &self.label)
             .finish_non_exhaustive()
     }
+}
+
+fn valid_label(label: &str) -> bool {
+    label.len() <= MAX_LABEL && label.trim() == label && !label.chars().any(char::is_control)
 }
 
 /// An open invitation, as listed: everything but the secret.
@@ -690,10 +719,7 @@ impl TrustStore {
         options: InvitationOptions,
         label: &str,
     ) -> Result<Invitation, Error> {
-        let label_ok = label.len() <= MAX_LABEL
-            && label.trim() == label
-            && !label.chars().any(char::is_control);
-        if !label_ok || options.uses == 0 || options.valid_for.is_zero() {
+        if !valid_label(label) || options.uses == 0 || options.valid_for.is_zero() {
             return Err(Error::InvalidOptions);
         }
         let mut secret = [0u8; 32];
