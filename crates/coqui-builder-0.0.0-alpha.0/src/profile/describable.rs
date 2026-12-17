@@ -96,7 +96,7 @@ type Text = LeafSlot<String>;
 type Texts = ListSlot<String, LeafSlot<String>>;
 
 /// An [`Expect`] being filled: the arm the tag names, and the slots its fields share.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ExpectFill {
     arm: Option<usize>,
     default: Option<usize>,
@@ -402,6 +402,7 @@ impl Describe for Profile {
 /// A [`Profile`] being filled: an open map from a key's text to an expectation.
 ///
 /// A key that is not a path is reported missing by `build`.
+#[derive(Clone)]
 pub struct ProfileFill {
     entries: MapSlot<BTreeMap<String, Rule>, Rule, RuleFill>,
 }
@@ -550,6 +551,7 @@ impl Describe for Rule {
 
 /// A [`Rule`] being filled: an [`ExpectFill`] and the `on_unmet` slot, which defaults to
 /// `report`.
+#[derive(Clone)]
 pub struct RuleFill {
     expect: ExpectFill,
     on_unmet: LeafSlot<Response>,

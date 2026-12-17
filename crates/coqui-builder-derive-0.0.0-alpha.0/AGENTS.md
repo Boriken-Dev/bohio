@@ -27,6 +27,10 @@ type that is one text); for an untagged enum that holds a value, `Describe` and 
 names `::coqui_builder` (or the path of `#[builder(crate = path)]`), `::core` and the
 hidden `coqui_builder::__private`.
 
+A generated fill implements `Clone` when its stored slots implement `Clone`. The fill of an
+untagged enum with a value arm also stores the enum itself, so it requires the enum to implement
+`Clone`.
+
 | Declaration | Setting |
 | --- | --- |
 | struct with named fields | a group, one key per field; may be generic over types |
@@ -75,7 +79,7 @@ canonical text, as `Leaf::same` states.
 ### Attributes
 
 `#[map(..)]` on a type: `rename_all = "lowercase" | "snake_case" | "kebab-case" |
-"SCREAMING_SNAKE_CASE"`, `transparent`, `deny_unknown_fields` (struct); `tag = ".."`,
+"SCREAMING_SNAKE_CASE"`, `transparent`, `deny_unknown_fields`, `default` (struct); `tag = ".."`,
 `untagged`, `rename_all` (enum); `crate = path` (accepted and ignored: guatiao's spelling).
 
 `#[map(..)]` on a field: `rename = ".."`, `skip`, `default`, `default = <expr>`, `flatten`,
@@ -87,7 +91,8 @@ canonical text, as `Leaf::same` states.
 comment is the description unless one is given. On a tagged variant: `title`, `description`;
 on a unit variant: `label`.
 
-`#[builder(..)]` on a field: `rank = "ascending" | "descending"`, `setter = "name"`. On a type:
+`#[builder(..)]` on a field: `rank = "ascending" | "descending"`, `setter = "name"`; on a field of a
+parts struct, also `input` and `each = name` (see `#[derive(Builder)]`; a settings type refuses both). On a type:
 `crate = path`, `setters_on = Type` (repeatable).
 
 `setters_on = XBuilder` (or `<'a, C: Tr> XBuilder<'a, C>`, parsed as `syn::Generics` then `syn::Type`; the
@@ -102,6 +107,13 @@ setter named like a setting, a hand-written method) are rustc's E0592.
 Contracts:
 
 - A key is required unless the field has a default or is an `Option`.
+- `#[map(default)]` on a struct with named fields takes each field with no default of its own from
+  `<Struct as Default>::default().<field>` in the description and when filling; a field's own
+  `default` wins, and `Option`, `skip` and `flatten` are untouched. Refused on an enum, a tuple or
+  unit struct, and a `#[map(transparent)]` struct. A struct that implements `Drop` gives each field its
+  default with `#[map(default = ..)]` instead: the expansion moves the fields out of `Default::default()`,
+  which a `Drop` impl forbids (E0509), and a derive cannot see the impl. A `Default` that builds the struct
+  through its own `Partial` recurses forever.
 - `default` on an `Option` is refused unless `none = ".."` is beside it with `default = <expr>`;
   `none` is refused on a field that is not an `Option`, beside `with`, `as_text` or `flatten`,
   and without a default expression. The inner type's parser must refuse the `none` text, or the text would be ambiguous.
@@ -146,13 +158,30 @@ struct `#[builder(build = X[, name = ".."][, fallible][, entry = "new"][, crate 
   (if generic) and `entry = "new"`, since an inherent `X::builder()` is E0116.
 - `entry = "new"` makes the builder with `XBuilder::new()` instead of `X::builder()`, and is
   required when the parts struct has generic parameters or lifetimes.
-- An input whose type is exactly one of the parts struct's type parameters takes that type itself
+- An input whose type is a type parameter `C` of the parts struct — or `Option<C>` — takes `C` itself
   (`fn channel(self, value: C)`), so setting it infers the parameter; every other input takes
-  `impl Into<T>`, an `Option<C>`, a `Vec<C>` and a `C::Item` included, and those still need the
+  `impl Into<T>`, a `Vec<C>` and a `C::Item` included, and those still need the
   parameters named when nothing else fixes them. An input written as a primitive scalar takes it
   as itself too (the list is the settings setters').
-- An input of type `Option<J>` takes `impl Into<J>` (`J` itself when `J` is a primitive scalar) and is never missing; any other input is
+- An input of type `Option<J>` takes `impl Into<J>` (`J` itself when `J` is a primitive scalar or a
+  type parameter) and is never missing; any other input is
   named in `Missing::inputs` while unset.
+- `#[builder(input, each = name)]` on an input whose type is a collection (`Default + Extend<Item>`) writes
+  `fn name(self, item: impl Into<Item>) -> Self` beside the whole-collection setter, appending one item
+  (the whole setter replaces; `each` after it appends). `Item` is the type argument of `Vec`, `VecDeque`,
+  `BTreeSet`, `HashSet`, `BinaryHeap` and `LinkedList` (matched by the last path segment), else
+  `<Ty as IntoIterator>::Item` (`(K, V)` for a map; the `u8` of `SmallVec<[u8; 4]>`), so a collection whose
+  items are not its `IntoIterator::Item` (`String`) cannot take `each`. An item that is a type
+  parameter or a primitive scalar is taken as itself. The method carries the bound
+  `Ty: Default + Extend<Item>`, so a type that is no collection fails there; `build` and `parts` need
+  `Ty: Default` as well, since an unset input is `Default`. An input with `each` is never
+  missing: unset it is `Default`, plus the items (an `Option<Vec<T>>` stays `None` until one is added).
+  Refused: `each` on a field that is not an input, on a primitive scalar, `str`, reference, tuple,
+  array, slice, pointer or function pointer, on a bare type parameter of the parts struct (or the `J`
+  of an `Option<J>`; the bound it needs is not one the derive can write, so name a concrete collection
+  such as `Vec<C>`), a name that is reserved, equal to the input's own setter or
+  taken by another input, and a repeated `each` or `setter` key on one field. A method with two arguments
+  is written by hand and passes the generated one a tuple.
 - An input setter that is one of `build`, `parts`, `fill`, `fill_from`, `builder`, `new`,
   `configured`, `non_defaults`, `partial_mut`, `into` or `try_into` is refused; one equal to a setter of the settings
   fails the build of the builder (E0080); two inputs with one setter are refused.
@@ -160,6 +189,8 @@ struct `#[builder(build = X[, name = ".."][, fallible][, entry = "new"][, crate 
   (`Result<Parts, Missing>`: `build` is `parts` and then the conversion), `From<Partial<S>>`,
   `Holds<S>`, `Configured`, `Check<XBuilder> for Profile`, an inherent `non_defaults` and a
   `Debug` that shows which inputs are set and never a value.
+- The builder implements `Clone` when each input type and the settings' `Describe::Fill`
+  implement `Clone`. Cloning preserves inputs, settings and defaults.
 - Zero or two settings fields, a missing `build`, an unknown key, a name that is no identifier
   and a generic `X` without `name` are refused with a sentence.
 

@@ -82,6 +82,13 @@ pub(crate) fn expand(
              fields: nothing else has keys",
         ));
     }
+    if container.default && (!matches!(fields, Fields::Named(_)) || container.transparent) {
+        return Err(syn::Error::new_spanned(
+            fields,
+            "`#[derive(Describe)]` reads a struct's `#[map(default)]` only on one with named \
+             fields that is not `#[map(transparent)]`: nothing else has keys to be absent.",
+        ));
+    }
     match fields {
         Fields::Named(named) if container.transparent => {
             let mut kept = Vec::new();
@@ -229,7 +236,13 @@ fn group(ctx: &Ctx<'_>, named: &syn::FieldsNamed, doc: Option<&String>) -> syn::
     let container = ctx.container;
     let mut plans: Vec<FieldPlan> = Vec::new();
     for (index, field) in named.named.iter().enumerate() {
-        plans.push(FieldPlan::read(field, index, container.rename_all, name)?);
+        plans.push(FieldPlan::read(
+            field,
+            index,
+            container.rename_all,
+            name,
+            container.default,
+        )?);
     }
     reject_duplicate_keys(&plans)?;
     if container.deny_unknown_fields
@@ -264,10 +277,21 @@ fn group(ctx: &Ctx<'_>, named: &syn::FieldsNamed, doc: Option<&String>) -> syn::
     let live: Vec<&FieldPlan> = plans.iter().filter(|p| !p.skipped()).collect();
     let flats: Vec<&FieldPlan> = live.iter().copied().filter(|p| p.flatten()).collect();
     let keyed: Vec<&FieldPlan> = live.iter().copied().filter(|p| !p.flatten()).collect();
-    let bounds: Vec<TokenStream> = flats
+    let container_fields: Vec<&FieldPlan> = keyed
+        .iter()
+        .copied()
+        .filter(|p| matches!(p.attrs.default, Some(crate::attrs::DefaultKind::Container)))
+        .collect();
+    let (_, raw_ty_g, _) = ctx.generics.split_for_impl();
+    let needs_container_default =
+        !container_fields.is_empty() && ctx.generics.type_params().next().is_some();
+    let mut bounds: Vec<TokenStream> = flats
         .iter()
         .map(|p| p.flatten_bound(&quote!(__cb)))
         .collect();
+    if needs_container_default {
+        bounds.push(quote!(#name #raw_ty_g: ::core::default::Default));
+    }
     let generics = ctx.bounded(&bounds);
     let (impl_g, ty_g, where_g) = generics.split_for_impl();
     let (marker_decl, marker_init) = ctx.marker();
@@ -275,15 +299,30 @@ fn group(ctx: &Ctx<'_>, named: &syn::FieldsNamed, doc: Option<&String>) -> syn::
     let codecs: Vec<&TokenStream> = plans.iter().filter_map(|p| p.codec_def.as_ref()).collect();
 
     // ---- the Fill struct ----
-    let slot_decls = live.iter().map(|p| {
-        let ident = &p.ident;
-        let slot = p.slot();
-        quote!(#ident: #slot,)
-    });
+    let slots: Vec<_> = live.iter().map(|p| (p.ident.clone(), p.slot())).collect();
+    let slot_decls = slots.iter().map(|(ident, ty)| quote!(#ident: #ty,));
+    let clone = crate::builder::clone_impl(
+        &syn::parse_quote!(__Fill),
+        &generics,
+        &quote!(__cb),
+        &slots,
+        &marker_init,
+    );
     let slot_news = live.iter().map(|p| {
         let ident = &p.ident;
         let new = p.new_slot();
         quote!(#ident: #new,)
+    });
+    let owner_default = (!container_fields.is_empty()).then(|| {
+        let bindings = container_fields.iter().map(|p| {
+            let ident = &p.ident;
+            let local = p.container_default_ident();
+            quote!(#ident: #local)
+        });
+        quote! {
+            let #name { #(#bindings,)* .. } =
+                <#name #ty_g as ::core::default::Default>::default();
+        }
     });
     let slot_defaults = plans
         .iter()
@@ -297,6 +336,10 @@ fn group(ctx: &Ctx<'_>, named: &syn::FieldsNamed, doc: Option<&String>) -> syn::
                     quote!(<#ty as ::core::default::Default>::default())
                 }
                 crate::attrs::DefaultKind::Expr(expr) => quote!(#expr),
+                crate::attrs::DefaultKind::Container => {
+                    let local = p.container_default_ident();
+                    quote!(#local)
+                }
             };
             Some(quote! {
                 {
@@ -572,7 +615,11 @@ fn group(ctx: &Ctx<'_>, named: &syn::FieldsNamed, doc: Option<&String>) -> syn::
     };
 
     let krate = ctx.krate();
-    let outside_bounds: Vec<TokenStream> = flats.iter().map(|p| p.flatten_bound(&krate)).collect();
+    let mut outside_bounds: Vec<TokenStream> =
+        flats.iter().map(|p| p.flatten_bound(&krate)).collect();
+    if needs_container_default {
+        outside_bounds.push(quote!(#name #raw_ty_g: ::core::default::Default));
+    }
     let outside = ctx.bounded_in(&krate, &outside_bounds);
     let setters = crate::setters::write(ctx, &outside, &live, &krate);
     let setter_names = &setters.names;
@@ -588,12 +635,15 @@ fn group(ctx: &Ctx<'_>, named: &syn::FieldsNamed, doc: Option<&String>) -> syn::
             #marker_decl
         }
 
+        #clone
+
         impl #impl_g ::core::default::Default for __Fill #ty_g #where_g {
             fn default() -> Self {
                 let mut __s = Self {
                     #(#slot_news)*
                     #marker_init
                 };
+                #owner_default
                 #(#slot_defaults)*
                 __s
             }
@@ -759,6 +809,7 @@ fn group(ctx: &Ctx<'_>, named: &syn::FieldsNamed, doc: Option<&String>) -> syn::
             type Fill = __Fill #ty_g;
             const __SETTERS: &'static [&'static str] = &[#(#setter_names),*];
             fn description() -> __cb::Description {
+                #owner_default
                 let mut __fields: __cb::__private::Vec<__cb::describe::Field> =
                     __cb::__private::Vec::new();
                 #(#field_pushes)*

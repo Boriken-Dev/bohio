@@ -1,4 +1,4 @@
-# coqui-transport-web/. at fd9439260619bfd5d41ca3718e5fbc0c2ae6593e, with what it inherits written out.
+# coqui-transport-web/. at 229434c420a9a55282c6b2e413cff905eb8721d8, with what it inherits written out.
 example = [{ name = "echo", required-features = ["websocket", "webtransport"] }, { name = "ladder", required-features = ["webrtc"] }]
 test = [{ name = "ladder", required-features = ["webrtc"] }, { name = "ladder_idle", required-features = ["webrtc"] }, { name = "ladder_peers", required-features = ["webrtc"] }]
 [package]
@@ -29,11 +29,11 @@ webrtc = ["websocket", "webtransport", "dep:str0m"]
 url = "2.5"
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda"
+rev = "8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
 features = ["derive"]
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "3eb6ba03b4b9dbc1020d6847ab6452bc19d5019a"
+rev = "0474d3d1942c94d53f4ebf80f074faf66cb61c12"
 default-features = false
 [dependencies.tungstenite]
 version = "0.30"
@@ -79,7 +79,7 @@ sha1 = "0.10"
 bytes = "1"
 [dev-dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda"
+rev = "8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
 features = ["derive", "serde"]
 [dev-dependencies.proptest]
 version = "1"

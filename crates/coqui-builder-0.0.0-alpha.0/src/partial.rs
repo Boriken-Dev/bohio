@@ -85,6 +85,18 @@ pub struct Partial<T: Describe> {
     pub(crate) description: Description,
 }
 
+impl<T: Describe> Clone for Partial<T>
+where
+    T::Fill: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            fill: self.fill.clone(),
+            description: self.description.clone(),
+        }
+    }
+}
+
 impl<T: Describe + 'static> Partial<T> {
     /// Sets the place at `key` from a typed value, at any depth: `put("limits.total", 5u32)`,
     /// `put("peers[1]", peer)`, `put("limits", Limits { .. })`. An `Option` place takes the

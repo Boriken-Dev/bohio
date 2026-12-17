@@ -192,6 +192,7 @@ impl<T: Describe> Partial<T> {
 }
 impl<T: Describe> From<T> for Partial<T>;                       // every key set
 impl<T: Describe> Inspect for Partial<T>;                       // set keys, else the defaults
+impl<T: Describe> Clone for Partial<T> where T::Fill: Clone;    // copies set keys and defaults
 ```
 
 `set` is text for every leaf; the leaf's own parser reads it, so a duration key takes `30s`.
@@ -245,9 +246,10 @@ generic and `entry = "new"`):
 
 ```rust
 X::builder() / XBuilder::new()                          // nothing set
-fn <input>(self, impl Into<I>) -> Self                  // `Option<J>` inputs take impl Into<J> (J itself if primitive); an input
-                                                        // that is a type parameter C or a primitive scalar
-                                                        // takes its type itself
+fn <input>(self, impl Into<I>) -> Self                  // `Option<J>` inputs take impl Into<J> (J itself if primitive
+                                                        // or a type parameter C); an input that is a type parameter C
+                                                        // or a primitive scalar takes its type itself
+fn <each>(self, impl Into<Item>) -> Self                // an `each` input: appends one item
 fn fill(self, Partial<S>) -> Self                       // Partial::overlay: the last write wins
 fn fill_from(self, &mut impl Source) -> Result<Self, FillError>   // drops `Unknown`
 fn build(self) -> Result<X, Missing>                    // fallible: Result<X, BuildError<E>>
@@ -261,11 +263,31 @@ every unset required input at once, then calls `From<Parts>` (or `TryFrom`); it 
 followed by that conversion. A second terminal (an `async fn build_async`, a `configs()` giving
 two values) is written by hand over `parts()`, which gives the parts struct with the settings
 built, the required inputs present and the optional ones as given, or the same `Missing`. A
-builder is not `Clone`: its inputs need not be. Layers run in the
+builder implements `Clone` when each input type and the settings' `Describe::Fill` implement
+`Clone`. Each copy keeps the current inputs, settings and defaults. Layers run in the
 order called: a file, the environment, flags, then setters. The builder has the parts struct's
 visibility: a `pub` built type whose builder other crates must name needs a `pub` parts struct.
 `entry = "new"` also writes `Default`. `Check::verify` is not available on a
 builder (it is not `Describe`): make `Report::new(&S::description())` and call `check`.
+
+**Accumulating an input.** `#[builder(input, each = header)]` on an input whose type is a
+collection (`Default + Extend<Item>`: `Vec<T>`, `BTreeSet<T>`, a map) adds
+`pub fn header(self, item: impl Into<Item>) -> Self`, which appends one item beside the setter that
+sets the whole collection (which replaces what was added; `each` after it appends). `Item` is the
+type argument of `Vec`, `VecDeque`, `BTreeSet`, `HashSet`, `BinaryHeap` and `LinkedList` (matched by
+the last path segment), else the collection's `IntoIterator::Item` (`(K, V)` for a map; the `u8` of
+`SmallVec<[u8; 4]>`); a collection whose items are not its `IntoIterator::Item` (`String`) cannot take
+`each`. An item that is a type parameter of the parts struct or a primitive scalar is taken as itself.
+An input with `each` is never missing: unset, it is `Default` plus the items added (an `Option<Vec<T>>`
+is `None` until something is added), so the method and `build` both need the collection to be `Default`.
+`each` is refused on a field that is not an input, on a type that is visibly no collection (a scalar,
+`str`, a reference, a tuple, an array, a slice) and on a bare type parameter of the parts struct (the
+bound it needs is not one the derive can write: name a concrete collection such as `Vec<C>`); any other
+type that is not one fails the bound `Default + Extend<Item>`. A repeated `each` or `setter` key on one
+field is refused. The method name cannot be a reserved
+one or another input's setter, and a settings type refuses `each`. A method taking two arguments
+(`header(name, value)`) is written by hand over the generated one, which has another name
+(`each = header_pair`), and passes it a tuple: `self.header_pair((name.into(), value.into()))`.
 
 ## Configured (`coqui_builder::Configured`)
 
@@ -487,7 +509,7 @@ names the type a datum shows, `#[leaf(ordered)]` takes the order from `PartialOr
 | `#[map(skip)]` | field | not a key; built from `Default` |
 | `#[map(default)]`, `#[map(default = expr)]`, `#[schema(default = expr)]` | field | the default; the key is not required |
 | `#[map(flatten)]` | field | the field's keys sit beside the others (`Fields` is required) |
-| `#[map(transparent)]`, `#[map(deny_unknown_fields)]` | struct | as named |
+| `#[map(transparent)]`, `#[map(deny_unknown_fields)]`, `#[map(default)]` | struct | as named; `default` takes each field without a default from the struct's `Default`; a struct that implements `Drop` gives each field its default with `#[map(default = ..)]` instead, since the fields cannot be moved out of it; a `Default` that builds the struct through its own `Partial` recurses forever |
 | `#[map(tag = "k")]`, `#[map(untagged)]`, `#[map(other)]` | enum, variant | arms; held values; the catch-all `Other(String)` |
 | `#[map(as_text)]` | field | `Display` out, `FromStr` in; per item for `Vec<T>` and `Option<Vec<T>>` |
 | `#[map(with = path)]` | field | a module with `TYPE`, `to_text(&T)`, `from_text(&str)`; the field is a leaf |

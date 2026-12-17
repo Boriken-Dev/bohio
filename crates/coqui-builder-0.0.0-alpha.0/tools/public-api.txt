@@ -602,6 +602,8 @@ impl<T, C> core::default::Default for coqui_builder::fill::LeafSlot<T, C>
 pub fn coqui_builder::fill::LeafSlot<T, C>::default() -> Self
 impl<T, C> core::fmt::Debug for coqui_builder::fill::LeafSlot<T, C>
 pub fn coqui_builder::fill::LeafSlot<T, C>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T: core::clone::Clone, C> core::clone::Clone for coqui_builder::fill::LeafSlot<T, C>
+pub fn coqui_builder::fill::LeafSlot<T, C>::clone(&self) -> Self
 pub struct coqui_builder::fill::ListSlot<T, F>
 impl<T, F: coqui_builder::fill::Fill<T>> coqui_builder::fill::Fill<alloc::vec::Vec<T>> for coqui_builder::fill::ListSlot<T, F>
 pub fn coqui_builder::fill::ListSlot<T, F>::build(self, &coqui_builder::path::KeyPath, &mut alloc::vec::Vec<coqui_builder::path::KeyPath>) -> core::option::Option<alloc::vec::Vec<T>>
@@ -634,6 +636,8 @@ pub fn coqui_builder::fill::MapSlot<M, V, F>::put(&mut self, M)
 pub fn coqui_builder::fill::MapSlot<M, V, F>::set(&mut self, &[coqui_builder::path::Segment], &str) -> core::result::Result<(), coqui_builder::fill::FillError>
 pub fn coqui_builder::fill::MapSlot<M, V, F>::set_default(&mut self, M)
 pub fn coqui_builder::fill::MapSlot<M, V, F>::set_items(&mut self, &[coqui_builder::path::Segment], &[alloc::string::String]) -> core::result::Result<(), coqui_builder::fill::FillError>
+impl<M: core::clone::Clone, V, F: core::clone::Clone> core::clone::Clone for coqui_builder::fill::MapSlot<M, V, F>
+pub fn coqui_builder::fill::MapSlot<M, V, F>::clone(&self) -> Self
 pub struct coqui_builder::fill::OptionSlot<T, F>
 impl<T, F> coqui_builder::fill::OptionSlot<T, F>
 pub fn coqui_builder::fill::OptionSlot<T, F>::none(self, &'static str, &'static str) -> Self
@@ -648,6 +652,8 @@ pub fn coqui_builder::fill::OptionSlot<T, F>::set_items(&mut self, &[coqui_build
 impl<T, F: coqui_builder::inspect::Inspect> coqui_builder::inspect::Inspect for coqui_builder::fill::OptionSlot<T, F>
 pub fn coqui_builder::fill::OptionSlot<T, F>::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::fill::OptionSlot<T, F>::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl<T, F: core::clone::Clone> core::clone::Clone for coqui_builder::fill::OptionSlot<T, F>
+pub fn coqui_builder::fill::OptionSlot<T, F>::clone(&self) -> Self
 impl<T, F: core::default::Default> core::default::Default for coqui_builder::fill::OptionSlot<T, F>
 pub fn coqui_builder::fill::OptionSlot<T, F>::default() -> Self
 impl<T, F: core::fmt::Debug> core::fmt::Debug for coqui_builder::fill::OptionSlot<T, F>
@@ -664,6 +670,8 @@ pub fn coqui_builder::fill::Wrapped<T, F>::set_items(&mut self, &[coqui_builder:
 impl<T: coqui_builder::fill::Wrap, F: coqui_builder::inspect::Inspect> coqui_builder::inspect::Inspect for coqui_builder::fill::Wrapped<T, F>
 pub fn coqui_builder::fill::Wrapped<T, F>::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::fill::Wrapped<T, F>::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl<T: coqui_builder::fill::Wrap, F: core::clone::Clone> core::clone::Clone for coqui_builder::fill::Wrapped<T, F>
+pub fn coqui_builder::fill::Wrapped<T, F>::clone(&self) -> Self
 impl<T: coqui_builder::fill::Wrap, F: core::default::Default> core::default::Default for coqui_builder::fill::Wrapped<T, F>
 pub fn coqui_builder::fill::Wrapped<T, F>::default() -> Self
 impl<T: coqui_builder::fill::Wrap, F: core::fmt::Debug> core::fmt::Debug for coqui_builder::fill::Wrapped<T, F>
@@ -860,6 +868,8 @@ pub fn coqui_builder::partial::Partial<T>::deserialize<D: serde_core::de::Deseri
 impl<T: coqui_builder::describe::Describe> coqui_builder::inspect::Inspect for coqui_builder::partial::Partial<T>
 pub fn coqui_builder::partial::Partial<T>::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::partial::Partial<T>::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl<T: coqui_builder::describe::Describe> core::clone::Clone for coqui_builder::partial::Partial<T> where <T as coqui_builder::describe::Describe>::Fill: core::clone::Clone
+pub fn coqui_builder::partial::Partial<T>::clone(&self) -> Self
 impl<T: coqui_builder::describe::Describe> core::convert::From<T> for coqui_builder::partial::Partial<T>
 pub fn coqui_builder::partial::Partial<T>::from(T) -> Self
 impl<T: coqui_builder::describe::Describe> core::default::Default for coqui_builder::partial::Partial<T>
@@ -1477,6 +1487,8 @@ pub fn coqui_builder::partial::Partial<T>::deserialize<D: serde_core::de::Deseri
 impl<T: coqui_builder::describe::Describe> coqui_builder::inspect::Inspect for coqui_builder::partial::Partial<T>
 pub fn coqui_builder::partial::Partial<T>::at(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::datum::Datum>
 pub fn coqui_builder::partial::Partial<T>::entries(&self, &[coqui_builder::path::Segment]) -> core::option::Option<coqui_builder::inspect::Entries>
+impl<T: coqui_builder::describe::Describe> core::clone::Clone for coqui_builder::partial::Partial<T> where <T as coqui_builder::describe::Describe>::Fill: core::clone::Clone
+pub fn coqui_builder::partial::Partial<T>::clone(&self) -> Self
 impl<T: coqui_builder::describe::Describe> core::convert::From<T> for coqui_builder::partial::Partial<T>
 pub fn coqui_builder::partial::Partial<T>::from(T) -> Self
 impl<T: coqui_builder::describe::Describe> core::default::Default for coqui_builder::partial::Partial<T>

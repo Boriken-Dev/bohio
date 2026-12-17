@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `coqui-builder`, `coqui-peer`, `coqui-transport`, `coqui-peer-noise` and `coqui-peer-tls` are at revisions 8b640c3, 7749031, 0474d3d, 4e11bf8 and 8244831.
+
 ### Added
 
 - `Error::PathTooLong { length, limit }`: a Unix socket path over `sun_path` is no longer reported as `InvalidName`; the error names the path's byte length and the limit. `PipeName::at` and `named_in` return it; callers matching `InvalidName` for that case match this instead.

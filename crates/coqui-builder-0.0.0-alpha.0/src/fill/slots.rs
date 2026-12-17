@@ -42,6 +42,16 @@ pub struct LeafSlot<T, C = Native> {
     _codec: Marker<C>,
 }
 
+impl<T: Clone, C> Clone for LeafSlot<T, C> {
+    fn clone(&self) -> Self {
+        Self {
+            value: self.value.clone(),
+            default: self.default.clone(),
+            _codec: Marker::default(),
+        }
+    }
+}
+
 impl<T, C> Default for LeafSlot<T, C> {
     fn default() -> Self {
         LeafSlot {
@@ -141,6 +151,19 @@ pub struct OptionSlot<T, F> {
     default_some: bool,
     none: Option<(&'static str, &'static str)>,
     _value: Marker<T>,
+}
+
+impl<T, F: Clone> Clone for OptionSlot<T, F> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            touched: self.touched,
+            explicit_none: self.explicit_none,
+            default_some: self.default_some,
+            none: self.none,
+            _value: Marker::default(),
+        }
+    }
 }
 
 impl<T, F: Default> Default for OptionSlot<T, F> {
@@ -314,6 +337,7 @@ impl<T: Describe> Describe for Option<T> {
 }
 
 /// The slot of a `Vec<T>`: replaced whole with `set_items`, or one position at a time.
+#[derive(Clone)]
 pub struct ListSlot<T, F> {
     items: Vec<F>,
     touched: bool,
@@ -557,6 +581,17 @@ pub struct MapSlot<M, V, F> {
     _value: Marker<V>,
 }
 
+impl<M: Clone, V, F: Clone> Clone for MapSlot<M, V, F> {
+    fn clone(&self) -> Self {
+        Self {
+            entries: self.entries.clone(),
+            touched: self.touched,
+            default: self.default.clone(),
+            _value: Marker::default(),
+        }
+    }
+}
+
 impl<M, V, F> Default for MapSlot<M, V, F> {
     fn default() -> Self {
         MapSlot {
@@ -770,6 +805,15 @@ pub trait Wrap: Sized {
 pub struct Wrapped<T: Wrap, F> {
     inner: F,
     _wrapper: Marker<T>,
+}
+
+impl<T: Wrap, F: Clone> Clone for Wrapped<T, F> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            _wrapper: Marker::default(),
+        }
+    }
 }
 
 impl<T: Wrap, F: Default> Default for Wrapped<T, F> {

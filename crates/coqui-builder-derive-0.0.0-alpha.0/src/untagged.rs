@@ -34,10 +34,34 @@ pub(crate) fn expand(
     let tys: Vec<&Type> = held.iter().map(|h| &h.ty).collect();
     let unit_names: Vec<&String> = names.iter().map(|(_, n, _)| n).collect();
 
-    let slot_decls = slots
-        .iter()
-        .zip(&tys)
-        .map(|(s, ty)| quote!(#s: <#ty as __cb::Describe>::Fill,));
+    let fill_fields: Vec<_> = [
+        (
+            format_ident!("__text"),
+            quote!(::core::option::Option<#name>),
+        ),
+        (
+            format_ident!("__default"),
+            quote!(::core::option::Option<#name>),
+        ),
+        (format_ident!("__structured"), quote!(bool)),
+        (format_ident!("__structured_default"), quote!(bool)),
+    ]
+    .into_iter()
+    .chain(
+        slots
+            .iter()
+            .zip(&tys)
+            .map(|(slot, ty)| (slot.clone(), quote!(<#ty as __cb::Describe>::Fill))),
+    )
+    .collect();
+    let slot_decls = fill_fields.iter().map(|(slot, ty)| quote!(#slot: #ty,));
+    let clone = crate::builder::clone_impl(
+        &format_ident!("__Fill"),
+        &syn::Generics::default(),
+        &quote!(__cb),
+        &fill_fields,
+        &quote!(),
+    );
     let slot_news = slots
         .iter()
         .map(|s| quote!(#s: ::core::default::Default::default(),));
@@ -372,12 +396,10 @@ pub(crate) fn expand(
 
         #[doc(hidden)]
         pub struct __Fill {
-            __text: ::core::option::Option<#name>,
-            __default: ::core::option::Option<#name>,
-            __structured: bool,
-            __structured_default: bool,
             #(#slot_decls)*
         }
+
+        #clone
 
         impl __Fill {
             fn __drop_structured(&mut self) {

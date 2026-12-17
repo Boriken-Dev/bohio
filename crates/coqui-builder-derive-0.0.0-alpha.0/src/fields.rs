@@ -69,9 +69,10 @@ impl FieldPlan {
         index: usize,
         rule: Option<RenameRule>,
         owner: &Ident,
+        container_default: bool,
     ) -> syn::Result<FieldPlan> {
         let ident = field.ident.clone().expect("a named field");
-        let attrs = FieldAttrs::read(field)?;
+        let mut attrs = FieldAttrs::read(field)?;
         if !attrs.skip && attrs.with.is_none() && !attrs.as_text {
             refuse_self_reference(&field.ty, owner)?;
         }
@@ -80,6 +81,16 @@ impl FieldPlan {
             rule.map_or(name.clone(), |rule| rule.field(&name))
         });
         let option = option_inner(&field.ty).cloned();
+        // A struct's `#[map(default)]` supplies every field that names no default of its own,
+        // leaving `Option` (absent stays `None`), `skip` and `flatten` as they were.
+        if container_default
+            && attrs.default.is_none()
+            && !attrs.skip
+            && !attrs.flatten
+            && option.is_none()
+        {
+            attrs.default = Some(DefaultKind::Container);
+        }
         let mut codec_def = None;
         let shape = if let Some(path) = &attrs.with {
             let codec = format_ident!("__With{}", index);
@@ -303,6 +314,11 @@ impl FieldPlan {
         }
     }
 
+    /// The binding name for this field's value moved out of `<Struct as Default>::default()`.
+    pub(crate) fn container_default_ident(&self) -> Ident {
+        format_ident!("__d_{}", self.ident.unraw())
+    }
+
     fn default_stmt(&self) -> Option<TokenStream> {
         let expr = match self.attrs.default.as_ref()? {
             DefaultKind::Trait => {
@@ -310,6 +326,10 @@ impl FieldPlan {
                 quote!(<#ty as ::core::default::Default>::default())
             }
             DefaultKind::Expr(expr) => quote!(#expr),
+            DefaultKind::Container => {
+                let local = self.container_default_ident();
+                quote!(#local)
+            }
         };
         let ty = &self.ty;
         Some(match &self.shape {

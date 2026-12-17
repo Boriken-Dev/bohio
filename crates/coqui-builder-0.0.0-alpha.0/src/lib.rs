@@ -221,6 +221,47 @@ mod builder_rules {
     /// impl From<P<'_>> for X { fn from(_: P<'_>) -> X { X } }
     /// let _ = XBuilder::new();
     /// ```
+    ///
+    /// Cloning a builder requires each declared input type to implement `Clone`.
+    ///
+    /// ```compile_fail,E0277
+    /// use coqui_builder::{Builder, Describe};
+    /// #[derive(Describe)]
+    /// struct S { kept: bool }
+    /// struct X;
+    /// #[derive(Builder)]
+    /// #[builder(build = X)]
+    /// struct P { settings: S, #[builder(input)] file: std::fs::File }
+    /// impl From<P> for X { fn from(_: P) -> X { X } }
+    /// fn require_clone<T: Clone>(_: T) {}
+    /// require_clone(X::builder());
+    /// ```
+    struct Rules;
+}
+
+/// `#[map(default)]` on a struct takes each field out of `Struct::default()` by value, which a
+/// struct that implements `Drop` forbids.
+#[cfg(all(doctest, feature = "derive"))]
+mod container_default_rules {
+    /// A struct with no `Drop` impl takes its defaults from `Default`.
+    ///
+    /// ```
+    /// use coqui_builder::Describe;
+    /// #[derive(Describe, Default)]
+    /// #[map(default)]
+    /// struct Settings { name: String }
+    /// ```
+    ///
+    /// A struct that implements `Drop` gives each field its default with
+    /// `#[map(default = ..)]` instead.
+    ///
+    /// ```compile_fail,E0509
+    /// use coqui_builder::Describe;
+    /// #[derive(Describe, Default)]
+    /// #[map(default)]
+    /// struct Settings { name: String }
+    /// impl Drop for Settings { fn drop(&mut self) {} }
+    /// ```
     struct Rules;
 }
 
@@ -237,6 +278,16 @@ pub mod __private {
     use crate::describe::Codec;
     use crate::inspect::Entries;
     use crate::path::Segment;
+
+    /// Projects a type through a lifetime so generated Clone bounds can be checked on use.
+    pub trait Identity<'a> {
+        /// The original type.
+        type Type;
+    }
+
+    impl<T> Identity<'_> for T {
+        type Type = T;
+    }
 
     /// A converted value, read at `rest`.
     pub fn at_one<T, C: Codec<T>>(value: &T, rest: &[Segment]) -> Option<Datum> {

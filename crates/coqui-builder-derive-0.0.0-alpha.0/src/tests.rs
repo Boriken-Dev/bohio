@@ -218,6 +218,12 @@ fn a_message_never_quotes_the_input_it_refused() {
 }
 
 #[test]
+fn container_map_default_refuses_a_value() {
+    let err = expand_text("#[map(default = 5)] struct S { a: u8 }").unwrap_err();
+    assert!(err.to_string().contains("takes no value"), "{err}");
+}
+
+#[test]
 fn a_field_naming_the_owner_is_refused_unless_it_is_skipped_or_another_type() {
     let refused = |item: &str| expand_text(item).unwrap_err().to_string();
     assert!(
@@ -371,6 +377,104 @@ fn a_parts_struct_is_refused_with_a_sentence() {
 }
 
 #[test]
+fn each_is_refused_where_it_cannot_add_an_item_and_accepted_on_a_collection_input() {
+    let refused = |fields: &str, stem: &str| {
+        let item = format!("#[builder(build = X)] struct P {{ settings: S, {fields} }}");
+        let text = builder_text(&item);
+        assert!(text.contains("compile_error"), "{item}: accepted");
+        assert!(
+            text.contains(&squeezed(stem)),
+            "{item}: expected {stem:?}, got {text}"
+        );
+    };
+    refused(
+        "#[builder(each = one)] other: Vec<u8>",
+        "the settings field has no setter",
+    );
+    for ty in [
+        "u32",
+        "bool",
+        "&'static str",
+        "str",
+        "(u8, u8)",
+        "[u8; 4]",
+        "&'static [u8]",
+    ] {
+        refused(
+            &format!("#[builder(input, each = one)] v: {ty}"),
+            "this type is not one",
+        );
+    }
+    refused(
+        "#[builder(input, each = one)] v: Option<u32>",
+        "this type is not one",
+    );
+    refused(
+        "#[builder(input, each = build)] v: Vec<u8>",
+        "is a method every builder has",
+    );
+    refused(
+        "#[builder(input, each = v)] v: Vec<u8>",
+        "both `v`: the setter sets the whole collection",
+    );
+    refused(
+        "#[builder(input, each = one)] a: Vec<u8>, #[builder(input, each = one)] b: Vec<u8>",
+        "both have the method `one`",
+    );
+    refused(
+        "#[builder(input)] a: Vec<u8>, #[builder(input, each = a)] b: Vec<u8>",
+        "both have the method `a`",
+    );
+    refused(
+        "#[builder(input, each = one)] a: Vec<u8>, #[builder(input, setter = \"one\")] b: u8",
+        "both have the method `one`",
+    );
+    refused(
+        "#[builder(input, each = \"two words\")] v: Vec<u8>",
+        "cannot be a setter",
+    );
+    for ok in [
+        "#[builder(input, each = one)] v: Vec<u8>",
+        "#[builder(input, each = \"one\")] v: Vec<u8>",
+        "#[builder(input, each = r#type)] v: Vec<u8>",
+        "#[builder(input, each = one)] v: Option<Vec<u8>>",
+        "#[builder(input, each = one)] v: std::collections::BTreeMap<String, u8>",
+        "#[builder(input, each = one)] v: Alias",
+    ] {
+        let item = format!("#[builder(build = X)] struct P {{ settings: S, {ok} }}");
+        assert!(!builder_text(&item).contains("compile_error"), "{ok}");
+    }
+}
+
+#[test]
+fn an_each_method_takes_one_item_and_a_collection_input_is_never_missing() {
+    let text = builder_text(
+        "#[builder(build = X, entry = \"new\")] struct P<C> { settings: S, \
+         #[builder(input, each = one)] v: Vec<String>, \
+         #[builder(input, each = port)] ports: Vec<u16>, \
+         #[builder(input, each = add)] cs: Vec<C>, \
+         #[builder(input, each = pair)] map: std::collections::BTreeMap<String, u8> }",
+    );
+    assert!(!text.contains("compile_error"), "{text}");
+    for want in [
+        "fnone(mutself,item:impl::core::convert::Into<String>)->Self",
+        "fnport(mutself,item:u16)->Self",
+        "fnadd(mutself,item:C)->Self",
+        "fnpair(mutself,item:impl::core::convert::Into<<std::collections::BTreeMap<String,u8>as::core::iter::IntoIterator>::Item>)->Self",
+        "Vec<String>:::core::default::Default+::core::iter::Extend<String>",
+        "unwrap_or_default()",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    // The whole-collection setter stays beside it, and the input is not listed as missing.
+    assert!(
+        text.contains("fnv(mutself,value:impl::core::convert::Into<Vec<String>>)"),
+        "{text}"
+    );
+    assert!(!text.contains("__inputs.push(\"v\")"), "{text}");
+}
+
+#[test]
 fn parts_is_refused_as_a_setter_for_a_setting_and_for_an_input() {
     let setting = expand_text("struct S { parts: u8 }")
         .unwrap_err()
@@ -389,18 +493,22 @@ fn parts_is_refused_as_a_setter_for_a_setting_and_for_an_input() {
 }
 
 #[test]
-fn only_an_input_that_is_exactly_a_type_parameter_takes_its_type_itself() {
+fn only_a_type_parameter_or_option_of_one_takes_its_type_itself() {
     let text = builder_text(
-        "#[builder(build = X, entry = \"new\")] struct P<C, S> { settings: T, #[builder(input)] channel: C, #[builder(input)] stream: Option<S>, #[builder(input)] all: Vec<C>, #[builder(input)] name: String, #[builder(input)] other: core::marker::PhantomData<C>, #[builder(input)] item: C::Item, #[builder(input)] q: <C as Tr>::A, #[builder(input)] p: (C) }",
+        "#[builder(build = X, entry = \"new\")] struct P<C, S> { settings: T, #[builder(input)] channel: C, #[builder(input)] stream: Option<S>, #[builder(input)] all: Vec<C>, #[builder(input)] opt_all: Option<Vec<C>>, #[builder(input)] name: String, #[builder(input)] other: core::marker::PhantomData<C>, #[builder(input)] item: C::Item, #[builder(input)] opt_item: Option<C::Item>, #[builder(input)] q: <C as Tr>::A, #[builder(input)] p: (C), #[builder(input)] opt_p: Option<(C)> }",
     );
     assert!(!text.contains("compile_error"), "{text}");
     assert!(text.contains("fnchannel(mutself,value:C)->Self"), "{text}");
+    assert!(text.contains("fnstream(mutself,value:S)->Self"), "{text}");
     assert!(text.contains("fnp(mutself,value:(C))->Self"), "{text}");
+    assert!(text.contains("fnopt_p(mutself,value:(C))->Self"), "{text}");
     for (name, into) in [
-        ("stream", "Into<S>"),
         ("all", "Into<Vec<C>>"),
+        ("opt_all", "Into<Vec<C>>"),
         ("name", "Into<String>"),
+        ("other", "Into<core::marker::PhantomData<C>>"),
         ("item", "Into<C::Item>"),
+        ("opt_item", "Into<C::Item>"),
         ("q", "Into<<CasTr>::A>"),
     ] {
         assert!(
@@ -568,4 +676,78 @@ fn setters_on_is_refused_where_it_has_no_meaning() {
         let refused = expand_text(item).expect_err(item).to_string();
         assert!(refused.contains(stem), "{item}: {refused}");
     }
+}
+
+#[test]
+fn each_is_refused_on_a_bare_type_parameter() {
+    for ty in ["C", "Option<C>", "(C)"] {
+        let text = builder_text(&format!(
+            "#[builder(build = X, entry = \"new\")] struct P<C> {{ settings: S, \
+             #[builder(input, each = one)] v: {ty} }}"
+        ));
+        assert!(text.contains("compile_error"), "{ty}: accepted");
+        assert!(text.contains("baretypeparameter"), "{ty}: {text}");
+    }
+    let text = builder_text(
+        "#[builder(build = X, entry = \"new\")] struct P<C> { settings: S, \
+         #[builder(input, each = one)] v: Vec<C>, \
+         #[builder(input, each = two)] w: Option<Vec<C>> }",
+    );
+    assert!(!text.contains("compile_error"), "{text}");
+}
+
+#[test]
+fn an_each_item_is_the_type_argument_only_of_the_std_collections_that_hold_items() {
+    let item_of = |ty: &str| {
+        builder_text(&format!(
+            "#[builder(build = X)] struct P {{ settings: S, #[builder(input, each = one)] v: {ty} }}"
+        ))
+    };
+    for ty in [
+        "Vec<u16>",
+        "std::collections::VecDeque<u16>",
+        "std::collections::BTreeSet<u16>",
+        "HashSet<u16>",
+        "BinaryHeap<u16>",
+        "std::collections::LinkedList<u16>",
+    ] {
+        let text = item_of(ty);
+        assert!(
+            text.contains("fnone(mutself,item:u16)->Self"),
+            "{ty}: {text}"
+        );
+    }
+    for ty in ["SmallVec<[u8; 4]>", "Bytes<u8>", "BTreeMap<String, u8>"] {
+        let text = item_of(ty);
+        assert!(
+            text.contains(&format!(
+                "Into<<{}as::core::iter::IntoIterator>::Item>",
+                squeezed(ty)
+            )),
+            "{ty}: {text}"
+        );
+    }
+}
+
+#[test]
+fn a_repeated_each_or_setter_key_is_refused() {
+    let refused = |fields: &str, stem: &str| {
+        let text = builder_text(&format!(
+            "#[builder(build = X)] struct P {{ settings: S, {fields} }}"
+        ));
+        assert!(text.contains("compile_error"), "{fields}: accepted");
+        assert!(text.contains(&squeezed(stem)), "{fields}: {text}");
+    };
+    refused(
+        "#[builder(input, each = a, each = b)] v: Vec<u8>",
+        "`each`isgiventwice",
+    );
+    refused(
+        "#[builder(input, each = a)] #[builder(each = b)] v: Vec<u8>",
+        "`each`isgiventwice",
+    );
+    refused(
+        "#[builder(input, setter = \"a\", setter = \"b\")] v: u8",
+        "`setter`isgiventwice",
+    );
 }

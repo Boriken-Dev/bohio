@@ -93,6 +93,8 @@ assert!(!report.is_met());
 A settings type is described once; a parts struct holds it beside the inputs that are no text,
 and derives the builder.
 
+A generated builder can be cloned when its inputs and settings fill implement `Clone`.
+
 ```rust
 use coqui_builder::{Builder, Describe, Partial};
 

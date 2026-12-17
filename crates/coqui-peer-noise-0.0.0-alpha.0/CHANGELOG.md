@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `coqui-peer` and `coqui-builder` are at revisions b3129d7 and fe34266.
+- `coqui-peer` and `coqui-builder` are at revisions 7749031 and 8b640c3.
 - **Breaking: the builders are coqui-builder's.** `Noise::builder()` and `PairingMethod::builder()` take no arguments: the identity is
   an input (`Noise::builder().identity(identity)`), as are `responders`, `initiators` and `random`. `build()` returns
   `Result<Noise, Missing>` and `Result<PairingMethod, BuildError<Error>>` (`Missing` names `identity`; `Failed` holds

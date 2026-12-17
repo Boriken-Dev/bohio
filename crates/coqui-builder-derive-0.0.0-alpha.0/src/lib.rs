@@ -33,7 +33,8 @@
 //! - A type: a union; a unit struct; a tuple struct of two or more fields, or with `#[map]` or
 //!   `#[schema]` on a field; a lifetime or const parameter; a generic enum; an enum with no
 //!   variant; a type that holds itself; `#[schema]` on a type; `deny_unknown_fields` on a
-//!   type without named fields or beside a `flatten` field; a transparent struct without
+//!   type without named fields or beside a `flatten` field; `#[map(default)]` on an enum,
+//!   a tuple or unit struct, or a `#[map(transparent)]` struct; a transparent struct without
 //!   exactly one field that is not skipped, or with `#[map]` on it but `skip`.
 //! - Keys: two fields (or two variants, or two fields of an arm) that map to the same key; a
 //!   field stored under its enum's tag; `rename_all` with a rule that is not
@@ -52,8 +53,8 @@
 //!   on an `Option`; `default` given twice, or on an `Option` without `none`; `none` beside
 //!   `with` or `as_text`, on a field that is not an `Option`, without `default = <expr>`, or
 //!   empty; `multiple_of` that is not above zero; `rank` other than `"ascending"` or
-//!   `"descending"`; an empty `setter`; a setter that is a name every builder has; `input`, which
-//!   is for a parts struct.
+//!   `"descending"`; an empty `setter`; a setter that is a name every builder has; `input` and
+//!   `each`, which are for a parts struct.
 //! - `#[builder(setters_on = ..)]`: no type, a value that is not a type, an enum, a tuple struct,
 //!   a transparent struct, or a settings type with generic parameters.
 
@@ -90,12 +91,14 @@ pub fn describe(input: TokenStream) -> TokenStream {
 /// `fallible` by `TryFrom<Parts> for X`. The builder is `XBuilder`, made by `X::builder()`
 /// or, with `entry = "new"`, by `XBuilder::new()`.
 ///
-/// An input's setter takes `impl Into<T>` for its type `T`, except an input whose type is
-/// exactly one of the parts struct's type parameters: that setter takes the parameter itself,
-/// so setting it infers the parameter and needs no turbofish (an `Option<C>`, a `Vec<C>` or a
-/// `C::Item` still takes `impl Into<..>`). An input written as a primitive scalar (`bool`, `char`,
-/// an integer, `f32`, `f64`) takes it as itself too, so a literal infers. The builder
-/// also has `parts()`, which gives what `build` converts, for a terminal written by hand.
+/// An input's setter takes `impl Into<T>` for its type `T`, except an input whose type is a
+/// type parameter `C` of the parts struct or `Option<C>`: that setter takes `C` itself, so
+/// setting it infers the parameter and needs no turbofish (a `Vec<C>` or a `C::Item` still
+/// takes `impl Into<..>`). An input written as a primitive scalar (`bool`, `char`, an integer,
+/// `f32`, `f64`) takes it as itself too, so a literal infers. A collection input
+/// marked `#[builder(input, each = name)]` also gets a `name(item)` method that appends one
+/// item, and is `Default` when unset rather than missing. The builder also has `parts()`, which
+/// gives what `build` converts, for a terminal written by hand.
 #[proc_macro_derive(Builder, attributes(builder))]
 pub fn builder(input: TokenStream) -> TokenStream {
     builder::expand(input.into()).into()

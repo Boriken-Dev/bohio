@@ -7,10 +7,10 @@
 //! The expansion is the builder's public type and its impls, written beside the parts struct
 //! with the parts struct's visibility; nothing in it is anonymous, since the builder is API.
 
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
 use syn::ext::IdentExt;
-use syn::{Data, DeriveInput, Fields, Ident, LitStr, Type};
+use syn::{Data, DeriveInput, Fields, Ident, Lifetime, LitStr, Type};
 
 use crate::attrs::{RESERVED_SETTERS, doc_comment, option_inner};
 use crate::setters::method_ident;
@@ -18,7 +18,7 @@ use crate::setters::method_ident;
 /// Keys of `#[builder(..)]` on a parts struct.
 pub(crate) const PARTS_TYPE_KEYS: &[&str] = &["build", "name", "fallible", "entry", "crate"];
 /// Keys of `#[builder(..)]` on a field of a parts struct.
-pub(crate) const PARTS_FIELD_KEYS: &[&str] = &["input", "setter"];
+pub(crate) const PARTS_FIELD_KEYS: &[&str] = &["input", "setter", "each"];
 
 /// What `#[builder(..)]` on the parts struct says.
 struct Options {
@@ -35,10 +35,74 @@ struct Input {
     /// The text the input is reported under when it is missing.
     name: String,
     setter: String,
+    /// The method that appends one item to a collection input.
+    each: Option<String>,
     ty: Type,
     /// The `J` of an `Option<J>` input, which is never missing.
     optional: Option<Type>,
     doc: Option<String>,
+}
+
+impl Input {
+    /// The collection an `each` method appends to: the input's type, or the `J` of an `Option<J>`.
+    fn collection(&self) -> &Type {
+        self.optional.as_ref().unwrap_or(&self.ty)
+    }
+
+    /// Whether an unset input builds as it is rather than being missing: an `Option<J>`, and a
+    /// collection with an `each` method, which is empty until something is added.
+    fn may_be_unset(&self) -> bool {
+        self.optional.is_some() || self.each.is_some()
+    }
+}
+
+/// Whether `ty` is written as something that cannot be a collection: a primitive scalar, `str`,
+/// a reference, tuple, array, slice, pointer or function pointer, or `!`.
+fn visibly_not_a_collection(ty: &Type) -> bool {
+    match ty {
+        Type::Group(group) => visibly_not_a_collection(&group.elem),
+        Type::Paren(paren) => visibly_not_a_collection(&paren.elem),
+        Type::Path(path) => {
+            crate::setters::is_primitive_scalar(ty)
+                || (path.qself.is_none() && path.path.is_ident("str"))
+        }
+        Type::Reference(_)
+        | Type::Tuple(_)
+        | Type::Array(_)
+        | Type::Slice(_)
+        | Type::Ptr(_)
+        | Type::BareFn(_)
+        | Type::Never(_) => true,
+        _ => false,
+    }
+}
+
+/// The item an `each` method takes: the one type argument of the std collections whose items are
+/// that argument (`Vec<T>`, `BTreeSet<T>`), else what iterating the collection gives (`(K, V)`
+/// for a map). The std name is read from the last path segment, so an alias or a collection of
+/// another crate gets the `IntoIterator` item.
+fn item_type(collection: &Type) -> Type {
+    const ITEM_IS_THE_ARGUMENT: &[&str] = &[
+        "Vec",
+        "VecDeque",
+        "BTreeSet",
+        "HashSet",
+        "BinaryHeap",
+        "LinkedList",
+    ];
+    if let Type::Path(path) = collection
+        && path.qself.is_none()
+        && let Some(last) = path.path.segments.last()
+        && ITEM_IS_THE_ARGUMENT.iter().any(|name| last.ident == name)
+        && let syn::PathArguments::AngleBracketed(args) = &last.arguments
+        && let Some(syn::GenericArgument::Type(item)) = args
+            .args
+            .iter()
+            .find(|arg| matches!(arg, syn::GenericArgument::Type(_)))
+    {
+        return item.clone();
+    }
+    syn::parse_quote!(<#collection as ::core::iter::IntoIterator>::Item)
 }
 
 /// Whether `ty` is exactly one of the type parameters of `generics`.
@@ -133,6 +197,45 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
     }
 }
 
+/// Clones the stored fields without adding bounds to the type itself.
+pub(crate) fn clone_impl(
+    name: &Ident,
+    generics: &syn::Generics,
+    krate: &TokenStream,
+    fields: &[(Ident, TokenStream)],
+    marker_init: &TokenStream,
+) -> TokenStream {
+    let types: Vec<_> = fields.iter().map(|(_, ty)| ty).collect();
+    let names = fields.iter().map(|(name, _)| name);
+    let signature = quote!(#generics #(#types)*).to_string();
+    let mut lifetime = "'__coqui_clone".to_owned();
+    while signature.contains(&lifetime) {
+        lifetime.push('_');
+    }
+    let lifetime = Lifetime::new(&lifetime, Span::mixed_site());
+
+    // A bound on a concrete type is checked at the impl itself. The higher-ranked
+    // projection defers the check to callers that require Clone.
+    let mut generics = generics.clone();
+    for ty in types {
+        generics.make_where_clause().predicates.push(syn::parse_quote!(
+            for<#lifetime> <#ty as #krate::__private::Identity<#lifetime>>::Type: ::core::clone::Clone
+        ));
+    }
+    let (impl_g, ty_g, where_g) = generics.split_for_impl();
+    quote! {
+        #[automatically_derived]
+        impl #impl_g ::core::clone::Clone for #name #ty_g #where_g {
+            fn clone(&self) -> Self {
+                Self {
+                    #(#names: ::core::clone::Clone::clone(&self.#names),)*
+                    #marker_init
+                }
+            }
+        }
+    }
+}
+
 fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
     let ast: DeriveInput = syn::parse2(tokens)?;
     let options = read_options(&ast)?;
@@ -181,11 +284,17 @@ fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
         let ident = field.ident.clone().expect("a named field");
         let mut is_input = false;
         let mut setter = None;
+        let mut each = None;
         for attr in field.attrs.iter().filter(|a| a.path().is_ident("builder")) {
             attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("input") {
                     is_input = true;
                 } else if meta.path.is_ident("setter") {
+                    if setter.is_some() {
+                        return Err(
+                            meta.error("`setter` is given twice on this field; keep one name")
+                        );
+                    }
                     let text: LitStr = meta.value()?.parse()?;
                     if text.value().is_empty() {
                         return Err(syn::Error::new_spanned(
@@ -195,6 +304,23 @@ fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
                     }
                     crate::setters::check_method_name(&text.value(), text.span())?;
                     setter = Some(text.value());
+                } else if meta.path.is_ident("each") {
+                    if each.is_some() {
+                        return Err(meta.error(
+                            "`each` is given twice on this field; keep one name, and write a \
+                             second method by hand over the generated one",
+                        ));
+                    }
+                    let value = meta.value()?;
+                    let (name, span) = if value.peek(LitStr) {
+                        let text: LitStr = value.parse()?;
+                        (text.value(), text.span())
+                    } else {
+                        let ident = value.call(Ident::parse_any)?;
+                        (ident.unraw().to_string(), ident.span())
+                    };
+                    crate::setters::check_method_name(&name, span)?;
+                    each = Some(name);
                 } else {
                     return Err(meta.error(format!(
                         "unrecognised `#[builder(...)]` option on a field of a parts struct. \
@@ -206,6 +332,13 @@ fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
             })?;
         }
         if !is_input {
+            if each.is_some() {
+                return Err(syn::Error::new_spanned(
+                    &ident,
+                    "`each` adds one item to a collection input; the settings field has no \
+                     setter of its own to add to, so mark the field `#[builder(input)]`",
+                ));
+            }
             if setter.is_some() {
                 return Err(syn::Error::new_spanned(
                     &ident,
@@ -246,10 +379,62 @@ fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
                 ),
             ));
         }
+        if let Some(each) = &each {
+            let collection = optional.as_ref().unwrap_or(&field.ty);
+            if visibly_not_a_collection(collection) {
+                return Err(syn::Error::new_spanned(
+                    collection,
+                    "`each` adds one item to a collection, and this type is not one: it needs \
+                     `Default` and `Extend<Item>`, as `Vec` has",
+                ));
+            }
+            if is_type_parameter(collection, &ast.generics) {
+                return Err(syn::Error::new_spanned(
+                    collection,
+                    "`each` needs the collection to be `Default + Extend<Item>`, a bound the \
+                     derive cannot write for a bare type parameter of the parts struct. Use a \
+                     concrete collection type, such as `Vec<C>`",
+                ));
+            }
+            if RESERVED_SETTERS.contains(&each.as_str()) {
+                return Err(syn::Error::new_spanned(
+                    &ident,
+                    format!(
+                        "`{each}` is a method every builder has, so `each` cannot take it. \
+                         Name another method"
+                    ),
+                ));
+            }
+            if *each == setter {
+                return Err(syn::Error::new_spanned(
+                    &ident,
+                    format!(
+                        "`each` and the setter of input `{name}` are both `{each}`: the setter \
+                         sets the whole collection, `each` adds one item, so they need two names"
+                    ),
+                ));
+            }
+        }
+        for taken in each.iter().chain([&setter]) {
+            if let Some(earlier) = inputs
+                .iter()
+                .find(|i| i.setter == *taken || i.each.as_ref() == Some(taken))
+            {
+                return Err(syn::Error::new_spanned(
+                    &ident,
+                    format!(
+                        "inputs `{}` and `{name}` both have the method `{taken}`. Rename one with \
+                         `#[builder(setter = \"..\")]` or `each`",
+                        earlier.name
+                    ),
+                ));
+            }
+        }
         inputs.push(Input {
             ident,
             name,
             setter,
+            each,
             ty: field.ty.clone(),
             optional,
             doc: doc_comment(&field.attrs),
@@ -288,16 +473,30 @@ fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
         .iter()
         .map(|i| format_ident!("__input_{}", i.ident.unraw()))
         .collect();
-    let field_tys = inputs.iter().map(|i| match &i.optional {
-        Some(_) => {
-            let ty = &i.ty;
+    let stored_inputs = inputs.iter().zip(&fields).map(|(input, field)| {
+        let ty = &input.ty;
+        let stored_ty = if input.optional.is_some() {
             quote!(#ty)
-        }
-        None => {
-            let ty = &i.ty;
+        } else {
             quote!(::core::option::Option<#ty>)
-        }
+        };
+        (field.clone(), stored_ty)
     });
+    let stored_fields: Vec<_> = [(
+        format_ident!("__partial"),
+        quote!(#krate::Partial<#settings_ty>),
+    )]
+    .into_iter()
+    .chain(stored_inputs)
+    .collect();
+    let field_decls = stored_fields.iter().map(|(field, ty)| quote!(#field: #ty,));
+    let clone = clone_impl(
+        &builder,
+        &generics,
+        &quote!(#krate),
+        &stored_fields,
+        &quote!(),
+    );
     let nones = fields
         .iter()
         .map(|f| quote!(#f: ::core::option::Option::None,));
@@ -310,26 +509,65 @@ fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
             .doc
             .clone()
             .unwrap_or_else(|| format!("Sets the input `{}`; the last call wins.", input.name));
+        let each_fn = input.each.as_ref().map(|each| {
+            let each_name = method_ident(each, input.ident.span());
+            let collection = input.collection();
+            let item = item_type(collection);
+            let each_doc = format!(
+                "Adds one item to the input `{}`, after what is already there.",
+                input.name
+            );
+            // The item of `Vec<T>` is `T`; an item that is a type parameter or a primitive scalar
+            // is taken as it is, for the reason the whole-value setter is.
+            let (arg, converted) = if is_type_parameter(&item, &ast.generics)
+                || crate::setters::is_primitive_scalar(&item)
+            {
+                (quote!(#item), quote!(item))
+            } else {
+                (
+                    quote!(impl ::core::convert::Into<#item>),
+                    quote!(::core::convert::Into::into(item)),
+                )
+            };
+            quote! {
+                #[doc = #each_doc]
+                pub fn #each_name(mut self, item: #arg) -> Self
+                where
+                    #collection: ::core::default::Default + ::core::iter::Extend<#item>,
+                {
+                    ::core::iter::Extend::extend(
+                        self.#field.get_or_insert_with(::core::default::Default::default),
+                        ::core::iter::once(#converted),
+                    );
+                    self
+                }
+            }
+        });
         // A type parameter taken through `impl Into<C>` could never be inferred from the
-        // argument, so an input that is exactly one takes it as it is; so does a primitive
+        // argument, so an input of type `C` or `Option<C>` takes `C` itself; so does a primitive
         // scalar, so that a literal infers: for an `Option<u32>` input the `u32`.
-        if (input.optional.is_none() && is_type_parameter(&input.ty, &ast.generics))
+        let whole = if is_type_parameter(value_ty, &ast.generics)
             || crate::setters::is_primitive_scalar(value_ty)
         {
-            return quote! {
+            quote! {
                 #[doc = #doc]
                 pub fn #name(mut self, value: #value_ty) -> Self {
                     self.#field = ::core::option::Option::Some(value);
                     self
                 }
-            };
-        }
-        quote! {
-            #[doc = #doc]
-            pub fn #name(mut self, value: impl ::core::convert::Into<#value_ty>) -> Self {
-                self.#field = ::core::option::Option::Some(::core::convert::Into::into(value));
-                self
             }
+        } else {
+            quote! {
+                #[doc = #doc]
+                pub fn #name(mut self, value: impl ::core::convert::Into<#value_ty>) -> Self {
+                    self.#field = ::core::option::Option::Some(::core::convert::Into::into(value));
+                    self
+                }
+            }
+        };
+        quote! {
+            #whole
+            #each_fn
         }
     });
 
@@ -337,7 +575,7 @@ fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
     let required: Vec<(&Input, &Ident)> = inputs
         .iter()
         .zip(&fields)
-        .filter(|(i, _)| i.optional.is_none())
+        .filter(|(i, _)| !i.may_be_unset())
         .collect();
     let required_checks = required.iter().map(|(i, f)| {
         let name = &i.name;
@@ -356,6 +594,9 @@ fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
         let ident = &input.ident;
         match &input.optional {
             Some(_) => quote!(#ident: self.#field,),
+            None if input.each.is_some() => {
+                quote!(#ident: self.#field.unwrap_or_default(),)
+            }
             None => {
                 let local = format_ident!("__got_{}", input.ident.unraw());
                 quote!(#ident: #local,)
@@ -419,7 +660,10 @@ fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
     };
 
     // ---- an input is never a setter of the settings ----
-    let setter_names: Vec<&str> = inputs.iter().map(|i| i.setter.as_str()).collect();
+    let setter_names: Vec<&str> = inputs
+        .iter()
+        .flat_map(|i| std::iter::once(i.setter.as_str()).chain(i.each.as_deref()))
+        .collect();
     let assertions = setter_names.iter().map(|name| {
         let message = format!(
             "the input setter `{name}` is also a setter of the settings: rename it with \
@@ -466,9 +710,10 @@ fn try_expand(tokens: TokenStream) -> syn::Result<TokenStream> {
         #[doc = #doc]
         #[must_use = "a builder does nothing until it is built"]
         #vis struct #builder #impl_g #where_g {
-            __partial: #krate::Partial<#settings_ty>,
-            #(#fields: #field_tys,)*
+            #(#field_decls)*
         }
+
+        #clone
 
         #free_assert
 

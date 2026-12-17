@@ -409,7 +409,7 @@ fn tagged(
             Fields::Named(named) => {
                 let mut plans = Vec::new();
                 for (i, field) in named.named.iter().enumerate() {
-                    plans.push(FieldPlan::read(field, index * 1000 + i, None, name)?);
+                    plans.push(FieldPlan::read(field, index * 1000 + i, None, name, false)?);
                 }
                 for (i, plan) in plans.iter().enumerate() {
                     if plan.skipped() || plan.flatten() {
@@ -477,7 +477,16 @@ fn tagged(
         .flatten()
         .collect();
 
-    let mut slot_decls = Vec::new();
+    let mut slots = vec![
+        (
+            format_ident!("__arm"),
+            quote!(::core::option::Option<usize>),
+        ),
+        (
+            format_ident!("__default"),
+            quote!(::core::option::Option<usize>),
+        ),
+    ];
     let mut slot_news = Vec::new();
     let mut slot_defaults = Vec::new();
     for (i, arm) in arms.iter().enumerate() {
@@ -487,7 +496,7 @@ fn tagged(
                 for p in plans.iter().filter(|p| !p.skipped()) {
                     let slot = slot_name(i, &p.ident);
                     let ty = p.slot();
-                    slot_decls.push(quote!(#slot: #ty,));
+                    slots.push((slot.clone(), ty));
                     let new = p.new_slot();
                     slot_news.push(quote!(#slot: #new,));
                     if let Some(default) = &p.attrs.default {
@@ -497,6 +506,9 @@ fn tagged(
                                 quote!(<#fty as ::core::default::Default>::default())
                             }
                             crate::attrs::DefaultKind::Expr(e) => quote!(#e),
+                            crate::attrs::DefaultKind::Container => {
+                                unreachable!("tagged enum arms have no container default")
+                            }
                         };
                         slot_defaults.push(quote! {
                             {
@@ -509,7 +521,7 @@ fn tagged(
             }
             ArmKind::Newtype(ty) => {
                 let slot = newtype_slot(i);
-                slot_decls.push(quote!(#slot: <#ty as __cb::Describe>::Fill,));
+                slots.push((slot.clone(), quote!(<#ty as __cb::Describe>::Fill)));
                 slot_news.push(quote!(#slot: ::core::default::Default::default(),));
             }
         }
@@ -1019,15 +1031,23 @@ fn tagged(
     });
 
     let tag_text = tag;
+    let slot_decls = slots.iter().map(|(slot, ty)| quote!(#slot: #ty,));
+    let clone = crate::builder::clone_impl(
+        &format_ident!("__Fill"),
+        &syn::Generics::default(),
+        &quote!(__cb),
+        &slots,
+        &quote!(),
+    );
     Ok(quote! {
         #(#codecs)*
 
         #[doc(hidden)]
         pub struct __Fill {
-            __arm: ::core::option::Option<usize>,
-            __default: ::core::option::Option<usize>,
             #(#slot_decls)*
         }
+
+        #clone
 
         impl __Fill {
             fn __select(&mut self, __name: &str) -> ::core::result::Result<(), __cb::FillError> {

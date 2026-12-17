@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **Breaking: `PeerError::WeakDigest` is `PeerError::DigestNotAllowed(Digest)`**, which names the digest a fingerprint was made with when it is outside the allowed set. `Digest::Md5` pins are matched when a policy lists `md5` in `pin_digests` (no preset does, so the default is unchanged: an MD5 pin is refused by `check_pin` and a build), and `Policy::parse_pin(text)` reads a pin's text with `pin_digests` as the digests it may use. `coqui-peer`, `coqui-net-acl` and `coqui-builder` are at revisions b3129d7, 5dde160 and fe34266.
+- **Breaking: `PeerError::WeakDigest` is `PeerError::DigestNotAllowed(Digest)`**, which names the digest a fingerprint was made with when it is outside the allowed set. `Digest::Md5` pins are matched when a policy lists `md5` in `pin_digests` (no preset does, so the default is unchanged: an MD5 pin is refused by `check_pin` and a build), and `Policy::parse_pin(text)` reads a pin's text with `pin_digests` as the digests it may use. `coqui-peer`, `coqui-net-acl` and `coqui-builder` are at revisions 7749031, 7c06983 and 8b640c3.
 - **Breaking: the text form of `Policy` is read through coqui-builder.** The `serde` feature reads
   `Policy` through it and never writes one.
   The flat `waiting_per_source`, `waiting_total` and `waiting_rerecord_secs` are the table `waiting`
