@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-source-remote at 807b68ba4df74386025e293d6a9cc3f1c7b909a7, with what it inherits written out.
+# guatiao/crates/guatiao-source-remote at 087bb76f425398939936736ceb89f56945b88793, with what it inherits written out.
 bin = [{ name = "guatiao-remote-server", path = "src/bin/guatiao-remote-server.rs" }]
 example = [{ name = "datagram_echo", required-features = ["webtransport"] }]
 [package]
@@ -22,6 +22,7 @@ path = "src/lib.rs"
 crate-type = ["rlib", "cdylib"]
 [features]
 default = []
+entry = []
 tcp = ["dep:hmac", "dep:sha2", "dep:getrandom", "dep:coqui-net-acl", "dep:windows-sys"]
 tls = ["tcp", "dep:coqui-peer", "dep:coqui-peer-tls", "dep:rustls"]
 platform-roots = ["tls", "coqui-peer-tls/platform-roots"]
