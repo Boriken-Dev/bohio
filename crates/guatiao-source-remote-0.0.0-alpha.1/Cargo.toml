@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-source-remote at 087bb76f425398939936736ceb89f56945b88793, with what it inherits written out.
+# guatiao/crates/guatiao-source-remote at ff03bdc37e84c2a774bd1c3db49209e8340467cb, with what it inherits written out.
 bin = [{ name = "guatiao-remote-server", path = "src/bin/guatiao-remote-server.rs" }]
 example = [{ name = "datagram_echo", required-features = ["webtransport"] }]
 [package]
@@ -23,7 +23,7 @@ crate-type = ["rlib", "cdylib"]
 [features]
 default = []
 entry = []
-tcp = ["dep:hmac", "dep:sha2", "dep:getrandom", "dep:coqui-net-acl", "dep:windows-sys"]
+tcp = ["dep:coqui-peer-psk", "dep:sha2", "dep:getrandom", "dep:coqui-net-acl", "dep:windows-sys"]
 tls = ["tcp", "dep:coqui-peer", "dep:coqui-peer-tls", "dep:rustls"]
 platform-roots = ["tls", "coqui-peer-tls/platform-roots"]
 quic = ["tls", "dep:quinn", "dep:tokio"]
@@ -31,7 +31,7 @@ local = ["dep:interprocess", "dep:windows-sys"]
 shm = ["local", "dep:memmap2"]
 rdma = ["tcp", "dep:libloading", "dep:libc"]
 ws = ["tcp", "dep:coqui-web-channel", "coqui-web-channel/websocket", "dep:url", "dep:coqui-peer"]
-webtransport = ["tls", "dep:coqui-web-channel", "coqui-web-channel/webtransport", "dep:url", "dep:rcgen"]
+webtransport = ["tls", "dep:coqui-web-channel", "coqui-web-channel/webtransport", "dep:url"]
 [dependencies]
 [dependencies.guatiao]
 path = "../guatiao"
@@ -43,17 +43,18 @@ version = "=0.0.0-alpha.1"
 [dependencies.guatiao-bridge]
 path = "../guatiao-bridge"
 version = "=0.0.0-alpha.1"
-features = ["json", "yaml"]
+features = ["yaml"]
 [dependencies.guatiao-serde]
 path = "../guatiao-serde"
 version = "=0.0.0-alpha.1"
 default-features = false
-features = ["json", "toml", "yaml"]
+features = ["anycfg", "json", "toml", "yaml"]
 [dependencies.anycfg]
 git = "https://github.com/jose-pr/anycfg-rs"
 rev = "bf71f7097a550037972a0651e8bd35747b8dcd11"
-[dependencies.hmac]
-version = "0.12"
+[dependencies.coqui-peer-psk]
+git = "https://github.com/Boriken-Dev/coqui-peer-psk"
+rev = "98c0ea291d7351bf71b777186b6307d7aa3b52d8"
 optional = true
 [dependencies.sha2]
 version = "0.10"
@@ -97,11 +98,6 @@ optional = true
 [dependencies.url]
 version = "2.5"
 optional = true
-[dependencies.rcgen]
-version = "0.14"
-optional = true
-default-features = false
-features = ["crypto", "pem", "ring"]
 [target]
 [target."cfg(windows)"]
 [target."cfg(windows)".dependencies]

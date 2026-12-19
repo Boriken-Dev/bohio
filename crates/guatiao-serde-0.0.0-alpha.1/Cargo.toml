@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-serde at 087bb76f425398939936736ceb89f56945b88793, with what it inherits written out.
+# guatiao/crates/guatiao-serde at ff03bdc37e84c2a774bd1c3db49209e8340467cb, with what it inherits written out.
 [package]
 name = "guatiao-serde"
 description = "serde for guatiao values -- one Serialize/DeserializeSeed pair, so every serde data format can carry one"
@@ -24,6 +24,7 @@ json = ["dep:serde_json", "serde_json/raw_value"]
 exact-numbers = ["json", "serde_json/arbitrary_precision"]
 toml = ["dep:toml"]
 yaml = ["dep:serde-saphyr"]
+anycfg = ["dep:anycfg"]
 c-header = ["dep:cbindgen"]
 [dependencies]
 [dependencies.guatiao]
@@ -42,6 +43,10 @@ optional = true
 features = ["preserve_order"]
 [dependencies.serde-saphyr]
 version = "1"
+optional = true
+[dependencies.anycfg]
+git = "https://github.com/jose-pr/anycfg-rs"
+rev = "bf71f7097a550037972a0651e8bd35747b8dcd11"
 optional = true
 [build-dependencies]
 [build-dependencies.cbindgen]

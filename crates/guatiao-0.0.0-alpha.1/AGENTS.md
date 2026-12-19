@@ -1499,7 +1499,7 @@ vtable, ctx, meta, version, available, tables, create, destroy }`;
 `HostInfo { struct_size,
 abi_version, host_id, host_version, alloc, meta, services }`;
 `HostServices { struct_size, ctx, get, list, alloc, get_pinned, list_pinned,
-pin, unpin, read_file }`. `ABI_VERSION` is 2.
+pin, unpin, read_file }`. `ABI_VERSION` is 1.
 
 `Providers { ptr, len, stride }` and `Kinds { ptr, len }` — the provider
 array states its stride and the kind array does not, because a `Str`
@@ -2536,9 +2536,23 @@ reg.set_verify(None)?;                                 // off again; never Err
   a library whose dynamic segment cannot be read is `Unverifiable`.
   `LD_LIBRARY_PATH`, absolute run-path entries, names holding `/`, the
   loader's cache and the system directories are not shown. FreeBSD
-  follows the same walk and maps from a copy. macOS (`@loader_path`,
-  `@rpath`) is not covered; the foreign loader of a statically linked host
-  has no check.
+  follows the same walk and maps from a copy. macOS (`verify/macho.rs`)
+  follows an install name written `@loader_path/...` or `@rpath/...`
+  (through `LC_RPATH` entries `@loader_path` or `@loader_path/<sub>`; a fat
+  file is read at the slice for the running architecture; `LC_LOAD_DYLIB`,
+  weak, re-export, lazy and upward commands all count), from the directory
+  of the file that names it, through plain path components only; a
+  `@rpath/...` name that `RTLD_NOLOAD` answers (dyld matches an
+  already-loaded image by install name) is skipped as a loaded `DT_SONAME`
+  is. dyld answers an `@loader_path/...` import by its expanded path alone
+  and an `@rpath/...` one by install name only when the file's `LC_ID_DYLIB`
+  is that name, so each import is written at its place below the copy's
+  directory (the original's relative path kept), opened with
+  `RTLD_LAZY | RTLD_LOCAL`, and removed at once: the image stays mapped and
+  dyld answers the copy's load from it, whatever the import's own id is. A
+  file already standing at that place is not replaced
+  (`Unverifiable`). `import_dirs` and `@executable_path` are not read; the
+  foreign loader of a statically linked host has no check.
   Elsewhere the platform's loader finds every import itself.
 - **A source's own files** (`Role::File`): every file a source reads
   through `host.read_file` (its libraries' manifests, scripts, modules,
@@ -3582,8 +3596,12 @@ typedef struct guatiao_alloc {
   void *(*alloc)(void *ctx, size_t size, size_t align);
   void  (*free)(void *ctx, void *p, size_t size, size_t align);
   void  (*release)(void *ctx);   /* optional */
+  uint32_t flags;                /* GUATIAO_ALLOC_WIPES (1); other bits refused */
 } guatiao_alloc;
 ```
+
+Every field is required: set `flags` to 0 when the allocator does not wipe.
+`GUATIAO_ALLOC_MALLOC` fills all six.
 
 An implementer must guarantee, and `struct_size` cannot express:
 
@@ -3614,11 +3632,10 @@ allocators overwrites the block it leaves**, whatever the target
 that lives there stays there**: those moves and the settle after a lent
 `&mut` call count this build's wiping allocator as home, so a second
 `into_local()` changes nothing. Home is `Alloc::wiping()`'s own address:
-a container recording a copy of its vtable (what `guatiao_alloc_wiping`
-fills) is pointed at it by `make_local_in`, and copied there by
-`into_local` and `into_alloc`; such a copy is recognised by `ctx` alone,
-so it is used as filled, never edited (an `alloc` or `free` of its own
-would see its blocks freed through the library's). **A copy
+a container recording any other allocator that sets `ALLOC_WIPES` (what
+`guatiao_alloc_wiping` fills in a caller's memory, another copy's wiping
+allocator, a caller's own) has its blocks moved there by `make_local_in`,
+`into_local` and `into_alloc`. **A copy
 of a node that lives there is made there** (`clone`, `clone_in`,
 `guatiao_value_clone`), whatever allocator was asked for, a map whose
 array or any key lives there whole. **A kind's answer alone moves into
@@ -3627,13 +3644,18 @@ answering a secret hands its caller an unwiped copy `is_sensitive` does
 not see (the provider's block is overwritten); mark the slot
 `#[sensitive]` to keep the answer in the wiping allocator. The promise is per buffer: a node
 built elsewhere and stored into a wiping tree keeps its own allocator.
-**Recognised within this copy of the library only** (by `ctx`):
-`is_wiping`, `is_sensitive` and the `[sensitive]` placeholder know
-nothing of another linked copy's wiping allocator, so a library printing
-an argument the host built in the host's can show it.
+**Recognised in every copy of the library, by the flag**: a wiping
+allocator is one whose `Allocator::flags` carries `ALLOC_WIPES` (C
+`guatiao_alloc.flags & GUATIAO_ALLOC_WIPES`, value 1), a claim trusted as
+a loaded library is, so `is_wiping`, `is_sensitive` and the `[sensitive]`
+placeholder agree between a host and a library each linking its own copy.
+Any allocator may set the bit (a C host's own secure allocator, a
+binding's), and one that does overwrites every block in `free`. A
+`struct_size` below this build's struct is refused naming both sizes, and
+so is a `flags` bit this build does not know (`AllocError::UnknownFlags`).
 
 ```rust
-Alloc::wiping() -> Alloc;  alloc.is_wiping() -> bool   // this build's wiping allocator only
+Alloc::wiping() -> Alloc;  alloc.is_wiping() -> bool   // any allocator with ALLOC_WIPES set
 value.is_sensitive() -> bool                           // any buffer of the tree lives there
 ```
 
@@ -3642,7 +3664,8 @@ value.is_sensitive() -> bool                           // any buffer of the tree
 `guatiao_value_is_sensitive(value)`, and `guatiao_value_wipe(v)`
 (overwrite every byte a tree owns, in any allocator, free it, leave
 null). An allocator of a C caller's own wipes the same way if its `free`
-overwrites the `size` it is given. `guatiao_wire_encode` and
+overwrites the `size` it is given, and it is recognised as wiping when it
+sets `GUATIAO_ALLOC_WIPES` in `flags`. `guatiao_wire_encode` and
 `guatiao_wire_send` into the wiping allocator size their bytes exactly
 and wipe them after the copy.
 

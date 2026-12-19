@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-bridge at 087bb76f425398939936736ceb89f56945b88793, with what it inherits written out.
+# guatiao/crates/guatiao-bridge at ff03bdc37e84c2a774bd1c3db49209e8340467cb, with what it inherits written out.
 [package]
 name = "guatiao-bridge"
 description = "What every guatiao bridge to a language runtime shares: an engine trait, its thread, manifests and stamps, the glue to a source, and kinds served from their descriptions"
@@ -19,7 +19,6 @@ name = "guatiao_bridge"
 path = "src/lib.rs"
 [features]
 default = []
-json = []
 yaml = ["guatiao-serde/yaml"]
 [dependencies]
 [dependencies.guatiao]
@@ -30,7 +29,7 @@ features = ["derive"]
 path = "../guatiao-serde"
 version = "=0.0.0-alpha.1"
 default-features = false
-features = ["json", "toml"]
+features = ["anycfg", "json", "toml"]
 [dependencies.anycfg]
 git = "https://github.com/jose-pr/anycfg-rs"
 rev = "bf71f7097a550037972a0651e8bd35747b8dcd11"
