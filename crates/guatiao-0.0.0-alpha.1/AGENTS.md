@@ -917,6 +917,9 @@ at.checked_add(span: Span) -> Option<DateTime>
 Timestamp::from_unix(seconds: i64, nanoseconds: u32) -> Result<Timestamp, ValueError>
 t.seconds() -> i64; t.nanoseconds() -> u32      // nanoseconds counted forward
 Timestamp::try_from(SystemTime) / SystemTime::try_from(Timestamp)
+t.to_utc() -> DateTime; t.date_utc() -> Date           // read as UTC; also DateTime::from(t)
+at.to_timestamp() -> Timestamp                          // `at` read as UTC; also Timestamp::from(at)
+date.to_timestamp() -> Timestamp                        // midnight UTC
 ```
 
 - **Text**: `Date` `YYYY-MM-DD`; `Time` `HH:MM:SS[.f]`; `DateTime` the
@@ -1295,6 +1298,7 @@ schema::validate::{bool_is_true, text_of, BOOL_WORDS}   // the text grammar
 schema::validate::text_for(field, &value) -> Option<String>      // a value's spelling under a field
 schema::validate::read_text(field, text, alloc) -> Result<Value, ValidationError>   // and back
 schema::redact(schema, &value, "***") -> Result<Value, ValueError>
+schema::unredact(schema, &submitted, &stored, "***") -> Result<Value, ValueError>   // the write-back half
 schema::differences(schema, &value, baseline: Option<&Value>, "***") -> Result<Vec<Difference>, ValueError>
 schema::differences_value(schema, &value, baseline, "***") -> Result<Value, ValueError>  // the list below, as a value
 // each has an `_in` form naming the allocator
@@ -1359,6 +1363,24 @@ From C, `guatiao_schema_redact(schema, value, placeholder, alloc, out)`
 does the same and follows local `$ref`s itself; `GUATIAO_ERR_WRONG_KIND`
 for a schema that is not a map, `GUATIAO_ERR_BAD_VALUE` for a placeholder
 that is not UTF-8.
+
+**`unredact` puts the secrets back.** A form shows a value through
+`redact`; what it returns holds the placeholder wherever a secret was left
+alone. `unredact(schema, &submitted, &stored, placeholder)` is a copy of
+`submitted` in which every secret position (exactly the ones `redact`
+replaces, by the same rules, and the places it hides for lack of a
+description) holding text equal to the placeholder takes the value at the
+same position in `stored`. Positions pair by object key, by list index and
+by a variant's selected arm (a changed discriminant pairs with nothing); a
+union is read from `stored`. Anything else at a secret position was
+retyped and is kept, and so is every value elsewhere, a text equal to the
+placeholder included. A placeholder with nothing stored under it is
+`ValueError::Unpaired` (the error holds no text, so it does not name the
+position). `redact` then `unredact` with the form unchanged gives `stored`
+exactly. Run `inline_refs` first. `unredact_in` names the allocator. From C,
+`guatiao_schema_unredact(schema, submitted, stored, placeholder, alloc, out)`
+follows local `$ref`s and answers `GUATIAO_ERR_BAD_VALUE` for an unpaired
+placeholder.
 
 **`differences` lists where a value departs from the schema's defaults**,
 or from `baseline` when one is given: one `Difference` per place, with the
@@ -2167,6 +2189,10 @@ drop(s);                                                             // the libr
   would see.
 - **`ProviderError { status, message: Text }`** is the one error type
   both sides share: `From<Status>`, `From<ValueError>`, `message()`.
+  `ProviderError::{unsupported, not_found, bad_value, busy, gone,
+  refused, internal}(message: &str) -> ProviderError` build one for each
+  status, and `is_unsupported()`, `is_not_found()`, `is_bad_value()`,
+  `is_busy()`, `is_gone()`, `is_refused()`, `is_internal()` read it back.
 - **An infallible method is a promise, and breaking it panics the host.**
   A method with no `Result` has nowhere to put a failure, so when its
   slot answers a status other than OK the generated proxy panics — in
