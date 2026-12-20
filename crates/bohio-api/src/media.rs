@@ -7,7 +7,6 @@
 use guatiao::library::{Object, ProviderError};
 
 use crate::model::{MediaSlot, SourceInfo};
-use crate::unsupported;
 
 /// A source of virtual media.
 #[guatiao::kind(name = "bohio_media")]
@@ -33,7 +32,9 @@ pub trait MediaSource: Send + Sync {
     /// `UNSUPPORTED` when the source cannot fetch, `NOT_FOUND` for a slot it does not have, `BUSY` when the slot holds one.
     fn insert_url(&self, slot: &str, url: &str) -> Result<MediaSlot, ProviderError> {
         let _ = (slot, url);
-        Err(unsupported("this source does not fetch images from a URL"))
+        Err(ProviderError::unsupported(
+            "this source does not fetch images from a URL",
+        ))
     }
 
     /// Inserts an image the host serves: the source reads it through `reader` for as long as it is inserted.
@@ -48,7 +49,7 @@ pub trait MediaSource: Send + Sync {
         reader: Object<dyn BlockReader>,
     ) -> Result<MediaSlot, ProviderError> {
         let _ = (slot, name, reader);
-        Err(unsupported(
+        Err(ProviderError::unsupported(
             "this source does not read images from the host",
         ))
     }

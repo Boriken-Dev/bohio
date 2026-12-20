@@ -246,7 +246,7 @@ impl TerminalSource for Scripted {
             }
             fn write(&self, data: &[u8]) -> Result<u64, ProviderError> {
                 if !self.writes {
-                    return Err(bohio_api::unsupported("no write"));
+                    return Err(ProviderError::unsupported("no write"));
                 }
                 let len = data.len() as u64;
                 Ok(if self.takes_all { len } else { len / 2 })
@@ -264,7 +264,7 @@ impl TerminalSource for Scripted {
                         ..bohio_api::model::Delivery::default()
                     })
                 } else {
-                    Err(bohio_api::unsupported("no signal"))
+                    Err(ProviderError::unsupported("no signal"))
                 }
             }
         }
@@ -443,19 +443,19 @@ impl DesktopSource for Screen {
                 if self.implemented {
                     Ok(events.len() as u64)
                 } else {
-                    Err(bohio_api::unsupported("no input"))
+                    Err(ProviderError::unsupported("no input"))
                 }
             }
             fn clipboard_text(&self) -> Result<String, ProviderError> {
                 if self.implemented {
                     Ok(self.text.lock().expect("lock").clone())
                 } else {
-                    Err(bohio_api::unsupported("no clipboard"))
+                    Err(ProviderError::unsupported("no clipboard"))
                 }
             }
             fn set_clipboard_text(&self, text: &str) -> Result<(), ProviderError> {
                 if !self.implemented {
-                    return Err(bohio_api::unsupported("no clipboard"));
+                    return Err(ProviderError::unsupported("no clipboard"));
                 }
                 if self.remembers {
                     *self.text.lock().expect("lock") = text.to_owned();
@@ -572,7 +572,7 @@ fn a_desktop_that_lacks_a_clipboard_and_sets_it_fails_the_suite() {
                     self.0.capture(display, region, dst)
                 }
                 fn clipboard_text(&self) -> Result<String, ProviderError> {
-                    Err(bohio_api::unsupported("no clipboard"))
+                    Err(ProviderError::unsupported("no clipboard"))
                 }
                 fn set_clipboard_text(&self, _text: &str) -> Result<(), ProviderError> {
                     Ok(())
@@ -635,7 +635,7 @@ impl PowerSource for StuckPower {
                 "the BMC is deaf",
             ))
         } else {
-            Err(bohio_api::unsupported("no such action"))
+            Err(ProviderError::unsupported("no such action"))
         }
     }
 }

@@ -12,8 +12,8 @@ MSRV Rust 1.89. Depends on `guatiao` (a git revision, feature `provider`), re-ex
 `#![forbid(unsafe_code)]`: guatiao's macros generate the C shims safely. Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds the six source traits (`TerminalSource`, `DesktopSource`, `PowerSource`, `MediaSource`, `ExecSource`,
-`FilesSource`), the object kinds (`Terminal`, `DesktopSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `unsupported(msg)` and `unavailable(msg)` (the two
-`ProviderError`s a provider answers most), and `Interval(pub Duration)`, the type of a provider setting that is a length of time: a number of
+`FilesSource`), the object kinds (`Terminal`, `DesktopSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `unavailable(msg)` (the
+`ProviderError` a provider answers when its source cannot be used now; `ProviderError::unsupported`, `::not_found` and the rest are guatiao's), and `Interval(pub Duration)`, the type of a provider setting that is a length of time: a number of
 seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `power`, `media`, `exec`, `files`, `interval`, `model`, `vocab`, `contract`,
 `testing` (feature).
 

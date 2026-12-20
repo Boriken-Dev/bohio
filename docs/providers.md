@@ -159,7 +159,7 @@ impl TerminalSource for Echo {
 
     fn open(&self, request: TerminalOpen) -> Result<Object<dyn Terminal>, ProviderError> {
         if request.program.is_some() {
-            return Err(unsupported("the echo console starts no program"));
+            return Err(ProviderError::unsupported("the echo console starts no program"));
         }
         Ok(Session { /* .. */ }.into_object())
     }

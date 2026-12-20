@@ -55,7 +55,7 @@ impl PowerSource for Vault {
     }
 
     fn act(&self, _action: &str) -> Result<PowerState, ProviderError> {
-        Err(bohio_api::unsupported("no actions"))
+        Err(ProviderError::unsupported("no actions"))
     }
 }
 

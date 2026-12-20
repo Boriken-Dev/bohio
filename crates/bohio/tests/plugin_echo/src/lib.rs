@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use bohio_api::guatiao::Provider;
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::model::{SourceInfo, TerminalExit, TerminalOpen};
-use bohio_api::{Terminal, TerminalSource, unavailable, unsupported, vocab};
+use bohio_api::{Terminal, TerminalSource, unavailable, vocab};
 
 #[derive(Default)]
 struct Line {
@@ -48,7 +48,9 @@ impl TerminalSource for Echo {
 
     fn open(&self, request: TerminalOpen) -> Result<Object<dyn Terminal>, ProviderError> {
         if request.program.is_some() {
-            return Err(unsupported("the echo console starts no program"));
+            return Err(ProviderError::unsupported(
+                "the echo console starts no program",
+            ));
         }
         self.line
             .heard

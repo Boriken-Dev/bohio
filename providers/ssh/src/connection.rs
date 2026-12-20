@@ -161,7 +161,7 @@ impl Connection {
     ) -> Result<TcpStream, ProviderError> {
         let link = &self.link;
         if link.settings.openssh.is_some() {
-            return Err(bohio_api::unsupported(
+            return Err(ProviderError::unsupported(
                 "a channel to a socket needs the one connection this provider keeps: client = \"openssh\" starts a process for each session",
             ));
         }

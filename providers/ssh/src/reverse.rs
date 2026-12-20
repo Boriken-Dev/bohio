@@ -75,7 +75,7 @@ pub(crate) fn open(
     target: &str,
 ) -> Result<ReverseForward, ProviderError> {
     if link.settings.openssh.is_some() {
-        return Err(bohio_api::unsupported(
+        return Err(ProviderError::unsupported(
             "a reverse forward needs the one connection this provider keeps: client = \"openssh\" starts a process for each session",
         ));
     }

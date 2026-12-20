@@ -7,7 +7,7 @@
 use bohio_api::guatiao::Provider;
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::model::{ExecStart, SourceInfo};
-use bohio_api::{ExecSource, Process, unsupported};
+use bohio_api::{ExecSource, Process};
 
 /// A source that starts nothing: loading it is the point.
 #[derive(Default, Provider)]
@@ -25,7 +25,7 @@ impl ExecSource for Idle {
     }
 
     fn start(&self, _request: ExecStart) -> Result<Object<dyn Process>, ProviderError> {
-        Err(unsupported("this source starts no process"))
+        Err(ProviderError::unsupported("this source starts no process"))
     }
 }
 

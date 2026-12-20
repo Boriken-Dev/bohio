@@ -7,7 +7,6 @@
 use guatiao::library::{Object, ProviderError};
 
 use crate::model::{FrameHeader, InputModel, RectModel, SourceInfo, StateModel};
-use crate::unsupported;
 
 /// A source of desktop sessions.
 #[guatiao::kind(name = "bohio_desktop")]
@@ -69,7 +68,7 @@ pub trait DesktopSession: Send + Sync {
     /// `GONE` when input is blocked, `UNSUPPORTED` for an event the source cannot make.
     fn input(&self, events: Vec<InputModel>) -> Result<u64, ProviderError> {
         let _ = events;
-        Err(unsupported("this desktop takes no input"))
+        Err(ProviderError::unsupported("this desktop takes no input"))
     }
 
     /// The pointer's display and position (an `InputModel` of kind `move`), when the source can tell.
@@ -87,7 +86,7 @@ pub trait DesktopSession: Send + Sync {
     ///
     /// `UNSUPPORTED` when the source has no clipboard, `GONE` when it holds something that is not text.
     fn clipboard_text(&self) -> Result<String, ProviderError> {
-        Err(unsupported("this desktop has no clipboard"))
+        Err(ProviderError::unsupported("this desktop has no clipboard"))
     }
 
     /// Replaces the clipboard's text.
@@ -97,6 +96,6 @@ pub trait DesktopSession: Send + Sync {
     /// As `clipboard_text`.
     fn set_clipboard_text(&self, text: &str) -> Result<(), ProviderError> {
         let _ = text;
-        Err(unsupported("this desktop has no clipboard"))
+        Err(ProviderError::unsupported("this desktop has no clipboard"))
     }
 }
