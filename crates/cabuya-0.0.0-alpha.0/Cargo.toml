@@ -1,4 +1,4 @@
-# cabuya/. at 040660e08d0f0971dda51492e5eedbe00639aa13, with what it inherits written out.
+# cabuya/. at 3e8792993f51f89349d2a45014edf9c6a9dc209b, with what it inherits written out.
 bin = [{ name = "cabuya", path = "src/bin/cabuya/main.rs", required-features = ["cli"] }]
 test = [{ name = "cli", required-features = ["cli"] }, { name = "pairing", required-features = ["sealed"] }, { name = "interop", required-features = ["sealed", "forward"] }, { name = "asked", required-features = ["sealed"] }, { name = "shared", required-features = ["sealed"] }]
 [package]
