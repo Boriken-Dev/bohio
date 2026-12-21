@@ -1,6 +1,6 @@
 [package]
 name = "bohio-bench"
-description = "Bohío's benchmark harness: scenarios over a link, a raw TCP control, result files"
+description = "BohÃ­o's benchmark harness: scenarios over a link, a raw TCP control, result files"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,16 @@ repository.workspace = true
 exclude = [".*", "*.local.*"]
 publish = false
 
+[[bin]]
+name = "bohio-bench"
+path = "src/main.rs"
+required-features = ["node"]
+
 [features]
+# The harness drives a node's link and configuration; `cargo check --workspace --no-default-features` skips it, so that check
+# still builds bohio without its node.
+default = ["node"]
+node = ["bohio/node"]
 # Scenarios for features a later change adds; each is off until the feature exists.
 hash = ["dep:bohio-transfer"]
 compress = ["bohio/zstd", "bohio-client/zstd"]
