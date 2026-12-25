@@ -1057,7 +1057,7 @@ fn instantiate_refusal(name: &str, error: &InstantiateError) -> Refusal {
                         known.join(", ")
                     ),
                 ),
-                ValidationError::BadValue { key, expected } => (
+                ValidationError::BadValue { key, expected, .. } => (
                     format!("source.{name}.{key}"),
                     format!("must be {expected}"),
                 ),

@@ -272,6 +272,8 @@ provider = "program-echo"              # a provider a program offers is named li
   (`crates/bohio/examples/program_echo.rs` is a whole one, and `providers/terminal/serial/examples/serial_program.rs` serves the
   serial console as one), or anything that speaks the framed protocol in another language. Nothing else may be written to its
   standard output; its standard error is the node's.
+- **Both are built on one guatiao wire.** The program and the node each say which when the program starts, and a program built
+  on another is refused with both named: build it from the revision of guatiao the node's `Cargo.toml` names.
 - **A provider a program serves is one instance.** It is configured where it runs (its arguments, its environment, its own
   files), so a `[source.<name>]` that names it takes `provider` and nothing else: another key is refused naming it, as one a
   provider does not know is.

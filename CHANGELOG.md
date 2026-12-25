@@ -208,6 +208,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **A node and its provider programs are built on one guatiao wire** (guatiao db837c57, which `bohio_api::guatiao` is): the two ends of `[[providers.program]]` and of an isolated library name the wire they were built with when the program starts, and another one, or none, is refused there with both named. Build the programs, `guatiao-remote-server` among them, from the revision of guatiao the node's `Cargo.toml` names.
 - On ARM64 Windows a sealed link encrypts with Windows' own AES-GCM, which uses the processor's AES instructions (cabuya 75a62bcd, coqui-peer-noise e28e723e). Nothing on the wire changes, and other platforms seal as before.
 - Credit for what a stream has read goes back to its sender once per half window, or 2 ms after it was read, instead of in a frame for every message (cabuya 75a62bcd). A request and its answer cost two frames and not four; peers of any version work together.
 - The rolling checksum of rsync's algorithm is named `rolling` where it was `weak`, on the wire and in the API, with no alias: the `weak` field of `read-delta`, `signature-batch`, `block-options`, `hash-blocks` and `delta-info` is `rolling`, `WEAK_RSYNC` is `ROLLING_RSYNC`, `SignatureBatch.weak`, `BlockSig.weak` and `HashBlocks.weak` are `rolling`, and `SpecError::Weak` is `SpecError::Rolling`. The vectors and `docs/protocol.md` follow; a client and a host must both be built from this change.
