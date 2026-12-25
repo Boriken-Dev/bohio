@@ -525,5 +525,7 @@ mod inherit_tests;
 /// a child with the standard library, which inherits every inheritable handle of this process.
 #[cfg(all(test, windows))]
 pub(crate) static SPAWN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(all(test, unix))]
+mod guard_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod signal_tests;

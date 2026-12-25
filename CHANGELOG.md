@@ -262,6 +262,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On Unix a program that could not be executed (no execute permission, a missing interpreter) no longer leaves its guardian, a fork of the node, running until the node ends. A guardian now ends once no process of its program's group is left.
+- On Unix a signal sent to a program's group (`terminate`, `interrupt`) no longer ends the program's guardian. A program that handled the signal used to outlive a killed host.
 - On Unix a shell's terminal descriptors are close-on-exec from the moment they exist: the pty is opened with `O_CLOEXEC` and the child gets the slave as its standard streams and controlling terminal between the fork and the exec. A program another peer's `exec` started while a shell was opening could inherit the master and slave of that terminal (measured: 7 of 2000 programs).
 - On Windows a shell's process is created inside its job object by the same call that attaches it to the pseudo-console (`PROC_THREAD_ATTRIBUTE_JOB_LIST` with `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`), so a process it starts in its first instructions is ended with the session. It used to join the job just after it started. Terminals no longer use the `portable-pty` crate; a terminal started without a working directory still starts in the account's home directory.
 - The native exec and terminal sources apply an environment request in order: a name removed and then set ends set, and set and then removed ends removed (`EnvVar` changes were folded into a set map and a remove list that the engine applies sets first).

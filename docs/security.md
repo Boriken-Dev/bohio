@@ -387,6 +387,9 @@ shell's session (a shell that gives each background job a group of its own keeps
 `[shell] host_death` choose `kill` (the default), `term` (SIGTERM, which a program may ignore) or `leave` (the old behavior: the trees keep
 running). What a guardian cannot reach is under Known limits.
 
+A guardian blocks every signal, so one sent to the program's group that the program survives leaves it guarded. A program's guardian ends
+within about a second of the last process of its group, and a start that fails leaves none; a shell's ends with the session.
+
 ## Filesystem confinement
 
 Every path resolves against a directory handle of a peer's `fs_roots`: `..` and an absolute path outside a root are `outside_root`, and so is a symbolic link that leaves a root, whether at the end of a path or in the middle. On Linux each lookup is one `openat2` with `RESOLVE_BENEATH` (kernel 5.6 and later), and elsewhere an `openat` walk that refuses to follow a link at each component, so a link swapped in while a call runs cannot lead out.

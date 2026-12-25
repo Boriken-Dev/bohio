@@ -51,7 +51,8 @@ const ALLOWED: &[Allowed] = &[
                  no controlling-terminal option",
         miri: "not reachable: Miri does not run fork, waitpid, close_range or /proc; covered by \
                the host-death tests of tests/link.rs, which SIGKILL `serve` and look for the exec \
-               and shell trees, on Linux and macOS",
+               and shell trees, and by src/platform/guard_tests.rs, which kills hosts at each step of a \
+               start and looks for what is left",
     },
     Allowed {
         file: "crates/bohio/src/platform/gui/windows.rs",
