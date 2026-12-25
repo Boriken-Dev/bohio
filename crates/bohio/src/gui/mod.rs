@@ -85,9 +85,10 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use bohio_proto::gui::{
-    ClipboardGet, ClipboardSet, ClipboardText, Display, GuiInfo, GuiInput, GuiOutput, GuiRequest,
-    GuiSession, ImageFormat, ImageHeader, Input, InputDone, InputEvent, Point, Ready, RequestError,
-    Settle, SettleOptions, Settled, SettledFrame, Snapshot, State, Want, is_key,
+    ButtonAction, ClipboardGet, ClipboardSet, ClipboardText, Display, GuiInfo, GuiInput, GuiOutput,
+    GuiRequest, GuiSession, ImageFormat, ImageHeader, Input, InputDone, InputEvent, KeyAction,
+    Point, Ready, RequestError, Settle, SettleOptions, Settled, SettledFrame, Snapshot, State,
+    Want, is_key,
 };
 use bohio_proto::{ErrorBody, ErrorCode};
 use coqui_peer::PeerId;
@@ -558,6 +559,7 @@ fn open(
         last_state: state.wire(),
         chunk: chunk_size(channel.as_ref(), config.chunk_size),
         watch: None,
+        held: Held::default(),
     };
     let ready = GuiOutput::Ready(Ready {
         session: context.session.to_owned(),
@@ -576,6 +578,7 @@ fn open(
         change: GuiChange::Started { granted: wants },
     });
     stream.run();
+    stream.let_go();
     let ended = stream.counts;
     context.events.event(&NodeEvent::Gui {
         peer: context.peer,
@@ -640,6 +643,46 @@ fn approve(channel: &dyn Channel, context: &Context<'_>, wants: &[Want]) -> Resu
     }
 }
 
+/// The most keys and buttons a stream is remembered to hold.
+const MAX_HELD: usize = 256;
+
+/// The keys and buttons a stream pressed and has not released, as the events that release them.
+#[derive(Debug, Default)]
+struct Held(Vec<InputEvent>);
+
+impl Held {
+    /// Notes events the desktop took.
+    fn took(&mut self, events: &[InputEvent]) {
+        for event in events {
+            let (release, down) = match event {
+                InputEvent::Key { key, action } => (
+                    InputEvent::Key {
+                        key: key.clone(),
+                        action: KeyAction::Release,
+                    },
+                    *action == KeyAction::Press,
+                ),
+                InputEvent::Button { button, action, .. } => (
+                    InputEvent::Button {
+                        button: *button,
+                        action: ButtonAction::Release,
+                        count: None,
+                        display: None,
+                        x: None,
+                        y: None,
+                    },
+                    *action == ButtonAction::Press,
+                ),
+                _ => continue,
+            };
+            self.0.retain(|held| *held != release);
+            if down && self.0.len() < MAX_HELD {
+                self.0.push(release);
+            }
+        }
+    }
+}
+
 struct Stream<'a> {
     channel: &'a dyn Channel,
     context: &'a Context<'a>,
@@ -656,6 +699,7 @@ struct Stream<'a> {
         allow(dead_code, reason = "a build without images never starts a watch")
     )]
     watch: Option<stream::Watching>,
+    held: Held,
 }
 
 type Reply = Result<(), ErrorBody>;
@@ -1039,7 +1083,7 @@ impl Stream<'_> {
     }
 
     /// Applies the events in order: the runs between `wait` events go to the desktop, a wait pauses here.
-    fn apply(&self, events: &[InputEvent]) -> Result<u32, ErrorBody> {
+    fn apply(&mut self, events: &[InputEvent]) -> Result<u32, ErrorBody> {
         let mut applied = 0_u32;
         let mut run: &[InputEvent] = events;
         while !run.is_empty() {
@@ -1049,6 +1093,7 @@ impl Stream<'_> {
             let (now, rest) = run.split_at(wait.unwrap_or(run.len()));
             if !now.is_empty() {
                 let took = self.call(|| self.desktop.input(now))?;
+                self.held.took(&now[..now.len().min(took as usize)]);
                 applied = applied.saturating_add(took);
                 if (took as usize) < now.len() {
                     return Ok(applied);
@@ -1064,6 +1109,17 @@ impl Stream<'_> {
             }
         }
         Ok(applied)
+    }
+
+    /// Releases what the client left down, the last one pressed first: nobody else at this desktop can tell why a key is
+    /// stuck. It needs no grant, since it only undoes what the stream was allowed to do.
+    fn let_go(&mut self) {
+        // One at a time, so that a desktop which refuses one releases the others.
+        for release in std::mem::take(&mut self.held.0).into_iter().rev() {
+            if let Err(error) = self.call(|| self.desktop.input(&[release])) {
+                tracing::debug!(%error, "a held key or button was not released");
+            }
+        }
     }
 
     /// Waits `time`, looking at the stream so that one that closed ends the wait.

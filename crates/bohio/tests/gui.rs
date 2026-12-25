@@ -729,3 +729,46 @@ fn input_is_costed_by_what_it_holds_the_desktop_for_and_a_settle_wait_is_bounded
     };
     assert!(gui.settle(&fine, Some(WAIT)).is_ok());
 }
+
+#[test]
+fn what_a_client_left_down_is_released_when_its_stream_ends() {
+    let world = world(gui_config(), all());
+    let key = |key: &str, action| InputEvent::Key {
+        key: key.to_owned(),
+        action,
+    };
+    let left = |action| InputEvent::Button {
+        button: Button::Left,
+        action,
+        count: None,
+        display: None,
+        x: None,
+        y: None,
+    };
+    let gui = open(&world, &[Want::Input]);
+    let events = [
+        key("shift", KeyAction::Press),
+        key("control", KeyAction::Press),
+        // It repeats, and is still one key.
+        key("control", KeyAction::Press),
+        key("a", KeyAction::Press),
+        key("a", KeyAction::Release),
+        key("b", KeyAction::Click),
+        left(ButtonAction::Press),
+    ];
+    assert_eq!(gui.input(&events, Some(WAIT)), Ok(7));
+    drop(gui);
+    let until = Instant::now() + WAIT;
+    while world.desktop.log().len() < 10 {
+        assert!(Instant::now() < until, "{:?}", world.desktop.log());
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        world.desktop.log()[7..],
+        [
+            "release:leftx1@0:0,0",
+            "key:control:release",
+            "key:shift:release"
+        ]
+    );
+}

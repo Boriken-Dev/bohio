@@ -265,6 +265,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - A TCP forward no longer loses its last bytes when the far side closes in order while this side is still writing to a slow connection: `life` of a stream that a `Connection` opened answered `Gone` where it is `Draining`, and the connection was reset.
+- A key or a button that a `bohio-gui/1` client pressed and did not release is released when its stream ends, so a lost link no longer leaves Ctrl or Shift down on the desktop.
 - `bohio_client::gui::Gui` can be watched on one thread and used from others. A request made while `next_event` waited stood behind it, without limit when that had none, and an update that arrived during a request was applied and never told, so a viewer that repaints by the rectangles stayed stale. An update is now acknowledged when `next_event` takes it.
 - On Unix a program that could not be executed (no execute permission, a missing interpreter) no longer leaves its guardian, a fork of the node, running until the node ends. A guardian now ends once no process of its program's group is left.
 - On Unix a signal sent to a program's group (`terminate`, `interrupt`) no longer ends the program's guardian. A program that handled the signal used to outlive a killed host.
