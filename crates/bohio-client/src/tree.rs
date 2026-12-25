@@ -784,14 +784,17 @@ fn apply(
             failed(report, relative, &error);
         }
     }
-    // The parents of the single files must exist before their streams open.
+    // The parents of the single files must exist before their streams open: a bundle runs beside them, so a directory
+    // left to a bundle is not there yet.
     let mut parents: BTreeSet<&str> = BTreeSet::new();
     for path in &singles {
         if let Some((parent, _)) = path.rsplit_once('/')
             && !destination
                 .get(parent)
                 .is_some_and(|node| node.kind == FileKind::Directory)
-            && !directories.iter().any(|made| made == parent)
+            && !directories.iter().any(|made| {
+                made == parent && !(push && under_a_bundled_file.contains(made.as_str()))
+            })
         {
             parents.insert(parent);
         }

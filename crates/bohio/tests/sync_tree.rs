@@ -627,3 +627,22 @@ fn a_nested_path_and_a_link_that_stays_inside_still_sync_on_a_pull() {
         );
     }
 }
+
+#[test]
+fn a_large_file_finds_its_new_directory_when_a_bundle_reaches_that_directory_last() {
+    let f = fixture();
+    for file in 0..600 {
+        put(&f.local, &format!("a/m{file:03}.txt"), b"small\n");
+    }
+    put(&f.local, "z/small.txt", b"small\n");
+    put(&f.local, "z/big.bin", &pseudo(3 << 20, 6));
+    let report = sync_tree(
+        &f.link,
+        &f.local,
+        &remote_text(&f),
+        &options(Direction::Push),
+    )
+    .unwrap();
+    assert_clean(&report);
+    assert_eq!(snapshot(&f.remote), snapshot(&f.local));
+}
