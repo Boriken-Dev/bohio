@@ -7,6 +7,8 @@
 //! builds them with cargo (the Rhai source from the guatiao checkout this workspace builds against, into `rhai` beside the test
 //! target) and prints `SKIPPED` with the reason when it cannot (no network for the Rhai crates, no C compiler for libffi).
 
+#[path = "support/artifacts.rs"]
+mod artifacts;
 #[path = "support/private_dir.rs"]
 mod private_dir;
 
@@ -17,44 +19,6 @@ use std::sync::Arc;
 use bohio::config::Config;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use cabuya::auth::{Identity, Method};
-
-fn debug_dir() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    exe.parent()
-        .and_then(Path::parent)
-        .expect("the test binary is in deps")
-        .to_path_buf()
-}
-
-/// The host program `guatiao-remote-server`.
-fn host() -> Result<PathBuf, String> {
-    if let Some(named) = std::env::var_os("BOHIO_TEST_LIBRARY_HOST") {
-        return Ok(PathBuf::from(named));
-    }
-    let debug = debug_dir();
-    let file = debug.join(format!(
-        "guatiao-remote-server{}",
-        std::env::consts::EXE_SUFFIX
-    ));
-    if !file.is_file() {
-        let status = Command::new(env!("CARGO"))
-            .args([
-                "build",
-                "-p",
-                "guatiao-source-remote",
-                "--bin",
-                "guatiao-remote-server",
-            ])
-            .arg("--target-dir")
-            .arg(debug.parent().expect("a target directory"))
-            .status()
-            .map_err(|error| format!("cargo does not run: {error}"))?;
-        if !status.success() || !file.is_file() {
-            return Err("the host program could not be built".to_owned());
-        }
-    }
-    Ok(file)
-}
 
 /// guatiao's Rhai source file.
 fn rhai_source() -> Result<PathBuf, String> {
@@ -83,7 +47,8 @@ fn rhai_source() -> Result<PathBuf, String> {
         .and_then(Path::parent)
         .map(|crates| crates.join("guatiao-source-rhai").join("Cargo.toml"))
         .ok_or("the checkout has no guatiao-source-rhai")?;
-    let target = debug_dir()
+    let target = artifacts::profile_dir()
+        .expect("the test binary is in a target profile folder")
         .parent()
         .expect("a target directory")
         .join("rhai");
@@ -118,7 +83,7 @@ fn slashed(path: &Path) -> String {
 
 #[test]
 fn a_power_source_written_in_rhai_is_served_to_a_node_by_a_program() {
-    let (host, rhai) = match (host(), rhai_source()) {
+    let (host, rhai) = match (artifacts::remote_server(), rhai_source()) {
         (Ok(host), Ok(rhai)) => (host, rhai),
         (host, rhai) => {
             println!(

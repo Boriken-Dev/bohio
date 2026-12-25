@@ -70,6 +70,36 @@ pub fn program(stem: &str) -> Option<PathBuf> {
     find(&format!("{stem}{}", std::env::consts::EXE_SUFFIX))
 }
 
+/// guatiao's host program `guatiao-remote-server`: the one `BOHIO_TEST_LIBRARY_HOST` names, else built beside the test.
+///
+/// It is built each time: one left there by another revision of guatiao is refused as the node connects to it.
+pub fn remote_server() -> Result<PathBuf, String> {
+    if let Some(named) = std::env::var_os("BOHIO_TEST_LIBRARY_HOST") {
+        return Ok(PathBuf::from(named));
+    }
+    let profile = profile_dir().ok_or("the test binary is in no target profile folder")?;
+    let status = std::process::Command::new(env!("CARGO"))
+        .args([
+            "build",
+            "-p",
+            "guatiao-source-remote",
+            "--bin",
+            "guatiao-remote-server",
+        ])
+        .arg("--target-dir")
+        .arg(profile.parent().ok_or("no target directory")?)
+        .status()
+        .map_err(|error| format!("cargo does not run: {error}"))?;
+    let file = profile.join(format!(
+        "guatiao-remote-server{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    if !status.success() || !file.is_file() {
+        return Err("the host program could not be built".to_owned());
+    }
+    Ok(file)
+}
+
 /// The library for `stem` copied into `dir` (with its import library on Windows), so that programs linked
 /// against several of them find each beside the program. A copy already there with the same length is kept:
 /// tests in one process stage the same files.

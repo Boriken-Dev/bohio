@@ -4,7 +4,7 @@
 //!
 //! The library is `tests/plugin_echo`, built beside this test binary (or in `BOHIO_LIBRARY_DIR`, which is where a static musl
 //! test takes the library built for glibc). The host is `guatiao-remote-server`: `BOHIO_TEST_LIBRARY_HOST` names it, else the
-//! one beside the test target's `debug` directory, built on first use with `cargo build -p guatiao-source-remote --bin
+//! one beside the test target's `debug` directory, built with `cargo build -p guatiao-source-remote --bin
 //! guatiao-remote-server`. A host must match the library: a static musl test takes a glibc one from the variable.
 
 #[path = "support/artifacts.rs"]
@@ -41,38 +41,6 @@ fn library() -> PathBuf {
     artifacts::find(&file).unwrap_or_else(|| panic!("{file} is not built"))
 }
 
-/// The host program `guatiao-remote-server`.
-fn host() -> PathBuf {
-    if let Some(named) = std::env::var_os("BOHIO_TEST_LIBRARY_HOST") {
-        return PathBuf::from(named);
-    }
-    if let Some(file) = artifacts::program("guatiao-remote-server") {
-        return file;
-    }
-    let profile = artifacts::profile_dir().expect("the test binary is in a target profile folder");
-    let status = std::process::Command::new(env!("CARGO"))
-        .args([
-            "build",
-            "-p",
-            "guatiao-source-remote",
-            "--bin",
-            "guatiao-remote-server",
-        ])
-        .arg("--target-dir")
-        .arg(profile.parent().expect("a target directory"))
-        .status()
-        .expect("cargo runs");
-    assert!(status.success(), "the host program was not built");
-    let file = artifacts::program("guatiao-remote-server").unwrap_or_else(|| {
-        profile.join(format!(
-            "guatiao-remote-server{}",
-            std::env::consts::EXE_SUFFIX
-        ))
-    });
-    assert!(file.is_file(), "{} is not built", file.display());
-    file
-}
-
 fn private_directory() -> tempfile::TempDir {
     private_dir::private_tempdir()
 }
@@ -88,7 +56,7 @@ fn staged() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let host = dir
         .path()
         .join(format!("host{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(self::host(), &host).expect("the host");
+    std::fs::copy(artifacts::remote_server().expect("the host program"), &host).expect("the host");
     (dir, library, host)
 }
 
