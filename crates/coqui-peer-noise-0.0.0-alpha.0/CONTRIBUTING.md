@@ -32,6 +32,9 @@ cd bindings/js/coqui-peer-noise && npm test
 cd bindings/wasm && npm test
 ```
 
+`cargo bench --bench session` measures sealing and opening a session's records; it has no framework and is not a
+check.
+
 All checks must pass. [`AGENTS.md`](AGENTS.md) is the crate's API header and ships in the package, as
 `bindings/js/coqui-peer-noise/AGENTS.md` is the JavaScript module's and `bindings/wasm/AGENTS.md` the WebAssembly binding's; keep each current with its API
 in the same commit. A change to the wire changes [`PROTOCOL.md`](PROTOCOL.md), both implementations and

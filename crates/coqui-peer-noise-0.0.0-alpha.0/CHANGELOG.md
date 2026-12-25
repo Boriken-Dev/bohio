@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - `coqui-peer` and `coqui-builder` are at revisions 7749031 and 8b640c3.
+- On ARM64 Windows, AES-GCM is Windows' own (CNG, `bcrypt.dll`), which uses the processor's AES instructions that
+  RustCrypto's `aes` cannot detect there: a session seals and opens about 10 times faster at 100-byte messages, and 15
+  to 30 times at 64 KiB, on that target. Its key object is zeroed when dropped, as RustCrypto's key is. The wire is
+  unchanged. That target gains a dependency on `windows-sys` 0.61 and one module of `unsafe` code; every other target
+  builds what it did, with `#![forbid(unsafe_code)]`.
 - **Breaking: the builders are coqui-builder's.** `Noise::builder()` and `PairingMethod::builder()` take no arguments: the identity is
   an input (`Noise::builder().identity(identity)`), as are `responders`, `initiators` and `random`. `build()` returns
   `Result<Noise, Missing>` and `Result<PairingMethod, BuildError<Error>>` (`Missing` names `identity`; `Failed` holds

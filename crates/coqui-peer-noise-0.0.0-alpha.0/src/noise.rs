@@ -2,7 +2,7 @@
 //! set of functions this method uses. Nothing here does I/O or decides trust.
 
 use aes_gcm::aead::consts::U12;
-use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::aead::{Aead as _, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use hkdf::Hkdf;
 use sha2::{Digest as _, Sha256};
@@ -22,30 +22,95 @@ const KEYLEN: usize = 32;
 /// Section 5.1 reserves this nonce: no message uses it, and REKEY does.
 const RESERVED_NONCE: u64 = u64::MAX;
 
-/// A CipherState holding a key. The cipher is on the heap, so moving this value copies no round
-/// keys, and it is zeroed when replaced or dropped.
+#[cfg(all(windows, target_arch = "aarch64"))]
+#[allow(unsafe_code, reason = "the calls into bcrypt.dll")]
+mod cng;
+
+/// AES-256-GCM under one key. Either way the key is on the heap, so moving this value copies no
+/// round keys, and it is zeroed when replaced or dropped.
+enum Aead {
+    /// Windows' own, on ARM64 Windows, where it uses the processor's AES instructions.
+    #[cfg(all(windows, target_arch = "aarch64"))]
+    System(cng::Key),
+    Portable(Box<Aes256Gcm>),
+}
+
+impl Aead {
+    fn new(key: &[u8]) -> Self {
+        #[cfg(all(windows, target_arch = "aarch64"))]
+        if let Some(key) = cng::Key::new(key) {
+            return Self::System(key);
+        }
+        Self::portable(key)
+    }
+
+    fn portable(key: &[u8]) -> Self {
+        Self::Portable(Box::new(
+            Aes256Gcm::new_from_slice(key).expect("a cipher key is 32 bytes"),
+        ))
+    }
+
+    /// Section 12.4: 32 zero bits, then the nonce big-endian.
+    fn iv(n: u64) -> [u8; 12] {
+        let mut iv = [0u8; 12];
+        iv[4..].copy_from_slice(&n.to_be_bytes());
+        iv
+    }
+
+    fn encrypt(&mut self, n: u64, ad: &[u8], plaintext: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            #[cfg(all(windows, target_arch = "aarch64"))]
+            Self::System(key) => key.encrypt(&Self::iv(n), ad, plaintext),
+            Self::Portable(cipher) => {
+                let payload = Payload {
+                    msg: plaintext,
+                    aad: ad,
+                };
+                cipher
+                    .encrypt(&Nonce::<U12>::from(Self::iv(n)), payload)
+                    .ok()
+            }
+        }
+    }
+
+    fn decrypt(&mut self, n: u64, ad: &[u8], ciphertext: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            #[cfg(all(windows, target_arch = "aarch64"))]
+            Self::System(key) => key.decrypt(&Self::iv(n), ad, ciphertext),
+            Self::Portable(cipher) => {
+                let payload = Payload {
+                    msg: ciphertext,
+                    aad: ad,
+                };
+                cipher
+                    .decrypt(&Nonce::<U12>::from(Self::iv(n)), payload)
+                    .ok()
+            }
+        }
+    }
+}
+
+/// A CipherState holding a key.
 pub(crate) struct Cipher {
-    cipher: Box<Aes256Gcm>,
+    cipher: Aead,
     n: u64,
 }
 
 impl Cipher {
     pub(crate) fn new(key: &[u8]) -> Self {
         Self {
-            cipher: Self::keyed(key),
+            cipher: Aead::new(key),
             n: 0,
         }
     }
 
-    fn keyed(key: &[u8]) -> Box<Aes256Gcm> {
-        Box::new(Aes256Gcm::new_from_slice(key).expect("a cipher key is 32 bytes"))
-    }
-
-    /// Section 12.4: 32 zero bits, then the nonce big-endian.
-    fn iv(n: u64) -> Nonce<U12> {
-        let mut iv = Nonce::<U12>::default();
-        iv[4..].copy_from_slice(&n.to_be_bytes());
-        iv
+    /// As [`new`](Self::new), always with RustCrypto's AES-GCM, to hold the two against each other.
+    #[cfg(test)]
+    pub(crate) fn portable(key: &[u8]) -> Self {
+        Self {
+            cipher: Aead::portable(key),
+            n: 0,
+        }
     }
 
     /// `None` once the nonces are used up, which section 5 says ends the session.
@@ -53,11 +118,7 @@ impl Cipher {
         if self.n == RESERVED_NONCE {
             return None;
         }
-        let payload = Payload {
-            msg: plaintext,
-            aad: ad,
-        };
-        let out = self.cipher.encrypt(&Self::iv(self.n), payload).ok()?;
+        let out = self.cipher.encrypt(self.n, ad, plaintext)?;
         self.n += 1;
         Some(out)
     }
@@ -67,11 +128,7 @@ impl Cipher {
         if self.n == RESERVED_NONCE {
             return None;
         }
-        let payload = Payload {
-            msg: ciphertext,
-            aad: ad,
-        };
-        let out = self.cipher.decrypt(&Self::iv(self.n), payload).ok()?;
+        let out = self.cipher.decrypt(self.n, ad, ciphertext)?;
         self.n += 1;
         Some(out)
     }
@@ -79,15 +136,11 @@ impl Cipher {
     /// Section 4.2's REKEY: the first 32 bytes of encrypting 32 zero bytes at the reserved nonce.
     /// The nonce carries on, as section 11.3 says. `false` when the cipher refused.
     pub(crate) fn rekey(&mut self) -> bool {
-        let zeros = [0u8; KEYLEN];
-        let Ok(next) = self
-            .cipher
-            .encrypt(&Self::iv(RESERVED_NONCE), zeros.as_slice())
-        else {
+        let Some(next) = self.cipher.encrypt(RESERVED_NONCE, &[], &[0u8; KEYLEN]) else {
             return false;
         };
         let next = Zeroizing::new(next);
-        self.cipher = Self::keyed(&next[..KEYLEN]);
+        self.cipher = Aead::new(&next[..KEYLEN]);
         true
     }
 

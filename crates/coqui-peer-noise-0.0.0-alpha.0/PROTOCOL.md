@@ -479,7 +479,9 @@ actually do:
 - **Rust.** Ephemeral and long-term keys, every `ck`, the HKDF output, the export secret and PEM text are held on
   the heap in place and zeroed when dropped, and `tests/erasure.rs` scans every freed block for them. Copies a move
   leaves on the stack, and the working state of `x25519-dalek`, `hkdf`, `sha2` and `aes-gcm` on the stack, are not
-  erased. The `spake2` crate holds the PIN's bytes and both of its scalars in memory it does not zero.
+  erased. On ARM64 Windows AES-GCM is CNG's (`bcrypt.dll`), keyed into a buffer the crate owns on the heap: dropping
+  it calls `BCryptDestroyKey`, which zeroes that buffer on Windows 11 ARM64 (10.0.28000), though Microsoft's
+  documentation does not say so, and then zeroes it again itself. CNG's state on the stack is not erased. The `spake2` crate holds the PIN's bytes and both of its scalars in memory it does not zero.
 - **JavaScript.** Key bytes are wiped where the module holds them (`ck`, HKDF's outputs, a DH output), and every key
   after that is a non-extractable `CryptoKey` it cannot wipe. Noise's HKDF needs each chaining key as bytes, so those
   exist in JavaScript memory for the handshake. It drops its reference to the ephemeral key when the handshake ends,

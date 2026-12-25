@@ -7,7 +7,8 @@ the package and is self-contained. Development documentation lives with the sour
 
 One Cargo feature, off by default: `pin`, which is `coqui-peer/pin` (SPAKE2, HKDF, HMAC), for `pair::Pairing::pin`.
 MSRV Rust 1.89. A build depends on `coqui-peer` (by git revision, `7749031`),
-`coqui-builder` (by revision), `x25519-dalek`, `aes-gcm`, `hkdf`, `sha2`, `data-encoding`, `getrandom` and `zeroize`. This crate is
+`coqui-builder` (by revision), `x25519-dalek`, `aes-gcm`, `hkdf`, `sha2`, `data-encoding`, `getrandom` and `zeroize`, and on ARM64 Windows
+alone `windows-sys` (no build script, no C). This crate is
 unreleased, with one independent review by another AI agent (neither third-party nor formal) and no formal model
 of XX with SPAKE2 inside it: depend on a git revision, and name the same `coqui-peer`
 revision if you use it directly; the wire and API may change at any commit. This is the method named `noise`
@@ -17,10 +18,13 @@ of `coqui-peer` (`PeerId`, `TrustStore`, the sans-IO `Handshake`); its API heade
 Imports: everything is at the crate root, including re-exports of `coqui-peer`'s `Established`,
 `KeyMaterial`, `MessageTransport`, `Method`, `PeerId`, `Random`, `TrustStore`, `NonDefault` (coqui-builder's) and `pair`. `prelude` holds the settings setters traits (`NoiseSettingsSetters`, `PairingSettingsSetters`), for a builder written in another crate.
 
-No `unsafe` code (`#![forbid(unsafe_code)]`), no process-wide state. Nothing reads a file or an
+No `unsafe` code (`#![forbid(unsafe_code)]`) on every target but ARM64 Windows, where one module calls Windows' CNG
+(`bcrypt.dll`) for AES-GCM, which uses the processor's AES instructions; RustCrypto's `aes` cannot detect them there.
+No process-wide state. Nothing reads a file or an
 environment variable unless the caller names a path. Ephemeral and long-term keys, every chaining key, the export
-secret and PEM text are held on the heap and zeroed when dropped; copies a move leaves on the stack, and the
-stack state of `x25519-dalek`, `hkdf`, `sha2` and `aes-gcm`, are not.
+secret and PEM text are held on the heap and zeroed when dropped, and on ARM64 Windows so is CNG's key object, in a
+buffer the crate owns; copies a move leaves on the stack, and the
+stack state of `x25519-dalek`, `hkdf`, `sha2` and `aes-gcm` (CNG's on ARM64 Windows), are not.
 
 ## Identity (`coqui_peer_noise::Identity`)
 

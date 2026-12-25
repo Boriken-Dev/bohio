@@ -1,6 +1,7 @@
-# coqui-peer-noise/. at 4e11bf82a001f3ee35748adac03d608be1c765fb, with what it inherits written out.
+# coqui-peer-noise/. at e28e723e9d31e3c7fd659c88511bf0211eb6e3b2, with what it inherits written out.
 test = [{ name = "pair", required-features = ["pin"] }, { name = "pair_vectors", required-features = ["pin"] }]
 example = [{ name = "pair", required-features = ["pin"] }]
+bench = [{ name = "session", harness = false }]
 [package]
 name = "coqui-peer-noise"
 version = "0.0.0-alpha.0"
@@ -55,6 +56,13 @@ default-features = false
 version = "1"
 default-features = false
 features = ["alloc"]
+[target]
+[target."cfg(all(windows, target_arch = \"aarch64\"))"]
+[target."cfg(all(windows, target_arch = \"aarch64\"))".dependencies]
+[target."cfg(all(windows, target_arch = \"aarch64\"))".dependencies.windows-sys]
+version = "0.61"
+default-features = false
+features = ["Win32_Security_Cryptography"]
 [dev-dependencies]
 tempfile = "3"
 toml = "=1.1.8"

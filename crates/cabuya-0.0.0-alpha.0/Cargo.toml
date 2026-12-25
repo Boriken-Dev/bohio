@@ -1,4 +1,4 @@
-# cabuya/. at 3e8792993f51f89349d2a45014edf9c6a9dc209b, with what it inherits written out.
+# cabuya/. at c350ed60ebf314e268eac429b360c950e1d1aeba, with what it inherits written out.
 bin = [{ name = "cabuya", path = "src/bin/cabuya/main.rs", required-features = ["cli"] }]
 test = [{ name = "cli", required-features = ["cli"] }, { name = "pairing", required-features = ["sealed"] }, { name = "interop", required-features = ["sealed", "forward"] }, { name = "asked", required-features = ["sealed"] }, { name = "shared", required-features = ["sealed"] }]
 [package]
@@ -46,7 +46,7 @@ features = ["pin"]
 optional = true
 [dependencies.coqui-peer-noise]
 git = "https://github.com/Boriken-Dev/coqui-peer-noise"
-rev = "4e11bf82a001f3ee35748adac03d608be1c765fb"
+rev = "e28e723e9d31e3c7fd659c88511bf0211eb6e3b2"
 features = ["pin"]
 optional = true
 [dependencies.socket2]

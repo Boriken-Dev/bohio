@@ -55,7 +55,9 @@ same revision, as `Cargo.toml` here does, so both see one `PeerId` type.
 | `pin` | `coqui-peer/pin` (SPAKE2, HKDF, HMAC) | PIN pairing (`pair::Pairing::pin`) | off |
 
 Rust 1.89 or later. A build depends on `coqui-peer`, `x25519-dalek`, `aes-gcm`, `hkdf`, `sha2`,
-`data-encoding`, `getrandom` and `zeroize`.
+`data-encoding`, `getrandom` and `zeroize`. On ARM64 Windows it also depends on `windows-sys`, and AES-GCM is
+Windows' own (CNG), which uses the processor's AES instructions where RustCrypto's `aes` cannot detect them; that
+target's one module of `unsafe` code makes those calls.
 
 ## Quick start
 

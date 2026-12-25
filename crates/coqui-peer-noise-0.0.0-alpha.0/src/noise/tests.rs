@@ -5,7 +5,7 @@ use data_encoding::HEXLOWER;
 use serde_json::Value;
 use x25519_dalek::StaticSecret;
 
-use super::{Cipher, DHLEN, Xx, is_canonical};
+use super::{Cipher, DHLEN, TAGLEN, Xx, is_canonical};
 use crate::identity::Identity;
 
 const PKCS8_PREFIX: &str = "302e020100300506032b656e04220420";
@@ -147,6 +147,74 @@ fn rekey_is_the_first_32_bytes_at_the_reserved_nonce_and_the_nonce_carries_on() 
         direct.encrypt(&[], b"after")
     );
     assert_eq!(rekeyed.remaining(), u64::MAX - 2);
+}
+
+/// The cipher this target builds against RustCrypto's: the same bytes, each opening the other's,
+/// and both refusing every altered byte, another nonce and other associated data.
+#[test]
+fn the_cipher_seals_and_opens_as_rustcrypto_does() {
+    let key: [u8; 32] = core::array::from_fn(|i| u8::try_from(i * 7 + 3).unwrap());
+    let lengths = [0, 1, 15, 16, 17, 31, 32, 33, 100, 1024, 65_519];
+    let nonces = [0, 1, 1 << 32, u64::MAX - 1];
+    for length in lengths {
+        let plaintext: Vec<u8> = (0..length).map(|i| (i % 251) as u8).collect();
+        for ad in [&[][..], &[0xa5; 32][..]] {
+            for n in nonces {
+                let (mut built, mut portable) = (Cipher::new(&key), Cipher::portable(&key));
+                built.set_nonce(n);
+                portable.set_nonce(n);
+                let sealed = built.encrypt(ad, &plaintext).unwrap();
+                assert_eq!(sealed, portable.encrypt(ad, &plaintext).unwrap());
+                assert_eq!(sealed.len(), length + TAGLEN);
+                for opener in [Cipher::new(&key), Cipher::portable(&key)] {
+                    let mut opener = opener;
+                    opener.set_nonce(n);
+                    assert_eq!(opener.decrypt(ad, &sealed).unwrap(), plaintext);
+                }
+                let mut refused = vec![0, sealed.len() - 1, sealed.len() - TAGLEN];
+                refused.retain(|at| *at < sealed.len());
+                for at in refused {
+                    let mut altered = sealed.clone();
+                    altered[at] ^= 0x01;
+                    for opener in [Cipher::new(&key), Cipher::portable(&key)] {
+                        let mut opener = opener;
+                        opener.set_nonce(n);
+                        assert!(opener.decrypt(ad, &altered).is_none());
+                        assert!(opener.decrypt(ad, &sealed[..sealed.len() - 1]).is_none());
+                        assert!(opener.decrypt(b"other", &sealed).is_none());
+                        opener.set_nonce(n ^ 1);
+                        assert!(opener.decrypt(ad, &sealed).is_none());
+                    }
+                }
+            }
+        }
+    }
+    for opener in [Cipher::new(&key), Cipher::portable(&key)] {
+        let mut opener = opener;
+        assert!(opener.decrypt(&[], &[0; TAGLEN - 1]).is_none());
+    }
+}
+
+#[test]
+fn the_cipher_changes_key_as_rustcrypto_does() {
+    let (mut built, mut portable) = (Cipher::new(&[4; 32]), Cipher::portable(&[4; 32]));
+    for _ in 0..3 {
+        assert!(built.rekey() && portable.rekey());
+        assert_eq!(
+            built.encrypt(&[], b"after"),
+            portable.encrypt(&[], b"after")
+        );
+    }
+}
+
+/// On ARM64 Windows the session's cipher is CNG's, which uses the processor's AES instructions.
+#[cfg(all(windows, target_arch = "aarch64"))]
+#[test]
+fn on_arm64_windows_the_cipher_is_the_systems() {
+    assert!(matches!(
+        Cipher::new(&[1; 32]).cipher,
+        super::Aead::System(_)
+    ));
 }
 
 #[test]

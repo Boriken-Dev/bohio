@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
-#![forbid(unsafe_code)]
+// The one exception is `noise::cng`, built for ARM64 Windows alone.
+#![cfg_attr(not(all(windows, target_arch = "aarch64")), forbid(unsafe_code))]
+#![cfg_attr(all(windows, target_arch = "aarch64"), deny(unsafe_code))]
 #![warn(missing_docs)]
 #![warn(missing_debug_implementations)]
 #![warn(
