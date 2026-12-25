@@ -406,11 +406,8 @@ fn remote_forward_ends_with_the_link_under_once() {
     site.kill_far();
     wait_for("--once ends with the link", || forward.exited().is_some());
     assert_eq!(forward.exited(), Some(1));
-    assert!(
-        forward.stderr().contains("the link to the host ended"),
-        "{}",
-        forward.stderr()
-    );
+    // What it wrote is collected by a thread, which can be behind its exit.
+    forward.wait_stderr("the link to the host ended", 1, DEADLINE);
 }
 
 #[test]
