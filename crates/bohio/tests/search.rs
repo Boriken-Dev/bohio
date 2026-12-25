@@ -471,6 +471,11 @@ fn a_file_can_be_the_root_and_a_missing_one_is_an_item_error() {
     assert_eq!(results.failures[0].root, 1);
 }
 
+/// Matches of about 10 MiB, over what a stream and its relay hold between them, so a search of it that nobody reads cannot end.
+fn more_than_a_stream_holds() -> String {
+    format!("hit {}\n", "x".repeat(1020)).repeat(10_000)
+}
+
 #[test]
 fn a_peer_without_fs_read_is_denied_and_a_host_at_its_limit_is_busy() {
     let tmp = tempfile::tempdir().unwrap();
@@ -484,7 +489,7 @@ fn a_peer_without_fs_read_is_denied_and_a_host_at_its_limit_is_busy() {
         max_searches: 1,
         ..SearchConfig::default()
     });
-    put(&f.root, "a.txt", "hit\n".repeat(100_000));
+    put(&f.root, "a.txt", more_than_a_stream_holds());
     // A search nobody reads holds its slot, so a second one is turned away.
     let mut held = search(&f.link, &["."], "hit", &SearchOptions::default()).unwrap();
     assert!(held.next().is_some());
@@ -502,7 +507,7 @@ fn one_peer_cannot_take_more_than_its_share_of_the_search_slots() {
         max_searches_per_peer: 1,
         ..SearchConfig::default()
     });
-    put(&f.root, "a.txt", "hit\n".repeat(100_000));
+    put(&f.root, "a.txt", more_than_a_stream_holds());
     let mut held = search(&f.link, &["."], "hit", &SearchOptions::default()).unwrap();
     assert!(held.next().is_some());
     assert_eq!(
