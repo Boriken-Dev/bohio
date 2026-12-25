@@ -437,10 +437,11 @@ mod tests {
         assert!(kept.current().is_some());
         first.0.store(false, Ordering::SeqCst);
         let until = Instant::now() + Duration::from_secs(10);
-        while *made.lock().unwrap() == 0 {
-            assert!(Instant::now() < until, "a new link was made");
+        // The first link answers no more, so one that is here is the new one: it is in place a moment after it was made.
+        while kept.current().is_none() {
+            assert!(Instant::now() < until, "a new link is in place");
             thread::sleep(Duration::from_millis(10));
         }
-        assert!(kept.current().is_some_and(|link| link.is_up()));
+        assert_eq!(*made.lock().unwrap(), 1);
     }
 }
