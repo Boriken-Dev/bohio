@@ -477,14 +477,15 @@ fn write_side<C: LinkStream + ?Sized>(relay: &Relay, stream: &C, poll: Duration)
 impl LinkStream for Relay {
     fn life(&self) -> StreamLife {
         let state = self.lock();
-        if state.closed.is_some() || state.outbound_failed.is_some() {
+        if state.closed.is_some() {
             return StreamLife::Gone;
         }
         match state.inbound_end {
-            None => StreamLife::Open,
             Some(Some(_)) => StreamLife::Gone,
-            Some(None) if state.half_open() => StreamLife::Open,
-            Some(None) => StreamLife::Draining,
+            // Nothing more can be sent, which the writer notes as a failure too, and what the peer sent is all here.
+            Some(None) if !state.half_open() => StreamLife::Draining,
+            _ if state.outbound_failed.is_some() => StreamLife::Gone,
+            _ => StreamLife::Open,
         }
     }
 
