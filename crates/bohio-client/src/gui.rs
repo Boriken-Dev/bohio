@@ -1,7 +1,8 @@
 //! A host's desktop: `bohio-gui/1`.
 
-use std::sync::Mutex;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bohio_proto::gui::{
@@ -63,14 +64,16 @@ pub struct SettleResult {
     pub waited_ms: u64,
 }
 
-/// An open `bohio-gui/1` stream. Requests are answered in order; every method takes `&self` and calls from several
-/// threads take turns.
+/// An open `bohio-gui/1` stream. Every method takes `&self`, and calls from several threads do not wait for one another: a
+/// viewer waits in [`Gui::next_event`] on one thread and sends input from others.
 pub struct Gui {
     channel: Box<dyn Channel>,
     ready: Ready,
     state: Mutex<State>,
     next: Mutex<u64>,
-    turn: Mutex<()>,
+    inbox: Mutex<Inbox>,
+    /// Told when the inbox changed, or when nobody reads the stream any more.
+    arrived: Condvar,
     /// A header whose bytes are still arriving.
     assembling: Mutex<Option<Assembly>>,
     auto_ack: AtomicBool,
@@ -90,9 +93,31 @@ enum Assembly {
     Update(UpdateHeader, Vec<u8>, u64),
 }
 
+/// What arrived and is not yet taken. One waiting caller at a time reads the stream, and puts here what is for another.
+#[derive(Debug, Default)]
+struct Inbox {
+    /// A caller is reading the stream.
+    reading: bool,
+    /// The requests whose callers wait, oldest first.
+    waiting: Vec<u64>,
+    /// The requests whose callers left before the answer.
+    abandoned: Vec<u64>,
+    answers: Vec<(u64, Result<Item, Error>)>,
+    /// For [`Gui::next_event`], oldest first.
+    events: VecDeque<Result<WatchEvent, Error>>,
+    /// Why the stream is over.
+    ended: Option<Error>,
+}
+
+/// The most updates that wait for [`Gui::next_event`]. A host stops far earlier, at its `frames_in_flight`, since an
+/// update is acknowledged when it is taken.
+const MAX_WAITING_EVENTS: usize = 1024;
+
 /// One complete thing the host sent.
 #[derive(Debug)]
 enum Item {
+    /// An image, by its request, or an update that is larger than this side accepts. Its bytes are skipped.
+    TooLarge(Option<u64>, Error),
     /// A frame that is not an image or an update.
     Frame(GuiOutput),
     /// An image and its bytes.
@@ -144,7 +169,8 @@ impl Gui {
                         ready,
                         channel,
                         next: Mutex::new(0),
-                        turn: Mutex::new(()),
+                        inbox: Mutex::new(Inbox::default()),
+                        arrived: Condvar::new(),
                         assembling: Mutex::new(None),
                         auto_ack: AtomicBool::new(true),
                         updates: AtomicU64::new(0),
@@ -177,15 +203,12 @@ impl Gui {
     pub fn state(&self) -> State {
         self.state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
     fn seq(&self) -> u64 {
-        let mut next = self
-            .next
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut next = self.next.lock().unwrap_or_else(PoisonError::into_inner);
         *next += 1;
         *next
     }
@@ -202,12 +225,14 @@ impl Gui {
             let mut assembling = self
                 .assembling
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                .unwrap_or_else(PoisonError::into_inner);
             match GuiOutput::decode(&bytes) {
                 Ok(GuiOutput::Image(header)) => {
                     if header.length > self.image_limit.load(Ordering::Relaxed) {
-                        return Err(Error::Screen(
-                            "an image holds more bytes than this side accepts".to_owned(),
+                        let error = "an image holds more bytes than this side accepts";
+                        return Ok(Item::TooLarge(
+                            Some(header.seq),
+                            Error::Screen(error.to_owned()),
                         ));
                     }
                     if header.length == 0 {
@@ -221,9 +246,8 @@ impl Gui {
                         .iter()
                         .fold(0_u64, |sum, part| sum.saturating_add(part.length));
                     if total > self.update_limit.load(Ordering::Relaxed) {
-                        return Err(Error::Screen(
-                            "an update holds more bytes than this side accepts".to_owned(),
-                        ));
+                        let error = "an update holds more bytes than this side accepts";
+                        return Ok(Item::TooLarge(None, Error::Screen(error.to_owned())));
                     }
                     if total == 0 {
                         return Ok(Item::Update(header, Vec::new()));
@@ -260,64 +284,173 @@ impl Gui {
         }
     }
 
-    /// Applies an update to the frame and acknowledges it unless acknowledgements are off; whether it was acknowledged.
-    fn apply(&self, header: &UpdateHeader, bytes: &[u8]) -> Result<bool, Error> {
+    /// Composes an update into the frame.
+    fn apply(&self, header: &UpdateHeader, bytes: &[u8]) -> Result<(), Error> {
         #[cfg(feature = "screen")]
         self.screen
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .apply(header, bytes)
             .map_err(|error| Error::Screen(error.to_string()))?;
         #[cfg(not(feature = "screen"))]
-        let _ = bytes;
+        let _ = (header, bytes);
         self.updates.fetch_add(1, Ordering::Relaxed);
-        if self.auto_ack.load(Ordering::Relaxed) {
-            self.ack(header.frame)?;
-            return Ok(true);
-        }
-        Ok(false)
+        Ok(())
     }
 
-    /// Sends `frame` and passes each answer to `take` until it returns a value; `state` frames are kept, updates are applied
-    /// and acknowledged, and frames of another request are skipped.
+    fn inbox(&self) -> MutexGuard<'_, Inbox> {
+        self.inbox.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits until `take` finds its own in the inbox, reading the stream meanwhile when nobody else does.
+    fn wait<T>(
+        &self,
+        timeout: Option<Duration>,
+        mut take: impl FnMut(&mut Inbox) -> Option<Result<T, Error>>,
+    ) -> Result<T, Error> {
+        let deadline = timeout.and_then(|limit| Instant::now().checked_add(limit));
+        let mut inbox = self.inbox();
+        loop {
+            if let Some(taken) = take(&mut inbox) {
+                return taken;
+            }
+            if let Some(error) = &inbox.ended {
+                return Err(error.clone());
+            }
+            let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
+            if inbox.reading {
+                inbox = match left {
+                    Some(left) if left.is_zero() => return Err(Error::Timeout),
+                    Some(left) => {
+                        self.arrived
+                            .wait_timeout(inbox, left)
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .0
+                    }
+                    None => self
+                        .arrived
+                        .wait(inbox)
+                        .unwrap_or_else(PoisonError::into_inner),
+                };
+                continue;
+            }
+            inbox.reading = true;
+            drop(inbox);
+            let read = self.read(left);
+            inbox = self.inbox();
+            inbox.reading = false;
+            let timed_out = matches!(read, Err(Error::Timeout));
+            if !timed_out {
+                self.deliver(&mut inbox, read);
+            }
+            // Whoever this was for wakes, and another caller reads on when this one leaves.
+            self.arrived.notify_all();
+            if timed_out {
+                return Err(Error::Timeout);
+            }
+        }
+    }
+
+    /// Puts what was read where its caller looks.
+    fn deliver(&self, inbox: &mut Inbox, read: Result<Item, Error>) {
+        let answer = |inbox: &mut Inbox, seq: u64, result| {
+            if inbox.waiting.contains(&seq) {
+                inbox.answers.push((seq, result));
+            } else {
+                inbox.abandoned.retain(|left| *left != seq);
+            }
+        };
+        let event = match read {
+            Ok(Item::Frame(GuiOutput::State(state))) => {
+                *self.state.lock().unwrap_or_else(PoisonError::into_inner) = state;
+                return;
+            }
+            Ok(Item::Frame(GuiOutput::Cursor(cursor))) => {
+                // Only where the pointer is now matters.
+                if let Some(Ok(WatchEvent::Cursor(last))) = inbox.events.back_mut() {
+                    *last = cursor;
+                    return;
+                }
+                Ok(WatchEvent::Cursor(cursor))
+            }
+            Ok(Item::Update(header, bytes)) => match self.apply(&header, &bytes) {
+                Ok(()) => Ok(WatchEvent::Update(UpdateInfo {
+                    bytes: bytes.len() as u64,
+                    header,
+                    acknowledged: false,
+                })),
+                Err(error) => Err(error),
+            },
+            Ok(Item::Frame(GuiOutput::RequestError(failure))) => {
+                // `0` names no request: the oldest one waiting is as near as it gets.
+                let seq = match failure.seq {
+                    0 => inbox.waiting.first().copied().unwrap_or(0),
+                    seq => seq,
+                };
+                if inbox.waiting.contains(&seq) || inbox.abandoned.contains(&seq) {
+                    return answer(inbox, seq, Err(Error::Remote(failure.body())));
+                }
+                Err(Error::Remote(failure.body()))
+            }
+            Ok(Item::TooLarge(Some(seq), error)) => return answer(inbox, seq, Err(error)),
+            Ok(Item::TooLarge(None, error)) => Err(error),
+            Ok(Item::Frame(GuiOutput::Error(body))) => {
+                inbox.ended = Some(Error::Remote(body));
+                return;
+            }
+            Ok(item) => {
+                let seq = match &item {
+                    Item::Image(header, _) => header.seq,
+                    Item::Frame(GuiOutput::InputDone(done)) => done.seq,
+                    Item::Frame(GuiOutput::Settled(done)) => done.seq,
+                    Item::Frame(GuiOutput::Clipboard(text)) => text.seq,
+                    _ => return,
+                };
+                return answer(inbox, seq, Ok(item));
+            }
+            Err(error) => {
+                inbox.ended = Some(error);
+                return;
+            }
+        };
+        if inbox.events.len() >= MAX_WAITING_EVENTS {
+            inbox.ended = Some(Error::Screen(
+                "the host sent updates past the ones that were acknowledged".to_owned(),
+            ));
+            return;
+        }
+        inbox.events.push_back(event);
+    }
+
+    /// Sends a request and waits for its answer, up to `timeout` in all.
     fn ask<T>(
         &self,
         seq: u64,
         frame: &GuiInput,
         timeout: Option<Duration>,
-        mut take: impl FnMut(Item) -> Option<Result<T, Error>>,
+        take: impl FnOnce(Item) -> Option<T>,
     ) -> Result<T, Error> {
-        let _turn = self
-            .turn
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let deadline = timeout.map(|limit| Instant::now() + limit);
-        self.channel.send_timeout(&frame.encode()?, timeout)?;
-        loop {
-            let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
-            match self.read(left)? {
-                Item::Frame(GuiOutput::State(state)) => {
-                    *self
-                        .state
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = state;
-                }
-                Item::Frame(GuiOutput::RequestError(failure))
-                    if failure.seq == seq || failure.seq == 0 =>
-                {
-                    return Err(Error::Remote(failure.body()));
-                }
-                Item::Frame(GuiOutput::Error(body)) => return Err(Error::Remote(body)),
-                Item::Update(header, bytes) => {
-                    self.apply(&header, &bytes)?;
-                }
-                item => {
-                    if let Some(done) = take(item) {
-                        return done;
-                    }
-                }
-            }
+        let deadline = timeout.and_then(|limit| Instant::now().checked_add(limit));
+        let frame = frame.encode()?;
+        self.inbox().waiting.push(seq);
+        let answered = self
+            .channel
+            .send_timeout(&frame, timeout)
+            .map_err(Error::from)
+            .and_then(|()| {
+                let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
+                self.wait(left, |inbox| {
+                    let place = inbox.answers.iter().position(|(of, _)| *of == seq)?;
+                    Some(inbox.answers.swap_remove(place).1)
+                })
+            });
+        let mut inbox = self.inbox();
+        inbox.waiting.retain(|waiting| *waiting != seq);
+        if matches!(answered, Err(Error::Timeout)) {
+            inbox.abandoned.push(seq);
         }
+        drop(inbox);
+        take(answered?).ok_or(Error::Protocol(bohio_proto::Error::Decode))
     }
 
     /// An image of a display or a region of one. The frame's `seq` is set here; the one in `request` is ignored.
@@ -333,7 +466,7 @@ impl Gui {
             ..request.clone()
         };
         self.ask(seq, &GuiInput::Snapshot(wire), timeout, |item| match item {
-            Item::Image(header, bytes) if header.seq == seq => Some(Ok(Image { header, bytes })),
+            Item::Image(header, bytes) => Some(Image { header, bytes }),
             _ => None,
         })
     }
@@ -350,7 +483,7 @@ impl Gui {
             events: events.to_vec(),
         });
         self.ask(seq, &frame, timeout, |item| match item {
-            Item::Frame(GuiOutput::InputDone(done)) if done.seq == seq => Some(Ok(done.applied)),
+            Item::Frame(GuiOutput::InputDone(done)) => Some(done.applied),
             _ => None,
         })
     }
@@ -371,10 +504,10 @@ impl Gui {
             ..request.clone()
         });
         self.ask(seq, &frame, timeout, |item| match item {
-            Item::Frame(GuiOutput::Settled(done)) if done.seq == seq => Some(Ok(SettleResult {
+            Item::Frame(GuiOutput::Settled(done)) => Some(SettleResult {
                 settled: done.settled,
                 waited_ms: done.waited_ms,
-            })),
+            }),
             _ => None,
         })
     }
@@ -391,7 +524,7 @@ impl Gui {
             &GuiInput::ClipboardGet(ClipboardGet { seq }),
             timeout,
             |item| match item {
-                Item::Frame(GuiOutput::Clipboard(text)) if text.seq == seq => Some(Ok(text.text)),
+                Item::Frame(GuiOutput::Clipboard(text)) => Some(text.text),
                 _ => None,
             },
         )
@@ -409,7 +542,7 @@ impl Gui {
             text: text.to_owned(),
         });
         self.ask(seq, &frame, timeout, |item| match item {
-            Item::Frame(GuiOutput::Clipboard(done)) if done.seq == seq => Some(Ok(())),
+            Item::Frame(GuiOutput::Clipboard(_)) => Some(()),
             _ => None,
         })
     }
@@ -422,7 +555,7 @@ impl Gui {
         self.update_limit.store(max_rect_bytes, Ordering::Relaxed);
         self.screen
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .set_limits(bohio_transfer::screen::Limits {
                 max_rect_bytes,
                 max_frame_pixels,
@@ -470,10 +603,6 @@ impl Gui {
             seq,
             ..request.clone()
         });
-        let _turn = self
-            .turn
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.channel
             .send_timeout(&frame.encode()?, Some(OPEN_WAIT))?;
         Ok(())
@@ -486,10 +615,6 @@ impl Gui {
     /// As [`Gui::watch`].
     pub fn unwatch(&self) -> Result<(), Error> {
         let seq = self.seq();
-        let _turn = self
-            .turn
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.channel.send_timeout(
             &GuiInput::Unwatch(Unwatch { seq }).encode()?,
             Some(OPEN_WAIT),
@@ -497,63 +622,50 @@ impl Gui {
         Ok(())
     }
 
-    /// The next thing a watch says: an update (already applied to [`Gui::screen`]) or a pointer move. Frames of other
-    /// kinds are handled and skipped.
+    /// The next thing a watch says: an update (already applied to [`Gui::screen`]) or a pointer move. What arrives while
+    /// another call waits for its answer is kept for this one, and an update is acknowledged when it is taken here, so a
+    /// caller that falls behind slows the host.
     ///
     /// # Errors
     ///
     /// [`Error::Timeout`] when nothing came within `timeout` (call again), [`Error::Remote`] when the host refused or ended
     /// the watch, [`Error::Screen`] for an update that cannot be used, [`Error::Closed`].
     pub fn next_event(&self, timeout: Option<Duration>) -> Result<WatchEvent, Error> {
-        let _turn = self
-            .turn
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let deadline = timeout.map(|limit| Instant::now() + limit);
-        loop {
-            let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
-            match self.read(left)? {
-                Item::Frame(GuiOutput::State(state)) => {
-                    *self
-                        .state
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = state;
-                }
-                Item::Frame(GuiOutput::Cursor(cursor)) => return Ok(WatchEvent::Cursor(cursor)),
-                Item::Frame(GuiOutput::RequestError(failure)) => {
-                    return Err(Error::Remote(failure.body()));
-                }
-                Item::Frame(GuiOutput::Error(body)) => return Err(Error::Remote(body)),
-                Item::Update(header, bytes) => {
-                    let acknowledged = self.apply(&header, &bytes)?;
-                    return Ok(WatchEvent::Update(UpdateInfo {
-                        bytes: bytes.len() as u64,
-                        header,
-                        acknowledged,
-                    }));
-                }
-                Item::Frame(_) | Item::Image(..) => {}
-            }
+        let mut event = self.wait(timeout, |inbox| inbox.events.pop_front())?;
+        if let WatchEvent::Update(update) = &mut event
+            && self.auto_ack.load(Ordering::Relaxed)
+        {
+            self.ack(update.header.frame)?;
+            update.acknowledged = true;
         }
+        Ok(event)
     }
 
-    /// The frame the updates have built, `None` before the first one (and always without the `screen` feature, which
-    /// builds the frame).
+    /// A copy of the frame the updates have built, `None` before the first one (and always without the `screen` feature,
+    /// which builds the frame). [`Gui::read_screen`] reads it without the copy.
     pub fn screen(&self) -> Option<Screen> {
+        self.read_screen(|width, height, rgb| Screen {
+            width,
+            height,
+            rgb: rgb.to_vec(),
+        })
+    }
+
+    /// Hands `read` the width, the height and the pixels of [`Gui::screen`] in place; `None` as there. No update is applied
+    /// until `read` returns, so it copies what it needs and calls nothing of this `Gui`.
+    pub fn read_screen<T>(&self, read: impl FnOnce(u32, u32, &[u8]) -> T) -> Option<T> {
         #[cfg(feature = "screen")]
         {
-            let screen = self
-                .screen
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            screen.frame().map(|pixels| Screen {
-                width: pixels.width(),
-                height: pixels.height(),
-                rgb: pixels.rgb().to_vec(),
-            })
+            let screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
+            screen
+                .frame()
+                .map(|pixels| read(pixels.width(), pixels.height(), pixels.rgb()))
         }
         #[cfg(not(feature = "screen"))]
-        None
+        {
+            let _ = read;
+            None
+        }
     }
 
     /// Closes the stream.

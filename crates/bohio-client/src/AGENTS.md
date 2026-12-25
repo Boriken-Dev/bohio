@@ -137,7 +137,7 @@ skipped by the next call), `Error::Closed` when the host closed the stream.
 ## Gui (`bohio_client::gui`)
 
 ```rust
-pub struct Gui;                                                    // Debug; Drop closes. Every method takes &self; calls take turns
+pub struct Gui;                                                    // Debug; Drop closes. Every method takes &self, and calls from several threads do not wait for one another: watch on one, send input from others
 impl Gui {
     pub fn open(link: &dyn Open, request: &GuiRequest) -> Result<Gui, Error>;   // waits up to OPEN_WAIT (120 s: the host may wait for its owner); `open_within(link, request, wait: Option<Duration>)` takes the wait (the command's `[client] gui_timeout`); Error::Remote for a refusal the engine made, Transport(Permission) when the link's grant does not cover the request
     pub fn granted(&self) -> &[Want];   pub fn session(&self) -> &str;   pub fn state(&self) -> State;   // state: the last the host said (`state` frames are kept as they pass)
@@ -146,8 +146,9 @@ impl Gui {
     pub fn settle(&self, request: &Settle, timeout: Option<Duration>) -> Result<SettleResult, Error>;
     pub fn clipboard(&self, timeout: Option<Duration>) -> Result<String, Error>;   pub fn set_clipboard(&self, text: &str, timeout: Option<Duration>) -> Result<(), Error>;
     pub fn watch(&self, options: &Watch) -> Result<(), Error>;   pub fn unwatch(&self) -> Result<(), Error>;   // a watch replaces the settings of a running one; the host refusal is an Error::Remote from the next `next_event`
-    pub fn next_event(&self, timeout: Option<Duration>) -> Result<WatchEvent, Error>;   // WatchEvent::{Update(UpdateInfo { header, bytes, acknowledged }), Cursor(CursorFrame)}: an update is applied to `screen()` (and acknowledged, unless `set_auto_ack(false)`) before it is returned; Error::Timeout when nothing came (call again), Error::Screen for an update the limits or the decoders refuse
-    pub fn screen(&self) -> Option<Screen>;   // Screen { width, height, rgb }: the frame the updates built (feature `screen`, on with the host crate `gui`; None without it)
+    pub fn next_event(&self, timeout: Option<Duration>) -> Result<WatchEvent, Error>;   // WatchEvent::{Update(UpdateInfo { header, bytes, acknowledged }), Cursor(CursorFrame)}: an update is applied to `screen()` before it is returned, and acknowledged as it is (unless `set_auto_ack(false)`), so a watch nobody takes from stops at the host's `frames_in_flight`; none is lost while another call waits for its answer; Error::Timeout when nothing came (call again), Error::Screen for an update the limits or the decoders refuse
+    pub fn screen(&self) -> Option<Screen>;   // Screen { width, height, rgb }: a copy of the frame the updates built (feature `screen`, on with the host crate `gui`; None without it)
+    pub fn read_screen<T>(&self, read: impl FnOnce(u32, u32, &[u8]) -> T) -> Option<T>;   // width, height and RGB rows in place; no update is applied until `read` returns, so call nothing of this Gui in it
     pub fn ack(&self, frame: u64) -> Result<(), Error>;   pub fn set_auto_ack(&self, on: bool);   pub fn updates(&self) -> u64;
     pub fn set_screen_limits(&self, max_rect_bytes: u64, max_frame_pixels: u64);   // feature `screen`; defaults 32 MiB each (`[gui] max_rect_bytes`, `max_snapshot_pixels`)
     pub fn set_image_limit(&self, max_bytes: u64);   // a snapshot whose announced length is over it is Error::Screen at the header; default 32 MiB (`[gui] max_rect_bytes`); `bohio remote gui` sets it from that key

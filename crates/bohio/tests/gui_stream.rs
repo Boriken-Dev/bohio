@@ -25,7 +25,7 @@ use bohio_client::gui::{Gui, Watch, WatchEvent};
 use bohio_client::link::{Settings, stream};
 use bohio_proto::ErrorCode;
 use bohio_proto::gui::{
-    GuiRequest, InputEvent, Rect, RectEncoding, UpdateHeader, Want, WatchEncoding,
+    GuiRequest, InputEvent, KeyAction, Rect, RectEncoding, UpdateHeader, Want, WatchEncoding,
 };
 use cabuya::auth::{Identity, Method, Proof, Trust};
 use coqui_peer::PeerId;
@@ -941,4 +941,126 @@ fn a_display_that_changes_size_between_state_polls_reshapes_the_watch() {
     let part = second.rects[0];
     assert_eq!((part.x, part.y, part.width, part.height), (0, 0, 200, 120));
     gui.unwatch().unwrap();
+}
+
+#[test]
+fn input_does_not_wait_for_a_screen_that_stays_still() {
+    let world = world(config(), viewer());
+    let gui = Arc::new(open(&world, &[Want::View, Want::Input]));
+    gui.watch(&lossless(15)).unwrap();
+    until_equal(&gui, &world.desktop, 0);
+    let watching = thread::spawn({
+        let gui = gui.clone();
+        move || gui.next_event(Some(Duration::from_secs(8)))
+    });
+    thread::sleep(Duration::from_millis(200));
+    let started = Instant::now();
+    let applied = gui.input(
+        &[InputEvent::Move {
+            display: None,
+            x: 5,
+            y: 5,
+        }],
+        Some(Duration::from_secs(5)),
+    );
+    let took = started.elapsed();
+    // Whatever the answer was, the watch ends before the test does.
+    world.desktop.paint(0, Rect::new(0, 0, 8, 8), [1, 2, 3]);
+    let event = watching.join().unwrap();
+    assert_eq!(applied, Ok(1), "after {took:?}");
+    assert!(took < Duration::from_secs(2), "the input took {took:?}");
+    assert!(matches!(event, Ok(WatchEvent::Update(_))), "{event:?}");
+}
+
+#[test]
+fn a_viewer_that_repaints_only_what_it_is_told_keeps_up_while_input_is_sent() {
+    let world = world(config(), viewer());
+    let gui = Arc::new(open(&world, &[Want::View, Want::Input]));
+    gui.watch(&lossless(60)).unwrap();
+    let first = until_equal(&gui, &world.desktop, 0);
+    assert!(first[0].0.key);
+    let mut shown = gui.screen().unwrap().rgb;
+    let typing = thread::spawn({
+        let gui = gui.clone();
+        move || {
+            for step in 0..300 {
+                let event = InputEvent::Move {
+                    display: None,
+                    x: step,
+                    y: 7,
+                };
+                gui.input(&[event], Some(WAIT))
+                    .expect("the input is applied");
+            }
+        }
+    });
+    let painting = thread::spawn({
+        let desktop = world.desktop.clone();
+        move || {
+            for step in 0..40_u32 {
+                // Each square is painted once, so an update that is not told is never made up for.
+                let at = Rect::new((step % 10) * 32, (step / 10) * 48, 32, 48);
+                desktop.paint(0, at, [step as u8, 200, 7]);
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    });
+    let until = Instant::now() + Duration::from_secs(10);
+    while shown != world.desktop.pixels(0).2 || !typing.is_finished() || !painting.is_finished() {
+        assert!(
+            Instant::now() < until,
+            "what the viewer shows never equalled the desktop"
+        );
+        let Some((header, _)) = update(&gui, Duration::from_millis(100)) else {
+            continue;
+        };
+        let row = header.width as usize * 3;
+        let screen = gui.screen().unwrap().rgb;
+        for part in &header.rects {
+            for y in part.y..part.y + part.height {
+                let start = y as usize * row + part.x as usize * 3;
+                let end = start + part.width as usize * 3;
+                shown[start..end].copy_from_slice(&screen[start..end]);
+            }
+        }
+    }
+    typing.join().unwrap();
+    painting.join().unwrap();
+}
+
+#[test]
+fn an_answer_that_comes_after_its_caller_left_is_nobody_elses() {
+    let world = world(config(), viewer());
+    let gui = open(&world, &[Want::View, Want::Input]);
+    let slow = [InputEvent::Wait { ms: 300 }];
+    assert_eq!(
+        gui.input(&slow, Some(Duration::from_millis(50))),
+        Err(Error::Timeout)
+    );
+    // A refusal that comes late is not the watch's either.
+    let nowhere = [InputEvent::Key {
+        key: "no such key".to_owned(),
+        action: KeyAction::Click,
+    }];
+    let _ = gui.input(&nowhere, Some(Duration::ZERO));
+    let two = [
+        InputEvent::Move {
+            display: None,
+            x: 1,
+            y: 1,
+        },
+        InputEvent::Move {
+            display: None,
+            x: 2,
+            y: 2,
+        },
+    ];
+    assert_eq!(gui.input(&two, Some(WAIT)), Ok(2));
+    gui.watch(&lossless(15)).unwrap();
+    until_equal(&gui, &world.desktop, 0);
+    let copy = gui.screen().unwrap();
+    assert_eq!(
+        gui.read_screen(|width, height, rgb| (width, height, rgb == copy.rgb)),
+        Some((320, 200, true))
+    );
 }
