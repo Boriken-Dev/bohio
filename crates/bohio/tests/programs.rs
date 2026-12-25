@@ -232,7 +232,12 @@ fn a_restart_runs_only_the_file_that_was_first_started_unless_restart_if_changed
         // Another file is put where the program was, while it is down.
         let mut bytes = std::fs::read(&file).expect("the program");
         bytes.extend_from_slice(b"\0changed");
-        std::fs::write(&file, bytes).expect("replaced");
+        // Windows keeps the file in use for a moment after its last process has ended.
+        let until = Instant::now() + WAIT;
+        while let Err(error) = std::fs::write(&file, &bytes) {
+            assert!(Instant::now() < until, "replaced: {error}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let source = node.sources().terminal(Some("echo")).expect("the source");
         let opened = source.get().open(TerminalOpen::default());
         let report = programs(&node);
