@@ -1250,6 +1250,7 @@ Kind::List { items, min, max }       // min/max: minItems/maxItems
 Kind::Tuple(schema)                  // prefixItems; .positions() reads each position's kind
 Kind::Enum(schema) / Kind::Null / Kind::Union(anyOf) / Kind::Variant { tag, arms }
 Kind: .choices() .alternatives() .arms() .items() .positions() .values() .fields() .name()
+ArmRef: .value() .title() .description() .fields() .as_value()   // .arms()' items
       // Map vs MapOf: a declared object vs one whose KEYS ARE DATA.
       // Told apart by having `properties`; `.values()` answers MapOf's
       // one value kind, as `.items()` answers a list's, and on a Map the
@@ -1435,9 +1436,23 @@ before it was wrapped left earlier blocks unwiped. A tree built in
 `Alloc::wiping()` has no such blocks (below). `==` is `T`'s own, not
 constant-time.
 
-`ValidationError` is `UnknownOption { .. }` or `BadValue { .. }`. **An
-error never quotes the value it refused** — a field may be sensitive —
-it says what would have been accepted.
+`ValidationError` is `UnknownOption { key, known }` or `BadValue { key,
+expected, refusal }`. **An error never quotes the value it refused** — a
+field may be sensitive — it says what would have been accepted.
+`refusal: Option<Refusal>` names what refused, for a caller that words it
+itself: `Refusal::keyword()` the JSON Schema keyword as the schema spells
+it (`"minLength"`, `"type"`, `"required"`, `"x-variant-tag"`) and
+`Refusal::limit()` that keyword's value copied from the schema (`20`,
+`"integer"`, the pattern, the `enum` list; for `required` the missing
+member's name, for `x-variant-tag` the arm names; `None` for `anyOf`,
+`oneOf`, `not`, `items`, `propertyNames`). Of two bounds read together the
+broken one is named (`5` against 10..20 is `minimum`, 10). `None` where
+no keyword refused (nested too deep, no memory, no kind declared).
+`Refusal::new(keyword, limit)` builds one, and `Refusal::of(&schema,
+keyword)` one whose limit is the keyword's value in `schema` (`None`
+when the schema does not hold it). `guatiao_schema_validate`'s
+map carries both as `keyword` and `limit`, after `expected`;
+`docs/encodings.md` lists every keyword.
 
 **Validation is depth-bounded** by `MAX_DEPTH`, like every other walk
 here: it runs over two trees a caller supplied, and either nested past
@@ -1789,9 +1804,11 @@ lease keeps mapped. No handle keeps the descriptor itself.
   alive, so a host that unloads to reclaim memory, or to pick up a new
   build of the same file, gets neither there.
 - **`unsafe Registry::unload_unchecked(key)` is the host insisting**: it
-  skips the lease count and a missing slot. A library that HAS a slot is
-  still asked, and its refusal still stands. Its contract is that nothing
-  the library handed out is used again.
+  skips the lease count, a missing slot and a slot answering
+  `GUATIAO_ERR_BUSY`. A library that HAS a slot is still asked, and any
+  other refusal still stands. Its contract is that nothing the library
+  handed out is used again: no record whose release is its code is held
+  or being released, on any thread.
 - **What stays the caller's word**, under the safe `unload` too: a raw
   pointer taken on purpose and kept past the handle it came from
   (`vtable()`, `table()`, `table_for`, `ctx()`, `ObjectRaw`), and
@@ -2028,7 +2045,7 @@ repository (`cargo run -p greeter_host` after a workspace build).
   offered by a registry, driven through `&mut self`, destroyed by
   whoever holds it last. The table carries `destroy` right after its
   header; `&mut [u8]` crosses as an out-buffer (`BytesMut`, object kinds
-  only). A Rust implementation becomes one with `value.into_object()`
+  only), and `&mut [R]` as records (below). A Rust implementation becomes one with `value.into_object()`
   (the attribute appends that method; it is the safe
   `Object::from_cell(Box::new(ObjectCell::new(value)))`, whose bound
   `K::Vtable: TableFor<T, Kind = K>` makes a table built for another type
@@ -2102,6 +2119,42 @@ s.poll()?; let n = s.read(&mut buf);                                 // &mut thr
 drop(s);                                                             // the library's destroy runs, and drops the observer -- the host's destroy
 ```
 
+- **A kind grows by appending generations.** A method added to a kind that
+  is out is marked `#[guatiao(since = N)]` (generations from 1, in the
+  order of the methods, none left out) and has a default body; one
+  without is a compile error saying why. The table keeps generation 0
+  where it was under the same `FLOOR_HASH`, and each later generation
+  starts with a word (`GenerationWord`, `uintptr_t <kind>_generation_<n>`
+  in C) holding its hash, the module constant `<KIND>_GENERATION_<N>`.
+  `Kind::FLOOR` is generation 0's size, `Kind::SIZE` the whole table,
+  `Kind::GENERATIONS` each word's offset and hash. A table older than
+  this side's is taken, its later slots absent (the proxy runs the
+  default body); a newer one is read up to this side's last generation;
+  a word of 0 with its slots null is a generation not offered; a word
+  of another hash (`KindMismatch::GenerationHash`), a word of 0 beside a
+  filled slot (`GenerationUnstated`) or a size ending inside a
+  generation (`GenerationSize`) is refused. Every kind's trait has
+  `has_slot(&self, slot: <Trait>Slot) -> bool`, `<Trait>Slot` naming its
+  slots (`name()`, `since()`): through a table, whether the other side
+  fills the slot (no for a generation it was built before or an optional
+  slot left null); an implementation answers `true` and may override it.
+  A Rust table fills every slot, so a slot its author wrote no body for is
+  offered and answers with the default: write a default that says so.
+  `generations()` on `Remote`, `Offer`, `Object`, `Borrowed` and
+  `BorrowedMut` says how many generations the other side declares.
+  A method named `has_slot` or `<kind>_generation_<n>`, and two whose
+  names make one variant of `<Trait>Slot`, are refused.
+
+```rust
+#[guatiao::kind]
+pub trait Shelf: Send + Sync {
+    fn count(&self) -> u64;
+    #[guatiao(since = 1)]
+    fn capacity(&self) -> u64 { 0 }        // 0 is no answer: ask first
+}
+if shelf.has_slot(ShelfSlot::Capacity) { shelf.capacity(); }
+```
+
 - **What may cross.** Receiver `&self`; the trait names `Send + Sync`.
   Arguments: integers, floats, `bool`, `&str`, `&[u8]`, `&Value`,
   `Option<&Value>`, `&Map`, `&List`, `Value`, `Map` and `List` by value (handed
@@ -2116,6 +2169,48 @@ drop(s);                                                             // the libr
   and a method named `<m>_in` beside a method `<m>` answering a `Value`, `Map` or
   `List` (the attribute adds that one; its allocator parameter is
   `alloc`, or `alloc_` when an argument already has the name).
+- **Records lent mutably** (`&mut [R]`, object kinds only, on a fallible
+  `&mut self` slot): the caller's slice, for the call.
+
+  ```rust
+  #[derive(guatiao::RecordLayout)] #[repr(C)]            // safe: states the shape, checks the fields
+  pub struct Unit { start: i64, data: *mut u8, owner: *const UnitOwner }
+  unsafe impl guatiao::Record for Unit {}                // every value safe code makes may cross
+  #[guatiao::kind(object, records(Unit = 0x1234_abcd))]  // the layout; a wrong one is a compile
+  pub trait Run: Send {                                  // error naming the right one
+      fn pull(&mut self, units: &mut [Unit]) -> Result<u64, ProviderError>;
+  }
+  ```
+
+  `RecordLayout` is derived on a `repr(C)` struct of fixed-size integers,
+  `usize`, `isize`, `f32`, `f64`, raw pointers, `Option` of an `extern "C"`
+  function, arrays of these and other records, or on a `repr(transparent)`
+  wrapper over one (the type carrying `Drop` and constructors); `bool`,
+  `char`, enums and references are refused at the field. Its `LAYOUT` is
+  FNV-1a over each field's name and type in order (a pointer is `ptr`, a
+  wrapper has its record's number), the same on 64 and 32 bits; the slot
+  hashes as `&mut[Unit#1234abcd]`, so a table of another layout is
+  refused when bound. `unsafe trait Record: RecordLayout + Send +
+  'static` is the promise: every value safe code can make may be handed
+  to a peer, which may follow what it points at, a value a peer wrote is
+  one too, and what it points at stays valid until it is released,
+  whatever the call, object and thread. Every slot is always a value:
+  writing one drops what it held, on the writing side, and after an
+  error or a caught panic every slot is still the caller's value. C
+  passes `guatiao_records_<R> { R *ptr; size_t len; }` (emitted in a
+  hidden module of the kind's for cbindgen to render); the shim refuses a
+  misaligned pointer, a null one with a length, and a slice past
+  `isize::MAX` bytes (`GUATIAO_ERR_BAD_VALUE`). No allocation and no work
+  per record. **Only Rust and C carry records**: the description says
+  `{"type": "records", "record": "Unit", "layout": N}`, and tables built at
+  run time, the remote server and every binding refuse the kind, and any
+  kind opening it, by name. **A library through whose slots records have
+  crossed stays mapped**: the code releasing one is the library's, on any
+  thread, so from the first record its `unload` slot answers
+  `GUATIAO_ERR_BUSY` for good (`unload` and `collect` refuse, and a host
+  reloading it keeps the old file mapped until the process ends);
+  `unload_unchecked` is the host's word that none is held.
+  `examples/record_kind` is such a kind, served from Rust and C.
 - **A tree lent mutably** (`&mut Map`, `&mut List`, `&mut Value`)
   crosses as `*mut Map`/`*mut List`/`*mut Value` to the caller's own
   node, for the call only: the callee reads, changes, inserts, removes
@@ -2319,6 +2414,11 @@ kind.to_value()? / kind.to_value_in(alloc)?         // ToValue: written back key
 kind.name() .floor_hash() .object() .slots() .slot("greet") -> Option<(usize, &SlotDescription)>
      .size() .floor() .word_of(slot)
 slot.name() .required() .fallible() .args() .answer() .doc()
+kind.only_rust_and_c() -> Option<&str>              // why no other language carries it: a slot
+                                                    // takes records, or (read in a document) opens
+                                                    // an object of a kind that does
+KindDescription::carry_refusals(&mut kinds)         // marks each kind opening a refused one, as
+                                                    // `document` does; for kinds read one by one
 
 // Serving: every slot of the table calls one handler.
 pub trait Serve: Send + Sync + 'static {
@@ -2366,7 +2466,8 @@ enum Arg<'a> { Bool, Int(i64), Uint(u64), Float(f64), Str(&str), Bytes(&[u8]), B
                TakenList(List), LentValue(&mut Value), LentMap(&mut Map), LentList(&mut List),
                Object(RawObject), LentObject(LentObject<'a>) }      // #[non_exhaustive]
 enum Answer { Nothing, Bool, Int, Uint, Float, Text(String), Value, Map, List, Object(RawObject) }
-enum TableError { Unsupported(String), MissingRequired(String), Mechanism(String) }
+enum TableError { Unsupported(String), MissingRequired(String), Mechanism(String),
+                  OnlyRustAndC { kind, why } }      // a kind lending records, or opening one
 RawObject (owned; drop calls the kind's destroy) .lend() .into_raw() .as_raw(); unsafe from_raw
 LentObject<'a> .share(|handle: LentHandle| ..)   // callable from another thread while lent;
                                                  // GUATIAO_ERR_GONE after

@@ -11,15 +11,16 @@ use std::path::Path;
 use std::sync::{Condvar, Mutex};
 use std::time::Instant;
 
-use guatiao::Status;
 use guatiao::Value;
 use guatiao::library::ProviderError;
-use guatiao::library::kind::{Arg, KindDescription};
+use guatiao::library::kind::{Answer, Arg, KindDescription, RawObject, Serve, ServedTable};
+use guatiao::{Alloc, Status};
+use guatiao_libffi::Libffi;
 
 use super::pool::Point;
-use super::{Handler, Inner, Link, LinkOptions, Nothing, Proxies, Setup, Table};
+use super::{Handler, Inner, Link, LinkError, LinkOptions, Nothing, Proxies, Setup, Table};
 use crate::lock;
-use crate::protocol::{Target, Trust};
+use crate::protocol::{Frame, ProtocolError, Target, Trust, WIRE_HASH};
 use crate::transport::memory;
 
 /// A side whose catalog and libraries panic when asked for.
@@ -249,4 +250,186 @@ fn a_reader_with_no_read_ahead_to_set_is_left_alone() {
         }
     }
     super::raise_read_ahead(&mut Plain);
+}
+
+/// Two object kinds and one handing over the first and lending the second.
+fn trays() -> Vec<Arc<KindDescription>> {
+    let tray = |name: &str, hash: u32| {
+        serde_json::json!({"name": name, "floor_hash": hash, "object": true,
+            "generations": [77], "slots": [
+                {"name": "base", "required": true, "fallible": false, "args": [],
+                 "answer": {"type": "i64"}},
+                {"name": "more", "required": false, "fallible": false, "since": 1,
+                 "args": [], "answer": {"type": "i64"}}]})
+    };
+    let object = |name: &str, pass: &str| serde_json::json!({"name": name, "type": "object", "kind": name, "pass": pass});
+    let document = serde_json::json!({"kinds": [
+        tray("handed", 6),
+        tray("lent", 7),
+        {"name": "stand", "floor_hash": 8, "object": false, "slots": [
+            {"name": "hold", "required": true, "fallible": true,
+             "args": [object("handed", "taken"), object("lent", "lent")]}]},
+    ]});
+    KindDescription::document_json(&document.to_string())
+        .expect("the kinds")
+        .into_iter()
+        .map(Arc::new)
+        .collect()
+}
+
+/// Counts the objects let go.
+#[derive(Default)]
+struct Counted(Mutex<u32>);
+
+impl Serve for Counted {
+    fn call(
+        &self,
+        _ctx: usize,
+        _kind: &KindDescription,
+        _slot: usize,
+        _args: Vec<Arg<'_>>,
+    ) -> Result<Answer, ProviderError> {
+        Ok(Answer::Int(0))
+    }
+
+    fn destroy(&self, _ctx: usize) {
+        *lock(&self.0) += 1;
+    }
+}
+
+fn object_of(kind: &Arc<KindDescription>, serve: &Arc<Counted>) -> (ServedTable, RawObject) {
+    let table = ServedTable::new(
+        Arc::clone(kind),
+        |_| true,
+        Arc::clone(serve) as Arc<dyn Serve>,
+        &Libffi,
+    )
+    .expect("a table");
+    let object = table.object(1).expect("an object kind");
+    (table, object)
+}
+
+#[test]
+fn an_object_handed_beside_a_lent_one_that_is_refused_is_let_go() {
+    let kinds = trays();
+    let handed = Arc::new(Counted::default());
+    let (_table, first) = object_of(&kinds[0], &handed);
+    // Lent as the kind `lent`, and of another kind's table.
+    let other = Arc::new(Counted::default());
+    let (_other, wrong) = object_of(&kinds[0], &other);
+    // Dropped before the tables: what it still held would be let go first.
+    let link = panicking(2);
+    let mut known = crate::Kinds::new();
+    for kind in &kinds {
+        known.add((**kind).clone()).expect("added");
+    }
+    link.inner().set_kinds(Arc::new(known));
+    let e = link
+        .inner()
+        .call(
+            Target::Table(1),
+            &kinds[2],
+            0,
+            vec![Arg::Object(first), Arg::LentObject(wrong.lend())],
+        )
+        .expect_err("another kind's table");
+    assert_eq!(e.status, Status::GUATIAO_ERR_WRONG_KIND, "{e:?}");
+    assert_eq!(*lock(&handed.0), 1, "the handed object is dropped");
+    assert_eq!(*lock(&other.0), 0, "the lent one stays its owner's");
+    assert!(link.alive(), "{}", link.why());
+}
+
+#[test]
+fn a_peers_count_of_generations_makes_no_more_tables_than_the_kind_has() {
+    let link = panicking(2);
+    let kinds = trays();
+    let proxies = Proxies::new();
+    for count in (1..40).chain([u64::MAX]) {
+        let object = proxies
+            .object(&kinds[0], link.inner(), count, count, true)
+            .expect("a handle");
+        drop(object);
+    }
+    assert_eq!(proxies.tables(), 2, "one a generation");
+}
+
+/// Options stating `wire`, or none.
+fn stating(wire: Option<u32>) -> Value {
+    let mut options = guatiao::Map::new();
+    if let Some(wire) = wire {
+        options.set("wire", wire);
+    }
+    Value::from(options)
+}
+
+fn stated(wire: Option<u32>) -> String {
+    wire.map_or("not stated".to_string(), |w| format!("{w:#010x}"))
+}
+
+#[test]
+fn a_client_of_another_wire_is_refused_before_anything_else_is_judged() {
+    for wire in [Some(7), None] {
+        let (mut host, device) = memory::pair();
+        let served = std::thread::spawn(move || {
+            let options = LinkOptions::new(Trust::Local);
+            Link::server(device, &options, setup(Arc::new(Nothing))).map(|_| ())
+        });
+        // Another trust level too: the wire is what it is told.
+        super::write_frame(
+            &mut *host.writer,
+            &Frame::Hello {
+                trust: Trust::Secure,
+                nonce: [0; 16],
+                options: stating(wire),
+            },
+        )
+        .expect("sent");
+        let mut buf = Vec::new();
+        assert!(host.reader.read_frame(&mut buf, 1 << 16).expect("read"));
+        let Ok(Frame::Goodbye { status, message }) = Frame::decode(&buf, Alloc::rust()) else {
+            panic!("not refused");
+        };
+        assert_eq!(Status::from(status), Status::GUATIAO_ERR_UNSUPPORTED);
+        let words = format!(
+            "the client's wire hash is {}, the server's {}: build both ends from one revision of guatiao",
+            stated(wire),
+            stated(Some(WIRE_HASH))
+        );
+        assert_eq!(message, words);
+        let why = served.join().unwrap().expect_err("refused").to_string();
+        assert!(why.contains(&words), "{why}");
+    }
+}
+
+#[test]
+fn a_server_of_another_wire_is_refused_by_the_client() {
+    for wire in [Some(7), None] {
+        let (host, mut device) = memory::pair();
+        let answered = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            assert!(device.reader.read_frame(&mut buf, 1 << 16).expect("read"));
+            assert!(matches!(
+                Frame::decode(&buf, Alloc::rust()),
+                Ok(Frame::Hello { .. })
+            ));
+            super::write_frame(
+                &mut *device.writer,
+                &Frame::Welcome {
+                    nonce: [0; 16],
+                    proof: &[],
+                    options: stating(wire),
+                },
+            )
+            .expect("sent");
+        });
+        let options = LinkOptions::new(Trust::Local);
+        let e = Link::client(host, &options, setup(Arc::new(Nothing))).expect_err("refused");
+        answered.join().unwrap();
+        assert!(
+            matches!(&e, LinkError::Protocol(ProtocolError::OtherWire { client: Some(WIRE_HASH), server })
+                if *server == wire),
+            "{e:?}"
+        );
+        assert!(e.to_string().contains(&stated(wire)), "{e}");
+    }
 }

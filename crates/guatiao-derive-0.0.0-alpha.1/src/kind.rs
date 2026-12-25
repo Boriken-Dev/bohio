@@ -73,6 +73,18 @@
 //! table order, so a table built from a different declaration is refused
 //! rather than called with the wrong ABI.
 //!
+//! # Generations
+//!
+//! A kind grows by appending: a method marked `#[guatiao(since = N)]`
+//! belongs to generation `N`, numbered from 1 in the order of the methods,
+//! none left out, and has a default body, since a table built before it
+//! has no slot for it. Each later generation starts with a word holding
+//! its hash (`<kind>_generation_<N>`, set to `<KIND>_GENERATION_<N>`), the
+//! FNV-1a of the header's hash carried on over its slots; the header's
+//! hash covers generation 0 alone, so it does not change when the kind
+//! grows. The trait gains `has_slot`, which asks whether the other side
+//! offers a slot named by `<Trait>Slot`.
+//!
 //! The signatures are hashed as **spelled**, after one canonical rewrite
 //! (`crate::spelling`): `std`/`core`/`alloc` paths of `Vec`, `String`,
 //! `Option`, `Result` and `Box`, and `guatiao` paths (or the `crate =`
@@ -108,7 +120,26 @@ fn try_expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let tr: ItemTrait = syn::parse2(item)?;
     let attr = parse_attr(attr, &tr.ident)?;
     check_trait(&tr, attr.object)?;
-    let methods = plan_methods(&tr, attr.object, Roots::new(attr.krate.as_ref()))?;
+    let methods = plan_methods(
+        &tr,
+        attr.object,
+        &attr.records,
+        Roots::new(attr.krate.as_ref()),
+    )?;
+    if let Some(unused) = attr.records.iter().find(|r| {
+        !methods
+            .iter()
+            .flat_map(|m| &m.args)
+            .any(|a| a.kind.record() == Some(&r.name))
+    }) {
+        return Err(syn::Error::new_spanned(
+            &unused.path,
+            format!(
+                "`records({} = ..)` names a record no slot takes as `&mut [{}]`",
+                unused.name, unused.name
+            ),
+        ));
+    }
     Ok(crate::krate::reroot(
         emit(&tr, &attr, &methods),
         attr.krate.as_ref(),
@@ -125,6 +156,16 @@ struct KindAttr {
     object: bool,
     /// `crate = <path>`: where the expansion finds `guatiao`.
     krate: Option<syn::Path>,
+    /// `records(Name = 0x...)`: each record a slot lends, and its layout.
+    records: Vec<RecordDecl>,
+}
+
+/// One record `records(..)` names: the path as written, its name (the
+/// path's last segment, which C names it by) and the layout number.
+struct RecordDecl {
+    path: syn::Path,
+    name: String,
+    layout: u32,
 }
 
 /// `#[kind]`, or any of `name = "..."`, `object` and `crate = <path>`.
@@ -133,6 +174,7 @@ fn parse_attr(attr: TokenStream, ident: &Ident) -> syn::Result<KindAttr> {
     let mut name = None;
     let mut object = false;
     let mut krate = None;
+    let mut records: Vec<RecordDecl> = Vec::new();
     if !attr.is_empty() {
         let parser = syn::meta::parser(|meta| {
             if meta.path.is_ident("name") {
@@ -151,17 +193,46 @@ fn parse_attr(attr: TokenStream, ident: &Ident) -> syn::Result<KindAttr> {
             } else if meta.path.is_ident("crate") {
                 krate = Some(meta.value()?.parse()?);
                 Ok(())
+            } else if meta.path.is_ident("records") {
+                meta.parse_nested_meta(|record| {
+                    let path = record.path.clone();
+                    let lit: syn::LitInt = record.value()?.parse()?;
+                    let layout = lit.base10_parse::<u32>()?;
+                    let name = path
+                        .segments
+                        .last()
+                        .expect("a path has a segment")
+                        .ident
+                        .unraw()
+                        .to_string();
+                    if records.iter().any(|r| r.name == name) {
+                        return Err(record.error(format!(
+                            "`records` names `{name}` twice: C names a record by its last segment"
+                        )));
+                    }
+                    records.push(RecordDecl { path, name, layout });
+                    Ok(())
+                })
             } else {
-                Err(meta
-                    .error("#[kind] takes only `name = \"...\"`, `object` and `crate = <path>`"))
+                Err(meta.error(
+                    "#[kind] takes only `name = \"...\"`, `object`, `crate = <path>` and \
+                     `records(Name = 0x...)`",
+                ))
             }
         });
         syn::parse::Parser::parse2(parser, attr)?;
+    }
+    if !object && let Some(first) = records.first() {
+        return Err(syn::Error::new_spanned(
+            &first.path,
+            "records are lent on an object kind's slots only: `#[kind(object, records(..))]`",
+        ));
     }
     Ok(KindAttr {
         name: name.unwrap_or_else(|| snake_case(&ident.to_string())),
         object,
         krate,
+        records,
     })
 }
 
@@ -270,6 +341,16 @@ enum ArgKind {
     Owned(Type),
     /// `&mut [u8]` on an object kind, as a writable `BytesMut` view.
     BytesMut,
+    /// `&mut [R]` on an object kind, `R` a record `records(..)` names: the
+    /// caller's records, lent for the call as `guatiao_records_<R>`.
+    Records {
+        /// The element type, as the method spells it.
+        elem: Type,
+        /// The record's name, which C knows it by.
+        name: String,
+        /// Its layout number, as `records(..)` writes it.
+        layout: u32,
+    },
     /// `Object<dyn K>`: an object kind's handle, ownership crossing with
     /// it. Holds the `dyn K` inside.
     Object(Type),
@@ -321,9 +402,17 @@ struct MethodPlan {
     /// `#[sensitive]`: the proxy names the wiping allocator for the answer
     /// and builds the arguments it converts there; not hashed.
     sensitive: bool,
+    /// `#[guatiao(since = N)]`: the generation the slot came in, 0 for one
+    /// the kind was born with.
+    since: u32,
 }
 
-fn plan_methods(tr: &ItemTrait, object: bool, roots: Roots<'_>) -> syn::Result<Vec<MethodPlan>> {
+fn plan_methods(
+    tr: &ItemTrait,
+    object: bool,
+    records: &[RecordDecl],
+    roots: Roots<'_>,
+) -> syn::Result<Vec<MethodPlan>> {
     let mut plans = Vec::new();
     for item in &tr.items {
         let f = match item {
@@ -347,7 +436,7 @@ fn plan_methods(tr: &ItemTrait, object: bool, roots: Roots<'_>) -> syn::Result<V
                 ));
             }
         };
-        plans.push(plan_method(f, object, roots)?);
+        plans.push(plan_method(f, object, records, roots)?);
     }
     if plans.is_empty() {
         return Err(syn::Error::new_spanned(
@@ -355,6 +444,7 @@ fn plan_methods(tr: &ItemTrait, object: bool, roots: Roots<'_>) -> syn::Result<V
             "a kind needs at least one method; an empty table serves nothing",
         ));
     }
+    check_generations(tr, &plans)?;
     for m in plans.iter().filter(|m| m.answers_tree()) {
         let added = in_ident(&m.ident).to_string();
         if let Some(clash) = plans.iter().find(|p| p.ident.unraw() == added) {
@@ -372,6 +462,14 @@ fn plan_methods(tr: &ItemTrait, object: bool, roots: Roots<'_>) -> syn::Result<V
 }
 
 impl ArgKind {
+    /// The record a `Records` argument lends, by name.
+    fn record(&self) -> Option<&String> {
+        match self {
+            ArgKind::Records { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+
     /// `&mut Value`, `&mut Map` or `&mut List`: the caller's tree, lent.
     fn is_lent_tree(&self) -> bool {
         matches!(self, ArgKind::ValueMut | ArgKind::MapMut | ArgKind::ListMut)
@@ -402,7 +500,183 @@ fn in_ident(method: &Ident) -> Ident {
     format_ident!("{}_in", method)
 }
 
-fn plan_method(f: &TraitItemFn, object: bool, roots: Roots<'_>) -> syn::Result<MethodPlan> {
+/// The generations of `plans` follow one another from 1, none left out, a
+/// later slot has a default body, the kind is born with a slot, and no
+/// method or variant takes a name the expansion writes for them.
+fn check_generations(tr: &ItemTrait, plans: &[MethodPlan]) -> syn::Result<()> {
+    if let Some(first) = plans.first()
+        && first.since > 0
+    {
+        return Err(syn::Error::new_spanned(
+            &first.ident,
+            format!(
+                "`{}` is the first method and is of generation {}: a kind is born with at least \
+                 one slot, of generation 0, which takes no `since`",
+                first.ident.unraw(),
+                first.since
+            ),
+        ));
+    }
+    let mut last = 0;
+    for m in plans {
+        let name = m.ident.unraw();
+        if m.since < last {
+            return Err(syn::Error::new_spanned(
+                &m.ident,
+                format!(
+                    "`{name}` is of generation {}, after a slot of generation {last}: a \
+                     generation's slots come after every earlier generation's, so mark it \
+                     `#[guatiao(since = {last})]` or later, or move it up",
+                    m.since
+                ),
+            ));
+        }
+        if m.since > last + 1 {
+            return Err(syn::Error::new_spanned(
+                &m.ident,
+                format!(
+                    "`#[guatiao(since = {})]` on `{name}` follows generation {last}: generations \
+                     are numbered from 1 with none left out",
+                    m.since
+                ),
+            ));
+        }
+        if m.since > 0 && m.default.is_none() {
+            return Err(syn::Error::new_spanned(
+                &m.ident,
+                format!(
+                    "`{name}` is of generation {} and has no default body: a slot added after a \
+                     kind was born may be absent, since a table built before it has none, so it \
+                     needs a default body, which a caller runs when the other side does not \
+                     offer it",
+                    m.since
+                ),
+            ));
+        }
+        last = m.since;
+    }
+    let word = generation_prefix(&tr.ident);
+    for m in plans {
+        let name = m.ident.unraw().to_string();
+        if let Some(n) = name.strip_prefix(&word)
+            && n.parse::<u32>().is_ok_and(|n| (1..=last).contains(&n))
+        {
+            return Err(syn::Error::new_spanned(
+                &m.ident,
+                format!(
+                    "a kind method cannot be named `{name}`: the table of a kind that grew holds \
+                     the word starting a generation under that name; give the method another name"
+                ),
+            ));
+        }
+    }
+    let mut variants: Vec<(String, &Ident)> = Vec::new();
+    for m in plans {
+        let variant = slot_variant(&m.ident).to_string();
+        if let Some((_, other)) = variants.iter().find(|(v, _)| *v == variant) {
+            return Err(syn::Error::new_spanned(
+                &m.ident,
+                format!(
+                    "`{}` and `{}` are both `{}Slot::{variant}`, which names a slot for \
+                     `has_slot`; give one of them another name",
+                    other.unraw(),
+                    m.ident.unraw(),
+                    tr.ident.unraw()
+                ),
+            ));
+        }
+        variants.push((variant, &m.ident));
+    }
+    Ok(())
+}
+
+/// `pages_generation_`: the field of a word starting a generation, before
+/// its number.
+fn generation_prefix(trait_ident: &Ident) -> String {
+    format!(
+        "{}_generation_",
+        snake_case(&trait_ident.unraw().to_string())
+    )
+}
+
+/// The field holding the word that starts generation `n`.
+fn generation_field(trait_ident: &Ident, n: u32) -> Ident {
+    format_ident!("{}{n}", generation_prefix(trait_ident))
+}
+
+/// `PAGES_GENERATION_<n>`: the constant generation `n`'s word holds, which
+/// a C header renders as a macro of that name.
+fn generation_const(trait_ident: &Ident, n: u32) -> Ident {
+    format_ident!(
+        "{}_GENERATION_{n}",
+        snake_case(&trait_ident.unraw().to_string()).to_uppercase()
+    )
+}
+
+/// `<Trait>Slot`: the enum naming each slot for `has_slot`.
+fn slot_enum(trait_ident: &Ident) -> Ident {
+    format_ident!("{}Slot", trait_ident.unraw())
+}
+
+/// A method's variant in `<Trait>Slot`: its name in camel case
+/// (`fresh_page` is `FreshPage`), its leading underscores kept (`_x` is
+/// `_X`).
+fn slot_variant(method: &Ident) -> Ident {
+    let name = method.unraw().to_string();
+    let rest = name.trim_start_matches('_');
+    let mut out = "_".repeat(name.len() - rest.len());
+    let mut up = true;
+    for c in rest.chars() {
+        if c == '_' {
+            up = true;
+        } else if up {
+            out.extend(c.to_uppercase());
+            up = false;
+        } else {
+            out.push(c);
+        }
+    }
+    if out == "Self" {
+        out.push('_');
+    }
+    format_ident!("{out}", span = method.span())
+}
+
+/// The generation `#[guatiao(since = N)]` puts a method in: 0 without one.
+fn since_mark(attrs: &[syn::Attribute]) -> syn::Result<u32> {
+    let mut since = None;
+    for attr in attrs.iter().filter(|a| a.path().is_ident("guatiao")) {
+        attr.parse_nested_meta(|meta| {
+            if !meta.path.is_ident("since") {
+                return Err(meta.error(
+                    "`#[guatiao(..)]` on a kind method takes only `since = N`, the generation \
+                     the slot came in",
+                ));
+            }
+            if since.is_some() {
+                return Err(meta.error("`since` is given once"));
+            }
+            let lit: syn::LitInt = meta.value()?.parse()?;
+            let n = lit.base10_parse::<u32>()?;
+            if n == 0 {
+                return Err(syn::Error::new_spanned(
+                    &lit,
+                    "`since = 0` is a slot the kind was born with: leave `since` out",
+                ));
+            }
+            since = Some(n);
+            Ok(())
+        })?;
+    }
+    Ok(since.unwrap_or(0))
+}
+
+fn plan_method(
+    f: &TraitItemFn,
+    object: bool,
+    records: &[RecordDecl],
+    roots: Roots<'_>,
+) -> syn::Result<MethodPlan> {
     let sig = &f.sig;
     if let Some(a) = &sig.asyncness {
         return Err(syn::Error::new_spanned(
@@ -430,6 +704,9 @@ fn plan_method(f: &TraitItemFn, object: bool, roots: Roots<'_>) -> syn::Result<M
     }
     let reserved = match sig.ident.unraw().to_string().as_str() {
         "header" => Some("the table's first field is its `header`"),
+        "has_slot" => {
+            Some("the attribute adds `has_slot`, which asks whether the other side offers a slot")
+        }
         "destroy" if object => Some("an object kind's table carries its own `destroy` slot"),
         "into_object" if object => Some("the attribute adds `into_object` to an object kind"),
         _ => None,
@@ -496,7 +773,7 @@ fn plan_method(f: &TraitItemFn, object: bool, roots: Roots<'_>) -> syn::Result<M
                 ),
             ));
         }
-        let kind = arg_kind(&pat.ty, object, roots)?;
+        let kind = arg_kind(&pat.ty, object, records, roots)?;
         args.push(ArgPlan {
             ident,
             kind,
@@ -517,6 +794,14 @@ fn plan_method(f: &TraitItemFn, object: bool, roots: Roots<'_>) -> syn::Result<M
             "an object (`Object<dyn K>`, `&mut dyn K`, `&dyn K`) crosses on a fallible slot only: \
              a method passing or answering one returns `Result<_, ProviderError>`, since the \
              object's table is checked where it arrives",
+        ));
+    }
+    if args.iter().any(|a| a.kind.record().is_some()) && !(fallible && mutable) {
+        return Err(syn::Error::new_spanned(
+            &sig.ident,
+            "records (`&mut [R]`) cross on a fallible slot taking `&mut self`, one returning \
+             `Result<_, ProviderError>`: the slice is lent for the call, as a lent object is, \
+             and a refused one is answered as an error",
         ));
     }
     let converts = args.iter().any(|a| matches!(a.kind, ArgKind::Owned(_)))
@@ -551,7 +836,8 @@ fn plan_method(f: &TraitItemFn, object: bool, roots: Roots<'_>) -> syn::Result<M
     if sensitive {
         sensitive_answer(&ret, &sig.output, roots)?;
     }
-    let signature = normalised_signature(sig, roots);
+    let since = since_mark(&f.attrs)?;
+    let signature = normalised_signature(sig, &args, roots);
     Ok(MethodPlan {
         ident: sig.ident.clone(),
         args,
@@ -563,6 +849,7 @@ fn plan_method(f: &TraitItemFn, object: bool, roots: Roots<'_>) -> syn::Result<M
         signature,
         doc: doc_text(&f.attrs),
         sensitive,
+        since,
     })
 }
 
@@ -716,7 +1003,47 @@ fn lent_inner(r: &TypeReference) -> Option<syn::Result<(bool, Type)>> {
     Some(Ok((r.mutability.is_some(), syn::parse_quote!(dyn #path))))
 }
 
-fn arg_kind(ty: &Type, object: bool, roots: Roots<'_>) -> syn::Result<ArgKind> {
+fn arg_kind(
+    ty: &Type,
+    object: bool,
+    records: &[RecordDecl],
+    roots: Roots<'_>,
+) -> syn::Result<ArgKind> {
+    if let Type::Reference(TypeReference {
+        mutability: Some(_),
+        elem,
+        ..
+    }) = ty
+        && let Type::Slice(slice) = &**elem
+        && !last_ident(&slice.elem).is_some_and(|i| i == "u8")
+    {
+        let named = last_ident(&slice.elem).map(|i| i.unraw().to_string());
+        let decl = named
+            .as_ref()
+            .and_then(|n| records.iter().find(|r| &r.name == n));
+        return match decl {
+            Some(decl) => Ok(ArgKind::Records {
+                elem: (*slice.elem).clone(),
+                name: decl.name.clone(),
+                layout: decl.layout,
+            }),
+            None if !object => Err(syn::Error::new_spanned(
+                ty,
+                "a `&mut` slice crosses on an object kind only: as bytes (`&mut [u8]`), or as \
+                 records a `#[kind(object, records(R = 0x...))]` names",
+            )),
+            None => Err(syn::Error::new_spanned(
+                &slice.elem,
+                format!(
+                    "a `&mut` slice of `{}` crosses as records: derive `RecordLayout` on it, \
+                     implement `Record`, and name its layout in the attribute, \
+                     `records({} = 0x...)`",
+                    named.as_deref().unwrap_or("this type"),
+                    named.as_deref().unwrap_or("R"),
+                ),
+            )),
+        };
+    }
     if let Some(inner) = object_inner(ty, roots)? {
         return Ok(ArgKind::Object(inner));
     }
@@ -980,18 +1307,25 @@ fn plain_ret(ty: &Type, roots: Roots<'_>) -> syn::Result<RetKind> {
 /// and a reformatted one, or one naming a standard or `guatiao` type by
 /// another path, does not. See [`Roots::canonical`] for what is
 /// recognised; any other spelling is hashed as written.
-fn normalised_signature(sig: &syn::Signature, roots: Roots<'_>) -> String {
+fn normalised_signature(sig: &syn::Signature, plans: &[ArgPlan], roots: Roots<'_>) -> String {
     let spelled = |ty: &Type| {
         let ty = roots.canonical(ty);
         strip(&quote!(#ty))
     };
+    // A record is spelled by its name and layout, so a table built for
+    // another layout of it is refused when it is bound.
     let args: Vec<String> = sig
         .inputs
         .iter()
         .skip(1)
         .filter_map(|a| match a {
-            FnArg::Typed(t) => Some(spelled(&t.ty)),
+            FnArg::Typed(t) => Some(t),
             FnArg::Receiver(_) => None,
+        })
+        .zip(plans)
+        .map(|(t, plan)| match &plan.kind {
+            ArgKind::Records { name, layout, .. } => format!("&mut[{name}#{layout:08x}]"),
+            _ => spelled(&t.ty),
         })
         .collect();
     let ret = match &sig.output {
@@ -1017,21 +1351,54 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
     let name = &attr.name;
     let object = attr.object;
     let table = format_ident!("{}Vtable", trait_ident);
+    // `<Trait>Slot`, naming a slot for `has_slot`.
+    let slot_enum = slot_enum(trait_ident);
 
     // An object kind's hash names the shape, so a provider table and an
     // object table with the same methods can never pass for each other.
-    // Every slot is hashed, optional ones too: the floor is the whole table.
-    let hash_input = core::iter::once(if object { "object" } else { "provider" }.to_string())
-        .chain(methods.iter().map(|m| m.signature.clone()))
-        .collect::<Vec<_>>()
-        .join(";");
-    // Computed HERE and written as a literal, not left to the runtime's
-    // `fnv1a` at compile time: a C header generator renders an
-    // associated constant only when its value is a literal, and the hash
-    // is what a C implementation writes into its table's header.
-    let floor_hash = fnv1a(&hash_input);
-    let description = description_fn(tr, attr, methods, floor_hash);
-    let floor_hash = syn::LitInt::new(&floor_hash.to_string(), proc_macro2::Span::call_site());
+    // Every slot is hashed, optional ones too: the floor is the whole table
+    // of a kind that never grew. Each generation's hash covers the input up
+    // to its last slot, so the first is the floor hash.
+    //
+    // Computed HERE and written as literals, not left to the runtime's
+    // `fnv1a` at compile time: a C header generator renders a constant
+    // only when its value is a literal, and the hashes are what a C
+    // implementation writes into its table.
+    let hashes = generation_hashes(object, methods);
+    let description = description_fn(tr, attr, methods, &hashes);
+    let floor_hash = syn::LitInt::new(&hashes[0].to_string(), proc_macro2::Span::call_site());
+    let grown = hashes.len() > 1;
+    // Each later generation: its number, the field of its word and the
+    // constant the word holds.
+    let generations: Vec<(u32, Ident, Ident)> = (1..hashes.len() as u32)
+        .map(|n| {
+            (
+                n,
+                generation_field(trait_ident, n),
+                generation_const(trait_ident, n),
+            )
+        })
+        .collect();
+    let generation_consts = generations.iter().map(|(n, _, konst)| {
+        let hash = syn::LitInt::new(
+            &hashes[*n as usize].to_string(),
+            proc_macro2::Span::call_site(),
+        );
+        let lines = [
+            format!(" What the word starting generation {n} of `{name}` holds in a"),
+            " table that offers it: FNV-1a over the shape and every slot up to".to_string(),
+            " that generation's last.".to_string(),
+        ];
+        quote! {
+            #(#[doc = #lines])*
+            #vis const #konst: u32 = #hash;
+        }
+    });
+    // The words, as each table built here fills them.
+    let generation_inits: Vec<TokenStream> = generations
+        .iter()
+        .map(|(_, field, konst)| quote! { #field: #konst as ::guatiao::library::kind::GenerationWord, })
+        .collect();
 
     // Counts the objects this image made and has not seen destroyed.
     let live = format_ident!("__GUATIAO_LIVE_{}", trait_ident.to_string().to_uppercase());
@@ -1052,7 +1419,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             pub unsafe extern "C" fn __guatiao_destroy<__T: #trait_ident>(ctx: *mut ::core::ffi::c_void) {
                 ::guatiao::library::kind::catch(|| {
                     if !ctx.is_null() {
-                        #live.fetch_sub(1, ::core::sync::atomic::Ordering::Relaxed);
+                        #live.fetch_sub(1, ::core::sync::atomic::Ordering::Release);
                     }
                     // SAFETY: the caller's contract.
                     unsafe { ::guatiao::library::kind::destroy_object::<Self, __T>(ctx) };
@@ -1066,10 +1433,11 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
     });
 
     // A slot lending a tree says which argument, so a C reader can tell it
-    // from one handed over: both are a pointer without `const`.
-    let slot_fields = methods.iter().map(|m| {
+    // from one handed over: both are a pointer without `const`. A word
+    // starts each generation after the first.
+    let slot_fields = methods.iter().enumerate().map(|(i, m)| {
         let ident = &m.ident;
-        let ty = slot_type(m);
+        let ty = slot_type(m, trait_ident);
         let lent: Vec<String> = m
             .args
             .iter()
@@ -1080,7 +1448,22 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             let line = format!(" Lent for the call, not handed over: {}.", lent.join(", "));
             quote! { #[doc = #line] }
         });
+        let word = (i > 0 && methods[i - 1].since != m.since).then(|| {
+            let (n, field, konst) = &generations[m.since as usize - 1];
+            let lines = [
+                format!(" Generation {n} starts here: `{konst}` in a table that offers it,"),
+                " else 0 with every slot of the generation null. In C, fill the".to_string(),
+                format!(" table with designated initialisers, `.{field} = {konst}`,"),
+                " so a table naming neither this word nor the slots after it".to_string(),
+                " leaves them zero, and no slot shifts.".to_string(),
+            ];
+            quote! {
+                #(#[doc = #lines])*
+                pub #field: ::guatiao::library::kind::GenerationWord,
+            }
+        });
         quote! {
+            #word
             #doc
             pub #ident: ::core::option::Option<#ty>,
         }
@@ -1103,7 +1486,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         let ident = &m.ident;
         quote! { (#name, ::core::mem::offset_of!(#table, #ident) + ::core::mem::size_of::<usize>()), }
     });
-    let proxies = methods.iter().map(|m| emit_proxy(&table, m));
+    let proxies = methods.iter().map(|m| emit_proxy(&table, trait_ident, m));
 
     // An object kind's lent tables: one whose slots reach the lender's
     // `*mut dyn Trait`, and, when the kind has a `&self` method, one over
@@ -1139,6 +1522,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
                         ),
                         destroy: ::core::option::Option::Some(Self::__guatiao_lent_destroy),
                         #(#lent_inits)*
+                        #(#generation_inits)*
                     }
                 }
 
@@ -1156,6 +1540,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
                     ),
                     destroy: ::core::option::Option::Some(Self::__guatiao_lent_destroy),
                     #(#lent_mut_inits)*
+                    #(#generation_inits)*
                 }
             }
 
@@ -1215,6 +1600,70 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             }),
             _ => None,
         });
+    // Each record a slot lends crosses as `guatiao_records_<Name>`, the
+    // struct C knows; written in a module of the kind's, which reaches the
+    // record as the trait's own scope does.
+    let records_items = (!attr.records.is_empty()).then(|| {
+        let module = records_module(trait_ident);
+        let structs = attr.records.iter().map(|r| {
+            let ty = records_struct(&r.name);
+            let path = from_child(&r.path);
+            let doc = format!(
+                " `{}` records lent for one call: `len` initialised records at `ptr`, which the \
+                 callee may overwrite, dropping what a slot held, and never keeps.",
+                r.name
+            );
+            quote! {
+                #[doc = #doc]
+                #[repr(C)]
+                pub struct #ty<'a> {
+                    /// The first record, aligned for it; may be null when `len` is 0.
+                    pub ptr: *mut #path,
+                    /// How many records.
+                    pub len: usize,
+                    /// What the slice borrows, for the compiler; nothing in C.
+                    pub _borrows: ::core::marker::PhantomData<&'a mut [#path]>,
+                }
+            }
+        });
+        quote! {
+            #[doc(hidden)]
+            #[allow(non_snake_case, non_camel_case_types)]
+            #vis mod #module {
+                #[allow(unused_imports)]
+                use super::*;
+                #(#structs)*
+            }
+        }
+    });
+    // The layout `records(..)` writes is the record's, checked where both
+    // are visible; a wrong one stops the build naming the right one.
+    let record_checks = attr.records.iter().map(|r| {
+        let path = &r.path;
+        let name = &r.name;
+        let layout = proc_macro2::Literal::u32_unsuffixed(r.layout);
+        quote! {
+            const _: () = ::guatiao::__private::record::check(
+                #name,
+                #layout,
+                <#path as ::guatiao::RecordLayout>::LAYOUT,
+            );
+            const _: () = ::guatiao::__private::record::is_record::<#path>();
+        }
+    });
+
+    // Set once records cross a slot of this kind in this image: what its
+    // library's `unload` answers busy on from then on, since the code that
+    // releases a record may be this image's, on any thread.
+    let records_static = (!attr.records.is_empty()).then(|| {
+        let flag = records_flag(trait_ident);
+        quote! {
+            #[doc(hidden)]
+            static #flag: ::core::sync::atomic::AtomicBool =
+                ::core::sync::atomic::AtomicBool::new(false);
+        }
+    });
+
     // A provider kind's instance is the trait as well, so a host stores it
     // as `Arc<dyn Trait>` or `Box<dyn Trait>` and it is released with the
     // last owner. An object kind has no instances.
@@ -1223,6 +1672,10 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         quote! {
             impl #trait_ident for ::guatiao::library::Instance<dyn #trait_ident> {
                 #(#forwards)*
+
+                fn has_slot(&self, slot: #slot_enum) -> bool {
+                    (**self).has_slot(slot)
+                }
             }
 
             impl ::core::convert::From<::guatiao::library::Instance<dyn #trait_ident>>
@@ -1245,7 +1698,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         }
     });
     let own_live = if object {
-        quote! { #live.load(::core::sync::atomic::Ordering::Relaxed) }
+        quote! { #live.load(::core::sync::atomic::Ordering::Acquire) }
     } else {
         quote! { 0usize }
     };
@@ -1279,6 +1732,25 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             }
         }
     }
+
+    // Records crossing this kind's slots, or those of a kind it reaches.
+    let records_crossed = (!attr.records.is_empty() || !reached.is_empty()).then(|| {
+        let own = if attr.records.is_empty() {
+            quote!(false)
+        } else {
+            let flag = records_flag(trait_ident);
+            quote!(#flag.load(::core::sync::atomic::Ordering::Relaxed))
+        };
+        quote! {
+            fn records_crossed(seen: &mut ::guatiao::__private::alloc::vec::Vec<&'static str>) -> bool {
+                if seen.contains(&#name) {
+                    return false;
+                }
+                seen.push(#name);
+                #own #(|| <#reached as ::guatiao::library::Kind>::records_crossed(seen))*
+            }
+        }
+    });
 
     // What pairs an object cell's table with its value by type: the table
     // for `__T` is `of::<__T>()`, and only for a `__T` of this kind.
@@ -1375,7 +1847,8 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
     let mut tr = tr.clone();
     for item in &mut tr.items {
         if let TraitItem::Fn(f) = item {
-            f.attrs.retain(|a| !a.path().is_ident("sensitive"));
+            f.attrs
+                .retain(|a| !a.path().is_ident("sensitive") && !a.path().is_ident("guatiao"));
         }
     }
     if object {
@@ -1384,7 +1857,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             /// destroyed when the handle is dropped.
             fn into_object(self) -> ::guatiao::library::Object<dyn #trait_ident>
             where
-                Self: Sized + Send + 'static,
+                Self: ::core::marker::Sized + ::core::marker::Send + 'static,
             {
                 let cell = ::guatiao::__private::alloc::boxed::Box::new(
                     ::guatiao::library::kind::ObjectCell::<#table, Self>::new(self),
@@ -1433,12 +1906,120 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         tr.items.push(item);
     }
 
+    let variants: Vec<Ident> = methods.iter().map(|m| slot_variant(&m.ident)).collect();
+    let has_slot: TraitItem = syn::parse_quote! {
+        /// Whether the other side offers `slot`. Through a table, whether
+        /// it fills the slot: a table built before the slot's generation,
+        /// or one leaving an optional slot null, does not, and calling the
+        /// method then runs its default body. An implementation in this
+        /// program answers `true`; one passing calls on to another may
+        /// answer what that one answers.
+        ///
+        /// Ask before calling a slot whose absence the caller must tell
+        /// from its answer.
+        fn has_slot(&self, slot: #slot_enum) -> bool {
+            let _ = slot;
+            true
+        }
+    };
+    tr.items.push(has_slot);
+    let variant_docs = methods.iter().map(|m| match m.since {
+        0 => format!(" `{}`.", m.ident.unraw()),
+        n => format!(" `{}`, of generation {n}.", m.ident.unraw()),
+    });
+    let slot_names = methods.iter().map(|m| m.ident.unraw().to_string());
+    let slot_since = methods.iter().map(|m| m.since);
+    let slot_offsets = methods.iter().map(|m| {
+        let ident = &m.ident;
+        quote!(::core::mem::offset_of!(#table, #ident))
+    });
+    let enum_doc = format!(" A slot of the kind `{name}`, as `{trait_ident}::has_slot` names it.");
+    let slot_enum_item = quote! {
+        #[doc = #enum_doc]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[non_exhaustive]
+        #vis enum #slot_enum {
+            #(
+                #[doc = #variant_docs]
+                #variants,
+            )*
+        }
+
+        impl #slot_enum {
+            /// The slot's name, as the kind's description and header spell it.
+            pub const fn name(self) -> &'static str {
+                match self {
+                    #(Self::#variants => #slot_names,)*
+                }
+            }
+
+            /// The generation the slot came in: 0 for one the kind was born
+            /// with.
+            pub const fn since(self) -> u32 {
+                match self {
+                    #(Self::#variants => #slot_since,)*
+                }
+            }
+        }
+    };
+    let proxy_has_slot = quote! {
+        fn has_slot(&self, slot: #slot_enum) -> bool {
+            self.offers(match slot {
+                #(#slot_enum::#variants => #slot_offsets,)*
+            })
+        }
+    };
+
     let sensitive_checks = sensitive_checks(methods);
+
+    let floor_hash_doc = if grown {
+        quote! {
+            /// FNV-1a over the shape and the signature of every slot the
+            /// kind was born with, as a literal, so a C header generator
+            /// can render it: what a C implementation writes into the
+            /// table's header.
+        }
+    } else {
+        quote! {
+            /// FNV-1a over the shape and every slot's signature, as a
+            /// literal, so a C header generator can render it: what a C
+            /// implementation writes into the table's header.
+        }
+    };
+    let floor_fn = match generations.first() {
+        None => quote! {
+            /// The smallest table a reader accepts: every slot.
+            #[doc(hidden)]
+            pub const fn floor() -> usize {
+                ::core::mem::size_of::<Self>()
+            }
+        },
+        Some((_, field, _)) => quote! {
+            /// The smallest table a reader accepts: every slot the kind was
+            /// born with, generation 0.
+            #[doc(hidden)]
+            pub const fn floor() -> usize {
+                ::core::mem::offset_of!(Self, #field)
+            }
+        },
+    };
+    let generation_words = grown.then(|| {
+        let words = generations.iter().map(|(_, field, konst)| {
+            quote! { (::core::mem::offset_of!(#table, #field), #konst), }
+        });
+        quote! {
+            const GENERATIONS: &'static [(usize, u32)] = &[ #(#words)* ];
+        }
+    });
 
     quote! {
         #live_static
 
         #tr
+
+        #slot_enum_item
+
+        #(#generation_consts)*
 
         #sensitive_checks
 
@@ -1468,18 +2049,13 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
                     ),
                     #destroy_init
                     #(#slot_inits)*
+                    #(#generation_inits)*
                 }
             }
 
-            /// The smallest table a reader accepts: every slot.
-            #[doc(hidden)]
-            pub const fn floor() -> usize {
-                ::core::mem::size_of::<Self>()
-            }
+            #floor_fn
 
-            /// FNV-1a over the shape and every slot's signature, as a
-            /// literal, so a C header generator can render it: what a C
-            /// implementation writes into the table's header.
+            #floor_hash_doc
             pub const FLOOR_HASH: u32 = #floor_hash;
 
             #description
@@ -1493,10 +2069,17 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
 
         #(#lent_checks)*
 
+        #records_items
+
+        #records_static
+
+        #(#record_checks)*
+
         impl ::guatiao::library::Kind for dyn #trait_ident {
             const NAME: &'static str = #name;
             type Vtable = #table;
             const FLOOR: usize = #table::floor();
+            #generation_words
             const FLOOR_HASH: u32 = #table::FLOOR_HASH;
             const REQUIRED: &'static [(&'static str, usize)] = &[ #destroy_required #(#required_slots)* ];
             const OBJECT: bool = #object;
@@ -1508,6 +2091,8 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
                 seen.push(#name);
                 #own_live #(+ <#returned as ::guatiao::library::Kind>::live_objects(seen))*
             }
+
+            #records_crossed
 
             fn describe(
                 seen: &mut ::guatiao::__private::alloc::vec::Vec<&'static str>,
@@ -1547,6 +2132,8 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         #[allow(clippy::needless_question_mark, clippy::redundant_closure_call)]
         impl #trait_ident for ::guatiao::library::Remote<dyn #trait_ident> {
             #(#proxies)*
+
+            #proxy_has_slot
         }
 
         impl ::core::convert::From<::guatiao::library::Remote<dyn #trait_ident>>
@@ -1663,6 +2250,12 @@ fn describe_arg(json: &mut Json, arg: &ArgPlan) {
         ArgKind::Str => json.string("str"),
         ArgKind::Bytes => json.string("bytes"),
         ArgKind::BytesMut => json.string("bytes_mut"),
+        ArgKind::Records { name, layout, .. } => {
+            json.string("records");
+            json.text(",\"record\":");
+            json.string(name);
+            json.text(&format!(",\"layout\":{layout}"));
+        }
         ArgKind::ValueRef | ArgKind::Owned(_) => tree(json, "value", "borrowed"),
         ArgKind::ValueOpt => {
             tree(json, "value", "borrowed");
@@ -1708,6 +2301,22 @@ fn describe_answer(json: &mut Json, ret: &RetKind) {
     }
 }
 
+/// The hash of each generation: FNV-1a over the shape, then every slot's
+/// signature up to the generation's last, joined by `;`. The first is the
+/// floor hash.
+fn generation_hashes(object: bool, methods: &[MethodPlan]) -> Vec<u32> {
+    let mut input = String::from(if object { "object" } else { "provider" });
+    let mut hashes = Vec::new();
+    for (i, m) in methods.iter().enumerate() {
+        input.push(';');
+        input.push_str(&m.signature);
+        if methods.get(i + 1).is_none_or(|next| next.since != m.since) {
+            hashes.push(fnv1a(&input));
+        }
+    }
+    hashes
+}
+
 /// `<Trait>Vtable::description()`: the kind as data, in the format
 /// `docs/encodings.md` states, for a binding to load or a generator to
 /// read.
@@ -1715,15 +2324,17 @@ fn description_fn(
     tr: &ItemTrait,
     attr: &KindAttr,
     methods: &[MethodPlan],
-    floor_hash: u32,
+    hashes: &[u32],
 ) -> TokenStream {
     let mut json = Json::default();
     json.text("{\"name\":");
     json.string(&attr.name);
-    json.text(&format!(
-        ",\"floor_hash\":{floor_hash},\"object\":{}",
-        attr.object
-    ));
+    json.text(&format!(",\"floor_hash\":{}", hashes[0]));
+    if let Some(later) = hashes.get(1..).filter(|later| !later.is_empty()) {
+        let later: Vec<String> = later.iter().map(u32::to_string).collect();
+        json.text(&format!(",\"generations\":[{}]", later.join(",")));
+    }
+    json.text(&format!(",\"object\":{}", attr.object));
     if let Some(doc) = doc_text(&tr.attrs) {
         json.text(",\"doc\":");
         json.string(&doc);
@@ -1736,10 +2347,14 @@ fn description_fn(
         json.text("{\"name\":");
         json.string(&m.ident.unraw().to_string());
         json.text(&format!(
-            ",\"required\":{},\"fallible\":{},\"args\":[",
+            ",\"required\":{},\"fallible\":{}",
             m.default.is_none(),
             m.fallible
         ));
+        if m.since > 0 {
+            json.text(&format!(",\"since\":{}", m.since));
+        }
+        json.text(",\"args\":[");
         for (j, arg) in m.args.iter().enumerate() {
             if j > 0 {
                 json.text(",");
@@ -1811,8 +2426,52 @@ fn lent_shim_ident(method: &Ident) -> Ident {
     format_ident!("__guatiao_lent__{}", method)
 }
 
+/// The flag a kind lending records sets in this image once any have
+/// crossed one of its slots, served or called.
+fn records_flag(trait_ident: &Ident) -> Ident {
+    format_ident!(
+        "__GUATIAO_RECORDS_{}",
+        trait_ident.to_string().to_uppercase()
+    )
+}
+
+/// Notes, for this image's `unload`, that records cross: written where a
+/// slot lending them is served or called, once its slice is checked.
+fn records_note(trait_ident: &Ident, m: &MethodPlan) -> Option<TokenStream> {
+    m.args.iter().any(|a| a.kind.record().is_some()).then(|| {
+        let flag = records_flag(trait_ident);
+        quote! { #flag.store(true, ::core::sync::atomic::Ordering::Relaxed); }
+    })
+}
+
+/// The module a kind's records structs are written in, beside the trait.
+fn records_module(trait_ident: &Ident) -> Ident {
+    format_ident!("__guatiao_records_{}", trait_ident)
+}
+
+/// The struct a record crosses as: `guatiao_records_<Name>`, its name in C.
+fn records_struct(name: &str) -> Ident {
+    format_ident!("guatiao_records_{}", name)
+}
+
+/// `path` as a module one level down reaches it: `self::` becomes
+/// `super::`, and `super::` gains another.
+fn from_child(path: &syn::Path) -> syn::Path {
+    let mut path = path.clone();
+    if path.leading_colon.is_none()
+        && let Some(first) = path.segments.first_mut()
+    {
+        if first.ident == "self" {
+            first.ident = format_ident!("super", span = first.ident.span());
+        } else if first.ident == "super" {
+            path.segments.insert(0, syn::parse_quote!(super));
+        }
+    }
+    path
+}
+
 /// The C type of one argument.
-fn arg_c_type(kind: &ArgKind) -> TokenStream {
+fn arg_c_type(kind: &ArgKind, trait_ident: &Ident) -> TokenStream {
     match kind {
         ArgKind::Scalar(ty) => quote!(#ty),
         ArgKind::Str => quote!(::guatiao::Str),
@@ -1826,6 +2485,11 @@ fn arg_c_type(kind: &ArgKind) -> TokenStream {
         ArgKind::MapOwned | ArgKind::MapMut => quote!(*mut ::guatiao::Map),
         ArgKind::ListOwned | ArgKind::ListMut => quote!(*mut ::guatiao::List),
         ArgKind::BytesMut => quote!(::guatiao::library::BytesMut),
+        ArgKind::Records { name, .. } => {
+            let module = records_module(trait_ident);
+            let ty = records_struct(name);
+            quote!(#module::#ty)
+        }
         ArgKind::Object(_) => quote!(::guatiao::library::ObjectRaw),
         ArgKind::BorrowMut(_) | ArgKind::Borrow(_) => {
             quote!(*const ::guatiao::library::ObjectRaw)
@@ -1863,10 +2527,10 @@ fn c_param(m: &MethodPlan, ident: &Ident) -> Ident {
 }
 
 /// The slot's function-pointer type.
-fn slot_type(m: &MethodPlan) -> TokenStream {
+fn slot_type(m: &MethodPlan, trait_ident: &Ident) -> TokenStream {
     let args = m.args.iter().map(|a| {
         let ident = c_param(m, &a.ident);
-        let ty = arg_c_type(&a.kind);
+        let ty = arg_c_type(&a.kind, trait_ident);
         quote!(#ident: #ty)
     });
     let out = ret_c_type(&m.ret).map(|ty| quote!(, out: #ty));
@@ -1912,7 +2576,7 @@ fn emit_shim(
     let method = &m.ident;
     let params = m.args.iter().map(|a| {
         let ident = &a.ident;
-        let ty = arg_c_type(&a.kind);
+        let ty = arg_c_type(&a.kind, trait_ident);
         quote!(#ident: #ty)
     });
     let out_param = ret_c_type(&m.ret).map(|ty| quote!(, __out: #ty));
@@ -1926,7 +2590,7 @@ fn emit_shim(
         if m.fallible {
             quote! {
                 // SAFETY: the proxy passes a writable error slot.
-                return unsafe { ::guatiao::library::kind::write_err(__err, #status.into()) };
+                return unsafe { ::guatiao::library::kind::write_err(__err, ::core::convert::Into::into(#status)) };
             }
         } else {
             quote! { return #status; }
@@ -1996,7 +2660,7 @@ fn emit_shim(
                 let f = fail(quote!(::guatiao::Status::from(__e)));
                 quote! {
                     // The caller may be C: checked where it arrives.
-                    let #ident = match ::core::str::from_utf8(#ident.into()) {
+                    let #ident = match ::core::str::from_utf8(::core::convert::Into::into(#ident)) {
                         ::core::result::Result::Ok(__v) => __v,
                         ::core::result::Result::Err(__e) => { #f }
                     };
@@ -2060,7 +2724,7 @@ fn emit_shim(
             ArgKind::Owned(ty) => {
                 let f = fail(quote!(::guatiao::library::ProviderError::new(
                     ::guatiao::Status::GUATIAO_ERR_BAD_VALUE,
-                    &__e.to_string(),
+                    &::guatiao::__private::alloc::string::ToString::to_string(&__e),
                 )));
                 let f2 = fail(quote!(__s));
                 quote! {
@@ -2080,6 +2744,22 @@ fn emit_shim(
                     let #ident: &mut [u8] = ::core::convert::From::from(#ident);
                 }
             }
+            // Always fallible: the plan requires `Result` for records. Only
+            // the pointer and the length are checked; no record is read.
+            ArgKind::Records { elem, .. } => quote! {
+                // SAFETY: the caller lends `len` records at `ptr` for the
+                // call; null, misalignment and length are checked here.
+                let #ident = unsafe {
+                    ::guatiao::library::RecordsMut::<#elem>::from_raw_parts(#ident.ptr, #ident.len)
+                };
+                let #ident: &mut [#elem] = match ::core::convert::TryFrom::try_from(#ident) {
+                    ::core::result::Result::Ok(__v) => __v,
+                    // SAFETY: the proxy passes a writable error slot.
+                    ::core::result::Result::Err(__e) => {
+                        return unsafe { ::guatiao::library::kind::write_err(__err, __e) };
+                    }
+                };
+            },
             // Always fallible: the plan requires `Result` for a lent object.
             // Nothing is owned, so a refusal destroys nothing.
             ArgKind::BorrowMut(inner) => quote! {
@@ -2246,7 +2926,7 @@ fn emit_shim(
                 ::core::result::Result::Ok(__v) => unsafe { ::guatiao::library::kind::write_out(__out, __v) },
                 // SAFETY: the proxy passes a writable error slot.
                 ::core::result::Result::Err(__e) => unsafe {
-                    ::guatiao::library::kind::write_err(__err, ::guatiao::library::ProviderError::from(__e))
+                    ::guatiao::library::kind::write_err(__err, <::guatiao::library::ProviderError as ::core::convert::From<_>>::from(__e))
                 },
             }
         },
@@ -2311,6 +2991,7 @@ fn emit_shim(
         };
     }
 
+    let note = records_note(trait_ident, m);
     let safety = match receiver {
         Receiver::Provider => quote! {
             /// Called through the table `of::<__T>()` built, with the `ctx`
@@ -2341,6 +3022,7 @@ fn emit_shim(
                 #(#object_reads)*
                 #this
                 #(#reads)*
+                #note
                 #alloc_read
                 #body
             })
@@ -2350,9 +3032,9 @@ fn emit_shim(
 
 /// The proxy method: reads its slot, marshals the arguments, calls, and
 /// converts the answer back.
-fn emit_proxy(table: &Ident, m: &MethodPlan) -> TokenStream {
+fn emit_proxy(table: &Ident, trait_ident: &Ident, m: &MethodPlan) -> TokenStream {
     let method = &m.ident;
-    let slot_ty = slot_type(m);
+    let slot_ty = slot_type(m, trait_ident);
     let ret_ty = &m.ret_ty;
     let params: Vec<TokenStream> = m
         .args
@@ -2436,7 +3118,7 @@ fn emit_proxy(table: &Ident, m: &MethodPlan) -> TokenStream {
                 let #name = #ident.map_or(::core::ptr::null(), |__v| __v as *const ::guatiao::Value);
             },
             ArgKind::Owned(ty) => {
-                let f = fail(quote!(::guatiao::library::ProviderError::from(__e)));
+                let f = fail(quote!(<::guatiao::library::ProviderError as ::core::convert::From<_>>::from(__e)));
                 let alloc = proxy_alloc(m);
                 quote! {
                     let #name = match <#ty as ::guatiao::ToValue>::to_value_in(&#ident, #alloc) {
@@ -2449,6 +3131,18 @@ fn emit_proxy(table: &Ident, m: &MethodPlan) -> TokenStream {
             ArgKind::BytesMut => quote! {
                 let #name = ::guatiao::library::BytesMut::new(#ident);
             },
+            ArgKind::Records { name: record, .. } => {
+                let module = records_module(trait_ident);
+                let ty = records_struct(record);
+                quote! {
+                    let #name = ::guatiao::library::RecordsMut::new(#ident);
+                    let #name = #module::#ty {
+                        ptr: #name.ptr(),
+                        len: #name.len(),
+                        _borrows: ::core::marker::PhantomData,
+                    };
+                }
+            }
             // Ownership crosses with the call: the callee destroys it.
             ArgKind::Object(_) => quote! { let #name = #ident.into_raw(); },
             // Lent for the call: the lent table's slots read `ctx` as the
@@ -2567,7 +3261,7 @@ fn emit_proxy(table: &Ident, m: &MethodPlan) -> TokenStream {
         RetKind::Owned(ty) => {
             let f = fail(quote!(::guatiao::library::ProviderError::new(
                 ::guatiao::Status::GUATIAO_ERR_BAD_VALUE,
-                &__e.to_string(),
+                &::guatiao::__private::alloc::string::ToString::to_string(&__e),
             )));
             quote! {
                 match <#ty as ::guatiao::FromValue>::from_value(&__out) {
@@ -2633,8 +3327,10 @@ fn emit_proxy(table: &Ident, m: &MethodPlan) -> TokenStream {
             }
         }
     });
+    let note = records_note(trait_ident, m);
     let call = quote! {
         #(#marshals)*
+        #note
         #out_init
         #err_init
         // SAFETY: the slot's own signature, within the table validation
@@ -2776,6 +3472,105 @@ mod tests {
         }
     "#;
 
+    const RUN: &str = r#"
+        pub trait Run: Send {
+            fn pull(&mut self, output: u32, units: &mut [Unit]) -> Result<u64, ProviderError>;
+        }
+    "#;
+
+    /// A record lent as `&mut [R]` is spelled with its layout in the hash,
+    /// described with it, crosses as `guatiao_records_<R>` and is checked
+    /// against the record's own number where both are visible.
+    #[test]
+    fn a_records_slot_carries_its_layout_everywhere() {
+        let out = expand_str("object, records(Unit = 0x8f21_03ab)", RUN).expect("expands");
+        let hash = fnv1a("object;pull(u32,&mut[Unit#8f2103ab])->Result<u64,ProviderError>");
+        assert!(out.contains(&format!("FLOOR_HASH : u32 = {hash}")), "{out}");
+        assert!(
+            out.contains(r#"\"type\":\"records\",\"record\":\"Unit\",\"layout\":2401305515"#),
+            "{out}"
+        );
+        assert!(out.contains("mod __guatiao_records_Run"), "{out}");
+        assert!(
+            out.contains("pub struct guatiao_records_Unit < 'a >"),
+            "{out}"
+        );
+        assert!(
+            out.contains("units : __guatiao_records_Run :: guatiao_records_Unit"),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "record :: check (\"Unit\" , 2401305515 , < Unit as :: guatiao :: RecordLayout > :: LAYOUT ,)"
+            ),
+            "{out}"
+        );
+        assert!(out.contains("record :: is_record :: < Unit > ()"), "{out}");
+    }
+
+    /// What a records slot refuses, each with its sentence.
+    #[test]
+    fn a_records_slot_is_refused_where_it_cannot_cross() {
+        for (attr, item, why) in [
+            (
+                "records(Unit = 1)",
+                "pub trait G: Send + Sync { fn f(&self) -> i64; }",
+                "records are lent on an object kind's slots only",
+            ),
+            (
+                "object",
+                RUN,
+                "a `&mut` slice of `Unit` crosses as records: derive `RecordLayout` on it, \
+                 implement `Record`, and name its layout in the attribute, `records(Unit = 0x...)`",
+            ),
+            (
+                "",
+                "pub trait G: Send + Sync { fn f(&self, u: &mut [Unit]) -> i64; }",
+                "a `&mut` slice crosses on an object kind only",
+            ),
+            (
+                "object, records(Unit = 1)",
+                "pub trait G: Send { fn f(&self, u: &mut [Unit]) -> Result<u64, ProviderError>; }",
+                "records (`&mut [R]`) cross on a fallible slot taking `&mut self`",
+            ),
+            (
+                "object, records(Unit = 1)",
+                "pub trait G: Send { fn f(&mut self, u: &mut [Unit]) -> u64; }",
+                "records (`&mut [R]`) cross on a fallible slot taking `&mut self`",
+            ),
+            (
+                "object, records(Unit = 1, Other = 2)",
+                RUN,
+                "`records(Other = ..)` names a record no slot takes",
+            ),
+            (
+                "object, records(Unit = 1, raw::Unit = 2)",
+                RUN,
+                "`records` names `Unit` twice",
+            ),
+        ] {
+            let err = expand_str(attr, item).expect_err(why);
+            assert!(err.contains(why), "{attr}: {err}");
+        }
+    }
+
+    /// A record reached as `self::` or `super::` from the trait is reached
+    /// one level further from the module its struct is written in.
+    #[test]
+    fn a_record_path_is_read_from_the_records_module() {
+        for (written, reached) in [
+            ("Unit", "Unit"),
+            ("self::Unit", "super :: Unit"),
+            ("super::Unit", "super :: super :: Unit"),
+            ("crate::raw::Unit", "crate :: raw :: Unit"),
+            ("::other::Unit", ":: other :: Unit"),
+        ] {
+            let path: syn::Path = syn::parse_str(written).unwrap();
+            let child = from_child(&path);
+            assert_eq!(quote!(#child).to_string(), reached, "{written}");
+        }
+    }
+
     /// `#[sensitive]` leaves the trait it marks, takes no arguments and is
     /// given once; a slot it marks builds through the wiping allocator.
     #[test]
@@ -2854,6 +3649,7 @@ mod tests {
             .iter()
             .filter_map(|i| match i {
                 syn::Item::Trait(t) => Some(format!("trait {}", t.ident)),
+                syn::Item::Enum(e) => Some(format!("enum {}", e.ident)),
                 syn::Item::Struct(s) => Some(format!("struct {}", s.ident)),
                 syn::Item::Impl(i) => Some(format!(
                     "impl {}",
@@ -2869,6 +3665,8 @@ mod tests {
             names,
             [
                 "trait Greeter",
+                "enum GreeterSlot",
+                "impl inherent",
                 "struct GreeterVtable",
                 "impl inherent",
                 "impl :: guatiao :: library :: Kind",
@@ -2934,7 +3732,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(names, ["say", "read", "turns", "into_object"]);
+        assert_eq!(names, ["say", "read", "turns", "into_object", "has_slot"]);
         // The table: header, destroy, then the slots in order.
         let table = file
             .items
@@ -3402,6 +4200,231 @@ mod tests {
         assert!(out.contains("alloc_ : :: guatiao :: Alloc"), "{out}");
     }
 
+    const PAGES: &str = r#"
+        pub trait Pages: Send + Sync {
+            fn page(&self, at: u64) -> Result<Value, ProviderError>;
+            /// A page as it is now, not as a cache holds it.
+            #[guatiao(since = 1)]
+            fn fresh_page(&self, at: u64) -> Result<Value, ProviderError> {
+                self.page(at)
+            }
+        }
+    "#;
+
+    /// A kind that grew: a word before its later generation in every table
+    /// built here, the floor its generation 0, its hashes as literals.
+    #[test]
+    fn a_kind_that_grew_expands_to_its_snapshot() {
+        matches_snapshot("grown", PAGES, include_str!("snapshots/grown.expected.rs"));
+    }
+
+    /// The fields of the table struct `name` in `out`, in order.
+    fn table_fields(out: &str, name: &str) -> Vec<String> {
+        let file: syn::File = syn::parse_str(out).expect("the expansion parses");
+        file.items
+            .iter()
+            .find_map(|item| match item {
+                syn::Item::Struct(s) if s.ident == name => Some(
+                    s.fields
+                        .iter()
+                        .map(|f| f.ident.as_ref().unwrap().to_string())
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .expect("the table struct")
+    }
+
+    #[test]
+    fn a_word_starts_each_later_generation_of_every_table() {
+        let out = expand_str(
+            "object",
+            "pub trait Feed: Send { fn put(&mut self, x: i64) -> Result<(), ProviderError>; \
+             fn len(&self) -> i64 { 0 } \
+             #[guatiao(since = 1)] fn flush(&mut self) -> i64 { 0 } \
+             #[guatiao(since = 2)] fn a(&self) -> i64 { 0 } \
+             #[guatiao(since = 2)] fn b(&self) -> i64 { 0 } }",
+        )
+        .expect("expands");
+        assert_eq!(
+            table_fields(&out, "FeedVtable"),
+            [
+                "header",
+                "destroy",
+                "put",
+                "len",
+                "feed_generation_1",
+                "flush",
+                "feed_generation_2",
+                "a",
+                "b"
+            ]
+        );
+        // Each table built here fills them: `of`, `lent_mut` and `lent`.
+        let filled = out
+            .matches("feed_generation_1 : FEED_GENERATION_1 as :: guatiao :: library :: kind :: GenerationWord")
+            .count();
+        assert_eq!(filled, 3, "{out}");
+        assert!(
+            out.contains("pub const fn floor () -> usize { :: core :: mem :: offset_of ! (Self , feed_generation_1) }"),
+            "{out}"
+        );
+        assert!(
+            out.contains("const GENERATIONS : & 'static [(usize , u32)] = & [(:: core :: mem :: offset_of ! (FeedVtable , feed_generation_1) , FEED_GENERATION_1) , (:: core :: mem :: offset_of ! (FeedVtable , feed_generation_2) , FEED_GENERATION_2) ,] ;"),
+            "{out}"
+        );
+        // `#[guatiao(..)]` leaves the trait it marks.
+        assert!(!out.contains("guatiao (since"), "{out}");
+        // A kind that never grew has no word and names no generations.
+        let out = expand_str("", GREETER).expect("expands");
+        assert_eq!(
+            table_fields(&out, "GreeterVtable"),
+            ["header", "greet", "count"]
+        );
+        assert!(!out.contains("GENERATION"), "{out}");
+        assert!(!out.contains("generations"), "{out}");
+    }
+
+    /// `tests/vectors/floor_hash.json`'s kinds that grew: each generation's
+    /// hash as the vector spells it, and each kind that grew wrongly
+    /// refused with the reader's words.
+    #[test]
+    fn the_generation_vectors_hold_for_the_trait() {
+        let text = include_str!("../tests/vectors/floor_hash.json");
+        let doc: serde_json::Value = serde_json::from_str(text).expect("the vectors are JSON");
+        let grown = doc["generations"].as_array().expect("a list of vectors");
+        assert!(grown.len() >= 2);
+        for v in grown {
+            let name = v["name"].as_str().unwrap();
+            let attr = vector_attr(v);
+            let out = expand_str(&attr, v["trait"].as_str().unwrap()).expect(name);
+            let spelled: Vec<&str> = v["spelled"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap())
+                .collect();
+            let mut hashes = vec![v["floor_hash"].as_u64().unwrap()];
+            hashes.extend(
+                v["generations"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|h| h.as_u64().unwrap()),
+            );
+            assert_eq!(spelled.len(), hashes.len(), "{name}");
+            for (n, (input, hash)) in spelled.iter().zip(&hashes).enumerate() {
+                assert_eq!(
+                    u64::from(fnv1a(input)),
+                    *hash,
+                    "{name}[{n}]: the spelled input"
+                );
+            }
+            assert_eq!(
+                u64::from(floor_hash(&attr, v["trait"].as_str().unwrap())),
+                hashes[0],
+                "{name}: the floor"
+            );
+            let upper = name.to_uppercase();
+            for (n, hash) in hashes.iter().enumerate().skip(1) {
+                let literal = format!("const {upper}_GENERATION_{n} : u32 = {hash}");
+                assert!(out.contains(&literal), "{name}: {literal}\n{out}");
+            }
+            let later: Vec<String> = hashes[1..].iter().map(u64::to_string).collect();
+            let described = format!(r#"\"generations\":[{}]"#, later.join(","));
+            assert!(out.contains(&described), "{name}: {described}\n{out}");
+            // Each slot's `since`, as the vector's description says it.
+            for slot in v["slots"].as_array().unwrap() {
+                if let Some(since) = slot["since"].as_u64() {
+                    let said = format!(
+                        r#"{{\"name\":\"{}\",\"required\":false,\"fallible\":{},\"since\":{since},"#,
+                        slot["name"].as_str().unwrap(),
+                        slot["fallible"]
+                    );
+                    assert!(out.contains(&said), "{name}: {said}");
+                }
+            }
+        }
+        let refused = doc["generations_refused"]
+            .as_array()
+            .expect("a list of refusals");
+        assert!(refused.len() >= 3);
+        for v in refused {
+            let why = v["why"].as_str().unwrap();
+            let err = expand_str(&vector_attr(v), v["trait"].as_str().unwrap())
+                .expect_err(v["name"].as_str().unwrap());
+            assert!(err.contains(why), "{}: {err}", v["name"]);
+        }
+    }
+
+    /// What `#[guatiao(since = N)]` and the names the expansion adds
+    /// refuse, each with its sentence.
+    #[test]
+    fn a_generation_marked_wrongly_is_refused_with_words() {
+        for (item, why) in [
+            (
+                "pub trait G: Send + Sync { fn a(&self) -> i64; #[guatiao(since = 0)] fn b(&self) -> i64 { 0 } }",
+                "`since = 0` is a slot the kind was born with: leave `since` out",
+            ),
+            (
+                "pub trait G: Send + Sync { fn a(&self) -> i64; #[guatiao(since = 1, since = 1)] fn b(&self) -> i64 { 0 } }",
+                "`since` is given once",
+            ),
+            (
+                "pub trait G: Send + Sync { fn a(&self) -> i64; #[guatiao(after = 1)] fn b(&self) -> i64 { 0 } }",
+                "takes only `since = N`",
+            ),
+            (
+                "pub trait G: Send + Sync { #[guatiao(since = 1)] fn a(&self) -> i64 { 0 } }",
+                "a kind is born with at least one slot, of generation 0",
+            ),
+            (
+                "pub trait G: Send + Sync { fn a(&self) -> i64; #[guatiao(since = 1)] fn b(&self) -> i64; }",
+                "needs a default body, which a caller runs when the other side does not offer it",
+            ),
+            (
+                "pub trait G: Send + Sync { fn a(&self) -> i64; #[guatiao(since = 1)] fn g_generation_1(&self) -> i64 { 0 } }",
+                "holds the word starting a generation under that name",
+            ),
+            (
+                "pub trait G: Send + Sync { fn a(&self) -> i64; fn has_slot(&self) -> i64 { 0 } }",
+                "the attribute adds `has_slot`",
+            ),
+            (
+                "pub trait G: Send + Sync { fn foo_bar(&self) -> i64; fn foo__bar(&self) -> i64; }",
+                "`foo_bar` and `foo__bar` are both `GSlot::FooBar`",
+            ),
+        ] {
+            let err = expand_str("", item).expect_err(why);
+            assert!(err.contains(why), "{item}: {err}");
+        }
+        // A kind that never grew may name a slot after a word it has none of.
+        expand_str(
+            "",
+            "pub trait G: Send + Sync { fn g_generation_1(&self) -> i64; }",
+        )
+        .expect("no generation 1, no word");
+    }
+
+    /// Every kind gains `has_slot` and `<Trait>Slot`; the proxy answers it
+    /// from the table, an instance from its proxy.
+    #[test]
+    fn every_kind_asks_whether_a_slot_is_offered() {
+        let out = expand_str("", GREETER).expect("expands");
+        for said in [
+            "fn has_slot (& self , slot : GreeterSlot) -> bool { let _ = slot ; true }",
+            "pub enum GreeterSlot",
+            "Self :: Greet => \"greet\" , Self :: Count => \"count\" ,",
+            "Self :: Greet => 0u32 , Self :: Count => 0u32 ,",
+            "self . offers (match slot { GreeterSlot :: Greet => :: core :: mem :: offset_of ! (GreeterVtable , greet) , GreeterSlot :: Count => :: core :: mem :: offset_of ! (GreeterVtable , count) , })",
+            "fn has_slot (& self , slot : GreeterSlot) -> bool { (* * self) . has_slot (slot) }",
+        ] {
+            assert!(out.contains(said), "{said}\n{out}");
+        }
+        let out = expand_str("", PAGES).expect("expands");
+        assert!(out.contains("Self :: FreshPage => 1u32"), "{out}");
+    }
+
     /// The literal the expansion writes as the table's hash.
     fn floor_hash(attr: &str, item: &str) -> u32 {
         let out = expand_str(attr, item).expect("expands");
@@ -3456,6 +4479,23 @@ mod tests {
     /// `tests/vectors/floor_hash.json` pairs each trait with the hash input
     /// and floor hash every binding computes for a kind born outside Rust:
     /// a change to how a type is spelled for the hash fails here first.
+    /// The attribute a vector's trait is declared with: `object`, and the
+    /// layout of each record it lends.
+    fn vector_attr(v: &serde_json::Value) -> String {
+        let mut parts = Vec::new();
+        if v["object"].as_bool().unwrap() {
+            parts.push("object".to_string());
+        }
+        if let Some(records) = v["records"].as_object() {
+            let named: Vec<String> = records
+                .iter()
+                .map(|(name, layout)| format!("{name} = {}", layout.as_u64().unwrap()))
+                .collect();
+            parts.push(format!("records({})", named.join(", ")));
+        }
+        parts.join(", ")
+    }
+
     #[test]
     fn the_floor_hash_vectors_hold_for_the_trait() {
         let text = include_str!("../tests/vectors/floor_hash.json");
@@ -3464,11 +4504,8 @@ mod tests {
         assert!(vectors.len() >= 6);
         for v in vectors {
             let name = v["name"].as_str().unwrap();
-            let attr = if v["object"].as_bool().unwrap() {
-                "object"
-            } else {
-                ""
-            };
+            let attr = vector_attr(v);
+            let attr = attr.as_str();
             let want = u32::try_from(v["floor_hash"].as_u64().unwrap()).unwrap();
             assert_eq!(
                 fnv1a(v["spelled"].as_str().unwrap()),
@@ -3485,11 +4522,8 @@ mod tests {
         let refused = doc["refused"].as_array().expect("a list of refusals");
         let mut traits = 0;
         for v in refused.iter().filter(|v| v["by"] == "every reader") {
-            let attr = if v["object"].as_bool().unwrap() {
-                "object"
-            } else {
-                ""
-            };
+            let attr = vector_attr(v);
+            let attr = attr.as_str();
             let why = v["why"].as_str().unwrap();
             let err = expand_str(attr, v["trait"].as_str().unwrap())
                 .expect_err(&format!("{}: refused", v["name"]));

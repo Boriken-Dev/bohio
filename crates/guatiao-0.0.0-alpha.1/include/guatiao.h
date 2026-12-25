@@ -706,7 +706,8 @@ typedef struct guatiao_wire_event {
   struct guatiao_value message;
   /*
    For `GUATIAO_WIRE_INVALID`, the map `guatiao_schema_validate` writes
-   (`key`, then `expected` or `known`, and `message`); ABSENT otherwise.
+   (`key`, then `expected`, `keyword` and `limit` or `known`, and
+   `message`); ABSENT otherwise.
    */
   struct guatiao_value detail;
 } guatiao_wire_event;
@@ -1819,6 +1820,19 @@ typedef struct guatiao_entries {
 /*
  The first eight bytes of every kind table.
 
+ **A kind that grew appends generations.** After the slots the kind was
+ born with, each later generation starts with one pointer-sized word
+ holding its hash, then its slots: `<kind>_generation_<n>` in a kind's
+ header, set to `<KIND>_GENERATION_<n>`. `struct_size` says how far the
+ table goes, which is where one of its generations ends. A table built
+ before a generation existed ends before it, and its slots are absent; a
+ generation whose word is 0 and whose slots are all null is not offered,
+ which is what a table written for an older header and built against a
+ newer one holds when its unnamed fields are zero; a word of 0 beside a
+ filled slot, or one holding another hash, is refused. Write such a
+ table with designated initialisers (`.greet = my_greet`), so a word a
+ header adds never shifts a slot.
+
  **A tree answer is built where the caller asks.** A slot whose out
  parameter is a `guatiao_value *`, `guatiao_map *` or `guatiao_list *`
  finds it holding a carrier, which owns nothing: an empty map or list,
@@ -1852,11 +1866,13 @@ typedef struct guatiao_entries {
 typedef struct guatiao_kind_header {
   /*
    `sizeof` the table as the library compiled it. Always first; a
-   table declaring less than its kind's whole table is refused.
+   table declaring less than its kind's generation 0, or ending inside
+   a generation, is refused.
    */
   uint32_t struct_size;
   /*
-   [`Kind::FLOOR_HASH`] of the declaration the table was built from.
+   [`Kind::FLOOR_HASH`] of the declaration the table was built from:
+   the hash of the kind's generation 0.
    */
   uint32_t floor_hash;
 } guatiao_kind_header;
@@ -1909,6 +1925,14 @@ typedef struct guatiao_object {
 
  Check `len` before `ptr`, as with a bytes view: an empty buffer may carry
  a null pointer.
+
+ A slot lending records of a `repr(C)` struct `R` takes
+ `guatiao_records_R` by value, the same shape over `R`: `R *ptr; size_t
+ len;`, which the kind's own header declares beside `R`. `len`
+ initialised records, aligned for `R`; the callee may overwrite one,
+ releasing what it held, and never keeps the slice. A Rust callee answers
+ `GUATIAO_ERR_BAD_VALUE` for a null pointer with a length, a misaligned
+ one, or a length no allocation holds.
  */
 typedef struct guatiao_bytes_mut {
   /*
@@ -2054,7 +2078,8 @@ guatiao_status guatiao_wire_receiver_accept(struct guatiao_wire_receiver *recv,
  declares what `#[guatiao::kind]` refuses included: no slot at all, a
  slot named twice or named `header`, an object kind's `destroy`, an
  argument named twice in one slot, `bytes_mut` on a kind that is not an
- object kind, an object passed or answered on a slot that is not
+ object kind, `records` on a kind that is not an object kind or a slot
+ that is not fallible, an object passed or answered on a slot that is not
  fallible. Required and optional slots come in any order. `why`, which
  may be null, holds that text as a string built in `alloc`, else stays
  ABSENT. `GUATIAO_ERR_ALLOC` for a null or unusable allocator.
@@ -2074,11 +2099,13 @@ guatiao_status guatiao_kind_document_read(struct guatiao_str text,
  The floor hash of a kind born outside Rust, from its description as
  JSON text: one kind as a kinds document holds it, whose `object` and
  `slots` are read and checked as `guatiao_kind_document_read` checks
- them, and whose other keys (`name`, `floor_hash`, `doc`) are not. The
- hash is FNV-1a (32-bit) over `provider` or `object` and every slot in
- table order, each spelled as `#[guatiao::kind]` spells a trait's method
- (`docs/encodings.md`, "A kind, described"), so a declaration in any
- language repeating a trait's slots gets the trait's hash. On
+ them, and whose other keys (`name`, `floor_hash`, `generations`, `doc`)
+ are not. The hash is FNV-1a (32-bit) over `provider` or `object` and
+ every slot in table order, each spelled as `#[guatiao::kind]` spells a
+ trait's method (`docs/encodings.md`, "A kind, described"), so a
+ declaration in any language repeating a trait's slots gets the trait's
+ hash; of a kind that grew, over the slots it was born with, those with
+ no `since` (`guatiao_kind_generation_hash` hashes the later ones). On
  `GUATIAO_OK`, `*out` holds it.
 
  `GUATIAO_ERR_BAD_VALUE` for text that is not JSON or not a kind, `why`
@@ -2097,6 +2124,28 @@ guatiao_status guatiao_kind_floor_hash(struct guatiao_str kind,
                                        const struct guatiao_alloc *alloc,
                                        uint32_t *out,
                                        struct guatiao_value *why);
+
+/*
+ The hash of one generation of a kind that grew, from its description as
+ JSON text, read as `guatiao_kind_floor_hash` reads it: generation 0 is
+ the floor hash, and generation `n` is what the word starting the `n`th
+ generation holds, FNV-1a carried on over that generation's slots, each
+ marked `"since": n` (`docs/encodings.md`, "A kind that grew"). On
+ `GUATIAO_OK`, `*out` holds it.
+
+ `GUATIAO_ERR_NOT_FOUND` for a generation past the last one the slots
+ reach, `why` then saying how many there are; otherwise the statuses and
+ `why` of `guatiao_kind_floor_hash`.
+
+ # Safety
+
+ As `guatiao_kind_floor_hash`.
+ */
+guatiao_status guatiao_kind_generation_hash(struct guatiao_str kind,
+                                            uint32_t generation,
+                                            const struct guatiao_alloc *alloc,
+                                            uint32_t *out,
+                                            struct guatiao_value *why);
 
 /*
  A new registry introducing its host as `id`/`version`.
@@ -2267,7 +2316,9 @@ guatiao_status guatiao_registry_retire(struct guatiao_registry *reg, struct guat
  account for is released. `GUATIAO_ERR_UNSUPPORTED` when it has no slot
  ([`guatiao_registry_unload_unchecked`] is the caller insisting); the
  library's own status when it refuses, `GUATIAO_ERR_BUSY` from one with
- an instance or object still alive; `GUATIAO_ERR_WRONG_KIND` for a
+ an instance or object still alive, or through whose slots records have
+ crossed (a library written in C says the same once it has handed a
+ record out); `GUATIAO_ERR_WRONG_KIND` for a
  library the host LINKS; `GUATIAO_ERR_NOT_FOUND` for an unknown key.
  Every one of those leaves it registered and mapped.
  `GUATIAO_ERR_INTERNAL` when the loader could not close the mapping, in
@@ -2284,16 +2335,18 @@ guatiao_status guatiao_registry_retire(struct guatiao_registry *reg, struct guat
 guatiao_status guatiao_registry_unload(struct guatiao_registry *reg, struct guatiao_str key);
 
 /*
- [`guatiao_registry_unload`] past the two refusals only the caller can
- overrule: a lease still held, and a library with no `unload` slot. A
- library that has a slot is still asked, and its refusal still stands.
+ [`guatiao_registry_unload`] past the refusals only the caller can
+ overrule: a lease still held, a library with no `unload` slot, and a
+ slot answering `GUATIAO_ERR_BUSY`. A slot is still asked, and any other
+ refusal still stands.
 
  # Safety
 
  As [`guatiao_registry_unload`], and nothing the library handed out is
  alive at all: no handle or pinned answer holding it, no instance, no
- object, no value from its allocator, and no thread of its own still
- running.
+ object, no value from its allocator, no record whose release is the
+ library's code held or being released on any thread, and no thread of
+ its own still running.
  */
 guatiao_status guatiao_registry_unload_unchecked(struct guatiao_registry *reg,
                                                  struct guatiao_str key);
@@ -3154,6 +3207,19 @@ guatiao_status guatiao_merge(uint32_t mode,
  and what would have been accepted — never the value that was refused,
  because a field may be marked sensitive and an error type that
  quotes its input is one that eventually logs a passphrase.
+
+ A refused value's map is `{key, expected, keyword, limit, message}`:
+ `expected` a sentence for a person, `keyword` the JSON Schema keyword
+ that refused as the schema spells it (`"minLength"`, `"type"`,
+ `"required"`, `"x-variant-tag"`), and `limit` that keyword's own value
+ copied from the schema (`20`, `"integer"`, a pattern's text, an
+ `enum`'s list; for `required` the missing member's name, for
+ `x-variant-tag` the list of arm names). Of two bounds read together
+ the broken one is named. `limit` is left out where the keyword has no
+ value to tell (`anyOf`, `oneOf`, `not`, `items`, `propertyNames`), and
+ both are left out where no keyword refused (a tree nested too deep, a
+ field declaring no kind). An undeclared key's map is `{key, known,
+ message}`. `docs/encodings.md` lists every keyword.
 
  A non-null `out_error` is written the absent marker on entry, so a
  call that failed for any other reason — a null pointer, an allocator

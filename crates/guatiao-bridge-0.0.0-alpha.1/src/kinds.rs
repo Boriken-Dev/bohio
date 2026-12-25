@@ -36,6 +36,18 @@ impl Kinds {
             if **known == kind {
                 return Ok(());
             }
+            if known.floor_hash() == kind.floor_hash() && known.generations() != kind.generations()
+            {
+                return Err(BridgeError::Table(format!(
+                    "two descriptions of the kind `{}` differ in their generations ({} and {} \
+                     after the first, hashes {:?} and {:?})",
+                    kind.name(),
+                    known.generations().len(),
+                    kind.generations().len(),
+                    known.generations(),
+                    kind.generations()
+                )));
+            }
             return Err(BridgeError::Table(format!(
                 "two descriptions of the kind `{}` differ (floor hashes {} and {})",
                 kind.name(),
@@ -44,7 +56,21 @@ impl Kinds {
             )));
         }
         self.by_name.insert(kind.name().to_string(), Arc::new(kind));
+        self.carry_refusals();
         Ok(())
+    }
+
+    /// Marks each kind opening one only Rust and C carry, whichever was
+    /// added first ([`KindDescription::carry_refusals`]).
+    fn carry_refusals(&mut self) {
+        let mut all: Vec<KindDescription> = self.by_name.values().map(|k| (**k).clone()).collect();
+        KindDescription::carry_refusals(&mut all);
+        for kind in all {
+            let known = &self.by_name[kind.name()];
+            if known.only_rust_and_c().is_none() && kind.only_rust_and_c().is_some() {
+                self.by_name.insert(kind.name().to_string(), Arc::new(kind));
+            }
+        }
     }
 
     /// Adds every kind a value describes: a document
@@ -184,6 +210,27 @@ mod tests {
         assert_eq!(kinds.names().collect::<Vec<_>>(), ["greeter"]);
     }
 
+    #[test]
+    fn two_generations_of_one_kind_are_two_descriptions() {
+        let slot =
+            r#"{"name":"a","required":true,"fallible":false,"args":[],"answer":{"type":"i64"}}"#;
+        let later = r#"{"name":"b","required":false,"fallible":false,"since":1,"args":[]}"#;
+        let born = format!(r#"{{"name":"k","floor_hash":7,"object":false,"slots":[{slot}]}}"#);
+        let grown = format!(
+            r#"{{"name":"k","floor_hash":7,"generations":[8],"object":false,"slots":[{slot},{later}]}}"#
+        );
+        let mut kinds = Kinds::new();
+        assert_eq!(kinds.add_json(&grown).expect("a kind that grew"), 1);
+        let Err(BridgeError::Table(why)) = kinds.add_json(&born) else {
+            panic!("generation 0 alone is another description");
+        };
+        assert_eq!(
+            why,
+            "two descriptions of the kind `k` differ in their generations (1 and 0 after the \
+             first, hashes [8] and [])"
+        );
+    }
+
     /// The document a provider of greeter and counter carries is the one
     /// the derive writes for the same kinds: the same kinds, in the same
     /// order.
@@ -217,5 +264,28 @@ mod tests {
         let mut kinds = Kinds::new();
         assert_eq!(kinds.load(&path, None).expect("read"), 5);
         assert!(kinds.get("listener").expect("described").object());
+    }
+
+    /// A kind opening one that lends records is refused with it, named,
+    /// whichever of the two was added first.
+    #[test]
+    fn a_kind_opening_one_lending_records_is_refused_in_either_order() {
+        let run = r#"{"name":"run","floor_hash":4180370995,"object":true,"slots":[
+            {"name":"pull","required":true,"fallible":true,"args":[{"name":"output","type":"u32"},
+            {"name":"units","type":"records","record":"Unit","layout":2401305515}],"answer":{"type":"u64"}}]}"#;
+        let converter = r#"{"name":"converter","floor_hash":1,"object":false,"slots":[
+            {"name":"open","required":true,"fallible":true,"args":[],"answer":{"type":"object","kind":"run"}}]}"#;
+        let why = "slot `pull` takes records (`Unit`), which only Rust and C carry";
+        for order in [[run, converter], [converter, run]] {
+            let mut kinds = Kinds::new();
+            for k in order {
+                kinds.add_json(k).expect("added");
+            }
+            assert_eq!(kinds.get("run").unwrap().only_rust_and_c(), Some(why));
+            assert_eq!(
+                kinds.get("converter").unwrap().only_rust_and_c(),
+                Some(format!("`converter` opens a `run`: {why}").as_str())
+            );
+        }
     }
 }

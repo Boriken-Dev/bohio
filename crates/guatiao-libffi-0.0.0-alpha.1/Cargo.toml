@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-libffi at 2e2de028905cf9d5d272761a632d1281363987d0, with what it inherits written out.
+# guatiao/crates/guatiao-libffi at db837c57707d59e77779b903b5ba987f4c03292d, with what it inherits written out.
 [package]
 name = "guatiao-libffi"
 description = "libffi as a guatiao mechanism: function pointers for, and calls through, kind tables built at run time from a kind's description"
@@ -10,6 +10,11 @@ publish = true
 license = "MPL-2.0"
 readme = "README.md"
 exclude = [".*", "*.local.*", "public-api.txt"]
+build = "build.rs"
+[package.metadata]
+[package.metadata.docs]
+[package.metadata.docs.rs]
+all-features = true
 [lib]
 name = "guatiao_libffi"
 path = "src/lib.rs"
@@ -18,6 +23,13 @@ libffi = "5.2"
 [dependencies.guatiao]
 path = "../guatiao"
 version = "=0.0.0-alpha.1"
+[features]
+gate = []
+c-header = ["dep:cbindgen"]
+[build-dependencies]
+[build-dependencies.cbindgen]
+version = "0.29"
+optional = true
 [dev-dependencies]
 libloading = "0.8"
 [dev-dependencies.guatiao]
@@ -28,6 +40,10 @@ path = "../guatiao-serde"
 features = ["json"]
 [dev-dependencies.greeter_kind]
 path = "../../examples/greeter_kind"
+[dev-dependencies.shelf_kind]
+path = "../../examples/shelf_kind"
+[dev-dependencies.shelf_kind_born]
+path = "../../examples/shelf_kind/born"
 [lints]
 [lints.clippy]
 std_instead_of_core = "warn"
