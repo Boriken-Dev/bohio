@@ -18,7 +18,9 @@ use std::time::Duration;
 
 use bohio::config::ShellConfig;
 use bohio::{Grant, Permission};
+use bohio_client::Error;
 use bohio_client::shell::Shell;
+use bohio_proto::ErrorCode;
 use bohio_proto::shell::{Request, ShellKind};
 use support::Link;
 
@@ -66,12 +68,21 @@ fn a_program_started_while_shells_open_holds_no_terminal() {
         for _ in 0..OPENERS {
             scope.spawn(|| {
                 while !stop.load(Ordering::Acquire) {
-                    let shell = Shell::start(
+                    let started = Shell::start(
                         &link,
                         &Request::kind(ShellKind::Sh),
                         Some(Duration::from_secs(40)),
-                    )
-                    .expect("the shell starts");
+                    );
+                    let shell = match started {
+                        Ok(shell) => shell,
+                        // A closed shell holds its place until its program has ended, so on a busy machine these
+                        // threads can fill every place with shells that are still ending.
+                        Err(Error::Remote(body)) if body.code == ErrorCode::Busy => {
+                            thread::sleep(Duration::from_millis(5));
+                            continue;
+                        }
+                        Err(error) => panic!("the shell starts: {error:?}"),
+                    };
                     opened.fetch_add(1, Ordering::Relaxed);
                     drop(shell);
                 }
