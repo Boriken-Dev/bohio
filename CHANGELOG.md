@@ -208,8 +208,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- On ARM64 Windows a sealed link encrypts with Windows' own AES-GCM, which uses the processor's AES instructions (cabuya 22f5afe5, coqui-peer-noise e28e723e). Nothing on the wire changes, and other platforms seal as before.
-- Credit for what a stream has read goes back to its sender once per half window, or 2 ms after it was read, instead of in a frame for every message (cabuya 22f5afe5). A request and its answer cost two frames and not four; peers of any version work together.
+- On ARM64 Windows a sealed link encrypts with Windows' own AES-GCM, which uses the processor's AES instructions (cabuya 75a62bcd, coqui-peer-noise e28e723e). Nothing on the wire changes, and other platforms seal as before.
+- Credit for what a stream has read goes back to its sender once per half window, or 2 ms after it was read, instead of in a frame for every message (cabuya 75a62bcd). A request and its answer cost two frames and not four; peers of any version work together.
 - The rolling checksum of rsync's algorithm is named `rolling` where it was `weak`, on the wire and in the API, with no alias: the `weak` field of `read-delta`, `signature-batch`, `block-options`, `hash-blocks` and `delta-info` is `rolling`, `WEAK_RSYNC` is `ROLLING_RSYNC`, `SignatureBatch.weak`, `BlockSig.weak` and `HashBlocks.weak` are `rolling`, and `SpecError::Weak` is `SpecError::Rolling`. The vectors and `docs/protocol.md` follow; a client and a host must both be built from this change.
 - The transfer profile `weak-host` is `small-host` (`[profile] name`, `[client] profile`, `--profile`, `Profile::WeakHost` is `Profile::SmallHost`, `examples/profiles/small-host.cfg`), and the benchmark link `weak` is `small`. The old names are not read.
 - Wording: a setting off its default is described as that (`config::non_default` is in `config/non_default.rs`; the `non-default:` line of a `[gui]` helper upload setting says the key differs from its default); `--clock-skew` and `ServerTrust::clock_skew` state that at their default of zero a certificate's dates are checked as given.
@@ -265,6 +265,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A client that opens and closes streams quickly is no longer refused one with `over a limit` when the node has not let go of the streams it already closed: up to 32 of those no longer count against `[link] max_streams` (cabuya 75a62bcd).
 - A TCP forward no longer loses its last bytes when the far side closes in order while this side is still writing to a slow connection: `life` of a stream that a `Connection` opened answered `Gone` where it is `Draining`, and the connection was reset.
 - A key or a button that a `bohio-gui/1` client pressed and did not release is released when its stream ends, so a lost link no longer leaves Ctrl or Shift down on the desktop.
 - `bohio_client::gui::Gui` can be watched on one thread and used from others. A request made while `next_event` waited stood behind it, without limit when that had none, and an update that arrived during a request was applied and never told, so a viewer that repaints by the rectangles stayed stale. An update is now acknowledged when `next_event` takes it.

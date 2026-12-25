@@ -425,7 +425,8 @@ pub struct LinkConfig {
     /// How often the link itself asks whether the peer's key is still accepted, and ends the link (after telling each running
     /// stream it was revoked) when it is not. Same units as `recheck`; not zero. Unset: `2 x recheck`.
     pub key_recheck: Option<Span>,
-    /// The most streams one peer may have open at once. At least 1. Default `64`.
+    /// The most streams one peer may have open at once. Up to 32 more it has already closed may still be winding down on the
+    /// host. At least 1. Default `64`.
     pub max_streams: usize,
     /// The most streams one peer may have open at once over all its links, which `max_links_per_peer` times `max_streams`
     /// would otherwise allow (each stream holds its receive window and two relay queues). One past it is refused. At
