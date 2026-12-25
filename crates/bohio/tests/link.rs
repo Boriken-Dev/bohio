@@ -1491,6 +1491,9 @@ fn a_revoke_ends_running_transfers_within_recheck_and_leaves_no_partial_file() {
         || {
             let chunk = reader.next_chunk(Some(Duration::from_millis(100)))?;
             read += chunk.map_or(0, |bytes| bytes.len() as u64);
+            // A fast link moves the whole file before the node looks again. At this pace its
+            // 512 chunks outlast the wait below.
+            thread::sleep(Duration::from_millis(10));
             Ok(())
         },
         "the read",
