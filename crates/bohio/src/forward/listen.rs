@@ -355,6 +355,18 @@ pub fn serve_accept(stream: &dyn LinkStream, metadata: &[u8], context: &Context<
         );
     }
     let peer = context.peer.to_string();
+    // Before the claim: a peer told `busy` claims the same arrival again, so it must still be waiting.
+    let Some(_held) = hold(context) else {
+        context.event(
+            ForwardKind::Accept,
+            "?",
+            ForwardOutcome::Failed(ErrorCode::Busy),
+        );
+        return refuse_with(
+            stream,
+            ErrorBody::new(ErrorCode::Busy, "too many forwarded connections"),
+        );
+    };
     let Some((entry, waiting)) = context.listeners.claim(&request.token, &peer, request.id) else {
         context.event(
             ForwardKind::Accept,
@@ -364,17 +376,6 @@ pub fn serve_accept(stream: &dyn LinkStream, metadata: &[u8], context: &Context<
         return refuse_with(stream, not_found());
     };
     let address = entry.address.clone();
-    let Some(_held) = hold(context) else {
-        context.event(
-            ForwardKind::Accept,
-            &address,
-            ForwardOutcome::Failed(ErrorCode::Busy),
-        );
-        return refuse_with(
-            stream,
-            ErrorBody::new(ErrorCode::Busy, "too many forwarded connections"),
-        );
-    };
     if !answer_connected(stream, waiting.source.clone()) {
         return;
     }

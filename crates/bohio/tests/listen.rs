@@ -756,6 +756,39 @@ fn a_listener_hands_each_arrival_to_the_peer_and_two_run_at_once() {
 }
 
 #[test]
+fn a_claim_past_the_hosts_bound_waits_for_room_and_gets_its_arrival() {
+    let _deadline = Deadline::start();
+    let node = Running::with(ForwardConfig {
+        max_connections_per_peer: 1,
+        ..ForwardConfig::default()
+    });
+    let (link, _) = node.link(listen_grant(&["127.0.0.1:*"]));
+    let settings = ForwardSettings::default();
+    let listener = listen(&link, &tcp_bind(0), None, &settings).expect("listening");
+    let _clients = [(); 2].map(|()| TcpStream::connect(listener.address()).expect("connected"));
+    let arrivals = [(); 2].map(|()| {
+        listener
+            .next_arrival(Some(WAIT))
+            .expect("the link is there")
+            .expect("an arrival")
+    });
+    let first = listener
+        .accept(&link, &arrivals[0], &settings)
+        .expect("the first");
+    let freed = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(700));
+        drop(first);
+    });
+    let began = Instant::now();
+    listener
+        .accept(&link, &arrivals[1], &settings)
+        .expect("the second waits for room, and is still there");
+    let waited = began.elapsed();
+    assert!(waited >= Duration::from_millis(600), "{waited:?}");
+    freed.join().expect("the first was dropped");
+}
+
+#[test]
 fn an_arrival_nobody_claims_is_closed_after_accept_timeout() {
     let _deadline = Deadline::start();
     let node = Running::with(ForwardConfig {

@@ -266,6 +266,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A `bohio-accept/1` past `[forward] max_connections` or `max_connections_per_peer` leaves its arrival waiting, so the claim a client makes again after `busy` gets it. It was dropped with the first refusal, and a burst of connections through `forward -R` lost some with `no such arrival`.
 - Pushing a tree into a new directory that gets both small files and a large one no longer fails the large file with "the path does not exist" when it is sent before the small ones have made the directory.
 - A client that opens and closes streams quickly is no longer refused one with `over a limit` when the node has not let go of the streams it already closed: up to 32 of those no longer count against `[link] max_streams` (cabuya 75a62bcd).
 - A TCP forward no longer loses its last bytes when the far side closes in order while this side is still writing to a slow connection: `life` of a stream that a `Connection` opened answered `Gone` where it is `Draining`, and the connection was reset.
