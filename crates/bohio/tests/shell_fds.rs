@@ -36,7 +36,7 @@ impl Drop for StopOnDrop<'_> {
     }
 }
 
-/// The terminals among the descriptors a program started now would hold.
+/// The terminals among the descriptors a program started now would hold, as `5 -> /dev/ptmx`.
 fn terminals_held_by_a_new_program() -> Vec<String> {
     let output = Command::new("ls")
         .args(["-l", "/proc/self/fd"])
@@ -46,12 +46,18 @@ fn terminals_held_by_a_new_program() -> Vec<String> {
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter(|line| line.contains("/dev/ptmx") || line.contains("/dev/pts/"))
-        .map(str::to_owned)
+        .filter_map(|line| {
+            let (before, target) = line.split_once(" -> ")?;
+            let descriptor = before.rsplit(' ').next()?;
+            Some(format!("{descriptor} -> {target}"))
+        })
         .collect()
 }
 
 #[test]
 fn a_program_started_while_shells_open_holds_no_terminal() {
+    // What this process was itself started with is every program's too, and says nothing about the node: WSL hands terminals on.
+    let given = terminals_held_by_a_new_program();
     let link = Link::shells(Grant::allowing([Permission::Shell]), ShellConfig::default());
     let stop = AtomicBool::new(false);
     let opened = AtomicUsize::new(0);
@@ -76,7 +82,8 @@ fn a_program_started_while_shells_open_holds_no_terminal() {
             .map(|_| {
                 scope.spawn(|| {
                     for round in 0..ROUNDS {
-                        let held = terminals_held_by_a_new_program();
+                        let mut held = terminals_held_by_a_new_program();
+                        held.retain(|terminal| !given.contains(terminal));
                         if !held.is_empty() {
                             leaks.lock().unwrap().push((round, held));
                         }

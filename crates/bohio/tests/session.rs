@@ -224,8 +224,8 @@ fn a_small_scrollback_that_drops_the_oldest_reports_what_was_lost_and_keeps_the_
 #[test]
 fn a_paused_program_waits_for_a_reader_and_nothing_is_lost() {
     let _deadline = Deadline::start();
-    // Two frames waiting between the program and the buffer: the program's pipe, the two frames and the 1000 bytes kept
-    // hold less than the 30000 lines.
+    // Two frames waiting between the program and the buffer: the program's pipe, the frames on their way and the 1000 bytes
+    // kept hold a few hundred KiB at most, far less than the 300000 lines, about 2 MB.
     let node = node_with(SessionsConfig {
         queue_frames: 2,
         ..SessionsConfig::default()
@@ -237,7 +237,7 @@ fn a_paused_program_waits_for_a_reader_and_nothing_is_lost() {
         detach: true,
         ..detached()
     };
-    let (exec, pid, id) = start(&link, &counting(30_000, 0, session));
+    let (exec, pid, id) = start(&link, &counting(300_000, 0, session));
     drop(exec);
     // Nobody reads: the program fills its pipe and the session's queue and then waits, still running.
     std::thread::sleep(Duration::from_millis(1500));
@@ -253,7 +253,7 @@ fn a_paused_program_waits_for_a_reader_and_nothing_is_lost() {
     assert_eq!((attached.from, attached.lost), (0, 0));
     let (out, exit) = read_to_exit(&exec);
     assert_eq!(exit.code, Some(0));
-    assert_eq!(numbers(&out), (1..=30_000).collect::<Vec<_>>());
+    assert_eq!(numbers(&out), (1..=300_000).collect::<Vec<_>>());
     assert!(gone_within(pid, Duration::from_secs(10)));
 }
 
