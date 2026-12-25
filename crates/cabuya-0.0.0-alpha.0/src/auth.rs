@@ -917,6 +917,8 @@ fn check_size(message: &[u8]) -> Result<(), Error> {
 
 /// How often a kept record is tried again while waiting to receive.
 const FLUSH_POLL: Duration = Duration::from_millis(20);
+/// How often a send that waits for room looks for it.
+const ROOM_POLL: Duration = Duration::from_millis(1);
 
 struct SealerState {
     sealer: Sealer,
@@ -928,7 +930,9 @@ struct SealerState {
 /// A channel whose every message is inside a session. Anything that does not open ends it, and so does a connection cut before
 /// the peer's close record, which is how a relay would hide what it held back.
 pub struct Sealed<'a, C: Channel> {
-    channel: &'a C,
+    under: Under<'a, C>,
+    /// A `wake` no `receive` has spent: a wait for room to deliver a kept record ends on it too.
+    woken: AtomicBool,
     sealer: Mutex<SealerState>,
     opener: Mutex<Opener>,
     method: Method,
@@ -944,15 +948,35 @@ impl<C: Channel> core::fmt::Debug for Sealed<'_, C> {
     }
 }
 
+/// The channel a [`Sealed`] runs over, borrowed or its own.
+enum Under<'a, C: Channel> {
+    Borrowed(&'a C),
+    Owned(C),
+}
+
+impl<C: Channel + 'static> Sealed<'static, C> {
+    /// Protects `channel` with `session`, of either method, and owns it: as [`Sealed::new`], for a holder that cannot keep a
+    /// borrow, such as [`Mux::start`](crate::mux::Mux::start). Dropping it drops `channel` and sends no close record, which
+    /// [`Channel::close`] sends before it closes `channel`.
+    #[must_use]
+    pub fn owning(channel: C, session: impl Into<Session>) -> Self {
+        Self::over(Under::Owned(channel), session.into())
+    }
+}
+
 impl<'a, C: Channel> Sealed<'a, C> {
     /// Protects `channel` with `session`, of either method.
     #[must_use]
     pub fn new(channel: &'a C, session: impl Into<Session>) -> Self {
-        let session = session.into();
+        Self::over(Under::Borrowed(channel), session.into())
+    }
+
+    fn over(under: Under<'a, C>, session: Session) -> Self {
         let method = session.method();
         let (sealer, opener) = session.split();
         Self {
-            channel,
+            under,
+            woken: AtomicBool::new(false),
             sealer: Mutex::new(SealerState {
                 sealer,
                 waiting: None,
@@ -991,12 +1015,19 @@ impl<'a, C: Channel> Sealed<'a, C> {
         self
     }
 
+    fn channel(&self) -> &C {
+        match &self.under {
+            Under::Borrowed(channel) => channel,
+            Under::Owned(channel) => channel,
+        }
+    }
+
     /// Sends a kept record, if there is one. [`Failure::NoProgress`] means it is still kept.
     fn flush(&self, state: &mut SealerState) -> Result<(), Failure> {
         let Some(record) = state.waiting.take() else {
             return Ok(());
         };
-        let sent = self.channel.send(&record);
+        let sent = self.channel().send(&record);
         if sent == Err(Failure::NoProgress) {
             state.waiting = Some(record);
         }
@@ -1024,7 +1055,7 @@ impl<C: Channel> Channel for Sealed<'_, C> {
         let mut state = self.sealer.lock().unwrap_or_else(PoisonError::into_inner);
         self.flush(&mut state)?;
         let record = state.sealer.seal(message).map_err(|_| Failure::Protocol)?;
-        match self.channel.send(&record) {
+        match self.channel().send(&record) {
             Err(Failure::NoProgress) => {
                 state.waiting = Some(record);
                 Ok(())
@@ -1033,11 +1064,28 @@ impl<C: Channel> Channel for Sealed<'_, C> {
         }
     }
 
+    /// As `send`, waiting up to `timeout` for room for a record kept from before; [`Failure::Timeout`] means this message was not
+    /// taken.
+    fn send_timeout(&self, message: &[u8], timeout: Option<Duration>) -> Result<(), Failure> {
+        let until = timeout.map(|limit| Instant::now() + limit);
+        // Offered again rather than left to the channel's own wait, which would hold the sealer all that time: a receive and a
+        // close need it, and two ends each sending into a full link would then never read.
+        loop {
+            match self.send(message) {
+                Err(Failure::NoProgress) if until.is_none_or(|at| Instant::now() < at) => {
+                    std::thread::sleep(ROOM_POLL);
+                }
+                Err(Failure::NoProgress) => return Err(Failure::Timeout),
+                other => return other,
+            }
+        }
+    }
+
     fn receive(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure> {
         // The first answer leaves the channel open, so a mux over it can still tell each stream why before its owner closes the
         // channel; any later call closes it.
         if self.revoked.load(Ordering::SeqCst) {
-            self.channel.close();
+            self.channel().close();
             return Err(Failure::Permission);
         }
         if !self.still_allowed() {
@@ -1058,17 +1106,22 @@ impl<C: Channel> Channel for Sealed<'_, C> {
             };
             if !waiting {
                 break self
-                    .channel
-                    .receive(until.map(|at| at.saturating_duration_since(Instant::now())))?;
+                    .channel()
+                    .receive(until.map(|at| at.saturating_duration_since(Instant::now())));
             }
             let left = until.map_or(FLUSH_POLL, |at| {
                 at.saturating_duration_since(Instant::now())
             });
-            match self.channel.receive(Some(left.min(FLUSH_POLL))) {
-                Err(Failure::Timeout) if until.is_none_or(|at| Instant::now() < at) => {}
-                other => break other?,
+            match self.channel().receive(Some(left.min(FLUSH_POLL))) {
+                Err(Failure::Timeout)
+                    if until.is_none_or(|at| Instant::now() < at)
+                        && !self.woken.load(Ordering::SeqCst) => {}
+                other => break other,
             }
         };
+        // Whatever ended the wait spent any wake there was, as the channel beneath spent its own.
+        self.woken.store(false, Ordering::SeqCst);
+        let incoming = incoming?;
         let Some(record) = incoming else {
             return match opener.verify_end() {
                 Ok(()) => Ok(None),
@@ -1078,7 +1131,7 @@ impl<C: Channel> Channel for Sealed<'_, C> {
         match opener.open(&record) {
             Ok(opened) => Ok(opened),
             Err(_) => {
-                self.channel.close();
+                self.channel().close();
                 Err(Failure::Protocol)
             }
         }
@@ -1091,14 +1144,25 @@ impl<C: Channel> Channel for Sealed<'_, C> {
         if self.flush(&mut state).is_ok()
             && let Ok(record) = state.sealer.close()
         {
-            let _ = self.channel.send(&record);
+            let _ = self.channel().send(&record);
         }
         drop(state);
-        self.channel.close();
+        self.channel().close();
+    }
+
+    /// Passed to the channel beneath, so a reader blocked in `receive` ends at once.
+    fn wake(&self) {
+        self.woken.store(true, Ordering::SeqCst);
+        self.channel().wake();
+    }
+
+    fn unwake(&self) {
+        self.woken.store(false, Ordering::SeqCst);
+        self.channel().unwake();
     }
 
     fn set_max_message(&self, bytes: usize) {
-        self.channel
+        self.channel()
             .set_max_message(self.method.record_length(bytes));
     }
 }
@@ -1240,6 +1304,201 @@ mod tests {
                 opened(theirs, &taken),
                 [&b"first"[..], b"second", b"third", b"other caller"]
             );
+        }
+    }
+
+    /// Two framed channels over a pipe in memory, which implement `wake`.
+    fn framed() -> (
+        coqui_transport::StreamChannel,
+        coqui_transport::StreamChannel,
+    ) {
+        use coqui_transport::{StreamChannel, frame::LengthPrefix, memory};
+        let (one, other) = memory::pipe(1 << 16);
+        (
+            StreamChannel::start(one, LengthPrefix::u32_le()).unwrap(),
+            StreamChannel::start(other, LengthPrefix::u32_le()).unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_wake_passes_through_the_seal_so_a_mux_over_it_closes_at_once() {
+        use crate::mux::{Limits, Mux, Side};
+        let (dialed, answered) = sealed_pair(Method::Noise);
+        let (one, other) = framed();
+        let ours = Sealed::new(&one, dialed);
+        let theirs = Sealed::new(&other, answered);
+        thread::scope(|scope| {
+            let blocked = scope.spawn(|| ours.receive(None));
+            thread::sleep(Duration::from_millis(50));
+            ours.wake();
+            assert_eq!(blocked.join().unwrap(), Err(Failure::Timeout));
+        });
+        ours.wake();
+        ours.unwake();
+        let at = Instant::now();
+        assert_eq!(
+            ours.receive(Some(Duration::from_millis(40))),
+            Err(Failure::Timeout)
+        );
+        assert!(
+            at.elapsed() >= Duration::from_millis(35),
+            "a cancelled wake ended the wait"
+        );
+        let round = || {
+            let mut worst = Duration::ZERO;
+            for lead in [5u64, 30, 55, 80] {
+                let mut left = None;
+                Mux::run(&ours, Side::Dialed, Limits::default(), None, |_| {
+                    thread::sleep(Duration::from_millis(lead));
+                    left = Some(Instant::now());
+                });
+                worst = worst.max(left.unwrap().elapsed());
+            }
+            worst
+        };
+        // A reader that slept out its 100 ms poll would take most of it for at least one of these start phases, in every round; a
+        // loaded machine is late in some.
+        assert!(
+            (0..20).any(|_| round() < Duration::from_millis(45)),
+            "closing waited out the poll"
+        );
+        ours.send(b"after").unwrap();
+        assert_eq!(theirs.receive(Some(LIMIT)).unwrap().unwrap(), b"after");
+    }
+
+    #[test]
+    fn an_owned_seal_under_an_owned_mux_closes_the_link_in_order_when_the_last_stream_goes() {
+        use crate::mux::{Limits, Mux, Side, StreamEnd};
+        for method in Method::ALL {
+            let (dialed, answered) = sealed_pair(method);
+            let (one, other) = framed();
+            let theirs = Sealed::new(&other, answered);
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    Mux::run(&theirs, Side::Answered, Limits::default(), None, |mux| {
+                        let echo = mux.accept(Some(LIMIT)).unwrap().unwrap();
+                        let heard = echo.stream.receive(Some(LIMIT)).unwrap().unwrap();
+                        echo.stream.send(&heard).unwrap();
+                        assert_eq!(echo.stream.receive(Some(LIMIT)).unwrap().unwrap(), b"x");
+                        assert_eq!(echo.stream.receive(Some(LIMIT)), Ok(None));
+                        assert_eq!(echo.stream.end(), Some(StreamEnd::PeerClosed));
+                        // The seal's close record came before the channel ended, so the link ends in order.
+                        assert!(matches!(mux.accept(Some(LIMIT)), Ok(None)));
+                    });
+                });
+                let mux = Mux::start(
+                    Sealed::owning(one, dialed),
+                    Side::Dialed,
+                    Limits::default(),
+                    None,
+                );
+                let stream = mux.open("echo").unwrap();
+                drop(mux);
+                stream.send(b"sealed").unwrap();
+                assert_eq!(stream.receive(Some(LIMIT)).unwrap().unwrap(), b"sealed");
+                stream
+                    .send_timeout(b"x", Some(Duration::from_millis(1)))
+                    .unwrap();
+                drop(stream);
+            });
+        }
+    }
+
+    /// A link with no room, whose `send_timeout` waits out its time as a queue's does, and which has one record to read.
+    struct Stuck {
+        arrived: Mutex<Option<Vec<u8>>>,
+    }
+
+    impl Channel for Stuck {
+        fn send(&self, _message: &[u8]) -> Result<(), Failure> {
+            Err(Failure::NoProgress)
+        }
+
+        fn send_timeout(&self, _message: &[u8], timeout: Option<Duration>) -> Result<(), Failure> {
+            thread::sleep(timeout.unwrap_or(LIMIT));
+            Err(Failure::Timeout)
+        }
+
+        fn receive(&self, _timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure> {
+            self.arrived
+                .lock()
+                .unwrap()
+                .take()
+                .map_or(Err(Failure::Timeout), |record| Ok(Some(record)))
+        }
+
+        fn close(&self) {}
+    }
+
+    #[test]
+    fn a_send_waiting_for_room_holds_up_neither_a_receive_nor_another_send_nor_a_close() {
+        for method in Method::ALL {
+            let (ours, theirs) = sealed_pair(method);
+            let record = theirs.split().0.seal(b"hello").unwrap();
+            let link = Stuck {
+                arrived: Mutex::new(Some(record)),
+            };
+            let sealed = Sealed::new(&link, ours);
+            // Kept, so the next has to wait for room.
+            sealed.send(b"kept").unwrap();
+            thread::scope(|scope| {
+                let waiting =
+                    scope.spawn(|| sealed.send_timeout(b"waits", Some(Duration::from_secs(2))));
+                thread::sleep(Duration::from_millis(100));
+                let at = Instant::now();
+                assert_eq!(sealed.receive(Some(LIMIT)).unwrap().unwrap(), b"hello");
+                assert_eq!(sealed.send(b"other"), Err(Failure::NoProgress));
+                sealed.close();
+                assert!(at.elapsed() < Duration::from_secs(1), "{:?}", at.elapsed());
+                assert_eq!(waiting.join().unwrap(), Err(Failure::Timeout));
+            });
+        }
+    }
+
+    #[test]
+    fn a_stream_of_an_owned_link_the_peer_dropped_in_order_is_draining_until_it_is_read() {
+        use crate::mux::{Limits, LinkStream as _, Mux, Side, StreamLife};
+        for finish_ours in [false, true] {
+            let (dialed, answered) = sealed_pair(Method::Noise);
+            let (one, other) = framed();
+            let near = Mux::start(
+                Sealed::owning(one, dialed),
+                Side::Dialed,
+                Limits::default(),
+                None,
+            );
+            let far = Mux::start(
+                Sealed::owning(other, answered),
+                Side::Answered,
+                Limits::default(),
+                None,
+            );
+            let ours = near.open("reply").unwrap();
+            let theirs = far.accept(Some(LIMIT)).unwrap().unwrap().stream;
+            if finish_ours {
+                ours.finish().unwrap();
+                assert_eq!(theirs.receive(Some(LIMIT)), Ok(None));
+            }
+            for part in 0..20u8 {
+                theirs.send(&[part; 4096]).unwrap();
+            }
+            theirs.finish().unwrap();
+            // The last of that side: its link closes with the stream.
+            drop(far);
+            drop(theirs);
+            let until = Instant::now() + Duration::from_millis(300);
+            let mut draining = false;
+            while Instant::now() < until {
+                let life = ours.life();
+                assert_ne!(life, StreamLife::Gone, "what it sent was not read yet");
+                draining |= life == StreamLife::Draining;
+                thread::sleep(Duration::from_millis(1));
+            }
+            assert!(draining);
+            for part in 0..20u8 {
+                assert_eq!(ours.receive(Some(LIMIT)).unwrap().unwrap(), [part; 4096]);
+            }
+            assert_eq!(ours.receive(Some(LIMIT)), Ok(None));
         }
     }
 

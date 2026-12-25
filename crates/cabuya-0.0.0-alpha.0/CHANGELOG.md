@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Changed
-
-- `coqui-peer-noise` is at revision e28e723: on ARM64 Windows a sealed link uses the processor's AES instructions, through Windows' own AES-GCM. Nothing on the wire changes.
-
 ### Fixed
 
 - The `max_message` parameter of `prove`, `prove_out` and `answer` is now `session_message`: it limits the messages of the established session, not the proof's own frames, which `MAX_PROOF_MESSAGE` bounds.
@@ -19,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `mux::Mux::start(channel, side, limits, first)`: a mux that owns its channel, reads it on a thread of its own, and gives `Mux<'static, C>` and `Stream<'static, C>`, so a stream can be kept or handed to any thread without a borrow. When the last of the mux and its streams is dropped, the reader and the heartbeat are stopped and joined and the channel is closed. `Mux::run` is unchanged.
+- `auth::Sealed::owning(channel, session)`: a sealed channel that owns the channel beneath, a `Sealed<'static, C>`. `Sealed::new` is unchanged.
+- `Stream` implements `Channel::send_timeout`: it waits up to the given time (or, with `None`, as long as the stream lives) for credit and for room on the link, and answers `Failure::Timeout`, the message not sent and nothing charged, instead of `NoProgress` after `Limits::send_wait`. `send` is unchanged. Nothing on the wire changes.
+- `Sealed` passes `Channel::wake` and `unwake` to the channel beneath, so a mux over a sealed channel that implements `wake` closes at once instead of within its reader's 100 ms poll, and implements `send_timeout`, which waits for room without holding up a receive, another send or a close. Nothing on the wire changes.
 - `link::join`, `join_with`, `JoinOptions`, `JoinCounts`, `Joined` and `JoinEnd`: a gateway that holds two links joins a stream of one to a stream of the other and only moves the bytes, message by message and in order, both ways. At most one message a direction is held outside the streams' windows; a `finish` crosses once what was sent has been delivered; any other end closes the other stream with the same reason and text (a lost link as `Broken`); closing either stream from any thread ends the join within `poll`, even while a send waits for credit; `idle` and `lasts` (off by default) close both with `Revoked` and a text that says which. Bytes delivered are counted while it runs. `LinkStream` gains `end`, `closed_here` and `send_within`, each with a default. Rust only: Dart and JavaScript do not get it. Nothing on the wire changes.
 - `auth::Identity::from_secret` and `auth::Proof::handed`: an identity made from 32 handed-in bytes (Noise: the X25519 private key, so one secret is one peer id) and the proof of two programs that each hold one and know the other's id, admitting that id in both roles and refusing any other key. Session keys are still fresh for each handshake. Rust only; the bindings have no equivalent. Nothing on the wire changes.
 - `pairing::wait_for_pairing`, `Waiting`, `Job` and `Ended`: the responder's loop for a PIN already shown on a desk. It takes connections from a closure, pairs each on a thread of its own with at most `Waiting::max_runs` at once, reports each failed attempt, and returns the first pairing, ending early when cancelled, timed out, or the PIN is used up or expired. Nothing on the wire changes.
@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A Rust receiver gives credit back once what it has read reaches half the stream's window, or once the oldest of it has been owed for 2 ms while its reader calls `receive`, rather than with a frame for each message read, as QUIC and HTTP/2 do: a request answered on the same stream is two frames on the link instead of four. On a long path a sender hears of room at most 2 ms later than before. A sender always has credit once its peer has read everything, whatever its window; frames, and senders of any build, are unchanged, and Dart and JavaScript still give credit back at each message.
+- `coqui-peer-noise` is at revision e28e723: on ARM64 Windows a sealed link uses the processor's AES instructions, through Windows' own AES-GCM. Nothing on the wire changes.
 - `coqui-transport`, `coqui-peer`, `coqui-peer-noise`, `coqui-peer-webcrypto`, `coqui-net-acl` and `coqui-builder` are at revisions 0474d3d, 7749031, 4e11bf8, aeddc23, 7c06983 and 8b640c3.
 - The project is renamed from `coqui-link` to `cabuya`: the repository is `Boriken-Dev/cabuya`, the crate and the JavaScript package are `cabuya` (`cabuya::` in Rust), the Dart package is `cabuya`, and `pairing::MARKER` is `cabuya/pairing/1`. A joiner and a listener of different names do not recognise each other's marker, so both sides move together. Frames, protocol names (`link/1`, `tcp/1`) and the vectors are unchanged. The test environment variables are `CABUYA_TEST_NODE`, `CABUYA_TEST_NOISE` and `CABUYA_SOURCE_VECTORS`.
 - The VS Code remote server (`vscode/1` and `cabuya vscode`, listed under Added for a moment on the way to this release) is not part of Cabuya: it is `bohio remote vscode` and the `bohio-vscode/1` protocol in the Bohío repository (`Boriken-Dev/bohio`), which already runs programs and reaches files on a host under its own grants. Cabuya is the link only: its `tcp/1` still carries any connection, and `cabuya connect` is still an `ssh` `ProxyCommand`.
