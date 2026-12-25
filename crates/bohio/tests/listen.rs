@@ -1066,9 +1066,10 @@ fn a_revoke_ends_the_listener_and_its_connections_within_two_rechecks() {
             );
             thread::sleep(Duration::from_millis(50));
         }
-        // The peer's listen stream ended with the revoke too.
-        let ended = listener.next_arrival(Some(WAIT));
-        assert!(ended.is_err(), "{kind:?}: {ended:?}");
+        // The peer's listen stream ended with the revoke too, after the connections made above while it was still open.
+        while let Ok(arrival) = listener.next_arrival(Some(WAIT)) {
+            assert!(arrival.is_some(), "{kind:?}: the stream did not end");
+        }
         assert!(!listener.is_open());
     }
 }
