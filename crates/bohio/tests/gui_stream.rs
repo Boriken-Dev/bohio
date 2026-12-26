@@ -15,10 +15,14 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use bohio::config::{GuiConfig, LinkConfig, NodeConfig, Span};
+use bohio::access::Sources;
+use bohio::config::{AccessConfig, GuiConfig, LinkConfig, NodeConfig, SourceTables, Span};
 use bohio::listen::Listening;
 use bohio::node::{MemoryGrants, MemoryKeys, Node, PeerLink};
 use bohio::policy::{Grant, Permission};
+use bohio_api::model::{Ending, RectModel};
+use bohio_api::testing::{self, DesktopLink};
+use bohio_api::vocab;
 use bohio_client::Error;
 use bohio_client::connect::Connection;
 use bohio_client::gui::{Gui, Watch, WatchEvent};
@@ -44,6 +48,13 @@ struct Peer {
 
 impl Peer {
     fn new(gui: GuiConfig, desktop: Option<Arc<Painted>>) -> Arc<Self> {
+        Self::with(gui, |node| match desktop {
+            Some(desktop) => node.with_desktop(desktop),
+            None => node,
+        })
+    }
+
+    fn with(gui: GuiConfig, serving: impl FnOnce(Node) -> Node) -> Arc<Self> {
         let config = NodeConfig {
             link: LinkConfig {
                 recheck: Span(RECHECK),
@@ -56,13 +67,10 @@ impl Peer {
         let id = identity.peer_id();
         let keys = Arc::new(MemoryKeys::new());
         let grants = Arc::new(MemoryGrants::new());
-        let mut node =
+        let node =
             Node::new(config, identity, keys.clone(), grants.clone()).expect("the node is built");
-        if let Some(desktop) = desktop {
-            node = node.with_desktop(desktop);
-        }
         Arc::new(Self {
-            node: Arc::new(node),
+            node: Arc::new(serving(node)),
             id,
             keys,
             grants,
@@ -135,18 +143,7 @@ fn world(gui: GuiConfig, grant: Grant) -> World {
     let desktop = Arc::new(Painted::new());
     let host = Peer::new(gui, Some(desktop.clone()));
     let client = Peer::new(GuiConfig::default(), None);
-    host.keys.accept(client.id);
-    host.grants.set(client.id, grant);
-    client.keys.accept(host.id);
-    let wire = Wire::make(&client, &host);
-    let until = Instant::now() + WAIT;
-    let link = loop {
-        if let Some(link) = client.node.peer(&host.id) {
-            break link;
-        }
-        assert!(Instant::now() < until, "no link came up");
-        thread::sleep(Duration::from_millis(20));
-    };
+    let (link, wire) = joined(&host, &client, grant);
     World {
         desktop,
         host,
@@ -154,6 +151,179 @@ fn world(gui: GuiConfig, grant: Grant) -> World {
         link,
         _wire: wire,
     }
+}
+
+/// A link of `client` to `host`, which gives it `grant`.
+fn joined(host: &Arc<Peer>, client: &Arc<Peer>, grant: Grant) -> (PeerLink, Wire) {
+    host.keys.accept(client.id);
+    host.grants.set(client.id, grant);
+    client.keys.accept(host.id);
+    let wire = Wire::make(client, host);
+    let until = Instant::now() + WAIT;
+    loop {
+        if let Some(link) = client.node.peer(&host.id) {
+            return (link, wire);
+        }
+        assert!(Instant::now() < until, "no link came up");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A host whose desktop is a provider's, and what a test does to it.
+struct Provided {
+    screen: Arc<DesktopLink>,
+    _host: Arc<Peer>,
+    _client: Arc<Peer>,
+    link: PeerLink,
+    _wire: Wire,
+}
+
+/// The fake provider's desktop `name`, 320 by 200, which tells what changes or does not.
+fn provided(name: &str, tells: bool) -> Provided {
+    #[derive(serde::Deserialize)]
+    struct Whole {
+        source: SourceTables,
+    }
+    let tables = format!("[source.screen]\nprovider = \"fake_desktop\"\nlink = \"{name}\"\n");
+    let tables = toml::from_str::<Whole>(&tables).expect("a source table");
+    let screen = testing::desktop_link(name);
+    screen.resize(320, 200);
+    screen.set_tells(tells);
+    let sources = Sources::unconfigured();
+    sources
+        .register_library("bohio-api-testing", testing::library)
+        .expect("the fake providers register");
+    let access = AccessConfig {
+        desktop: Some(vec!["screen".to_owned()]),
+        terminal: Some(Vec::new()),
+        ..AccessConfig::default()
+    };
+    sources
+        .reconfigure(&tables.source, &access)
+        .expect("the source is built");
+    let host = Peer::with(config(), |node| node.with_sources(sources));
+    let client = Peer::new(GuiConfig::default(), None);
+    let (link, wire) = joined(&host, &client, viewer());
+    Provided {
+        screen,
+        _host: host,
+        _client: client,
+        link,
+        _wire: wire,
+    }
+}
+
+const fn area(x: u64, y: u64, width: u64, height: u64) -> RectModel {
+    RectModel {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+/// The colour a viewer sees at `x`, `y`.
+fn seen(gui: &Gui, x: usize, y: usize) -> [u8; 3] {
+    let screen = gui.screen().expect("a picture");
+    let at = (y * screen.width as usize + x) * 3;
+    screen.rgb[at..at + 3].try_into().expect("a pixel")
+}
+
+#[test]
+fn of_a_desktop_that_tells_what_changes_only_that_is_read() {
+    let world = provided("stream-tells", true);
+    let gui = Gui::open(&world.link, &GuiRequest::new([Want::View])).expect("the stream opens");
+    gui.watch(&lossless(15)).unwrap();
+    let (first, _) = update(&gui, WAIT).expect("a key frame");
+    assert!(first.key);
+    assert_eq!(world.screen.pixels_read(), 320 * 200);
+
+    // Nothing happens: nothing is read, and nothing sent.
+    assert!(update(&gui, Duration::from_millis(500)).is_none());
+    assert_eq!(world.screen.pixels_read(), 320 * 200);
+
+    world.screen.paint_area(area(100, 50, 20, 10), [200, 1, 2]);
+    let (second, _) = update(&gui, WAIT).expect("an update");
+    assert!(!second.key);
+    assert_eq!(world.screen.pixels_read(), 320 * 200 + 20 * 10);
+    let sent: u64 = second
+        .rects
+        .iter()
+        .map(|rect| u64::from(rect.width) * u64::from(rect.height))
+        .sum();
+    assert!(sent < 320 * 200 / 4, "{sent} pixels sent for 200");
+    assert_eq!(seen(&gui, 100, 50), [200, 1, 2]);
+    assert_eq!(seen(&gui, 119, 59), [200, 1, 2]);
+    assert_eq!(seen(&gui, 120, 59), seen(&gui, 0, 0));
+
+    // A key frame is made of the picture that is held.
+    let mut again = lossless(15);
+    again.key = true;
+    gui.watch(&again).unwrap();
+    assert!(update(&gui, WAIT).expect("a key frame").0.key);
+    assert_eq!(seen(&gui, 100, 50), [200, 1, 2]);
+}
+
+#[test]
+fn of_a_desktop_that_does_not_tell_the_whole_is_read_and_compared() {
+    let world = provided("stream-silent", false);
+    let gui = Gui::open(&world.link, &GuiRequest::new([Want::View])).expect("the stream opens");
+    gui.watch(&lossless(15)).unwrap();
+    assert!(update(&gui, WAIT).expect("a key frame").0.key);
+    world.screen.paint_area(area(100, 50, 20, 10), [200, 1, 2]);
+    assert!(!update(&gui, WAIT).expect("an update").0.key);
+    assert_eq!(seen(&gui, 100, 50), [200, 1, 2]);
+    assert!(world.screen.pixels_read() >= 2 * 320 * 200);
+}
+
+#[test]
+fn a_watch_of_a_part_reads_only_what_changed_inside_it() {
+    let world = provided("stream-part", true);
+    let gui = Gui::open(&world.link, &GuiRequest::new([Want::View])).expect("the stream opens");
+    gui.watch(&Watch {
+        region: Some(Rect::new(50, 40, 100, 80)),
+        ..lossless(15)
+    })
+    .unwrap();
+    assert!(update(&gui, WAIT).expect("a key frame").0.key);
+    assert_eq!(world.screen.pixels_read(), 100 * 80);
+    world.screen.paint_area(area(200, 150, 20, 20), [9, 9, 9]);
+    assert!(update(&gui, Duration::from_millis(500)).is_none());
+    assert_eq!(world.screen.pixels_read(), 100 * 80);
+    // Half of it lies outside.
+    world.screen.paint_area(area(40, 40, 20, 10), [200, 1, 2]);
+    update(&gui, WAIT).expect("an update");
+    assert_eq!(world.screen.pixels_read(), 100 * 80 + 10 * 10);
+    assert_eq!(seen(&gui, 9, 9), [200, 1, 2]);
+    assert_ne!(seen(&gui, 10, 9), [200, 1, 2]);
+}
+
+#[test]
+fn a_desktop_that_tells_of_another_size_or_of_its_end_is_heard() {
+    let world = provided("stream-ends", true);
+    let gui = Gui::open(&world.link, &GuiRequest::new([Want::View])).expect("the stream opens");
+    gui.watch(&lossless(15)).unwrap();
+    update(&gui, WAIT).expect("a key frame");
+    world.screen.resize(200, 120);
+    let (next, _) = update(&gui, WAIT).expect("a key frame of the new size");
+    assert!(next.key);
+    assert_eq!((next.rects[0].width, next.rects[0].height), (200, 120));
+    world.screen.end(Ending {
+        why: vocab::ending::LOST.to_owned(),
+        text: Some("the cable came off".to_owned()),
+    });
+    let until = Instant::now() + WAIT;
+    let error = loop {
+        assert!(Instant::now() < until, "the end was not told");
+        match gui.next_event(Some(Duration::from_millis(500))) {
+            Ok(_) | Err(Error::Timeout) => {}
+            Err(error) => break error,
+        }
+    };
+    assert!(
+        format!("{error:?}").contains("the cable came off"),
+        "{error:?}"
+    );
 }
 
 fn viewer() -> Grant {

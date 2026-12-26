@@ -68,7 +68,7 @@ pub use crate::platform::gui::{
 pub use crate::platform::gui::{Persist, WaylandDesktop, WaylandSettings};
 #[cfg(windows)]
 pub use crate::platform::gui::{WindowsDesktop, WindowsSettings};
-pub use bohio_x11::{Capabilities, Desktop, DesktopState, Frame, GuiError};
+pub use bohio_x11::{Capabilities, Changes, Desktop, DesktopState, Frame, GuiError};
 #[cfg(target_os = "linux")]
 pub use bohio_x11::{X11Desktop, X11Settings};
 #[cfg(feature = "notify")]

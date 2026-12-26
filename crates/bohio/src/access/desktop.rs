@@ -2,12 +2,16 @@
 
 #![forbid(unsafe_code)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use bohio_api::guatiao::Status;
 use bohio_api::guatiao::library::Object;
 use bohio_api::model::InputModel;
 use bohio_api::{DesktopSession, DesktopSource, vocab};
 use bohio_proto::ErrorCode;
 use bohio_proto::gui::{DisplayId, InputEvent, Rect};
-use bohio_x11::source::{display_of, gui_error, input_model, rect_model};
+use bohio_x11::Changes;
+use bohio_x11::source::{display_of, gui_error, input_model, rect_model, rect_within};
 
 use super::Source;
 use crate::gui::{Capabilities, Desktop, DesktopState, Frame, GuiError};
@@ -21,6 +25,8 @@ pub struct KindDesktop {
     session: Object<dyn DesktopSession>,
     /// The most pixels a frame may hold; `None` until [`KindDesktop::bounded`] says, which refuses a whole-display capture.
     max_pixels: Option<u64>,
+    /// Whether the session tells what changes, until it says that it does not.
+    tells: AtomicBool,
 }
 
 impl KindDesktop {
@@ -35,6 +41,7 @@ impl KindDesktop {
             source,
             session,
             max_pixels: None,
+            tells: AtomicBool::new(true),
         })
     }
 
@@ -138,6 +145,35 @@ impl Desktop for KindDesktop {
         self.session
             .set_clipboard_text(text)
             .map_err(|error| gui_error(&error))
+    }
+
+    fn changes(&self) -> Option<Changes> {
+        if !self.tells.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.live().ok()?;
+        let news = match self.session.news(0) {
+            Ok(news) => news,
+            Err(error) => {
+                if error.status == Status::GUATIAO_ERR_UNSUPPORTED {
+                    self.tells.store(false, Ordering::Relaxed);
+                }
+                return None;
+            }
+        };
+        let mut changes = Changes::default();
+        changes.areas = news
+            .changed
+            .into_iter()
+            .map(|changed| (DisplayId(changed.display), rect_within(changed.area)))
+            .collect();
+        changes.state = news.state;
+        changes.ended = news.ended.map(|ending| {
+            ending
+                .text
+                .unwrap_or_else(|| "the desktop's session is over".to_owned())
+        });
+        Some(changes)
     }
 
     fn capabilities(&self) -> Capabilities {

@@ -7,7 +7,8 @@ Header-file-style reference for `bohio-x11`: the desktop trait, the X11 backend 
 ## Exports
 
 - `Desktop` (trait): `state() -> DesktopState`, `capture(&DisplayId, Option<Rect>) -> Frame` (RGB, 3 bytes a pixel, rows from the top),
-  `input(&[InputEvent]) -> u32`, `cursor()`, `clipboard_text()`, `set_clipboard_text()`, `capabilities()`. One call at a time.
+  `input(&[InputEvent]) -> u32`, `cursor()`, `clipboard_text()`, `set_clipboard_text()`, `capabilities()`,
+  `changes() -> Option<Changes { areas, state, ended }>` (`None` by default: the engine compares whole pictures). One call at a time.
 - `GuiError { code: ErrorCode, message }` with `unavailable`, `unsupported`, `not_found`, `io`, `bad_request`; `Frame::new` checks its size.
 - `X11Desktop::new(X11Settings)`: connects at the first call and again after a call that failed on the wire. `X11Settings` fields:
   `display` (a name for messages when `connector` is set), `wayland`/`in_wayland`, `session`/`system_bus`/`bus_wait` (logind, only
@@ -20,7 +21,7 @@ Header-file-style reference for `bohio-x11`: the desktop trait, the X11 backend 
   `keysym_of(&str) -> Option<u32>` (the keysym of a key name or one character): the layout and key rules the other backends share.
 - `logind::{Logind, Hints}` (Linux, feature `logind`): `Logind::new(bus, session, timeout).hints() -> Option<Hints { locked }>`, the session's `LockedHint`; it keeps its
   bus connection while logind answers and connects again only after the connection failed.
-- `source::DesktopOf::new(Arc<dyn Desktop>)`: a `DesktopSource`; `source::{code_of, gui_error, rect_model, display_of, input_model}`: the
+- `source::DesktopOf::new(Arc<dyn Desktop>)`: a `DesktopSource`; `source::{code_of, gui_error, rect_model, rect_within, display_of, input_model}`: the
   conversions between the kind's models and the desktop's types.
 
 ## Gotchas

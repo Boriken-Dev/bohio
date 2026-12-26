@@ -1,11 +1,13 @@
 //! A watch: the screen of a display sent as the tiles that changed, at a rate and quality the link keeps up with.
 //!
 //! The stream's thread captures only while fewer than `frames_in_flight` updates are unacknowledged, so nothing queues and
-//! the delay is the link's. Each capture is compared tile by tile with the one before ([`TileGrid`]); the changed tiles
+//! the delay is the link's. A desktop that tells what changes has only that captured, into the picture held from before; any
+//! other is captured whole. The picture is compared tile by tile with the one before ([`TileGrid`]); the changed tiles
 //! become rectangles, each encoded losslessly when that is cheap and as JPEG when it is not, and rectangles sent as JPEG
 //! are resent lossless once they stay unchanged. The acknowledgements move the watch along the ladder in [`adapt`].
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bohio_proto::gui::{
@@ -16,13 +18,87 @@ use bohio_proto::{ErrorBody, ErrorCode};
 use bohio_transfer::screen::{EncodeParams, Pixels, TileGrid, encode_rect, lossless};
 
 use super::adapt::{Adapter, Pace};
-use super::{Reply, Stream, Want, bad, encode};
+use super::{Frame, GuiError, Reply, Stream, Want, bad, encode};
 
 /// One update the client has not yet acknowledged.
 #[derive(Debug)]
 struct Sent {
     frame: u64,
     at: Instant,
+}
+
+/// The picture of a desktop that tells what changes.
+#[derive(Default)]
+struct Held {
+    /// The region as it was, but for `stale`.
+    frame: Option<Arc<Frame>>,
+    /// Where it changed since, in the display's pixels.
+    stale: Vec<Rect>,
+}
+
+impl Held {
+    /// The areas kept apart; more of them are joined.
+    const APART: usize = 16;
+
+    /// Notes that `area` of the display changed, of which a watch shows `region`.
+    fn changed(&mut self, area: Rect, region: Rect) {
+        let Some(seen) = common(area, region) else {
+            return;
+        };
+        if self.stale.len() < Self::APART {
+            self.stale.push(seen);
+        } else {
+            let whole = self
+                .stale
+                .drain(..)
+                .reduce(joined)
+                .map_or(seen, |known| joined(known, seen));
+            self.stale.push(whole);
+        }
+    }
+
+    /// Whether the picture is as the desktop is now.
+    fn is_current(&self) -> bool {
+        self.frame.is_some() && self.stale.is_empty()
+    }
+}
+
+/// What two rectangles share.
+fn common(one: Rect, two: Rect) -> Option<Rect> {
+    let (x, y) = (one.x.max(two.x), one.y.max(two.y));
+    let end = |at: u32, length: u32| at.saturating_add(length);
+    let right = end(one.x, one.width).min(end(two.x, two.width));
+    let bottom = end(one.y, one.height).min(end(two.y, two.height));
+    (right > x && bottom > y).then(|| Rect::new(x, y, right - x, bottom - y))
+}
+
+/// The smallest rectangle that holds both.
+fn joined(one: Rect, two: Rect) -> Rect {
+    let (x, y) = (one.x.min(two.x), one.y.min(two.y));
+    let right = (one.x + one.width).max(two.x + two.width);
+    let bottom = (one.y + one.height).max(two.y + two.height);
+    Rect::new(x, y, right - x, bottom - y)
+}
+
+/// `frame` with `part` put in at `x`, `y`.
+fn patched(frame: Frame, x: u32, y: u32, part: &Frame) -> Result<Frame, GuiError> {
+    let (width, height) = (frame.width(), frame.height());
+    if !Rect::new(x, y, part.width(), part.height()).fits(width, height) {
+        return Err(GuiError::new(
+            ErrorCode::Internal,
+            "the desktop returned a picture of another size",
+        ));
+    }
+    let mut rgb = frame.into_rgb();
+    let (row, part_row) = (width as usize * 3, part.width() as usize * 3);
+    let start = y as usize * row + x as usize * 3;
+    for (to, from) in rgb[start..]
+        .chunks_mut(row)
+        .zip(part.rgb().chunks_exact(part_row))
+    {
+        to[..part_row].copy_from_slice(from);
+    }
+    Frame::new(width, height, rgb)
 }
 
 /// What a running watch holds.
@@ -50,6 +126,10 @@ pub(super) struct Watching {
     lossy: BTreeMap<usize, Instant>,
     last_cursor: Option<(DisplayId, i32, i32)>,
     checked_at: Instant,
+    /// Only of a desktop that tells what changes.
+    held: Option<Held>,
+    /// The scale of the last picture sent.
+    scale: f64,
 }
 
 impl Stream<'_> {
@@ -110,6 +190,8 @@ impl Stream<'_> {
             lossy: BTreeMap::new(),
             last_cursor: None,
             checked_at: now,
+            held: None,
+            scale: 1.0,
         });
         Ok(())
     }
@@ -205,6 +287,13 @@ impl Stream<'_> {
             // The session is not at the screen: nothing to show until it returns.
             return Ok(true);
         }
+        if !self.hear()? {
+            return Ok(false);
+        }
+        if self.is_still(quality.scale, now, refine_after) {
+            let (display, cursor) = self.pointer_now();
+            return Ok(self.send_cursor_alone(&display, cursor));
+        }
         // A display that changed size since the last state poll is found by the capture: read the state again and take
         // the new size as the shape of the next frame. Only a display that still disagrees is an error.
         let mut refreshed = false;
@@ -224,9 +313,7 @@ impl Stream<'_> {
                 .unwrap_or_else(|| Rect::new(0, 0, display.width, display.height));
             let (asked, mode) = (watch.region, watch.mode);
             let captured = if region.fits(display.width, display.height) {
-                let desktop = self.desktop;
-                let id = display.id.clone();
-                Some(self.context.state.call(|| desktop.capture(&id, asked)))
+                Some(self.picture(&display.id, asked, region))
             } else {
                 None
             };
@@ -270,10 +357,11 @@ impl Stream<'_> {
         } else {
             fit
         };
+        watch.scale = quality.scale;
         let frame = if size == (captured.width(), captured.height()) {
             captured
         } else {
-            encode::resized(&captured, size)?
+            Arc::new(encode::resized(&captured, size)?)
         };
         let shape = (size.0, size.1, region.width.into());
         let pixels = Pixels::new(size.0, size.1, frame.rgb()).map_err(|_| {
@@ -322,12 +410,7 @@ impl Stream<'_> {
                 );
             }
         }
-        // The pointer is asked for only by a watch that sends it.
-        let cursor_now = if self.watch.as_ref().is_some_and(|watch| watch.cursor) {
-            self.desktop.cursor()
-        } else {
-            None
-        };
+        let (_, cursor_now) = self.pointer_now();
         let watch = self.watch.as_mut().expect("a watch is running");
         if sending.is_empty() {
             return Ok(self.send_cursor_alone(&display_id, cursor_now));
@@ -428,6 +511,99 @@ impl Stream<'_> {
         Ok(true)
     }
 
+    /// Takes in what the desktop says happened. `false` when the stream ended.
+    fn hear(&mut self) -> Result<bool, ErrorBody> {
+        let desktop = self.desktop;
+        let Some(changes) = self.context.state.call(|| desktop.changes()) else {
+            if let Some(watch) = self.watch.as_mut() {
+                watch.held = None;
+            }
+            return Ok(true);
+        };
+        if let Some(why) = changes.ended {
+            return Err(ErrorBody::new(ErrorCode::Unavailable, why));
+        }
+        if changes.state && !self.poll_state() {
+            return Ok(false);
+        }
+        let Some(watch) = self.watch.as_mut() else {
+            return Ok(true);
+        };
+        let shown = watch.region.unwrap_or_else(|| {
+            let displays = &self.last_state.displays;
+            let shown = displays.iter().find(|display| display.id == watch.display);
+            shown.map_or(Rect::new(0, 0, 0, 0), |display| {
+                Rect::new(0, 0, display.width, display.height)
+            })
+        });
+        let held = watch.held.get_or_insert_default();
+        for (display, area) in changes.areas {
+            if display == watch.display {
+                held.changed(area, shown);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether the picture is as it was, and there is nothing to send of it: not even a sharper version, which is due
+    /// `refine_after` a blurred one, or one of another `scale`.
+    fn is_still(&self, scale: f64, now: Instant, refine_after: Duration) -> bool {
+        self.watch.as_ref().is_some_and(|watch| {
+            watch.held.as_ref().is_some_and(Held::is_current)
+                && !watch.key
+                && watch.scale == scale
+                && !(watch.refine
+                    && watch
+                        .lossy
+                        .values()
+                        .any(|since| now.duration_since(*since) >= refine_after))
+        })
+    }
+
+    /// The watched display, and where the pointer is, which is asked for only by a watch that sends it.
+    fn pointer_now(&self) -> (DisplayId, Option<(DisplayId, i32, i32)>) {
+        let watch = self.watch.as_ref().expect("a watch is running");
+        let at = watch.cursor.then(|| self.desktop.cursor()).flatten();
+        (watch.display.clone(), at)
+    }
+
+    /// The picture of `region` of `display`, for which the desktop is asked with `asked`: of one that tells what changes,
+    /// only that is captured.
+    fn picture(
+        &mut self,
+        display: &DisplayId,
+        asked: Option<Rect>,
+        region: Rect,
+    ) -> Result<Arc<Frame>, GuiError> {
+        let desktop = self.desktop;
+        let state = &self.context.state;
+        let mut held = self.watch.as_mut().and_then(|watch| watch.held.as_mut());
+        // Taken out: a capture that fails leaves nothing that could be shown as current.
+        let before = held.as_mut().and_then(|held| held.frame.take());
+        let stale = held
+            .as_mut()
+            .map(|held| std::mem::take(&mut held.stale))
+            .unwrap_or_default();
+        let fits =
+            before.filter(|frame| (frame.width(), frame.height()) == (region.width, region.height));
+        let frame = match fits {
+            Some(frame) => {
+                let mut frame = Arc::unwrap_or_clone(frame);
+                for area in stale {
+                    let part = state.call(|| desktop.capture(display, Some(area)))?;
+                    frame = patched(frame, area.x - region.x, area.y - region.y, &part)?;
+                }
+                frame
+            }
+            None => state.call(|| desktop.capture(display, asked))?,
+        };
+        let frame = Arc::new(frame);
+        if let Some(held) = held {
+            held.frame = Some(Arc::clone(&frame));
+        }
+        Ok(frame)
+    }
+
     /// Tells the client where the pointer is when it moved and nothing else changed. `false` when the stream ended.
     fn send_cursor_alone(
         &mut self,
@@ -467,4 +643,38 @@ fn encode_one(
 ) -> Result<Vec<u8>, ErrorBody> {
     encode_rect(pixels, rect, encoding, params)
         .map_err(|_| ErrorBody::new(ErrorCode::Internal, "the rectangle cannot be encoded"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Frame, Held, Rect, common, joined, patched};
+
+    #[test]
+    fn a_part_is_put_where_it_was_taken_and_nowhere_else() {
+        let frame = Frame::new(3, 2, vec![0; 18]).unwrap();
+        let part = Frame::new(1, 2, vec![1, 2, 3, 4, 5, 6]).unwrap();
+        let whole = patched(frame.clone(), 2, 0, &part).unwrap();
+        assert_eq!(
+            whole.rgb(),
+            [0, 0, 0, 0, 0, 0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 4, 5, 6]
+        );
+        assert!(patched(frame, 2, 1, &part).is_err());
+    }
+
+    #[test]
+    fn only_what_a_watch_shows_is_stale_and_many_areas_become_one() {
+        let region = Rect::new(10, 10, 20, 20);
+        assert_eq!(common(Rect::new(0, 0, 10, 10), region), None);
+        let whole = Rect::new(0, 0, u32::MAX, u32::MAX);
+        assert_eq!(common(whole, region), Some(region));
+        assert_eq!(
+            joined(Rect::new(1, 5, 2, 2), Rect::new(4, 1, 1, 1)),
+            Rect::new(1, 1, 4, 6)
+        );
+        let mut held = Held::default();
+        for at in 0..=Held::APART as u32 {
+            held.changed(Rect::new(10 + at, 10, 1, 1), region);
+        }
+        assert_eq!(held.stale, [Rect::new(10, 10, 17, 1)]);
+    }
 }

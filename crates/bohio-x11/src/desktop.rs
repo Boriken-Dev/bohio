@@ -162,6 +162,18 @@ impl Frame {
     }
 }
 
+/// What happened to a desktop since it was last asked.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Changes {
+    /// Where the picture changed, by display. It may reach past the display's edge.
+    pub areas: Vec<(DisplayId, Rect)>,
+    /// The state is another.
+    pub state: bool,
+    /// The desktop is over, and why, for a person.
+    pub ended: Option<String>,
+}
+
 /// What a desktop can do, as `info` reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -250,6 +262,13 @@ pub trait Desktop: Send + Sync {
     ///
     /// As [`Desktop::clipboard_text`].
     fn set_clipboard_text(&self, text: &str) -> Result<(), GuiError>;
+
+    /// What happened since the last call, without waiting for anything; the first call names every display whole. The engine
+    /// then takes only the pictures of what changed. `None`, as by default, from a desktop that does not tell, or that serves
+    /// several sessions at once: the engine takes its whole picture each time and compares.
+    fn changes(&self) -> Option<Changes> {
+        None
+    }
 
     /// What the backend can do; a custom desktop that does everything needs not say.
     fn capabilities(&self) -> Capabilities {

@@ -17,7 +17,7 @@ pub mod source;
 mod x11;
 mod x11_clipboard;
 
-pub use desktop::{Capabilities, Desktop, DesktopState, Frame, GuiError};
+pub use desktop::{Capabilities, Changes, Desktop, DesktopState, Frame, GuiError};
 pub use x11::{
     Connector, Wire, WireStream, X11Desktop, X11Settings, display_id, keysym_of, one_primary,
 };
