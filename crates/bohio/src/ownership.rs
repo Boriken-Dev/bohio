@@ -403,6 +403,9 @@ mod windows {
     /// CREATOR OWNER: an entry for it applies to whoever makes a child, the host's own account here.
     const CREATOR_OWNER: &str = "S-1-3-0";
 
+    /// OWNER RIGHTS: an entry for it applies to the object's owner alone, who is judged as the owner.
+    const OWNER_RIGHTS: &str = "S-1-3-4";
+
     /// Rights that change an object or what it holds: write data or add a file, append or add a folder,
     /// write extended attributes, delete a child, write attributes, delete, change the access list,
     /// take ownership, and the generic all and write.
@@ -446,7 +449,7 @@ mod windows {
             ));
         }
         for (sid, rights, propagation) in &listed.allowed {
-            if trusted(sid) || sid == CREATOR_OWNER {
+            if trusted(sid) || sid == CREATOR_OWNER || sid == OWNER_RIGHTS {
                 continue;
             }
             let broad = EVERYONE.contains(&sid.as_str())
@@ -556,6 +559,11 @@ mod tests {
         );
         assert!(judge(&private, Guarded::DataDir).is_ok());
         assert!(judge(&private, Guarded::Config).is_ok());
+        // What says only what the owner may do names no other account.
+        let owners = listed(ME, &["ace|S-1-3-4|Allow|1F01FF|0"]);
+        assert!(judge(&owners, Guarded::DataDir).is_ok());
+        let of_another = listed("S-1-5-21-1-2-3-1002", &["ace|S-1-3-4|Allow|1F01FF|0"]);
+        assert!(judge(&of_another, Guarded::Config).is_err());
         // What a folder under %ProgramData% inherits: every user reads it and may add to it.
         let program_data = listed(
             "S-1-5-32-544",
