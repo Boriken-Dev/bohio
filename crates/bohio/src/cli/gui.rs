@@ -3,12 +3,13 @@
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use bohio_client::Open;
 use bohio_client::gui::{Gui, Snapshot, Watch, WatchEvent};
 use bohio_proto::gui::{
-    Button, ButtonAction, DisplayId, GuiRequest, ImageFormat, InputEvent, Rect, SettleOptions,
-    Want, WatchEncoding,
+    Button, ButtonAction, ClipboardHolds, DisplayId, GuiRequest, ImageFormat, InputEvent, Rect,
+    SettleOptions, Want, WatchEncoding,
 };
 use clap::{Args, Subcommand};
 
@@ -43,7 +44,7 @@ pub enum GuiAction {
     Type(TypeArgs),
     /// Press key combinations such as `ctrl+s`, `Return` or `alt+F4`, one after another.
     Key(KeyArgs),
-    /// Read the desktop clipboard text, or replace it with `--set`.
+    /// Read the desktop clipboard text, or replace it with `--set`; `--formats`, `--read` and `--write` are for the rest of it.
     Clipboard(ClipboardArgs),
 }
 
@@ -171,8 +172,20 @@ pub struct KeyArgs {
 #[derive(Debug, Args)]
 pub struct ClipboardArgs {
     /// Replace the clipboard with this text; `-` reads standard input.
-    #[arg(long, value_name = "TEXT")]
+    #[arg(long, value_name = "TEXT", conflicts_with_all = ["formats", "read", "write"])]
     pub set: Option<String>,
+    /// Print what formats it holds, as MIME types.
+    #[arg(long, conflicts_with_all = ["read", "write"])]
+    pub formats: bool,
+    /// Give what it holds as this MIME type (`text/html`, `text/rtf`, `image/png`).
+    #[arg(long, value_name = "MIME", conflicts_with = "write")]
+    pub read: Option<String>,
+    /// Where `--read` writes; `-` is standard output.
+    #[arg(long, short = 'o', value_name = "FILE", default_value = "-")]
+    pub out: PathBuf,
+    /// Replace the clipboard with the content of this file, which is of this MIME type; repeat it for one content in several.
+    #[arg(long, value_name = "MIME=FILE")]
+    pub write: Vec<String>,
 }
 
 fn numbers(text: &str, count: usize, what: &str) -> Result<Vec<i64>, String> {
@@ -355,13 +368,26 @@ pub(super) fn run(
             gui.input(&events, Some(wait)).map_err(fail)?;
         }
         GuiAction::Clipboard(clipboard) => match &clipboard.set {
-            Some(text) => {
+            _ if clipboard.formats => {
                 let gui = want(&[Want::Clipboard])?;
+                print_formats(&gui.clipboard_formats(Some(wait)).map_err(fail)?);
+            }
+            _ if !clipboard.write.is_empty() => {
+                let gui = want(&[Want::Clipboard])?;
+                write_formats(&gui, &clipboard.write, wait, &fail)?;
+            }
+            _ if clipboard.read.is_some() => {
+                let gui = want(&[Want::Clipboard])?;
+                let format = clipboard.read.as_deref().unwrap_or_default();
+                read_format(&gui, format, &clipboard.out, wait, &fail)?;
+            }
+            Some(text) => {
                 let text = if text == "-" {
                     stdin_text()?
                 } else {
                     text.clone()
                 };
+                let gui = want(&[Want::Clipboard])?;
                 gui.set_clipboard(&text, Some(wait)).map_err(fail)?;
             }
             None => {
@@ -392,6 +418,91 @@ pub(super) fn run(
         output::object(&serde_json::json!({ "ok": true }));
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn print_formats(holds: &ClipboardHolds) {
+    if output::json() {
+        output::object(&serde_json::json!({
+            "revision": holds.revision,
+            "private": holds.private,
+            "formats": holds.formats,
+        }));
+        return;
+    }
+    for held in &holds.formats {
+        println!("{}", output::shown(&held.format));
+    }
+}
+
+fn read_format(
+    gui: &Gui,
+    format: &str,
+    out: &std::path::Path,
+    wait: Duration,
+    fail: &dyn Fn(bohio_client::Error) -> String,
+) -> Result<(), String> {
+    let content = gui.clipboard_content(&[format], Some(wait)).map_err(fail)?;
+    if let Some(left) = content.left_out.first() {
+        let size = left
+            .size
+            .map_or_else(String::new, |size| format!(" ({size} bytes)"));
+        return Err(format!("the {format} is larger than the host gives{size}"));
+    }
+    let Some((_, bytes)) = content.items.first() else {
+        return Err(format!("the clipboard holds no {format}"));
+    };
+    let to_stdout = out.as_os_str() == "-";
+    if to_stdout {
+        let mut out = std::io::stdout().lock();
+        out.write_all(bytes).map_err(|error| error.to_string())?;
+        out.flush().map_err(|error| error.to_string())?;
+    } else {
+        std::fs::write(out, bytes).map_err(|error| error.to_string())?;
+    }
+    if output::json() {
+        let described = serde_json::json!({
+            "format": format,
+            "private": content.private,
+            "bytes": bytes.len(),
+            "path": (!to_stdout).then(|| out.display().to_string()),
+        });
+        // With the content on standard output the description is the final status on standard error.
+        if to_stdout {
+            output::status(&serde_json::json!({ "done": described }));
+        } else {
+            output::object(&described);
+        }
+    }
+    Ok(())
+}
+
+fn write_formats(
+    gui: &Gui,
+    write: &[String],
+    wait: Duration,
+    fail: &dyn Fn(bohio_client::Error) -> String,
+) -> Result<(), String> {
+    let mut read = Vec::new();
+    for each in write {
+        let (format, file) = each.split_once('=').ok_or("--write is MIME=FILE")?;
+        let data = std::fs::read(file).map_err(|error| format!("{file}: {error}"))?;
+        read.push((format, data));
+    }
+    let items: Vec<_> = read
+        .iter()
+        .map(|(format, data)| (*format, data.as_slice()))
+        .collect();
+    let taken = gui.put_clipboard(&items, Some(wait)).map_err(fail)?;
+    if output::json() {
+        output::object(&serde_json::json!({ "taken": taken }));
+        return Ok(());
+    }
+    for (format, _) in &items {
+        if !taken.iter().any(|taken| taken == format) {
+            eprintln!("the host has no place for {format}");
+        }
+    }
+    Ok(())
 }
 
 /// `--max-size WxH`, when given.

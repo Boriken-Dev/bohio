@@ -142,4 +142,6 @@ bytes go to standard output and the exit is `{"done": {"exit": {...}}}` on stand
 - `gui info` prints the desktop's `GuiInfo`; `gui snapshot` writes the image to the file named and prints `{width, height,
   format, display, scale, bytes, path}`, or with `-o -` writes the image to standard output and puts the same object under
   `done` on standard error; `gui click`, `move`, `scroll`, `type`, `key` and `clipboard --set` print `{"ok": true}`;
-  `gui clipboard` prints `{"text": ...}`; `gui watch` streams `second` (with `--stats`) and last `total`.
+  `gui clipboard` prints `{"text": ...}`, with `--formats` `{"revision", "private", "formats": [{"format", "size"}]}`, with
+  `--write` `{"taken": [MIME...]}`, and with `--read` writes the content as `gui snapshot` writes an image, described by
+  `{format, private, bytes, path}`; `gui watch` streams `second` (with `--stats`) and last `total`.

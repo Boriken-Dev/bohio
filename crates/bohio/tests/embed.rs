@@ -48,22 +48,25 @@ struct Running {
 
 impl Running {
     fn start() -> Self {
+        Self::with(NodeConfig::default(), |node| node)
+    }
+
+    fn with(config: NodeConfig, serving: impl FnOnce(Node) -> Node) -> Self {
         let config = NodeConfig {
             link: LinkConfig {
                 recheck: Span(RECHECK),
                 ..LinkConfig::default()
             },
-            ..NodeConfig::default()
+            ..config
         };
         let identity = Identity::generate(Method::DEFAULT).expect("an identity");
         let id = identity.peer_id();
         let keys = Arc::new(MemoryKeys::new());
         let grants = Arc::new(MemoryGrants::new());
-        let node = Arc::new(
-            Node::new(config.clone(), identity, keys.clone(), grants.clone())
-                .expect("the node is built")
-                .with_path(std::env::var_os("PATH").unwrap_or_default()),
-        );
+        let node = Node::new(config.clone(), identity, keys.clone(), grants.clone())
+            .expect("the node is built")
+            .with_path(std::env::var_os("PATH").unwrap_or_default());
+        let node = Arc::new(serving(node));
         let entry = ListenConfig {
             endpoint: "tcp://127.0.0.1:0".to_owned(),
             ..ListenConfig::default()
@@ -215,6 +218,86 @@ fn a_node_built_from_memory_serves_bohio_info_exec_and_read() {
     node.grants.set(peer, Grant::allowing([Permission::Info]));
     let refused = remote(&["exec", "--", &helper(), "echo", "no"]);
     assert_ne!(refused.code, Some(0), "an exec the grant lacks ran");
+}
+
+/// A node whose desktop is the testing provider's, named `link`.
+#[cfg(feature = "gui")]
+fn with_a_desktop(link: &str) -> Running {
+    use bohio::access::Sources;
+    use bohio::config::{AccessConfig, GuiConfig, SourceTables};
+
+    #[derive(serde::Deserialize)]
+    struct Whole {
+        source: SourceTables,
+    }
+    let tables = format!("[source.screen]\nprovider = \"fake_desktop\"\nlink = \"{link}\"\n");
+    let tables = toml::from_str::<Whole>(&tables).expect("a source table");
+    let sources = Sources::unconfigured();
+    sources
+        .register_library("bohio-api-testing", bohio_api::testing::library)
+        .expect("the fake providers register");
+    let access = AccessConfig {
+        desktop: Some(vec!["screen".to_owned()]),
+        terminal: Some(Vec::new()),
+        ..AccessConfig::default()
+    };
+    sources
+        .reconfigure(&tables.source, &access)
+        .expect("the source is built");
+    let config = NodeConfig {
+        gui: GuiConfig {
+            enabled: true,
+            ..GuiConfig::default()
+        },
+        ..NodeConfig::default()
+    };
+    Running::with(config, |node| node.with_sources(sources))
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn the_program_gives_and_takes_a_clipboard_in_its_formats() {
+    let node = with_a_desktop("embed-clipboard");
+    let dir = tempfile::tempdir().expect("a directory");
+    let config = client_config(dir.path(), "peer");
+    let peer = id_of(&config);
+    node.keys.accept(peer);
+    let grant = [
+        Permission::Info,
+        Permission::GuiView,
+        Permission::GuiClipboard,
+    ];
+    node.grants.set(peer, Grant::allowing(grant));
+    let (config, server) = (config.to_string_lossy().into_owned(), node.id.to_string());
+    let clipboard = |action: &[&str]| {
+        let mut args = vec!["remote", node.endpoint.as_str(), "--config", &config];
+        args.extend(["--server", server.as_str(), "gui", "clipboard"]);
+        args.extend_from_slice(action);
+        run(&args)
+    };
+    let (page, picture) = (dir.path().join("page.html"), dir.path().join("picture.png"));
+    let bytes: Vec<u8> = (0..300_000_u32).map(|at| (at % 251) as u8).collect();
+    std::fs::write(&page, "<b>hi</b>").unwrap();
+    std::fs::write(&picture, &bytes).unwrap();
+
+    let html = format!("text/html={}", page.display());
+    let png = format!("image/png={}", picture.display());
+    let put = clipboard(&["--write", &html, "--write", &png, "--format", "json"]);
+    assert_eq!(put.code, Some(0), "{}", put.stderr);
+    assert_eq!(put.stdout.trim(), r#"{"taken":["text/html","image/png"]}"#);
+    let held = clipboard(&["--formats"]);
+    assert_eq!(held.code, Some(0), "{}", held.stderr);
+    assert_eq!(held.stdout, "text/html\nimage/png\n");
+
+    let read = clipboard(&["--read", "text/html"]);
+    assert_eq!(read.stdout, "<b>hi</b>", "{}", read.stderr);
+    let back = dir.path().join("back.png");
+    let read = clipboard(&["--read", "image/png", "-o", &back.to_string_lossy()]);
+    assert_eq!(read.code, Some(0), "{}", read.stderr);
+    assert!(std::fs::read(&back).unwrap() == bytes, "another picture");
+    let none = clipboard(&["--read", "text/rtf"]);
+    assert_ne!(none.code, Some(0));
+    assert!(none.stderr.contains("holds no text/rtf"), "{}", none.stderr);
 }
 
 #[test]
