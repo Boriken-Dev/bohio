@@ -14,6 +14,7 @@ pub mod hash;
 pub mod info;
 pub mod local;
 pub mod media;
+pub mod notice;
 pub mod power;
 pub mod search;
 pub mod session;

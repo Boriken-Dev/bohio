@@ -589,7 +589,8 @@ fn watch_screen(gui: &Gui, watch: &WatchArgs, wait: std::time::Duration) -> Resu
                     write_frame(gui, dir, info.header.frame)?;
                 }
             }
-            Ok(WatchEvent::Cursor(_)) | Err(bohio_client::Error::Timeout) => {}
+            Ok(WatchEvent::Cursor(_) | WatchEvent::Told(_)) | Err(bohio_client::Error::Timeout) => {
+            }
             Err(error) => return Err(explain(&error)),
         }
         if watch.stats && Instant::now() >= next_line {

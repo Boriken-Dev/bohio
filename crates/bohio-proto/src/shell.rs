@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use crate::codec::{split, tagged};
 use crate::error::{Error, ErrorBody};
 use crate::exec::Env;
+use crate::notice::Notice;
 use crate::session::SessionRequest;
 pub use crate::signal::{Signal, SignalRequest, Signalled};
 use crate::{Document, decode, encode};
@@ -306,6 +307,8 @@ pub enum Output {
     Question(Question),
     /// A question is withdrawn: an answer to it is dropped.
     Withdrawn(Withdrawn),
+    /// A person should be told this. It is not of the terminal's output.
+    Notice(Notice),
 }
 
 /// A frame from the client.
@@ -335,6 +338,7 @@ const SIGNALLED: u8 = 0x08;
 const SIGNAL: u8 = 0x15;
 const QUESTION: u8 = 0x0a;
 const WITHDRAWN: u8 = 0x0b;
+const NOTICE: u8 = 0x0c;
 const ANSWER: u8 = 0x16;
 
 impl Output {
@@ -352,6 +356,7 @@ impl Output {
             Self::Error(body) => tagged(ERROR, &encode(body)?),
             Self::Question(body) => tagged(QUESTION, &encode(body)?),
             Self::Withdrawn(body) => tagged(WITHDRAWN, &encode(body)?),
+            Self::Notice(body) => tagged(NOTICE, &encode(body)?),
         })
     }
 
@@ -371,6 +376,7 @@ impl Output {
             ERROR => decode(body).map(Self::Error),
             QUESTION => decode(body).map(Self::Question),
             WITHDRAWN => decode(body).map(Self::Withdrawn),
+            NOTICE => decode(body).map(Self::Notice),
             other => Err(Error::Tag(other)),
         }
     }

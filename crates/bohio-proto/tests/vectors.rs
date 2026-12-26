@@ -26,12 +26,13 @@ use bohio_proto::fs::{
 use bohio_proto::gui::{
     Ack, ApproveInput, ApproveOutput, Button, ButtonAction, ClipboardAsk, ClipboardFetch,
     ClipboardFormat, ClipboardGet, ClipboardHeader, ClipboardHolds, ClipboardPart, ClipboardPut,
-    ClipboardSet, ClipboardTaken, ClipboardText, CursorFrame, Display, DisplayId, GuiInfo,
+    ClipboardSet, ClipboardTaken, ClipboardText, CursorFrame, Display, DisplayId, Done, GuiInfo,
     GuiInput, GuiOutput, GuiRequest, GuiSession, HelperChange, HelperHello, HelperMessage,
     HelperOpen, HelperPolicy, ImageFormat, ImageHeader, Input, InputDone, InputEvent, KeyAction,
-    PendingRequest, Point, Ready, Rect, RectEncoding, RequestError, Settle, SettleOptions, Settled,
-    SettledFrame, Snapshot, SoundBegins, SoundOff, SoundOn, SoundOver, SoundPiece, State, Unwatch,
-    UpdateHeader, UpdateRect, Want, Watch, WatchEncoding,
+    PendingRequest, Point, PointerShape, Ready, Rect, RectEncoding, Refresh, RequestError, Resize,
+    Settle, SettleOptions, Settled, SettledFrame, Snapshot, SoundBegins, SoundOff, SoundOn,
+    SoundOver, SoundPiece, State, Told, Unwatch, UpdateHeader, UpdateRect, Want, Watch,
+    WatchEncoding,
 };
 use bohio_proto::hash::{
     Algorithm, BlockOptions, Digests, HashBlocks, HashDone, HashInput, HashItem, HashOutput,
@@ -42,6 +43,7 @@ use bohio_proto::info::{
     Limits, PROTOCOL_VERSION, SearchLimits, Service, SessionInfo, ShellInfo, TransferInfo,
     WalkLimits,
 };
+use bohio_proto::notice::Notice;
 use bohio_proto::search::{
     SearchDone, SearchFile, SearchItemError, SearchMatch, SearchOutput, SearchRequest, SearchScope,
     Skipped,
@@ -978,6 +980,11 @@ fn exec_cases() -> Vec<Case> {
 }
 
 fn shell_cases() -> Vec<Case> {
+    let notice = Notice {
+        severity: "warning".into(),
+        code: "not_encrypted".into(),
+        text: "anybody on the way can read this".into(),
+    };
     let mut by_argv = shell::Request::argv(["/bin/zsh", "-l"]);
     by_argv.cwd = Some("/srv".into());
     by_argv.cols = 132;
@@ -1146,6 +1153,11 @@ fn shell_cases() -> Vec<Case> {
             "question_withdrawn",
             shell::Output::Withdrawn(shell::Withdrawn { id: 1 }),
             json!({ "id": 1 }),
+        ),
+        output(
+            "notice",
+            shell::Output::Notice(notice.clone()),
+            to_json(&notice),
         ),
         input(
             "answer",
@@ -2526,6 +2538,38 @@ fn gui_cases() -> Vec<Case> {
         cursor: true,
         refine: Some(true),
         key: true,
+        tell: false,
+    };
+    let watch_and_tell = Watch {
+        seq: 15,
+        tell: true,
+        ..Watch::default()
+    };
+    let told = Told {
+        bell: true,
+        clipboard: true,
+        notices: vec![Notice {
+            severity: "warning".into(),
+            code: "not_encrypted".into(),
+            text: "anybody on the way can read this".into(),
+        }],
+        pointer: Some(PointerShape {
+            width: 16,
+            height: 24,
+            hot_x: 3,
+            hot_y: 4,
+            known: true,
+        }),
+    };
+    let pointer_unknown = Told {
+        pointer: Some(PointerShape::UNKNOWN),
+        ..Told::default()
+    };
+    let resize = Resize {
+        seq: 16,
+        display: Some(DisplayId::from("0")),
+        width: 1920,
+        height: 1080,
     };
     let update = UpdateHeader {
         frame: 3,
@@ -2709,6 +2753,23 @@ fn gui_cases() -> Vec<Case> {
             GuiOutput::SoundOver(over.clone()),
             to_json(&over),
         ),
+        output("told", GuiOutput::Told(told.clone()), to_json(&told)),
+        output(
+            "told_of_a_pointer_nobody_knows",
+            GuiOutput::Told(pointer_unknown.clone()),
+            to_json(&pointer_unknown),
+        ),
+        output(
+            "done",
+            GuiOutput::Done(Done {
+                seq: 16,
+                later: true,
+            }),
+            to_json(&Done {
+                seq: 16,
+                later: true,
+            }),
+        ),
         input(
             "clipboard_ask",
             GuiInput::ClipboardAsk(ClipboardAsk { seq: 10 }),
@@ -2738,6 +2799,17 @@ fn gui_cases() -> Vec<Case> {
             "sound_off",
             GuiInput::SoundOff(SoundOff { seq: 14 }),
             to_json(&SoundOff { seq: 14 }),
+        ),
+        input(
+            "watch_and_tell",
+            GuiInput::Watch(watch_and_tell.clone()),
+            to_json(&watch_and_tell),
+        ),
+        input("resize", GuiInput::Resize(resize.clone()), to_json(&resize)),
+        input(
+            "refresh",
+            GuiInput::Refresh(Refresh { seq: 17 }),
+            to_json(&Refresh { seq: 17 }),
         ),
         message(
             "approve_pending",

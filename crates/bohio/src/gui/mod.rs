@@ -25,6 +25,7 @@ pub mod presence;
 mod settle;
 #[cfg(feature = "gui")]
 mod stream;
+mod told;
 /// Without the `gui` feature a watch is `unsupported`: there are no encoders for its rectangles.
 #[cfg(not(feature = "gui"))]
 mod stream {
@@ -55,6 +56,8 @@ mod stream {
         pub(super) fn tick(&mut self) -> bool {
             true
         }
+
+        pub(super) fn whole_again(&mut self) {}
     }
 }
 
@@ -69,7 +72,7 @@ pub use crate::platform::gui::{
 pub use crate::platform::gui::{Persist, WaylandDesktop, WaylandSettings};
 #[cfg(windows)]
 pub use crate::platform::gui::{WindowsDesktop, WindowsSettings};
-pub use bohio_x11::{Capabilities, Changes, Desktop, DesktopState, Frame, GuiError};
+pub use bohio_x11::{Capabilities, Changes, Desktop, DesktopState, Frame, GuiError, Pointer};
 #[cfg(target_os = "linux")]
 pub use bohio_x11::{X11Desktop, X11Settings};
 #[cfg(feature = "notify")]
@@ -826,6 +829,8 @@ impl Stream<'_> {
             GuiInput::Data(data) => self.clipboard_data(&data),
             GuiInput::SoundOn(request) => (request.seq, self.sound_on(request)),
             GuiInput::SoundOff(request) => (request.seq, self.sound_off(request)),
+            GuiInput::Resize(request) => (request.seq, self.resize(&request)),
+            GuiInput::Refresh(request) => (request.seq, self.refresh(request)),
             _ => return true,
         };
         match result {

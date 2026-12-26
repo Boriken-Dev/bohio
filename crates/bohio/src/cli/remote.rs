@@ -2223,6 +2223,23 @@ fn report_undelivered(answer: &bohio_proto::signal::Signalled) {
     }
 }
 
+/// Says what the far source has to say on standard error, on a line of its own where the terminal is raw.
+fn report_notice(notice: bohio_proto::notice::Notice, raw: bool) {
+    let notice = bohio_api::Notice {
+        severity: notice.severity,
+        code: notice.code,
+        text: notice.text,
+    }
+    .plain();
+    if raw {
+        eprint!("\r\n");
+    }
+    output::note(&format!("{}: {}", notice.severity, notice.text));
+    if raw {
+        eprint!("\r");
+    }
+}
+
 fn exec_command(
     link: &dyn Open,
     args: &RemoteExecArgs,
@@ -2661,6 +2678,7 @@ fn drive_terminal(
             }
             Ok(Some(ShellEvent::Exit(exit))) => break Ok(exit),
             Ok(Some(ShellEvent::Signalled(answer))) => report_undelivered(&answer),
+            Ok(Some(ShellEvent::Notice(notice))) => report_notice(notice, raw),
             Ok(Some(_)) => {}
             Ok(None) => break Err("the stream ended before the shell's exit".to_owned()),
             Err(Error::Timeout) => {

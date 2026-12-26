@@ -128,6 +128,10 @@ pub(super) struct Watching {
     checked_at: Instant,
     /// Only of a desktop that tells what changes.
     held: Option<Held>,
+    /// What else happens is told too.
+    tell: bool,
+    /// The client knows how the pointer looks.
+    pointer_told: bool,
     /// The scale of the last picture sent.
     scale: f64,
 }
@@ -191,6 +195,8 @@ impl Stream<'_> {
             last_cursor: None,
             checked_at: now,
             held: None,
+            tell: request.tell,
+            pointer_told: false,
             scale: 1.0,
         });
         Ok(())
@@ -200,6 +206,16 @@ impl Stream<'_> {
     pub(super) fn unwatch(&mut self) -> Reply {
         self.watch = None;
         Ok(())
+    }
+
+    /// The watch sends its whole frame next, from a picture taken anew.
+    pub(super) fn whole_again(&mut self) {
+        if let Some(watch) = self.watch.as_mut() {
+            watch.key = true;
+            if let Some(held) = watch.held.as_mut() {
+                held.frame = None;
+            }
+        }
     }
 
     /// Takes the client's acknowledgement of an update: it frees a place in flight and tells the ladder how late it was.
@@ -514,7 +530,7 @@ impl Stream<'_> {
     /// Takes in what the desktop says happened. `false` when the stream ended.
     fn hear(&mut self) -> Result<bool, ErrorBody> {
         let desktop = self.desktop;
-        let Some(changes) = self.context.state.call(|| desktop.changes()) else {
+        let Some(mut changes) = self.context.state.call(|| desktop.changes()) else {
             if let Some(watch) = self.watch.as_mut() {
                 watch.held = None;
             }
@@ -525,6 +541,15 @@ impl Stream<'_> {
         }
         if changes.state && !self.poll_state() {
             return Ok(false);
+        }
+        let Some(watch) = self.watch.as_mut() else {
+            return Ok(true);
+        };
+        if watch.tell {
+            changes.pointer |= !std::mem::replace(&mut watch.pointer_told, true);
+            if !self.tell(&mut changes)? {
+                return Ok(false);
+            }
         }
         let Some(watch) = self.watch.as_mut() else {
             return Ok(true);

@@ -22,3 +22,13 @@ pub use bohio_x11::source::{DesktopOf, code_of, gui_error};
 pub use native::{ID as NATIVE_ID, Native, NativeSettings};
 #[cfg(feature = "node")]
 pub use registry::*;
+
+/// A source's notice as a peer gets it.
+pub(crate) fn said(notice: bohio_api::Notice) -> bohio_proto::notice::Notice {
+    let notice = notice.plain();
+    bohio_proto::notice::Notice {
+        severity: notice.severity,
+        code: notice.code,
+        text: notice.text,
+    }
+}

@@ -61,7 +61,7 @@ impl Shell {
     pub fn wait(&self, timeout: Option<Duration>) -> Result<(Vec<u8>, bohio_proto::shell::Exit), Error>;
     pub fn close(&self);
 }
-#[non_exhaustive] pub enum Event { Data(Vec<u8>), Signalled(Signalled), Exit(Exit) }
+#[non_exhaustive] pub enum Event { Data(Vec<u8>), Signalled(Signalled), Notice(notice::Notice), Exit(Exit) }
 ```
 
 A refusal (`denied`, `not_found`, `busy`, `bad_request`, ...) comes from `Shell::start` as `Error::Remote`. `read_until` is
@@ -153,7 +153,8 @@ impl Gui {
     pub fn listen(&self, codecs: &[&str], timeout: Option<Duration>) -> Result<SoundBegins, Error>;   pub fn hush(&self, timeout: Option<Duration>) -> Result<(), Error>;
     pub fn next_sound(&self, timeout: Option<Duration>) -> Result<SoundEvent, Error>;   // SoundEvent::{Begins(SoundBegins), Piece(SoundPiece), Over(Option<String>)}; 1 MiB waits, the oldest is lost first and counted in the next piece's `dropped`
     pub fn watch(&self, options: &Watch) -> Result<(), Error>;   pub fn unwatch(&self) -> Result<(), Error>;   // a watch replaces the settings of a running one; the host refusal is an Error::Remote from the next `next_event`
-    pub fn next_event(&self, timeout: Option<Duration>) -> Result<WatchEvent, Error>;   // WatchEvent::{Update(UpdateInfo { header, bytes, acknowledged }), Cursor(CursorFrame)}: an update is applied to `screen()` before it is returned, and acknowledged as it is (unless `set_auto_ack(false)`), so a watch nobody takes from stops at the host's `frames_in_flight`; none is lost while another call waits for its answer; Error::Timeout when nothing came (call again), Error::Screen for an update the limits or the decoders refuse
+    pub fn resize(&self, display: Option<&DisplayId>, width: u32, height: u32, timeout: Option<Duration>) -> Result<bool, Error>;   pub fn refresh(&self, timeout: Option<Duration>) -> Result<(), Error>;   // `true`: it has the size already; `serves(RESIZE)`, `serves(REFRESH)`
+    pub fn next_event(&self, timeout: Option<Duration>) -> Result<WatchEvent, Error>;   // WatchEvent::{Update(UpdateInfo { header, bytes, acknowledged }), Cursor(CursorFrame), Told(ToldInfo { bell, clipboard, notices, pointer: Option<PointerPicture { shape, rgba }> })}, the last only with `Watch.tell`: an update is applied to `screen()` before it is returned, and acknowledged as it is (unless `set_auto_ack(false)`), so a watch nobody takes from stops at the host's `frames_in_flight`; none is lost while another call waits for its answer; Error::Timeout when nothing came (call again), Error::Screen for an update the limits or the decoders refuse
     pub fn screen(&self) -> Option<Screen>;   // Screen { width, height, rgb }: a copy of the frame the updates built (feature `screen`, on with the host crate `gui`; None without it)
     pub fn read_screen<T>(&self, read: impl FnOnce(u32, u32, &[u8]) -> T) -> Option<T>;   // width, height and RGB rows in place; no update is applied until `read` returns, so call nothing of this Gui in it
     pub fn ack(&self, frame: u64) -> Result<(), Error>;   pub fn set_auto_ack(&self, on: bool);   pub fn updates(&self) -> u64;

@@ -612,6 +612,66 @@
       }
     },
     {
+      "direction": "host_to_client",
+      "hex": "0fa46462656c6cf569636c6970626f617264f5676e6f746963657381a3687365766572697479677761726e696e6764636f64656d6e6f745f656e6372797074656464746578747820616e79626f6479206f6e20746865207761792063616e2072656164207468697367706f696e746572a46577696474681066686569676874181865686f745f780365686f745f7904",
+      "kind": "frame",
+      "name": "told",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "bell": true,
+          "clipboard": true,
+          "notices": [
+            {
+              "code": "not_encrypted",
+              "severity": "warning",
+              "text": "anybody on the way can read this"
+            }
+          ],
+          "pointer": {
+            "height": 24,
+            "hot_x": 3,
+            "hot_y": 4,
+            "width": 16
+          }
+        },
+        "tag": 15
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "0fa167706f696e746572a565776964746800666865696768740065686f745f780065686f745f7900656b6e6f776ef4",
+      "kind": "frame",
+      "name": "told_of_a_pointer_nobody_knows",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "pointer": {
+            "height": 0,
+            "hot_x": 0,
+            "hot_y": 0,
+            "known": false,
+            "width": 0
+          }
+        },
+        "tag": 15
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "23a26373657110656c61746572f5",
+      "kind": "frame",
+      "name": "done",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "later": true,
+          "seq": 16
+        },
+        "tag": 35
+      }
+    },
+    {
       "direction": "client_to_host",
       "hex": "18a1637365710a",
       "kind": "frame",
@@ -700,6 +760,60 @@
           "seq": 14
         },
         "tag": 29
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "11ad637365710f67646973706c6179f666726567696f6ef663667073f668656e636f64696e67f6677175616c697479f6696d61785f7769647468f66a6d61785f686569676874f6686d61785f72617465f666637572736f72f466726566696e65f6636b6579f46474656c6cf5",
+      "kind": "frame",
+      "name": "watch_and_tell",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "cursor": false,
+          "display": null,
+          "encoding": null,
+          "fps": null,
+          "key": false,
+          "max_height": null,
+          "max_rate": null,
+          "max_width": null,
+          "quality": null,
+          "refine": null,
+          "region": null,
+          "seq": 15,
+          "tell": true
+        },
+        "tag": 17
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "1ea4637365711067646973706c6179613065776964746819078066686569676874190438",
+      "kind": "frame",
+      "name": "resize",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "display": "0",
+          "height": 1080,
+          "seq": 16,
+          "width": 1920
+        },
+        "tag": 30
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "1fa16373657111",
+      "kind": "frame",
+      "name": "refresh",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "seq": 17
+        },
+        "tag": 31
       }
     },
     {

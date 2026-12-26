@@ -11,7 +11,8 @@ pub trait Desktop: Send + Sync {                                   // what a bac
     fn input(&self, events: &[InputEvent]) -> Result<u32, GuiError>;   // how many it took; a `wait` never arrives (the engine pauses)
     fn cursor(&self) -> Option<(DisplayId, i32, i32)>;
     fn clipboard_text(&self) -> Result<String, GuiError>;   fn set_clipboard_text(&self, text: &str) -> Result<(), GuiError>;
-    fn changes(&self) -> Option<Changes> { None }                  // what happened since the last call: Changes { areas: Vec<(DisplayId, Rect)>, state, ended }; a watch then captures only the areas. None: the whole picture is taken and compared
+    fn changes(&self) -> Option<Changes> { None }                  // what happened since the last call: Changes { areas: Vec<(DisplayId, Rect)>, state, ended, pointer, clipboard, bell, notices }; a watch then captures only the areas. None: the whole picture is taken and compared
+    fn pointer_picture(&self) -> Result<Option<Pointer>, GuiError> { Ok(None) }   fn resize(&self, &DisplayId, width: u32, height: u32) -> Result<bool, GuiError> { unsupported }   fn refresh(&self) -> Result<(), GuiError> { Ok(()) }
     fn capabilities(&self) -> Capabilities { .. }                  // provided: Capabilities { backend, input, clipboard, lock_detection }
 }
 pub struct GuiError { pub code: ErrorCode, pub message: String }   // unavailable(..), unsupported(..), not_found(..), io(..), bad_request(..); the message reaches the peer: no typed text, no clipboard

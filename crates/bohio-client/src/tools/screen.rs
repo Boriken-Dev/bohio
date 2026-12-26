@@ -1255,6 +1255,7 @@ pub(super) fn watch(tools: &Tools, arguments: Value, cancel: &Cancel) -> Result<
                 size = Some((update.header.width, update.header.height));
             }
             Ok(WatchEvent::Cursor(_)) => cursors += 1,
+            Ok(WatchEvent::Told(_)) => {}
             Err(Error::Timeout) => {}
             Err(error) => break Err(error),
         }

@@ -7,7 +7,7 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 No Cargo features. MSRV Rust 1.89. Depends on `serde`, `ciborium` and `thiserror`. Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds `decode`, `decode_with_depth`, `encode`, `DEFAULT_DEPTH`, `Error`, `ErrorBody`, `ErrorCode` and
-`PROTOCOL_VERSION`. Public modules: `codec`, `compress`, `control`, `error`, `exec`, `forward`, `fs`, `gui`, `hash`, `info`, `local`, `media`, `power`, `protocol`, `search`, `session`, `shell`, `signal`, `vscode`, `walk`. No `unsafe` code
+`PROTOCOL_VERSION`. Public modules: `codec`, `compress`, `control`, `error`, `exec`, `forward`, `fs`, `gui`, `hash`, `info`, `local`, `media`, `notice`, `power`, `protocol`, `search`, `session`, `shell`, `signal`, `vscode`, `walk`. No `unsafe` code
 (`#![forbid(unsafe_code)]`); no I/O; no process-wide state.
 
 ## Protocols (`bohio_proto::protocol`)
@@ -174,15 +174,17 @@ pub struct ImageHeader { seq, display, format, width, height, region, scale: f64
 pub const KEY_NAMES: &[&str];   pub fn is_key(key: &str) -> bool;  // a listed name or exactly one character
 pub struct Input { seq, events }   pub struct InputDone { seq, applied }   pub struct Settle { seq, display, region, quiet_ms, timeout_ms }   pub struct SettledFrame { seq, settled, waited_ms }
 #[non_exhaustive] pub enum WatchEncoding { Auto /* default */, Lossless, Jpeg, Other }   #[non_exhaustive] pub enum RectEncoding { ZstdRgb, RawRgb, Jpeg, Png, Other }   // `name()`, `lossless()`; "zstd_rgb", "raw_rgb", "jpeg", "png"; an unknown value decodes as `Other`
-pub struct Watch { seq, display, region, fps, encoding, quality, max_width, max_height, max_rate: Option<u64>, cursor: bool, refine: Option<bool>, key: bool }   // Default; an absent field is the host default
+pub struct Watch { seq, display, region, fps, encoding, quality, max_width, max_height, max_rate: Option<u64>, cursor: bool, refine: Option<bool>, key: bool, tell: bool }   // Default; an absent field is the host default
 pub struct Unwatch { seq }   pub struct Ack { frame: u64 }   pub struct UpdateRect { x, y, width, height, encoding: RectEncoding, length: u64 }   // `rect()`
 pub struct UpdateHeader { frame, display, width, height, scale: f64, key: bool, rects: Vec<UpdateRect>, cursor: Option<Point>, level: u32, ack_ms: Option<u64> }   pub struct CursorFrame { display, x, y, visible }
 pub struct ClipboardGet { seq }   pub struct ClipboardSet { seq, text }   pub struct ClipboardText { seq, text }   pub struct RequestError { seq, code, message }   // `new(seq, body)`, `body()`
-#[non_exhaustive] pub enum GuiOutput { Ready, Image, Data(Vec<u8>), Update, Cursor, Error, InputDone, Settled, Clipboard, State, RequestError, ClipboardHolds, ClipboardHeader, ClipboardTaken, SoundBegins, SoundOver, SoundPiece }   // encode / decode; tags 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08 0x09 0x0a 0x0b 0x0c 0x0d 0x0e 0x20 0x22 0x21
-#[non_exhaustive] pub enum GuiInput { Snapshot, Watch, Unwatch, Ack, Input, Settle, ClipboardGet, ClipboardSet, ClipboardAsk, ClipboardFetch, ClipboardPut, SoundOn, SoundOff, Data(Vec<u8>) }                                  // tags 0x10 0x11 0x12 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1a 0x1c 0x1d 0x1b
+#[non_exhaustive] pub enum GuiOutput { Ready, Image, Data(Vec<u8>), Update, Cursor, Error, InputDone, Settled, Clipboard, State, RequestError, ClipboardHolds, ClipboardHeader, ClipboardTaken, SoundBegins, SoundOver, SoundPiece, Told, Done }   // encode / decode; tags 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08 0x09 0x0a 0x0b 0x0c 0x0d 0x0e 0x20 0x22 0x21 0x0f 0x23
+#[non_exhaustive] pub enum GuiInput { Snapshot, Watch, Unwatch, Ack, Input, Settle, ClipboardGet, ClipboardSet, ClipboardAsk, ClipboardFetch, ClipboardPut, SoundOn, SoundOff, Data(Vec<u8>), Resize, Refresh }                                  // tags 0x10 0x11 0x12 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1a 0x1c 0x1d 0x1b 0x1e 0x1f
 pub struct ClipboardAsk { seq }   pub struct ClipboardFetch { seq, formats }   pub struct ClipboardPut { seq, items: Vec<ClipboardPart> }   pub struct ClipboardPart { format, length: u64 }   pub struct ClipboardFormat { format, size: Option<u64> }
 pub struct ClipboardHolds { seq, revision, private, formats: Vec<ClipboardFormat> }   pub struct ClipboardHeader { seq, revision, private, items: Vec<ClipboardPart>, left_out }   pub struct ClipboardTaken { seq, formats }   // MIME types; the parts' bytes follow the header in `Data`
 pub struct SoundOn { seq, codecs }   pub struct SoundOff { seq }   pub struct SoundBegins { seq, codec, rate: u32, channels: u32, scope }   pub struct SoundPiece { at_us: u64, frames: u32, dropped: u32, data }   pub struct SoundOver { seq, reason }
+pub struct Told { bell, clipboard, notices: Vec<notice::Notice>, pointer: Option<PointerShape> }   pub struct PointerShape { width, height, hot_x, hot_y, known }   // `length()`; the pointer's RGBA bytes follow in `Data`; at most `POINTER_SIDE` (512) a side
+pub struct Resize { seq, display: Option<DisplayId>, width: u32, height: u32 }   pub struct Refresh { seq }   pub struct Done { seq, later: bool }   // the words of `Ready.serves`: `NEWS`, `RESIZE`, `REFRESH`
 pub struct GuiInfo { enabled, available, reason, backend, input, clipboard, lock_detection, clipboard_formats, sound, formats, sessions: Vec<GuiSession> }   // `info.gui`
 #[non_exhaustive] pub enum ApproveOutput { Pending { requests: Vec<PendingRequest> }, Decided { id, found } }   #[non_exhaustive] pub enum ApproveInput { Decide { id, allow } }   // `bohio-gui-approve/1` (`local::GUI_APPROVE`)
 pub struct HelperHello { session, user, state }   pub struct HelperPolicy { indicator_notify, input_when_locked, input_when_lock_unknown, max_input_rate, max_snapshot_pixels, max_batch_events, max_text, clipboard_max_bytes, clipboard_max_content: Option<u64>, max_fps }
@@ -247,6 +249,7 @@ pub struct Request { pub program: Program, pub cwd: Option<String>, pub env: exe
                      pub asks: Option<Asks> /* somebody answers questions; absent: none is asked */ }
 pub struct Asks { pub answered_by: String /* person, program */, pub who: Option<String> /* whose answers; absent: each open is somebody else's */ }
 pub struct Question { pub id: u64, pub question: Document /* bohio_api::Question, as CBOR */ }   pub struct Withdrawn { pub id: u64 }
+pub struct notice::Notice { pub severity: String /* info, warning, error */, pub code: String, pub text: String }
 pub struct Answer { pub id: u64, pub outcome: String, pub values: Option<Document> /* a map; may hold secrets */ }
 impl Request { pub fn kind(ShellKind) -> Self; pub fn argv(argv) -> Self;
                pub fn to_metadata(&self) -> Result<Vec<u8>, Error>; pub fn from_metadata(&[u8]) -> Result<Self, Error>; }
@@ -254,7 +257,7 @@ impl Request { pub fn kind(ShellKind) -> Self; pub fn argv(argv) -> Self;
 pub struct Started { pub pid: Option<u32> /* none for a console */, pub session: Option<String> }   // Started::new(pid)
 pub struct Exit { pub code: Option<i32>, pub signal: Option<i32>, pub timed_out: bool, pub killed: bool }   // Default
 pub struct Size { pub cols: u16, pub rows: u16 }
-#[non_exhaustive] pub enum Output { Started(Started), Data(Vec<u8>), Signalled(Signalled) /* 0x08 */, Exit(Exit), Error(ErrorBody), Question(Question) /* 0x0a */, Withdrawn(Withdrawn) /* 0x0b */ }   // host to client
+#[non_exhaustive] pub enum Output { Started(Started), Data(Vec<u8>), Signalled(Signalled) /* 0x08 */, Exit(Exit), Error(ErrorBody), Question(Question) /* 0x0a */, Withdrawn(Withdrawn) /* 0x0b */, Notice(notice::Notice) /* 0x0c */ }   // host to client
 #[non_exhaustive] pub enum Input { Data(Vec<u8>), Resize(Size), Kill, Signal(Signal) /* 0x15 */, Answer(Answer) /* 0x16 */ }                                       // client to host
 impl Output { pub fn encode(&self) -> Result<Vec<u8>, Error>; pub fn decode(&[u8]) -> Result<Self, Error>; }
 impl Input  { pub fn encode(&self) -> Result<Vec<u8>, Error>; pub fn decode(&[u8]) -> Result<Self, Error>; }

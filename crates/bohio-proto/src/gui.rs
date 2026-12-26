@@ -58,8 +58,10 @@ use crate::error::{Error, ErrorBody, ErrorCode};
 use crate::{decode, encode};
 
 pub use carried::*;
+pub use told::*;
 
 mod carried;
+mod told;
 
 /// One display of a desktop, named by the host.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -835,6 +837,10 @@ pub struct Watch {
     /// Send a key frame (the whole frame) next.
     #[serde(default)]
     pub key: bool,
+    /// Send [`Told`] frames too: the bell, notices, the pointer's picture, and that the clipboard changed. A host that does
+    /// not serve [`NEWS`] sends none.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub tell: bool,
 }
 
 /// The client's `0x12` frame: stop the watch. Updates already sent may still arrive.
@@ -961,9 +967,11 @@ const REQUEST_ERROR: u8 = 0x0b;
 const CLIPBOARD_HOLDS: u8 = 0x0c;
 const CLIPBOARD_HEADER: u8 = 0x0d;
 const CLIPBOARD_TAKEN: u8 = 0x0e;
+const TOLD: u8 = 0x0f;
 const SOUND_BEGINS: u8 = 0x20;
 const SOUND_PIECE: u8 = 0x21;
 const SOUND_OVER: u8 = 0x22;
+const DONE: u8 = 0x23;
 const SNAPSHOT: u8 = 0x10;
 const WATCH: u8 = 0x11;
 const UNWATCH: u8 = 0x12;
@@ -978,6 +986,8 @@ const CLIPBOARD_PUT: u8 = 0x1a;
 const INPUT_DATA: u8 = 0x1b;
 const SOUND_ON: u8 = 0x1c;
 const SOUND_OFF: u8 = 0x1d;
+const RESIZE_DISPLAY: u8 = 0x1e;
+const REFRESH_ALL: u8 = 0x1f;
 
 /// A frame of a GUI stream, from the host.
 #[derive(Debug, Clone, PartialEq)]
@@ -1017,6 +1027,10 @@ pub enum GuiOutput {
     SoundOver(SoundOver),
     /// A piece of sound.
     SoundPiece(SoundPiece),
+    /// What happened beside the picture; a pointer's picture follows.
+    Told(Told),
+    /// A [`Resize`] or a [`Refresh`] was asked for.
+    Done(Done),
 }
 
 impl GuiOutput {
@@ -1044,6 +1058,8 @@ impl GuiOutput {
             Self::SoundBegins(body) => tagged(SOUND_BEGINS, &encode(body)?),
             Self::SoundOver(body) => tagged(SOUND_OVER, &encode(body)?),
             Self::SoundPiece(piece) => tagged(SOUND_PIECE, &piece.write()),
+            Self::Told(body) => tagged(TOLD, &encode(body)?),
+            Self::Done(body) => tagged(DONE, &encode(body)?),
         })
     }
 
@@ -1073,6 +1089,8 @@ impl GuiOutput {
             SOUND_BEGINS => decode(body).map(Self::SoundBegins),
             SOUND_OVER => decode(body).map(Self::SoundOver),
             SOUND_PIECE => SoundPiece::read(body).map(Self::SoundPiece),
+            TOLD => decode(body).map(Self::Told),
+            DONE => decode(body).map(Self::Done),
             other => Err(Error::Tag(other)),
         }
     }
@@ -1108,6 +1126,10 @@ pub enum GuiInput {
     SoundOn(SoundOn),
     /// Send no more of it.
     SoundOff(SoundOff),
+    /// Give a display another size.
+    Resize(Resize),
+    /// Fetch everything again.
+    Refresh(Refresh),
     /// A piece of the bytes of a [`ClipboardPut`].
     Data(Vec<u8>),
 }
@@ -1133,6 +1155,8 @@ impl GuiInput {
             Self::ClipboardPut(body) => tagged(CLIPBOARD_PUT, &encode(body)?),
             Self::SoundOn(body) => tagged(SOUND_ON, &encode(body)?),
             Self::SoundOff(body) => tagged(SOUND_OFF, &encode(body)?),
+            Self::Resize(body) => tagged(RESIZE_DISPLAY, &encode(body)?),
+            Self::Refresh(body) => tagged(REFRESH_ALL, &encode(body)?),
             Self::Data(body) => tagged(INPUT_DATA, body),
         })
     }
@@ -1159,6 +1183,8 @@ impl GuiInput {
             CLIPBOARD_PUT => decode(body).map(Self::ClipboardPut),
             SOUND_ON => decode(body).map(Self::SoundOn),
             SOUND_OFF => decode(body).map(Self::SoundOff),
+            RESIZE_DISPLAY => decode(body).map(Self::Resize),
+            REFRESH_ALL => decode(body).map(Self::Refresh),
             INPUT_DATA => Ok(Self::Data(body.to_vec())),
             other => Err(Error::Tag(other)),
         }

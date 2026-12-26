@@ -116,7 +116,7 @@ pub trait Terminal: Send + Sync {
     }
 
     /// What a person should be told since this was last asked. It is asked after a read, whatever the read answered. A
-    /// node does not carry it to a peer yet.
+    /// node passes it to whoever is attached, and to who attaches later.
     ///
     /// # Errors
     ///

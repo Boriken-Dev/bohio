@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `bohio-shell/1` and `bohio-attach/1` carry what a terminal's source has to say to a person (`notice`, frame `0x0c`), beside the output. In `bohio-client`: `shell::Event::Notice`.
+- `bohio-gui/1` tells a watch that asks (`tell`) what happens beside the picture: the bell, notices, another content of the clipboard, and the pointer's own picture. `resize` gives a display another size and `refresh` fetches everything again, where the desktop can. In `bohio-client`: `WatchEvent::Told`, `Gui::resize`, `Gui::refresh`. A `bohio_x11::Desktop` tells it in `Changes` and with `pointer_picture`, `resize` and `refresh`.
 - The Windows, Linux and macOS desktops let a peer hear what the computer plays: on Windows the default output device, on Linux the monitor of the default output, over PulseAudio's protocol, which PipeWire serves too, and on macOS through ScreenCaptureKit, under the same Screen Recording permission as the pictures. Never a microphone; it follows the sound to another device. `bohio_x11::Speaker` is how a program gives an X11 desktop its sound.
 - The agent tools read the clipboard in each of its formats (`clipboard_read` with `format`), a picture as an image, and write HTML beside the text.
 - On Windows a file with an entry for OWNER RIGHTS is no longer refused as one that another account may change.

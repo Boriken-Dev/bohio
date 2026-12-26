@@ -11,8 +11,8 @@ use bohio_api::guatiao::library::Object;
 use bohio_api::sound::{SoundFormat, SoundSession, SoundWanted};
 use bohio_proto::gui::{
     CLIPBOARD_FORMATS, ClipboardAsk, ClipboardFetch, ClipboardFormat, ClipboardHeader,
-    ClipboardHolds, ClipboardPart, ClipboardPut, ClipboardTaken, GuiOutput, RequestError, SOUND,
-    SoundBegins, SoundOff, SoundOn, SoundOver, SoundPiece, Want,
+    ClipboardHolds, ClipboardPart, ClipboardPut, ClipboardTaken, GuiOutput, NEWS, REFRESH, RESIZE,
+    RequestError, SOUND, SoundBegins, SoundOff, SoundOn, SoundOver, SoundPiece, Want,
 };
 use bohio_proto::{ErrorBody, ErrorCode};
 use bohio_x11::source::gui_error;
@@ -73,6 +73,9 @@ pub(super) fn serves(desktop: &dyn Desktop, granted: &[Want]) -> Vec<String> {
     [
         (Want::Clipboard, can.clipboard_formats, CLIPBOARD_FORMATS),
         (Want::Sound, can.sound, SOUND),
+        (Want::View, can.news && cfg!(feature = "gui"), NEWS),
+        (Want::View, cfg!(feature = "gui"), REFRESH),
+        (Want::Input, can.resize, RESIZE),
     ]
     .into_iter()
     .filter(|(want, can, _)| *can && granted.contains(want))
@@ -91,7 +94,7 @@ fn on_the_wire(formats: Vec<Held>) -> Vec<ClipboardFormat> {
 }
 
 impl Stream<'_> {
-    fn answer(&self, frame: &GuiOutput) -> Reply {
+    pub(super) fn answer(&self, frame: &GuiOutput) -> Reply {
         if self.send(frame) {
             Ok(())
         } else {

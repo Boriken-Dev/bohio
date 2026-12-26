@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use bohio_proto::notice::Notice;
 use bohio_proto::protocol;
 use bohio_proto::session::{Attached, Kind};
 use bohio_proto::shell::{Exit, Input, Output, Request, Signal, Signalled, Size};
@@ -17,6 +18,8 @@ pub enum Event {
     Data(Vec<u8>),
     /// The host's answer to a signal: whether it was delivered.
     Signalled(Signalled),
+    /// What the terminal's source has to say to a person. The host's words: show them as text, without control characters.
+    Notice(Notice),
     /// The shell ended; the last event.
     Exit(Exit),
 }
@@ -211,6 +214,7 @@ impl Shell {
             match Output::decode(&frame) {
                 Ok(Output::Data(bytes)) => return Ok(Some(Event::Data(bytes))),
                 Ok(Output::Signalled(answer)) => return Ok(Some(Event::Signalled(answer))),
+                Ok(Output::Notice(notice)) => return Ok(Some(Event::Notice(notice))),
                 Ok(Output::Exit(exit)) => return Ok(Some(Event::Exit(exit))),
                 Ok(Output::Error(body)) => return Err(Error::Remote(body)),
                 Ok(_) | Err(bohio_proto::Error::Tag(_)) => {}
@@ -283,7 +287,7 @@ impl Shell {
             let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
             match self.next(left)? {
                 Some(Event::Data(bytes)) => seen.extend_from_slice(&bytes),
-                Some(Event::Signalled(_)) => {}
+                Some(Event::Signalled(_) | Event::Notice(_)) => {}
                 Some(Event::Exit(_)) | None => return Err(Error::Closed),
             }
         }
@@ -303,7 +307,7 @@ impl Shell {
             let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
             match self.next(left)? {
                 Some(Event::Data(bytes)) => output.extend_from_slice(&bytes),
-                Some(Event::Signalled(_)) => {}
+                Some(Event::Signalled(_) | Event::Notice(_)) => {}
                 Some(Event::Exit(exit)) => return Ok((output, exit)),
                 None => return Err(Error::Closed),
             }

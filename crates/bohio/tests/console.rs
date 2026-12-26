@@ -12,6 +12,7 @@ use bohio::config::{AccessConfig, NodeConfig, SourceTables, Span};
 use bohio::node::{MemoryGrants, MemoryKeys, Node, PeerLink};
 use bohio::policy::{Grant, Permission};
 use bohio_api::testing::{self, TerminalLink};
+use bohio_api::{Notice, vocab};
 use bohio_client::Error;
 use bohio_client::control::Control;
 use bohio_client::link::{Settings, stream};
@@ -392,6 +393,46 @@ fn a_peer_cannot_attach_to_a_console_it_does_not_reach_and_a_revoke_ends_its_att
     {
         assert!(Instant::now() < until, "the attach outlived its grant");
     }
+}
+
+#[test]
+fn what_the_source_has_to_say_reaches_whoever_attaches_and_never_the_output() {
+    fn notice(shell: &Shell) -> bohio_proto::notice::Notice {
+        let until = Instant::now() + WAIT;
+        loop {
+            assert!(Instant::now() < until, "nothing was said");
+            match shell.next(Some(Duration::from_millis(200))) {
+                Ok(Some(Event::Notice(notice))) => return notice,
+                Err(Error::Timeout) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+    let link = testing::terminal_link("console-notice");
+    let world = world(&fake("console-notice"), granted());
+    let say = |text: &str| {
+        link.say(Notice {
+            severity: vocab::severity::WARNING.to_owned(),
+            code: "not_encrypted".to_owned(),
+            text: text.to_owned(),
+        });
+    };
+    // Said before anybody could hear it.
+    say("anybody can\u{1b}[2J read this");
+    let first = console(&world);
+    let heard_first = notice(&first);
+    assert_eq!(heard_first.severity, "warning");
+    assert_eq!(heard_first.code, "not_encrypted");
+    assert_eq!(heard_first.text, "anybody can[2J read this");
+    say("still");
+    assert_eq!(notice(&first).text, "still");
+    first.close();
+    // Who comes later is told the same.
+    let second = console(&world);
+    assert_eq!(notice(&second), heard_first);
+    assert_eq!(notice(&second).text, "still");
+    link.device_writes(b"ready");
+    assert_eq!(heard(&second, "ready"), b"ready");
 }
 
 #[test]

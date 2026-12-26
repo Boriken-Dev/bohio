@@ -7,16 +7,18 @@ use std::time::{Duration, Instant};
 
 use bohio_proto::gui::{
     Ack, ClipboardGet, ClipboardHeader, ClipboardSet, CursorFrame, GuiInput, GuiOutput, GuiRequest,
-    ImageHeader, Input, InputEvent, Point, Ready, Settle, State, Unwatch, UpdateHeader, Want,
+    ImageHeader, Input, InputEvent, Point, Ready, Settle, State, Told, Unwatch, UpdateHeader, Want,
 };
 pub use bohio_proto::gui::{Snapshot, Watch};
 use bohio_proto::protocol;
 pub use carried::{ClipboardContent, SoundEvent};
 use coqui_transport::Channel;
+pub use told::{PointerPicture, ToldInfo};
 
 use crate::{Error, Open};
 
 mod carried;
+mod told;
 
 /// What a watch's stream says next.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +27,8 @@ pub enum WatchEvent {
     Update(UpdateInfo),
     /// Only the pointer moved.
     Cursor(CursorFrame),
+    /// Something happened beside the picture.
+    Told(ToldInfo),
 }
 
 /// An update that was applied.
@@ -107,6 +111,7 @@ enum Header {
     Image(ImageHeader),
     Update(UpdateHeader),
     Clipboard(ClipboardHeader),
+    Told(Told),
 }
 
 impl Assembly {
@@ -123,6 +128,7 @@ impl Assembly {
             Header::Image(header) => Item::Image(header, self.bytes),
             Header::Update(header) => Item::Update(header, self.bytes),
             Header::Clipboard(header) => Item::Clipboard(header, self.bytes),
+            Header::Told(told) => Item::Told(told, self.bytes),
         }
     }
 }
@@ -162,6 +168,8 @@ enum Item {
     Update(UpdateHeader, Vec<u8>),
     /// A clipboard's content and its bytes.
     Clipboard(ClipboardHeader, Vec<u8>),
+    /// What happened beside the picture, and the bytes of a pointer.
+    Told(Told, Vec<u8>),
 }
 
 impl core::fmt::Debug for Gui {
@@ -312,6 +320,15 @@ impl Gui {
                     }
                     *assembling = Some(Assembly::new(Header::Clipboard(header), total));
                 }
+                Ok(GuiOutput::Told(told)) => {
+                    let Some(total) = told.length() else {
+                        return Err(Error::Protocol(bohio_proto::Error::Decode));
+                    };
+                    if total == 0 {
+                        return Ok(Item::Told(told, Vec::new()));
+                    }
+                    *assembling = Some(Assembly::new(Header::Told(told), total));
+                }
                 Ok(GuiOutput::Data(piece)) => {
                     if let Some(mut assembly) = assembling.take() {
                         assembly.bytes.extend_from_slice(&piece);
@@ -420,6 +437,14 @@ impl Gui {
                 }
                 Ok(WatchEvent::Cursor(cursor))
             }
+            Ok(Item::Told(told, rgba)) => {
+                let told = ToldInfo::new(told, rgba);
+                if let Some(Ok(WatchEvent::Told(last))) = inbox.events.back_mut() {
+                    last.and(told);
+                    return;
+                }
+                Ok(WatchEvent::Told(told))
+            }
             Ok(Item::Update(header, bytes)) => match self.apply(&header, &bytes) {
                 Ok(()) => Ok(WatchEvent::Update(UpdateInfo {
                     bytes: bytes.len() as u64,
@@ -475,6 +500,7 @@ impl Gui {
                         over.seq
                     }
                     Item::Frame(GuiOutput::InputDone(done)) => done.seq,
+                    Item::Frame(GuiOutput::Done(done)) => done.seq,
                     Item::Frame(GuiOutput::Settled(done)) => done.seq,
                     Item::Frame(GuiOutput::Clipboard(text)) => text.seq,
                     _ => return,
@@ -713,7 +739,8 @@ impl Gui {
         Ok(())
     }
 
-    /// The next thing a watch says: an update (already applied to [`Gui::screen`]) or a pointer move. What arrives while
+    /// The next thing a watch says: an update (already applied to [`Gui::screen`]), a pointer move, or what
+    /// happened beside the picture. What arrives while
     /// another call waits for its answer is kept for this one, and an update is acknowledged when it is taken here, so a
     /// caller that falls behind slows the host.
     ///

@@ -12,12 +12,12 @@ use bohio_api::{
     SoundSession, SoundWanted, vocab,
 };
 use bohio_proto::ErrorCode;
-use bohio_proto::gui::{DisplayId, InputEvent, Rect};
+use bohio_proto::gui::{DisplayId, InputEvent, POINTER_SIDE, Rect};
 use bohio_x11::Changes;
 use bohio_x11::source::{display_of, gui_error, input_model, rect_model, rect_within};
 
 use super::Source;
-use crate::gui::{Capabilities, Desktop, DesktopState, Frame, GuiError};
+use crate::gui::{Capabilities, Desktop, DesktopState, Frame, GuiError, Pointer};
 
 // A session of any source, driven as the Desktop the GUI engine knows.
 
@@ -199,12 +199,62 @@ impl Desktop for KindDesktop {
             .map(|changed| (DisplayId(changed.display), rect_within(changed.area)))
             .collect();
         changes.state = news.state;
+        changes.pointer = news.pointer;
+        changes.clipboard = news.clipboard;
+        changes.bell = news.bell;
+        changes.notices = news.notices;
         changes.ended = news.ended.map(|ending| {
             ending
                 .text
                 .unwrap_or_else(|| "the desktop's session is over".to_owned())
         });
         Some(changes)
+    }
+
+    fn pointer_picture(&self) -> Result<Option<Pointer>, GuiError> {
+        self.live()?;
+        let side = u64::from(POINTER_SIDE);
+        // Room for the usual ones; a larger one says how much it needs.
+        let mut rgba = vec![0; 64 * 64 * 4];
+        for _ in 0..3 {
+            let answered = self.session.pointer_picture(&mut rgba);
+            let Some(model) = answered.map_err(|error| gui_error(&error))? else {
+                return Ok(None);
+            };
+            if model.width > side || model.height > side {
+                return Ok(None);
+            }
+            let length = usize::try_from(model.width * model.height * 4).unwrap_or(usize::MAX);
+            if length > rgba.len() {
+                rgba.resize(length, 0);
+                continue;
+            }
+            rgba.truncate(length);
+            let number = |number: u64| u32::try_from(number).unwrap_or(0);
+            return Ok(Some(Pointer {
+                width: number(model.width),
+                height: number(model.height),
+                hot: (number(model.hot_x), number(model.hot_y)),
+                rgba,
+            }));
+        }
+        Err(GuiError::unavailable("the pointer keeps changing its size"))
+    }
+
+    fn resize(&self, display: &DisplayId, width: u32, height: u32) -> Result<bool, GuiError> {
+        self.live()?;
+        self.session
+            .resize(&display.0, width.into(), height.into())
+            .map(|answer| answer == vocab::desktop::DONE)
+            .map_err(|error| gui_error(&error))
+    }
+
+    fn refresh(&self) -> Result<(), GuiError> {
+        self.live()?;
+        match self.session.refresh() {
+            Err(error) if error.status != Status::GUATIAO_ERR_UNSUPPORTED => Err(gui_error(&error)),
+            _ => Ok(()),
+        }
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -219,12 +269,16 @@ impl Desktop for KindDesktop {
                 let has = |word: &str| info.offers.iter().any(|each| each == word);
                 can.clipboard_formats = has(vocab::desktop::CLIPBOARD_FORMATS);
                 can.sound = has(vocab::desktop::SOUND);
-                if (can.clipboard_formats || can.sound)
+                can.news = has(vocab::desktop::NEWS);
+                can.resize = has(vocab::desktop::RESIZE);
+                if (can.clipboard_formats || can.sound || can.news || can.resize)
                     && let Ok(state) = self.session.state()
                 {
                     let lacks = |word: &str| state.lacks.iter().any(|each| each == word);
                     can.clipboard_formats &= !lacks(vocab::desktop::CLIPBOARD_FORMATS);
                     can.sound &= !lacks(vocab::desktop::SOUND);
+                    can.news &= !lacks(vocab::desktop::NEWS);
+                    can.resize &= !lacks(vocab::desktop::RESIZE);
                 }
                 can
             }

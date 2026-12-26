@@ -319,6 +319,21 @@
       }
     },
     {
+      "direction": "host_to_client",
+      "hex": "0ca3687365766572697479677761726e696e6764636f64656d6e6f745f656e6372797074656464746578747820616e79626f6479206f6e20746865207761792063616e20726561642074686973",
+      "kind": "frame",
+      "name": "notice",
+      "type": "shell.Output",
+      "value": {
+        "message": {
+          "code": "not_encrypted",
+          "severity": "warning",
+          "text": "anybody on the way can read this"
+        },
+        "tag": 12
+      }
+    },
+    {
       "direction": "client_to_host",
       "hex": "16a362696401676f7574636f6d6568616e7377657265646676616c7565735818a16870617373776f72646d636f727265637420686f727365",
       "kind": "frame",

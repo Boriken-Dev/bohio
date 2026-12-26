@@ -20,6 +20,7 @@ use guatiao::library::{Object, ProviderError};
 use guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder};
 use guatiao::{FromValue, List, Map, Schema, Text, ToValue, TryAsMut, TryAsRef, Value};
 
+use crate::model::Notice;
 use crate::vocab::ask as word;
 
 /// Whoever opened a session, as a provider sees them.
@@ -300,6 +301,17 @@ impl Question {
         }
         if let Some(schema) = &mut self.schema {
             plain_schema(schema);
+        }
+        self
+    }
+}
+
+impl Notice {
+    /// The same notice as a person may be shown it: its texts as [`Question::plain`] cleans a title.
+    #[must_use]
+    pub fn plain(mut self) -> Self {
+        for text in [&mut self.severity, &mut self.code, &mut self.text] {
+            *text = shown(text, MAX_LINE, false);
         }
         self
     }

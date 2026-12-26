@@ -90,6 +90,9 @@ enum Registered {
     Held(Arc<Entry>),
 }
 
+/// The most notices a session keeps.
+const NOTICES: usize = 16;
+
 /// A piece of the program's output.
 struct Chunk {
     offset: u64,
@@ -112,6 +115,10 @@ struct State {
     exited_at: Option<Instant>,
     /// Answers to signal frames, for the attached stream.
     replies: VecDeque<Vec<u8>>,
+    /// The last notices as frames, each with its number: every stream that attaches is sent them.
+    notices: VecDeque<(u64, Vec<u8>)>,
+    /// The number of the last notice.
+    noticed: u64,
     /// Which attach is current; a newer one makes an older one end.
     generation: u64,
     attached: bool,
@@ -248,6 +255,7 @@ impl Entry {
             Kind::Shell => match shell::Output::decode(frame) {
                 Ok(shell::Output::Data(bytes)) => self.push(false, bytes),
                 Ok(shell::Output::Signalled(_)) => self.reply(frame),
+                Ok(shell::Output::Notice(_)) => self.notice(frame),
                 Ok(shell::Output::Exit(exit)) => self.exited(Exit {
                     code: exit.code,
                     signal: exit.signal,
@@ -272,6 +280,17 @@ impl Entry {
             state.replies.push_back(frame.to_vec());
             self.changed.notify_all();
         }
+    }
+
+    fn notice(&self, frame: &[u8]) {
+        let mut state = self.lock();
+        state.noticed += 1;
+        let number = state.noticed;
+        state.notices.push_back((number, frame.to_vec()));
+        if state.notices.len() > NOTICES {
+            state.notices.pop_front();
+        }
+        self.changed.notify_all();
     }
 
     fn exited(&self, exit: Exit) {
@@ -1016,6 +1035,8 @@ impl Sessions {
                 exit: None,
                 exited_at: None,
                 replies: VecDeque::new(),
+                notices: VecDeque::new(),
+                noticed: 0,
                 generation: 0,
                 attached: false,
                 detached_at: Instant::now(),
@@ -1231,6 +1252,7 @@ impl Sessions {
             .map_or(usize::MAX, |max| max.saturating_sub(1))
             .max(1);
         let mut cursor = from;
+        let mut noticed = 0;
         loop {
             let mut frames: Vec<Vec<u8>> = Vec::new();
             let mut last = false;
@@ -1248,6 +1270,9 @@ impl Sessions {
                     }
                     cursor = cursor.max(state.base);
                     frames.extend(state.replies.drain(..));
+                    let new = state.notices.iter().filter(|(number, _)| *number > noticed);
+                    frames.extend(new.map(|(_, frame)| frame.clone()));
+                    noticed = state.noticed;
                     let from = cursor;
                     for chunk in state
                         .chunks
@@ -1479,6 +1504,8 @@ mod tests {
                 exit: None,
                 exited_at: None,
                 replies: VecDeque::new(),
+                notices: VecDeque::new(),
+                noticed: 0,
                 generation: 0,
                 attached: false,
                 detached_at: Instant::now(),

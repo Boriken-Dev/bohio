@@ -116,7 +116,7 @@ impl Gui {
         self.ready.serves(word)
     }
 
-    fn must_serve(&self, word: &str) -> Result<(), Error> {
+    pub(super) fn must_serve(&self, word: &str) -> Result<(), Error> {
         if self.serves(word) {
             return Ok(());
         }

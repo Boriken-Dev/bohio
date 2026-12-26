@@ -537,6 +537,7 @@ fn resolve(
 /// Copies the terminal's output to the stream in frames until it ends, then reports so.
 fn read_output(shared: &Shared, open: &Open, chunk: usize) {
     let mut buffer = vec![0_u8; chunk];
+    let mut tells = true;
     let wait = u64::try_from(shared.poll.as_millis())
         .unwrap_or(u64::MAX)
         .max(1);
@@ -544,20 +545,37 @@ fn read_output(shared: &Shared, open: &Open, chunk: usize) {
         if shared.gone.load(Ordering::Acquire) || shared.done.load(Ordering::Acquire) {
             break;
         }
-        match open.terminal.read(&mut buffer, wait) {
-            Ok(0) => {}
+        let more = match open.terminal.read(&mut buffer, wait) {
+            Ok(0) => true,
             Ok(count) if count > 0 => {
                 let count = usize::try_from(count).unwrap_or(0).min(buffer.len());
                 shared.touch();
-                if !deliver(shared, buffer[..count].to_vec()) {
-                    break;
-                }
+                deliver(shared, buffer[..count].to_vec())
             }
             // The terminal ended for good, or its device is gone.
-            Ok(_) | Err(_) => break,
+            Ok(_) | Err(_) => false,
+        };
+        if tells {
+            tells = tell(shared, open);
+        }
+        if !more {
+            break;
         }
     }
     shared.reader_done.store(true, Ordering::Release);
+}
+
+/// Passes on what the source has to say. `false` from a source that never says anything.
+fn tell(shared: &Shared, open: &Open) -> bool {
+    let Ok(notices) = open.terminal.notices() else {
+        return false;
+    };
+    for notice in notices {
+        if !shared.send(&encode(&Output::Notice(crate::access::said(notice)))) {
+            break;
+        }
+    }
+    true
 }
 
 /// Sends one chunk of output, saying while it waits that the reader is not idle.

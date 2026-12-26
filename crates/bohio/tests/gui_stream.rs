@@ -20,17 +20,18 @@ use bohio::config::{AccessConfig, GuiConfig, LinkConfig, NodeConfig, SourceTable
 use bohio::listen::Listening;
 use bohio::node::{MemoryGrants, MemoryKeys, Node, PeerLink};
 use bohio::policy::{Grant, Permission};
-use bohio_api::model::{Ending, RectModel};
+use bohio_api::model::{Ending, Notice, PointerModel, RectModel};
 use bohio_api::testing::{self, DesktopLink};
 use bohio_api::{ClipboardItem, vocab};
 use bohio_client::Error;
 use bohio_client::connect::Connection;
 use bohio_client::control::Control;
-use bohio_client::gui::{Gui, SoundEvent, Watch, WatchEvent};
+use bohio_client::gui::{Gui, SoundEvent, ToldInfo, Watch, WatchEvent};
 use bohio_client::link::{Settings, stream};
 use bohio_proto::ErrorCode;
 use bohio_proto::gui::{
-    GuiRequest, InputEvent, KeyAction, Rect, RectEncoding, UpdateHeader, Want, WatchEncoding,
+    GuiRequest, InputEvent, KeyAction, NEWS, REFRESH, RESIZE, Rect, RectEncoding, UpdateHeader,
+    Want, WatchEncoding,
 };
 use cabuya::auth::{Identity, Method, Proof, Trust};
 use coqui_peer::PeerId;
@@ -393,7 +394,7 @@ fn update(gui: &Gui, within: Duration) -> Option<(UpdateHeader, u64)> {
         let left = until.saturating_duration_since(Instant::now());
         match gui.next_event(Some(left)) {
             Ok(WatchEvent::Update(info)) => return Some((info.header, info.bytes)),
-            Ok(WatchEvent::Cursor(_)) => {}
+            Ok(WatchEvent::Cursor(_) | WatchEvent::Told(_)) => {}
             Err(Error::Timeout) => return None,
             Err(error) => panic!("the watch failed: {error:?}"),
         }
@@ -677,6 +678,7 @@ fn the_pointer_alone_is_a_cursor_frame() {
                 assert_eq!((cursor.x, cursor.y, cursor.visible), (100, 50, true));
                 break;
             }
+            Ok(WatchEvent::Told(_)) => {}
             Ok(WatchEvent::Update(info)) => {
                 assert_eq!(
                     info.header.cursor.map(|point| (point.x, point.y)),
@@ -1049,7 +1051,7 @@ fn measure(host: &TcpHost, address: SocketAddr, options: &Watch, seconds: u64) -
                     measured.ack_ms.push(ms);
                 }
             }
-            Ok(WatchEvent::Cursor(_)) | Err(Error::Timeout) => {}
+            Ok(WatchEvent::Cursor(_) | WatchEvent::Told(_)) | Err(Error::Timeout) => {}
             Err(error) => panic!("the watch failed: {error:?}"),
         }
     }
@@ -1299,6 +1301,92 @@ fn a_clipboard_goes_both_ways_in_every_format_it_has() {
         "{refused:?}"
     );
     assert_eq!(gui.clipboard_formats(Some(WAIT)).unwrap().formats.len(), 2);
+}
+
+/// What the watch tells next beside the picture.
+fn told(gui: &Gui) -> ToldInfo {
+    let until = Instant::now() + WAIT;
+    loop {
+        assert!(Instant::now() < until, "nothing was told");
+        match gui.next_event(Some(Duration::from_millis(500))) {
+            Ok(WatchEvent::Told(told)) => return told,
+            Ok(_) | Err(Error::Timeout) => {}
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+}
+
+#[test]
+fn what_happens_beside_the_picture_is_told_to_a_watch_that_asks() {
+    let world = provided_to("stream-told", true, everything());
+    let gui = Gui::open(&world.link, &GuiRequest::new([Want::View, Want::Clipboard]))
+        .expect("the stream opens");
+    assert!(gui.serves(NEWS) && gui.serves(REFRESH));
+    let blind = Gui::open(&world.link, &GuiRequest::new([Want::View])).expect("the stream opens");
+    let asks = Watch {
+        tell: true,
+        ..lossless(15)
+    };
+    gui.watch(&asks).unwrap();
+    blind.watch(&lossless(15)).unwrap();
+    // First how the pointer looks, which this desktop does not know.
+    let first = told(&gui).pointer.expect("the pointer");
+    assert!(!first.shape.known && first.rgba.is_empty());
+
+    let mut model = PointerModel::default();
+    (model.width, model.height, model.hot_x, model.hot_y) = (100, 90, 3, 4);
+    let rgba: Vec<u8> = (0..100 * 90 * 4_u32).map(|at| (at % 251) as u8).collect();
+    world.screen.set_pointer(model, rgba.clone());
+    let seen = told(&gui).pointer.expect("the pointer");
+    assert_eq!((seen.shape.width, seen.shape.height), (100, 90));
+    assert_eq!((seen.shape.hot_x, seen.shape.hot_y), (3, 4));
+    assert!(seen.shape.known && seen.rgba == rgba);
+
+    world.screen.ring();
+    assert!(told(&gui).bell);
+    world.screen.copy("something");
+    assert!(told(&gui).clipboard);
+    world.screen.say(Notice {
+        severity: vocab::severity::WARNING.to_owned(),
+        code: "not_encrypted".to_owned(),
+        text: "anybody on the way can read this".to_owned(),
+    });
+    let notice = told(&gui).notices.remove(0);
+    assert_eq!(notice.code, "not_encrypted");
+    assert_eq!(notice.text, "anybody on the way can read this");
+
+    // Who did not ask is told nothing.
+    loop {
+        match blind.next_event(Some(Duration::from_millis(300))) {
+            Ok(WatchEvent::Told(told)) => panic!("{told:?}"),
+            Ok(_) => {}
+            Err(Error::Timeout) => break,
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_display_gets_another_size_and_everything_comes_again_when_it_is_asked_for() {
+    let world = provided("stream-resize", true);
+    let request = GuiRequest::new([Want::View, Want::Input]);
+    let gui = Gui::open(&world.link, &request).expect("the stream opens");
+    assert!(gui.serves(RESIZE));
+    gui.watch(&lossless(15)).unwrap();
+    assert!(update(&gui, WAIT).expect("a key frame").0.key);
+    gui.resize(None, 200, 120, Some(WAIT)).unwrap();
+    let (next, _) = update(&gui, WAIT).expect("a key frame of the new size");
+    assert!(next.key);
+    assert_eq!((next.width, next.height), (200, 120));
+    assert!(gui.resize(None, 0, 120, Some(WAIT)).is_err());
+
+    while update(&gui, Duration::from_millis(300)).is_some() {}
+    gui.refresh(Some(WAIT)).unwrap();
+    assert!(update(&gui, WAIT).expect("the whole frame").0.key);
+
+    let viewer = Gui::open(&world.link, &GuiRequest::new([Want::View])).expect("the stream opens");
+    assert!(!viewer.serves(RESIZE));
+    assert!(viewer.resize(None, 300, 200, Some(WAIT)).is_err());
 }
 
 #[test]

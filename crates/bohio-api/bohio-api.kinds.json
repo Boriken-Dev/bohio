@@ -175,7 +175,7 @@
           "answer": {
             "type": "value"
           },
-          "doc": "What a person should be told since this was last asked. It is asked after a read, whatever the read answered. A\nnode does not carry it to a peer yet.\n\n# Errors\n\nNever, by default."
+          "doc": "What a person should be told since this was last asked. It is asked after a read, whatever the read answered. A\nnode passes it to whoever is attached, and to who attaches later.\n\n# Errors\n\nNever, by default."
         }
       ]
     },
