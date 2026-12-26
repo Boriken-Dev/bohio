@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-serde at db837c57707d59e77779b903b5ba987f4c03292d, with what it inherits written out.
+# guatiao/crates/guatiao-serde at cf1b1c9d0fdae98c35702299f3cff150fe985478, with what it inherits written out.
 [package]
 name = "guatiao-serde"
 description = "serde for guatiao values -- one Serialize/DeserializeSeed pair, so every serde data format can carry one"

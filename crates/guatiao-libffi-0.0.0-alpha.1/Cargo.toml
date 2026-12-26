@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-libffi at db837c57707d59e77779b903b5ba987f4c03292d, with what it inherits written out.
+# guatiao/crates/guatiao-libffi at cf1b1c9d0fdae98c35702299f3cff150fe985478, with what it inherits written out.
 [package]
 name = "guatiao-libffi"
 description = "libffi as a guatiao mechanism: function pointers for, and calls through, kind tables built at run time from a kind's description"

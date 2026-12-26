@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `coqui-builder`, `coqui-peer`, `coqui-transport`, `coqui-peer-noise` and `coqui-peer-tls` are at revisions 8b640c3, 7749031, 0474d3d, 4e11bf8 and 8244831.
+- `coqui-builder`, `coqui-peer`, `coqui-transport`, `coqui-peer-noise` and `coqui-peer-tls` are at revisions 8b640c3, 7749031, c4b765e, 4e11bf8 and 8244831.
 
 ### Added
 

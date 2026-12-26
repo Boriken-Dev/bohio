@@ -1217,6 +1217,8 @@ impl core::marker::StructuralPartialEq for guatiao::library::kind::KindHeader
 pub struct guatiao::library::kind::LentHandle
 impl guatiao::library::kind::LentHandle
 pub fn guatiao::library::kind::LentHandle::call(&self, &guatiao::library::kind::Caller, usize, alloc::vec::Vec<guatiao::library::kind::Arg<'_>>) -> core::result::Result<guatiao::library::kind::Answer, guatiao::library::kind::ProviderError>
+pub fn guatiao::library::kind::LentHandle::generations(&self, &guatiao::library::kind::Caller) -> core::result::Result<usize, guatiao::library::kind::ProviderError>
+pub fn guatiao::library::kind::LentHandle::implements(&self, &guatiao::library::kind::Caller, usize) -> bool
 pub fn guatiao::library::kind::LentHandle::lend<R>(&self, impl core::ops::function::FnOnce(core::option::Option<guatiao::library::kind::LentObject<'_>>) -> R) -> R
 impl core::clone::Clone for guatiao::library::kind::LentHandle
 pub fn guatiao::library::kind::LentHandle::clone(&self) -> Self
@@ -1228,6 +1230,7 @@ pub fn guatiao::library::kind::LentObject<'a>::as_raw(&self) -> &'a guatiao::lib
 pub fn guatiao::library::kind::LentObject<'a>::call(&self, &guatiao::library::kind::Caller, usize, alloc::vec::Vec<guatiao::library::kind::Arg<'_>>) -> core::result::Result<guatiao::library::kind::Answer, guatiao::library::kind::ProviderError>
 pub unsafe fn guatiao::library::kind::LentObject<'a>::from_raw(&'a guatiao::library::kind::ObjectRaw) -> guatiao::library::kind::LentObject<'a>
 pub fn guatiao::library::kind::LentObject<'a>::generations(&self, &guatiao::library::kind::Caller) -> core::result::Result<usize, guatiao::library::kind::ProviderError>
+pub fn guatiao::library::kind::LentObject<'a>::implements(&self, &guatiao::library::kind::Caller, usize) -> bool
 pub fn guatiao::library::kind::LentObject<'a>::share<R>(&self, impl core::ops::function::FnOnce(guatiao::library::kind::LentHandle) -> R) -> R
 impl<'a> core::clone::Clone for guatiao::library::kind::LentObject<'a>
 pub fn guatiao::library::kind::LentObject<'a>::clone(&self) -> Self
@@ -1367,6 +1370,7 @@ pub fn guatiao::library::kind::RawObject::as_raw(&self) -> &guatiao::library::ki
 pub fn guatiao::library::kind::RawObject::call(&mut self, &guatiao::library::kind::Caller, usize, alloc::vec::Vec<guatiao::library::kind::Arg<'_>>) -> core::result::Result<guatiao::library::kind::Answer, guatiao::library::kind::ProviderError>
 pub unsafe fn guatiao::library::kind::RawObject::from_raw(guatiao::library::kind::ObjectRaw) -> guatiao::library::kind::RawObject
 pub fn guatiao::library::kind::RawObject::generations(&self, &guatiao::library::kind::Caller) -> core::result::Result<usize, guatiao::library::kind::ProviderError>
+pub fn guatiao::library::kind::RawObject::implements(&self, &guatiao::library::kind::Caller, usize) -> bool
 pub fn guatiao::library::kind::RawObject::into_raw(self) -> guatiao::library::kind::ObjectRaw
 pub fn guatiao::library::kind::RawObject::lend(&self) -> guatiao::library::kind::LentObject<'_>
 impl core::fmt::Debug for guatiao::library::kind::RawObject
@@ -3952,6 +3956,7 @@ pub fn guatiao::schema::read::FieldRef<'a>::is_deprecated(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_nullable(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_read_only(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_required(&self) -> bool
+pub fn guatiao::schema::read::FieldRef<'a>::is_secret(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_sensitive(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::key(&self) -> &'a str
 pub fn guatiao::schema::read::FieldRef<'a>::kind(&self) -> guatiao::schema::read::Kind<'a>
@@ -4208,6 +4213,7 @@ pub fn guatiao::schema::read::FieldRef<'a>::is_deprecated(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_nullable(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_read_only(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_required(&self) -> bool
+pub fn guatiao::schema::read::FieldRef<'a>::is_secret(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_sensitive(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::key(&self) -> &'a str
 pub fn guatiao::schema::read::FieldRef<'a>::kind(&self) -> guatiao::schema::read::Kind<'a>
@@ -8504,7 +8510,9 @@ pub fn guatiao::value::wire::decode_as<T: guatiao::value::visit::FromWalk>(&[u8]
 pub fn guatiao::value::wire::decode_in(guatiao::value::alloc::Alloc, &[u8]) -> core::result::Result<guatiao::value::value::Value, guatiao::value::wire::WireError>
 pub fn guatiao::value::wire::encode(&guatiao::value::value::Value, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao::value::wire::encode_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), guatiao::value::error::ValueError>
+pub fn guatiao::value::wire::encoded_len(&guatiao::value::value::Value) -> core::result::Result<usize, guatiao::value::error::ValueError>
 pub fn guatiao::value::wire::to_bytes(&guatiao::value::value::Value) -> core::result::Result<alloc::vec::Vec<u8>, guatiao::value::error::ValueError>
+pub fn guatiao::value::wire::to_bytes_exact(&guatiao::value::value::Value) -> core::result::Result<alloc::vec::Vec<u8>, guatiao::value::error::ValueError>
 pub fn guatiao::value::wire::to_bytes_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T) -> core::result::Result<alloc::vec::Vec<u8>, guatiao::value::error::ValueError>
 #[non_exhaustive] pub enum guatiao::value::AllocError
 pub guatiao::value::AllocError::Failed

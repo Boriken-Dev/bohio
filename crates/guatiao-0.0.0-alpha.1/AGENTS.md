@@ -528,6 +528,8 @@ bytes as bytes, a map in its order, the same bytes on every pointer width.
 ```rust
 wire::encode(&Value, &mut Vec<u8>) -> Result<(), ValueError>   // a node its door refuses: refused
 wire::to_bytes(&Value) -> Result<Vec<u8>, ValueError>
+wire::to_bytes_exact(&Value) -> Result<Vec<u8>, ValueError>   // allocated once: no block left behind by growth, for a secret wiped after
+wire::encoded_len(&Value) -> Result<usize, ValueError>        // the bytes encode writes: the room to reserve
 wire::decode(&[u8]) -> Result<Value, WireError>                // decode_in(Alloc, ..)
 WireError::{Truncated, UnknownTag, Overlong, NotUtf8, NotANumber, NotABool,
             DuplicateKey, Trailing, Alloc, ..} { at: usize, .. }   // the byte it went wrong at
@@ -1240,6 +1242,8 @@ SchemaRef::new(&value) -> Option<SchemaRef>
   .as_value()
 FieldRef::new(key, &schema) -> Option<FieldRef>   // answers is_required() false
 FieldRef: .key() .kind() .format() .declared_type() .title() .description() .default() .is_sensitive()
+          .is_secret()   // what `redact` hides whole: x-sensitive or writeOnly, on an optional's inner
+                         // schema or an allOf member too, or a $ref not inlined; ask it before showing
            .is_read_only() .is_deprecated() .examples() -> &[Value]
            .is_required() .is_nullable() .extra(key) .extras()
            // a hint this crate does not name is read with .extra(key),
@@ -2155,6 +2159,41 @@ pub trait Shelf: Send + Sync {
 if shelf.has_slot(ShelfSlot::Capacity) { shelf.capacity(); }
 ```
 
+- **Wrapper kinds: `#[guatiao::kind(wrapper)]`**, for a kind whose
+  implementations pass calls on to one another. Rust's side alone: the
+  table, the hashes, the header and the description are the same without
+  it. `has_slot` moves to a supertrait, `<Trait>Offers`, so an
+  implementation names one of two traits, and naming neither stops the
+  build with words saying which:
+  - `impl <Trait>Offers for Mine {}` beside `impl <Trait> for Mine`, for one
+    answering every slot itself;
+  - `impl <Trait>Wrapper for Mine` in place of both, for one passing calls
+    on. Its supertraits are the kind's; blanket impls make every
+    implementation a `<Trait>` and a `<Trait>Offers`. Required:
+    `const KNOWS: u32`, the kind's newest generation it was written
+    against (the number for one that checks, changes or measures what a
+    call carries; `u32::MAX`, every slot to come, for one passing each call
+    on as it came), and `fn inner(&self) -> &dyn
+    <Trait>` (plus `fn inner_mut(&mut self) -> &mut dyn <Trait>` when a slot
+    takes `&mut self`). Every slot is provided, passing the call on to
+    `inner`; one of a generation after `KNOWS` runs the kind's default body
+    over the wrapper instead. `const OWN: &'static [<Trait>Slot] = &[]`
+    names the slots it answers by itself; the provided `has_slot` is `OWN`
+    holding the slot, or its generation up to `KNOWS` and `inner` offering
+    it. `<slot>_in` calls the wrapper's own `<slot>`, never `inner`'s
+    `<slot>_in`, and the answer is copied: write both to build in place.
+  A method named `inner` or `inner_mut` is refused on such a kind.
+  Nothing checks that an `impl <Trait>` with an empty `<Trait>Offers`
+  is not a wrapper.
+
+```rust
+impl ShelfWrapper for Lent {
+    const KNOWS: u32 = 1;
+    fn inner(&self) -> &dyn Shelf { &*self.inner }   // an Arc<dyn Shelf>
+    fn capacity(&self) -> u64 { 10 }                 // only what it changes
+}
+```
+
 - **What may cross.** Receiver `&self`; the trait names `Send + Sync`.
   Arguments: integers, floats, `bool`, `&str`, `&[u8]`, `&Value`,
   `Option<&Value>`, `&Map`, `&List`, `Value`, `Map` and `List` by value (handed
@@ -2460,6 +2499,9 @@ DescribedRemote::instantiate(provider.view(), Arc::new(caller), &config)
                                                  // (checked as Offer::instantiate checks it);
                                                  // drop calls the provider's destroy, once
 raw_object.call(&caller, slot, args)  lent.call(..)  handle.call(..)
+raw_object.generations(&caller) -> Result<usize, ProviderError>   // how many the table declares
+raw_object.implements(&caller, slot) -> bool    // the table reaches the slot, not null
+                                                // (lent and handle the same; GONE / no after a lend)
 
 enum Arg<'a> { Bool, Int(i64), Uint(u64), Float(f64), Str(&str), Bytes(&[u8]), Buffer(&mut [u8]),
                Value(Option<&Value>), Map(&Map), List(&List), TakenValue(Value), TakenMap(Map),

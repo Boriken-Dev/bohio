@@ -1,4 +1,4 @@
-# cabuya/. at 75a62bcd19df197c3bc3e3b485baf80ffbb0ecaf, with what it inherits written out.
+# cabuya/. at 67235bae9239a43b0170c2379e26681a36a9ad5e, with what it inherits written out.
 bin = [{ name = "cabuya", path = "src/bin/cabuya/main.rs", required-features = ["cli"] }]
 test = [{ name = "cli", required-features = ["cli"] }, { name = "pairing", required-features = ["sealed"] }, { name = "interop", required-features = ["sealed", "forward"] }, { name = "asked", required-features = ["sealed"] }, { name = "shared", required-features = ["sealed"] }]
 [package]
@@ -29,7 +29,7 @@ cli = ["sealed", "forward", "dep:clap"]
 serde_json = "1"
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "0474d3d1942c94d53f4ebf80f074faf66cb61c12"
+rev = "c4b765e7b0d25729781a3318bfe607b160d3d697"
 default-features = false
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
