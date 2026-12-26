@@ -15,7 +15,8 @@ use guatiao::library::ProviderError;
 pub(super) const RATE: u32 = 48_000;
 /// Channels of every capture here: left and right.
 pub(super) const CHANNELS: u16 = 2;
-/// The bytes of one frame.
+/// The bytes of one frame. The macOS capture gives samples and never counts bytes.
+#[cfg(any(windows, target_os = "linux", test))]
 pub(super) const FRAME: usize = CHANNELS as usize * 2;
 
 /// The sound that waits to be read: a second of it at most.
