@@ -38,6 +38,8 @@ pub const CODE: &str = "271828";
 pub struct Seen {
     /// `(columns, rows)` of each pty request.
     pub ptys: Vec<(u32, u32)>,
+    /// The terminal type of each pty request.
+    pub terms: Vec<String>,
     /// `(columns, rows)` of each window change.
     pub window_changes: Vec<(u32, u32)>,
     /// Signal names clients sent.
@@ -446,7 +448,7 @@ impl russh::server::Handler for Connection {
     async fn pty_request(
         &mut self,
         channel: ChannelId,
-        _term: &str,
+        term: &str,
         col_width: u32,
         row_height: u32,
         _pix_width: u32,
@@ -455,7 +457,11 @@ impl russh::server::Handler for Connection {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         self.ptys.insert(channel);
-        self.seen.lock().unwrap().ptys.push((col_width, row_height));
+        {
+            let mut seen = self.seen.lock().unwrap();
+            seen.ptys.push((col_width, row_height));
+            seen.terms.push(term.to_owned());
+        }
         session.channel_success(channel)
     }
 

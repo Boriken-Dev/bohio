@@ -186,6 +186,16 @@ fn a_login_shell_that_reads_quotes_as_fish_does_starts_no_program_unless_the_che
         ..TerminalOpen::default()
     };
     assert!(TerminalSource::open(&source, terminal).is_err());
+    // A terminal of the account's own shell needs no such line, whatever its type.
+    let terminal = TerminalOpen {
+        env: vec![EnvVar {
+            name: "TERM".to_owned(),
+            value: Some("vt100".to_owned()),
+        }],
+        ..TerminalOpen::default()
+    };
+    assert!(TerminalSource::open(&source, terminal).is_ok());
+    assert_eq!(server.seen.lock().unwrap().terms, ["vt100"]);
 
     // The control: a POSIX login shell starts one, and the operator can skip the check.
     let posix = FakeSsh::start();

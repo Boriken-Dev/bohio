@@ -353,9 +353,18 @@ impl Ssh {
     fn terminal(
         &self,
         link: &Arc<Link>,
-        request: TerminalOpen,
+        mut request: TerminalOpen,
     ) -> Result<Object<dyn Terminal>, ProviderError> {
         let bad = |why: String| refuse(Status::GUATIAO_ERR_BAD_VALUE, why);
+        // The terminal's type goes with the request for the terminal, which a host without a POSIX shell takes too.
+        let mut term = "xterm-256color".to_owned();
+        request.env.retain_mut(|change| match &mut change.value {
+            Some(value) if change.name == "TERM" => {
+                term = std::mem::take(value);
+                false
+            }
+            _ => true,
+        });
         let cwd = request.cwd.as_deref();
         if request.program.is_some()
             || cwd.is_some()
@@ -374,12 +383,6 @@ impl Ssh {
             }
             None => String::new(),
         };
-        let term = request
-            .env
-            .iter()
-            .find(|change| change.name == "TERM")
-            .and_then(|change| change.value.clone())
-            .unwrap_or_else(|| "xterm-256color".to_owned());
         let open = Open {
             pty: Some((term, u32::from(request.cols), u32::from(request.rows))),
             command: (!command.is_empty()).then_some(command),
