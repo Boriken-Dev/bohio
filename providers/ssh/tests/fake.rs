@@ -12,6 +12,10 @@ use bohio_provider_ssh::{Ssh, SshSettings};
 mod support;
 use support::{FakeSsh, Options, PASSWORD, USER, shell_available};
 
+/// The seconds a program sleeps that a test ends. The server leaves it behind on Windows, where it holds the output of whoever
+/// runs the tests until it ends by itself.
+const LONG: &str = "30";
+
 /// Skips a test, with the reason on the record, when the fake server has no shell to run.
 macro_rules! need_shell {
     () => {
@@ -266,7 +270,7 @@ fn killing_a_program_ends_it_and_answers_the_same_again() {
     need_shell!();
     let server = FakeSsh::start();
     let source = ssh(server.settings());
-    let process = source.start(argv(&["sleep", "300"])).unwrap();
+    let process = source.start(argv(&["sleep", LONG])).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let started = Instant::now();
     let first = process.kill().unwrap();
@@ -293,7 +297,7 @@ fn a_signal_is_sent_by_name() {
     need_shell!();
     let server = FakeSsh::start();
     let source = ssh(server.settings());
-    let process = source.start(argv(&["sleep", "300"])).unwrap();
+    let process = source.start(argv(&["sleep", LONG])).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let delivery = process.signal("terminate").unwrap();
     assert!(delivery.delivered && !delivery.ended);
@@ -647,8 +651,8 @@ fn channels_past_max_channels_wait_and_then_are_busy_naming_the_setting() {
     settings.max_channels = 2;
     settings.operation_timeout = Interval::from_secs(1);
     let source = ssh(settings);
-    let a = source.start(argv(&["sleep", "300"])).unwrap();
-    let b = source.start(argv(&["sleep", "300"])).unwrap();
+    let a = source.start(argv(&["sleep", LONG])).unwrap();
+    let b = source.start(argv(&["sleep", LONG])).unwrap();
     let started = Instant::now();
     let error = source
         .start(argv(&["true"]))
@@ -689,7 +693,7 @@ fn a_server_that_refuses_a_channel_is_busy_naming_max_channels() {
     let mut settings = server.settings();
     settings.login_shell_check = false;
     let source = ssh(settings);
-    let first = source.start(argv(&["sleep", "300"])).unwrap();
+    let first = source.start(argv(&["sleep", LONG])).unwrap();
     let error = source
         .start(argv(&["true"]))
         .expect_err("the server refuses the second");
