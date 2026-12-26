@@ -7,6 +7,8 @@
 
 #[path = "support/artifacts.rs"]
 mod artifacts;
+#[path = "support/logged.rs"]
+mod logged;
 #[path = "support/private_dir.rs"]
 mod private_dir;
 
@@ -68,6 +70,7 @@ fn config(file: &Path, arguments: &[&str], table: &str, providers: &str) -> Node
 }
 
 fn build(config: NodeConfig) -> Result<Node, NodeError> {
+    logged::keep_on();
     Node::new(
         config,
         Identity::generate(Method::DEFAULT).expect("an identity"),
@@ -361,7 +364,6 @@ fn the_entries_are_checked_when_the_configuration_is_read() {
 
 mod owner {
     use super::*;
-    use std::sync::Mutex;
 
     #[cfg(unix)]
     fn open_to_everyone(dir: &Path) {
@@ -400,12 +402,7 @@ mod owner {
     fn with_the_check_off_it_runs_and_the_log_says_so() {
         let (dir, file) = program();
         open_to_everyone(dir.path());
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(Capture(Arc::clone(&log)))
-            .with_ansi(false)
-            .finish();
-        let report = tracing::subscriber::with_default(subscriber, || {
+        let (report, text) = logged::logged(|| {
             let node = build(config(&file, &[], "", "check_access = false")).expect("starts");
             programs(&node)
         });
@@ -415,33 +412,10 @@ mod owner {
             "{report:?}"
         );
         assert!(!report.check_access);
-        let text = String::from_utf8(log.lock().expect("log").clone()).expect("text");
         assert!(
             text.contains("non-default: [providers] check_access is false"),
             "{text}"
         );
-    }
-
-    #[derive(Clone)]
-    struct Capture(Arc<Mutex<Vec<u8>>>);
-
-    impl std::io::Write for Capture {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().expect("log").extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
-        type Writer = Self;
-
-        fn make_writer(&'a self) -> Self::Writer {
-            self.clone()
-        }
     }
 }
 
@@ -574,13 +548,16 @@ mod serial {
             .write(true)
             .open(&cable.far)
             .expect("the far end opens");
-        let session = node
-            .sources()
-            .terminal(Some("console"))
-            .expect("the console source")
-            .get()
-            .open(TerminalOpen::default())
-            .expect("the console opens");
+        // An open waits `reopen_after` for the line, which a busy machine can take longer to open.
+        let source = node.sources().terminal(Some("console"));
+        let source = source.expect("the console source");
+        let until = Instant::now() + WAIT;
+        let session = loop {
+            match source.get().open(TerminalOpen::default()) {
+                Ok(session) => break session,
+                Err(error) => assert!(Instant::now() < until, "the console opens: {error:?}"),
+            }
+        };
         far.write_all(b"login: ").expect("the far end writes");
         read_until(&session, b"login: ");
         session.write(b"root\r").expect("typing");

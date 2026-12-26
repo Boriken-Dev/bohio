@@ -8,6 +8,8 @@
 
 #[path = "support/artifacts.rs"]
 mod artifacts;
+#[path = "support/logged.rs"]
+mod logged;
 #[path = "support/private_dir.rs"]
 mod private_dir;
 
@@ -71,6 +73,7 @@ fn providers(paths: &[&Path], check_access: bool) -> ProvidersConfig {
 }
 
 fn build(config: NodeConfig) -> Result<Node, NodeError> {
+    logged::keep_on();
     Node::new(
         config,
         Identity::generate(Method::DEFAULT).expect("an identity"),
@@ -234,7 +237,6 @@ fn a_broken_library_or_path_fails_alone_while_the_others_load() {
 
 mod owner {
     use super::*;
-    use std::sync::Mutex;
 
     #[cfg(unix)]
     fn open_to_everyone(dir: &Path) {
@@ -275,17 +277,10 @@ mod owner {
     #[test]
     fn with_the_check_off_it_loads_and_the_report_and_the_log_say_so() {
         let (_dir, file) = open_directory();
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(Capture(Arc::clone(&log)))
-            .with_ansi(false)
-            .finish();
-        let report =
-            tracing::subscriber::with_default(subscriber, || started(providers(&[&file], false)));
+        let (report, text) = logged::logged(|| started(providers(&[&file], false)));
         let library = entry(&report, &file);
         assert_eq!(library.state, LibraryState::Loaded, "{library:?}");
         assert!(!report.check_access);
-        let text = String::from_utf8(log.lock().expect("log").clone()).expect("text");
         assert!(
             text.contains("non-default: [providers] check_access is false"),
             "{text}"
@@ -333,29 +328,6 @@ mod owner {
         config.ld_so = Some(ld_so);
         let report = started(config);
         assert_eq!(entry(&report, &file).state, LibraryState::Loaded);
-    }
-
-    /// Collects what the node logs.
-    #[derive(Clone)]
-    struct Capture(Arc<Mutex<Vec<u8>>>);
-
-    impl std::io::Write for Capture {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().expect("log").extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
-        type Writer = Self;
-
-        fn make_writer(&'a self) -> Self::Writer {
-            self.clone()
-        }
     }
 }
 

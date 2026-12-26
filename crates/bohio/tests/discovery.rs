@@ -248,8 +248,12 @@ fn a_shorter_file_is_reported_and_followed_from_its_new_end() {
     std::fs::write(&log, "a long first line\n").unwrap();
     let mut following = follow(&f.link, "app.log", &quick(false), WAIT).unwrap();
     data_until(&mut following, "line\n");
-    // A copy-truncate rotation: the same file, shorter.
-    std::fs::write(&log, "new\n").unwrap();
+    // The same file, shorter. In one step: writing it anew empties it first, and the host may look just then.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&log)
+        .and_then(|file| file.set_len(4))
+        .unwrap();
     let truncated = loop {
         match following.next_within(TICK).unwrap() {
             Some(FollowEvent::Truncated(truncated)) => break truncated,
