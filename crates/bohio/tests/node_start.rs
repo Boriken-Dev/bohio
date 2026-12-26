@@ -1,9 +1,11 @@
 //! What a node does once, when it begins to serve, and what ends it.
 
-use std::io::Write;
+#[path = "support/logged.rs"]
+mod logged;
+
 use std::net::TcpStream;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,21 +14,8 @@ use bohio::listen::Listening;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use cabuya::auth::{Identity, Method};
 
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 fn node(config: NodeConfig) -> Node {
+    logged::keep_on();
     Node::new(
         config,
         Identity::generate(Method::DEFAULT).expect("an identity"),
@@ -38,15 +27,7 @@ fn node(config: NodeConfig) -> Node {
 
 #[test]
 fn the_settings_a_node_logs_are_logged_once_however_often_it_is_rebuilt() {
-    let log = Captured::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer({
-            let log = log.clone();
-            move || log.clone()
-        })
-        .with_ansi(false)
-        .finish();
-    tracing::subscriber::with_default(subscriber, || {
+    let ((), text) = logged::logged(|| {
         let config = NodeConfig {
             filesystem: FilesystemConfig {
                 allow_id_bits: true,
@@ -59,7 +40,6 @@ fn the_settings_a_node_logs_are_logged_once_however_often_it_is_rebuilt() {
             .with_sources(bohio::access::Sources::default());
         drop(node);
     });
-    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     let lines = text.matches("[filesystem] allow_id_bits is true").count();
     assert_eq!(lines, 1, "{text}");
 }
