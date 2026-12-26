@@ -6,9 +6,12 @@
 //! `register_local`, found by kind, configured from a value checked against the provider's schema.
 
 use bohio_api::contract::{self, ContractSettings};
-use bohio_api::guatiao::library::{ProviderError, Registry};
-use bohio_api::guatiao::{Map, ToValue};
-use bohio_api::model::{SourceInfo, TerminalOpen};
+use bohio_api::guatiao::library::{Object, ProviderError, Registry};
+use bohio_api::guatiao::{FromValue, Map, Provider, Schema, Status, ToValue};
+use bohio_api::model::{
+    DisplayModel, Ending, FrameHeader, InputModel, PointerModel, RectModel, SourceInfo, StateModel,
+    TerminalOpen,
+};
 use bohio_api::terminal::{Terminal, TerminalSource};
 use bohio_api::testing::{
     self, FakeDesktopConfig, FakeMediaConfig, FakePowerConfig, FakeTerminalConfig,
@@ -795,4 +798,202 @@ fn media_that_offers_insert_url_and_refuses_it_fails_the_suite() {
         &Offers(slots(vec![slot("cd")])),
         &ContractSettings::default(),
     );
+}
+
+/// The settings of [`Still`]: none.
+#[derive(ToValue, FromValue, Schema, Debug, Clone)]
+#[map(crate = ::bohio_api::guatiao)]
+struct StillConfig {}
+
+/// A desktop as one was written before desktops told anything: it has what the kind asks of every provider and no more.
+#[derive(Default, Provider)]
+#[provider(DesktopSource, id = "still", name = "still", crate = ::bohio_api::guatiao, config = StillConfig)]
+struct Still;
+
+impl TryFrom<StillConfig> for Still {
+    type Error = ProviderError;
+
+    fn try_from(_: StillConfig) -> Result<Self, Self::Error> {
+        Ok(Self)
+    }
+}
+
+impl DesktopSource for Still {
+    fn describe(&self) -> Result<SourceInfo, ProviderError> {
+        Ok(SourceInfo::new("still", &[vocab::desktop::CAPTURE], &[]))
+    }
+
+    fn open(&self) -> Result<Object<dyn DesktopSession>, ProviderError> {
+        Ok(StillScreen.into_object())
+    }
+}
+
+struct StillScreen;
+
+impl DesktopSession for StillScreen {
+    fn state(&self) -> Result<StateModel, ProviderError> {
+        Ok(StateModel {
+            active: true,
+            displays: vec![DisplayModel {
+                id: "0".to_owned(),
+                width: 2,
+                height: 2,
+                ..DisplayModel::default()
+            }],
+            ..StateModel::default()
+        })
+    }
+
+    fn frame_size(
+        &self,
+        display: &str,
+        region: Option<RectModel>,
+    ) -> Result<FrameHeader, ProviderError> {
+        if display != "0" {
+            return Err(ProviderError::new(
+                Status::GUATIAO_ERR_NOT_FOUND,
+                "no such display",
+            ));
+        }
+        let (width, height) = region.map_or((2, 2), |area| (area.width, area.height));
+        Ok(FrameHeader { width, height })
+    }
+
+    fn capture(
+        &self,
+        display: &str,
+        region: Option<RectModel>,
+        dst: &mut [u8],
+    ) -> Result<FrameHeader, ProviderError> {
+        let size = self.frame_size(display, region)?;
+        for (at, byte) in dst.iter_mut().enumerate() {
+            *byte = u8::try_from(at % 251).unwrap_or(0);
+        }
+        Ok(size)
+    }
+}
+
+#[test]
+fn a_desktop_that_tells_nothing_passes_the_suite_and_writes_every_format() {
+    contract::desktop(&Still, &ContractSettings::default());
+    let session = Still.open().expect("it opens");
+    let mut picture = [9; 20];
+    session
+        .read_pixels("0", None, vocab::pixels::BGRA8, 12, &mut picture)
+        .expect("made of a capture");
+    assert_eq!(
+        picture,
+        [
+            2, 1, 0, 255, 5, 4, 3, 255, 9, 9, 9, 9, 8, 7, 6, 255, 11, 10, 9, 255
+        ]
+    );
+    assert_eq!(session.pointer_picture(&mut []).unwrap(), None);
+}
+
+fn screen(
+    link: &str,
+) -> (
+    Object<dyn DesktopSession>,
+    std::sync::Arc<testing::DesktopLink>,
+) {
+    let registry = registry();
+    let config = FakeDesktopConfig {
+        link: link.to_owned(),
+    };
+    let source = built::<dyn DesktopSource>(&registry, "fake_desktop", &config);
+    (
+        source.open().expect("it opens"),
+        testing::desktop_link(link),
+    )
+}
+
+fn area(x: u64, y: u64, width: u64, height: u64) -> RectModel {
+    RectModel {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+#[test]
+fn what_changed_is_told_once_and_joined_while_nobody_asks() {
+    let (session, link) = screen("news-joined");
+    let first = session.news(0).unwrap();
+    assert_eq!(first.changed[0].area, area(0, 0, 8, 4));
+    assert!(session.news(0).unwrap().is_empty());
+
+    link.paint_area(area(1, 1, 1, 1), [1, 2, 3]);
+    link.paint_area(area(4, 2, 2, 1), [4, 5, 6]);
+    link.ring();
+    link.set_name("Attic");
+    let news = session.news(0).unwrap();
+    assert_eq!(news.changed.len(), 1);
+    assert_eq!(news.changed[0].area, area(1, 1, 5, 2));
+    assert!(news.bell && news.state && !news.pointer && !news.clipboard);
+    assert_eq!(session.state().unwrap().name.as_deref(), Some("Attic"));
+
+    let before = link.pixels_read();
+    let mut pixel = [0; 4];
+    session
+        .read_pixels(
+            "fake-1",
+            Some(area(1, 1, 1, 1)),
+            vocab::pixels::BGRA8,
+            4,
+            &mut pixel,
+        )
+        .unwrap();
+    assert_eq!(pixel, [3, 2, 1, 255]);
+    assert_eq!(link.pixels_read() - before, 1);
+
+    session.refresh().unwrap();
+    assert_eq!(session.news(0).unwrap().changed[0].area, area(0, 0, 8, 4));
+}
+
+#[test]
+fn news_are_waited_for_while_the_session_is_used_and_an_end_wakes_the_wait() {
+    let (session, link) = screen("news-waited");
+    session.news(0).unwrap();
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| session.news(20_000).unwrap());
+        // The one who waits is in nobody's way.
+        let events = vec![InputModel::default()];
+        assert_eq!(session.input(events).unwrap(), 1);
+        assert_eq!(
+            session.resize("fake-1", 16, 9).unwrap(),
+            vocab::desktop::DONE
+        );
+        let news = waiting.join().unwrap();
+        assert!(news.state && news.changed[0].area == area(0, 0, 16, 9));
+
+        let waiting = scope.spawn(|| session.news(20_000).unwrap());
+        link.end(Ending {
+            why: vocab::ending::LOST.to_owned(),
+            text: Some("the cable".to_owned()),
+        });
+        let ended = waiting.join().unwrap().ended.expect("it is over");
+        assert_eq!(ended.why, vocab::ending::LOST);
+    });
+    assert!(
+        session.news(20_000).unwrap().ended.is_some(),
+        "and stays so"
+    );
+}
+
+#[test]
+fn the_pointers_picture_is_asked_again_when_there_was_no_room() {
+    let (session, link) = screen("news-pointer");
+    let picture = PointerModel {
+        width: 1,
+        height: 2,
+        hot_x: 0,
+        hot_y: 1,
+    };
+    link.set_pointer(picture, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+    assert!(session.news(0).unwrap().pointer);
+    assert_eq!(session.pointer_picture(&mut [0; 7]).unwrap(), Some(picture));
+    let mut rgba = vec![0; usize::try_from(picture.len()).unwrap()];
+    session.pointer_picture(&mut rgba).unwrap();
+    assert_eq!(rgba, [1, 2, 3, 4, 5, 6, 7, 8]);
 }

@@ -168,6 +168,9 @@
     {
       "name": "bohio_desktop",
       "floor_hash": 1612473616,
+      "generations": [
+        1641418670
+      ],
       "object": false,
       "doc": "A source of desktop sessions.",
       "slots": [
@@ -191,14 +194,41 @@
             "kind": "bohio_desktop_session"
           },
           "doc": "Opens a session on the desktop.\n\n# Errors\n\n`GONE` when there is no desktop to reach (the reason is the message)."
+        },
+        {
+          "name": "open_with",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "asker",
+              "type": "object",
+              "kind": "bohio_asker",
+              "pass": "taken"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "bohio_desktop_session"
+          },
+          "doc": "Opens a session as [`DesktopSource::open`] does, the way `request` says, asking `asker` what the source needs to\nknow for it. What an answer gave serves only those of the same [`Asker::who`]. A source that asks offers `asks`.\n\n# Errors\n\nAs `open`, and `REFUSED` when an answer was needed and not given, or when none that was given was right."
         }
       ]
     },
     {
       "name": "bohio_desktop_session",
       "floor_hash": 27463504,
+      "generations": [
+        2976534216
+      ],
       "object": true,
-      "doc": "One session on a desktop. The host calls it one call at a time, after its own checks of the grant, the display,\nthe region and the rates.",
+      "doc": "One session on a desktop. The host calls it one call at a time, after its own checks of the grant, the display,\nthe region and the rates. [`DesktopSession::news`] alone may wait on a thread of its own while other calls go on.",
       "slots": [
         {
           "name": "state",
@@ -301,6 +331,103 @@
             }
           ],
           "doc": "Replaces the clipboard's text.\n\n# Errors\n\nAs `clipboard_text`."
+        },
+        {
+          "name": "news",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What happened since the last call, waiting up to `wait_ms` for something; empty when nothing did.\n\nThe first call names every display whole. What was told is not told again: a host that wants it anew asks for a\n[`DesktopSession::refresh`]. Whatever happens between two calls is joined, so that a host that is slow to ask makes\nnothing grow. When an area is told its pixels are there: a picture taken afterwards has them as they were then, or\nnewer. Once the session is over every call says so at once.\n\nA source that tells offers `news`. The pictures of one that does not are taken whole and compared.\n\n# Errors\n\n`UNSUPPORTED` when the source does not tell."
+        },
+        {
+          "name": "read_pixels",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [
+            {
+              "name": "display",
+              "type": "str"
+            },
+            {
+              "name": "region",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "format",
+              "type": "str"
+            },
+            {
+              "name": "stride",
+              "type": "u64"
+            },
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Writes a picture of `region` of `display` (all of it when absent) into `dst` in the pixel format `format`\n([`crate::vocab::pixels`]), each row `stride` bytes after the one before, and answers its size. What lies between the\nrows is left as it is.\n\n# Errors\n\nAs `capture`, and `BAD_VALUE` for a format the source does not write, rows that overlap or a `dst` too small."
+        },
+        {
+          "name": "pointer_picture",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The pointer's picture, written into `dst` when it has room for it; the size is answered either way, so a host with\ntoo little room asks again. `None` when the source does not know it: the pointer is then in the display's picture, or\nnowhere.\n\n# Errors\n\n`GONE`."
+        },
+        {
+          "name": "resize",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [
+            {
+              "name": "display",
+              "type": "str"
+            },
+            {
+              "name": "width",
+              "type": "u64"
+            },
+            {
+              "name": "height",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "Asks for `display` to be `width` by `height` pixels. Answers `done`, or `later` when the answer of the far side is\nstill to come: `news` tells then that the state changed ([`crate::vocab::desktop`]).\n\n# Errors\n\n`REFUSED` when the far side does not allow it, `UNSUPPORTED` when it cannot be asked."
+        },
+        {
+          "name": "refresh",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [],
+          "doc": "Fetches everything again: `news` then names every display whole, once its picture came anew.\n\n# Errors\n\n`UNSUPPORTED` when the source always shows what is there now."
         }
       ]
     },
@@ -1536,6 +1663,46 @@
           },
           "description": "The displays and their layout.",
           "default": []
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the desktop is called, when it has a name."
+        },
+        "locks": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "caps": {
+              "type": "boolean",
+              "description": "Caps Lock.",
+              "default": false
+            },
+            "num": {
+              "type": "boolean",
+              "description": "Num Lock.",
+              "default": false
+            },
+            "scroll": {
+              "type": "boolean",
+              "description": "Scroll Lock.",
+              "default": false
+            }
+          },
+          "additionalProperties": false,
+          "description": "Which locks of the keyboard are on; absent when the source cannot tell."
+        },
+        "lacks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What this one session cannot do although its source offers it, in the source's vocabulary: `input` where the far side lets it only watch.",
+          "default": []
         }
       },
       "additionalProperties": false
@@ -1676,6 +1843,24 @@
             "null"
           ],
           "description": "A key name or one character."
+        },
+        "keysym": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "The same key as an X11 keysym, when whoever sends it knows it."
+        },
+        "scan_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "Where the key is on the keyboard, as a PC scan code (set 1; an extended key has `0xE000` added), when whoever sends it knows it."
         },
         "text": {
           "type": [
@@ -2453,6 +2638,341 @@
         "machine",
         "algorithm",
         "fingerprint"
+      ]
+    },
+    "KeyLocks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "caps": {
+          "type": "boolean",
+          "description": "Caps Lock.",
+          "default": false
+        },
+        "num": {
+          "type": "boolean",
+          "description": "Num Lock.",
+          "default": false
+        },
+        "scroll": {
+          "type": "boolean",
+          "description": "Scroll Lock.",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "DesktopOpen": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "display": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The display to show, as the source names it; its own choice when absent."
+        },
+        "width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "The width wanted, in pixels."
+        },
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "The height wanted, in pixels."
+        },
+        "shared": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether others who watch the same desktop stay; the source's own choice when absent."
+        },
+        "view_only": {
+          "type": "boolean",
+          "description": "The session only watches.",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "DesktopNews": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "display": {
+                "type": "string",
+                "description": "The display."
+              },
+              "area": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 18446744073709551615,
+                    "description": "Left edge."
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 18446744073709551615,
+                    "description": "Top edge."
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 18446744073709551615,
+                    "description": "Width."
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 18446744073709551615,
+                    "description": "Height."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "description": "Where on it."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "display",
+              "area"
+            ]
+          },
+          "description": "Where the picture changed.",
+          "default": []
+        },
+        "state": {
+          "type": "boolean",
+          "description": "The state is another: a display's size, the name, a lock.",
+          "default": false
+        },
+        "pointer": {
+          "type": "boolean",
+          "description": "The pointer has another picture, or is hidden or shown.",
+          "default": false
+        },
+        "clipboard": {
+          "type": "boolean",
+          "description": "The clipboard holds something else.",
+          "default": false
+        },
+        "bell": {
+          "type": "boolean",
+          "description": "The bell rang.",
+          "default": false
+        },
+        "notices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "severity": {
+                "type": "string",
+                "description": "`info`, `warning` or `error` ([`crate::vocab::severity`])."
+              },
+              "code": {
+                "type": "string",
+                "description": "What it is about, for a program: a word that stays the same, such as `not_encrypted`."
+              },
+              "text": {
+                "type": "string",
+                "description": "The sentence for the person, with no secret in it."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "severity",
+              "code",
+              "text"
+            ]
+          },
+          "description": "What a person should be told.",
+          "default": []
+        },
+        "ended": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "why": {
+              "type": "string",
+              "description": "One of [`crate::vocab::ending`]; a host takes a word it does not know as `lost`."
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "More of it, for a person."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "why"
+          ],
+          "description": "The session is over, and why."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChangedArea": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "display": {
+          "type": "string",
+          "description": "The display."
+        },
+        "area": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "Left edge."
+            },
+            "y": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "Top edge."
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "Width."
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "Height."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "description": "Where on it."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "display",
+        "area"
+      ]
+    },
+    "Notice": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "severity": {
+          "type": "string",
+          "description": "`info`, `warning` or `error` ([`crate::vocab::severity`])."
+        },
+        "code": {
+          "type": "string",
+          "description": "What it is about, for a program: a word that stays the same, such as `not_encrypted`."
+        },
+        "text": {
+          "type": "string",
+          "description": "The sentence for the person, with no secret in it."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "severity",
+        "code",
+        "text"
+      ]
+    },
+    "Ending": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "why": {
+          "type": "string",
+          "description": "One of [`crate::vocab::ending`]; a host takes a word it does not know as `lost`."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "More of it, for a person."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "why"
+      ]
+    },
+    "PointerModel": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "Width in pixels; 0 for a pointer that is hidden."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "Height in pixels."
+        },
+        "hot_x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "The pixel that points, from the left edge.",
+          "default": 0
+        },
+        "hot_y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "The pixel that points, from the top edge.",
+          "default": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
       ]
     }
   }

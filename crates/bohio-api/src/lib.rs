@@ -33,6 +33,7 @@ pub mod files;
 pub mod interval;
 pub mod media;
 pub mod model;
+pub mod pixels;
 pub mod power;
 pub mod terminal;
 #[cfg(feature = "testing")]
@@ -47,8 +48,9 @@ pub use files::{DirReader, Directory, File, FilesSource};
 pub use interval::Interval;
 pub use media::{BlockReader, MediaSource};
 pub use model::{
-    Delivery, DirEntryModel, DisplayModel, EnvVar, ExecStart, FileStat, FrameHeader, InputModel,
-    MediaSlot, OpenModel, PowerState, ProgramSpec, RectModel, SourceInfo, StateModel, TerminalExit,
+    ChangedArea, Delivery, DesktopNews, DesktopOpen, DirEntryModel, DisplayModel, Ending, EnvVar,
+    ExecStart, FileStat, FrameHeader, InputModel, KeyLocks, MediaSlot, Notice, OpenModel,
+    PointerModel, PowerState, ProgramSpec, RectModel, SourceInfo, StateModel, TerminalExit,
     TerminalOpen, TimeModel, VfsStat,
 };
 pub use power::PowerSource;

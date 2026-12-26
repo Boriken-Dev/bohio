@@ -14,7 +14,7 @@ MSRV Rust 1.89. Depends on `guatiao` (a git revision, feature `provider`), re-ex
 Imports: the root holds the six source traits (`TerminalSource`, `DesktopSource`, `PowerSource`, `MediaSource`, `ExecSource`,
 `FilesSource`), the object kinds (`Terminal`, `DesktopSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `unavailable(msg)` (the
 `ProviderError` a provider answers when its source cannot be used now; `ProviderError::unsupported`, `::not_found` and the rest are guatiao's), and `Interval(pub Duration)`, the type of a provider setting that is a length of time: a number of
-seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `power`, `media`, `exec`, `files`, `interval`, `model`, `vocab`, `contract`,
+seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `power`, `media`, `exec`, `files`, `interval`, `model`, `pixels`, `vocab`, `contract`,
 `testing` (feature).
 
 ## Kinds
@@ -35,7 +35,8 @@ pub trait Terminal: Send + Sync {
     fn resize(&self, cols: u16, rows: u16) -> Result<(), _> { unsupported }
     fn signal(&self, name: &str) -> Result<Delivery, _> { unsupported }
 }
-#[guatiao::kind(name = "bohio_desktop")]           pub trait DesktopSource: Send + Sync { fn describe(..); fn open(&self) -> Result<Object<dyn DesktopSession>, _>; }
+#[guatiao::kind(name = "bohio_desktop")]           pub trait DesktopSource: Send + Sync { fn describe(..); fn open(&self) -> Result<Object<dyn DesktopSession>, _>;
+    #[guatiao(since = 1)] fn open_with(&self, DesktopOpen, Object<dyn Asker>) -> Result<Object<dyn DesktopSession>, _> { self.open() } }
 #[guatiao::kind(object, name = "bohio_desktop_session")]
 pub trait DesktopSession: Send + Sync {
     fn state(&self) -> Result<StateModel, _>;
@@ -45,6 +46,12 @@ pub trait DesktopSession: Send + Sync {
     fn cursor(&self) -> Result<Option<InputModel>, _> { Ok(None) }
     fn clipboard_text(&self) -> Result<String, _> { unsupported }
     fn set_clipboard_text(&self, text: &str) -> Result<(), _> { unsupported }
+    // since = 1, all of them:
+    fn news(&self, wait_ms: u64) -> Result<DesktopNews, _> { unsupported }      // what happened since the last call; the first names every display whole
+    fn read_pixels(&self, display: &str, region: Option<RectModel>, format: &str, stride: u64, dst: &mut [u8]) -> Result<FrameHeader, _> { made of `capture` }
+    fn pointer_picture(&self, dst: &mut [u8]) -> Result<Option<PointerModel>, _> { Ok(None) }   // rgba8; too small a `dst` is left as it is, the size answered
+    fn resize(&self, display: &str, width: u64, height: u64) -> Result<String, _> { unsupported }   // `done`, or `later`: `news` tells
+    fn refresh(&self) -> Result<(), _> { unsupported }                          // `news` names every display whole again
 }
 #[guatiao::kind(name = "bohio_power")]             pub trait PowerSource: Send + Sync { fn describe(..); fn state(&self) -> Result<PowerState, _>; fn act(&self, action: &str) -> Result<PowerState, _>; }
 #[guatiao::kind(name = "bohio_media")]
@@ -145,14 +152,28 @@ pub struct Nobody;                                // an Asker whose every questi
   of its own. What one's answers gave (a login, a trusted key) serves only the same name, and an empty name is equal to none.
 - A provider answers `REFUSED` when it needed an answer and got none, and offers `asks` when `open_asking` may ask.
 
+## What a desktop tells
+
+- A source that offers `news` is asked for it before its picture, and only what it named is captured; of one that does not the
+  whole picture is taken and compared. An area is told once, joined with others while nobody asks, and its pixels are there by then.
+- One thread may wait in `news` while other calls go on; every other call comes one at a time. Once `DesktopNews::ended` is set
+  each call says so at once.
+- `StateModel::lacks` is what this one session cannot do although its source offers it (`input` where the far side lets it watch).
+- `pixels::{bytes_per_pixel, layout, write_rgb}`: the sizes of the formats of `vocab::pixels` (`rgb8`, `rgba8`, `bgra8`, in the order
+  of their bytes), the check of a buffer and its row distance, and writing a captured RGB picture in one of them.
+- `vocab::desktop` has the offers `news`, `pointer_picture`, `resize`, `refresh`, `asks`; `vocab::ending` why a session is over;
+  `vocab::severity` how much a `Notice` matters.
+
 ## Models (`bohio_api::model`)
 
 All derive guatiao's `ToValue`, `FromValue` and `Schema`; an `Option` field is optional on the wire and a model grows by such fields.
 `SourceInfo { provider, offers, lacks, available, reason }` (`SourceInfo::new(provider, offers, lacks)`, `.unavailable(reason)`,
 `.lacks(word)`); `TerminalOpen { program: Option<ProgramSpec>, cwd, clear_env, env: Vec<EnvVar>, path, cols, rows }` (Default 80x24);
 `ProgramSpec { kind, argv, listed }`; `TerminalExit { code, signal }` (`signal` is the numbering of the machine the program ran on, or `model::UNNAMED_SIGNAL`, `-1`, when a signal ended it and the source cannot say which); `Delivery { delivered, ended, message }`;
-`StateModel { user, active, locked, displays: Vec<DisplayModel> }`; `DisplayModel`; `RectModel`; `FrameHeader { width, height }` (`len()` is
-`width * height * 3`); `InputModel` (a flat event: `kind` is `move`, `button`, `scroll`, `key` or `text`); `PowerState { state, done }`;
+`StateModel { user, active, locked, displays: Vec<DisplayModel>, name, locks: Option<KeyLocks { caps, num, scroll }>, lacks }`; `DisplayModel`; `RectModel`;
+`#[non_exhaustive] DesktopOpen { display, width, height, shared, view_only }`; `#[non_exhaustive] DesktopNews { changed: Vec<ChangedArea { display, area }>, state, pointer, clipboard, bell, notices: Vec<Notice { severity, code, text }>, ended: Option<Ending { why, text }> }` (`is_empty()`);
+`PointerModel { width, height, hot_x, hot_y }` (`len()` is `width * height * 4`; width 0 is a hidden pointer); `FrameHeader { width, height }` (`len()` is
+`width * height * 3`); `InputModel` (a flat event: `kind` is `move`, `button`, `scroll`, `key` or `text`; a key may carry its X11 `keysym` and PC `scan_code` beside its name); `PowerState { state, done }`;
 `MediaSlot { slot, inserted, image, size }`; `ExecStart { argv, shell, script, cwd, clear_env, env, stdin, path, listed, on_host_death, reset_signals /* Option<bool>, absent true: SIGINT, SIGQUIT and SIGHUP start at their default action */, cgroup /* Option<bool>, absent false: the program starts in a cgroup of its own that ends with its tree (Linux) */ }` (`argv` or
 `shell` and `script`; `listed`: `argv[0]` is the one found at that name on `path`). Vocabularies are text, as `bohio_api::vocab` names them: a word a host does not know is carried, never refused. `vocab::signal` has the signal words `signal` takes (`interrupt`, `terminate`, `hangup`, `quit`, `user1`, `user2`, `kill`; `ALL`). `bohio-api.kinds.json` types each slot's `value` as `value`, and its `models` object holds the schema of every model a `value` carries (`SourceInfo`, `TerminalOpen`, `ExecStart`, `FileStat`, ...), so a provider in another language reads the fields from it; a test pins it.
 
@@ -161,7 +182,7 @@ All derive guatiao's `ToValue`, `FromValue` and `Schema`; an `Option` field is o
 `terminal(&dyn TerminalSource, TerminalOpen, &ContractSettings)`, `desktop`, `power`, `media`, `exec(&dyn ExecSource, &ExecStart, &ContractSettings)` (the
 request is a program that prints and ends by itself; a missing program is `NOT_FOUND` at start or a failing exit): panic with a message naming what the source got wrong.
 They check `describe` against behaviour: what a source offers it does (a terminal takes `terminal_input` whole, delivers `interrupt` when it offers
-`signals` and produces `terminal_output` when one is expected; a desktop takes a pointer move and round-trips clipboard text; a files source that
+`signals` and produces `terminal_output` when one is expected; a desktop takes a pointer move, round-trips clipboard text and names every display in its first `news`; a files source that
 offers `symlink` takes one; a media source answers `eject` of an unknown slot `not_found`), what it `lacks` it answers `unsupported` (`resize`,
 `signals`, `write`, `input`, `clipboard`, `symlink`, `insert_url`, `eject`, a power action; a console lacking `programs` refuses a program), a missing
 display, name or slot is the `not_found` status, `read` returns within its wait plus `slack`, and nothing panics on an argument that is wrong but possible.
@@ -174,5 +195,5 @@ in-memory fakes take every one). A desktop run takes real input and sets the cli
 
 `library` (register with `Registry::register_local("bohio-api-testing", testing::library)`) holds providers `fake_terminal`, `fake_desktop`,
 `fake_power` and `fake_media`, each configured with the name of an in-memory link a test reaches with `terminal_link(name)`, `desktop_link`,
-`power_link` and `media_link` to play the far end. `FakeAsker::answering(who, |question| FakeAnswer)` is an `Asker` that answers as a test
+`power_link` and `media_link` to play the far end. `DesktopLink` paints (`paint`, `paint_area`), changes (`resize`, `set_name`, `set_pointer`, `copy`, `ring`, `say`, `end`), can be one that tells nothing (`set_tells(false)`) and counts the pixels read (`pixels_read`). `FakeAsker::answering(who, |question| FakeAnswer)` is an `Asker` that answers as a test
 says (`Fills`, `Trusts`, `Ends(outcome)`, `Stands`) and the `Questions` it was asked.

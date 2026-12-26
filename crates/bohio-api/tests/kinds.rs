@@ -20,8 +20,9 @@ use bohio_api::files::{DirReaderVtable, DirectoryVtable, FileVtable, FilesSource
 use bohio_api::guatiao::{Alloc, Schema};
 use bohio_api::media::{BlockReaderVtable, MediaSourceVtable};
 use bohio_api::model::{
-    Delivery, DirEntryModel, DisplayModel, ExecStart, FileStat, FrameHeader, InputModel, MediaSlot,
-    OpenModel, PowerState, ProgramSpec, RectModel, SourceInfo, StateModel, TerminalExit,
+    ChangedArea, Delivery, DesktopNews, DesktopOpen, DirEntryModel, DisplayModel, Ending,
+    ExecStart, FileStat, FrameHeader, InputModel, KeyLocks, MediaSlot, Notice, OpenModel,
+    PointerModel, PowerState, ProgramSpec, RectModel, SourceInfo, StateModel, TerminalExit,
     TerminalOpen, TimeModel, VfsStat,
 };
 use bohio_api::power::PowerSourceVtable;
@@ -96,6 +97,13 @@ fn models() -> String {
         one::<VfsStat>("VfsStat"),
         one::<Question>("Question"),
         one::<Identity>("Identity"),
+        one::<KeyLocks>("KeyLocks"),
+        one::<DesktopOpen>("DesktopOpen"),
+        one::<DesktopNews>("DesktopNews"),
+        one::<ChangedArea>("ChangedArea"),
+        one::<Notice>("Notice"),
+        one::<Ending>("Ending"),
+        one::<PointerModel>("PointerModel"),
     ]
     .join(",")
 }

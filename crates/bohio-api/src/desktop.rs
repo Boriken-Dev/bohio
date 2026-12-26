@@ -4,9 +4,15 @@
 
 //! The desktop kind: a screen a peer looks at and types at.
 
+use guatiao::Status;
 use guatiao::library::{Object, ProviderError};
 
-use crate::model::{FrameHeader, InputModel, RectModel, SourceInfo, StateModel};
+use crate::ask::Asker;
+use crate::model::{
+    DesktopNews, DesktopOpen, FrameHeader, InputModel, PointerModel, RectModel, SourceInfo,
+    StateModel,
+};
+use crate::pixels;
 
 /// A source of desktop sessions.
 #[guatiao::kind(name = "bohio_desktop")]
@@ -24,10 +30,26 @@ pub trait DesktopSource: Send + Sync {
     ///
     /// `GONE` when there is no desktop to reach (the reason is the message).
     fn open(&self) -> Result<Object<dyn DesktopSession>, ProviderError>;
+
+    /// Opens a session as [`DesktopSource::open`] does, the way `request` says, asking `asker` what the source needs to
+    /// know for it. What an answer gave serves only those of the same [`Asker::who`]. A source that asks offers `asks`.
+    ///
+    /// # Errors
+    ///
+    /// As `open`, and `REFUSED` when an answer was needed and not given, or when none that was given was right.
+    #[guatiao(since = 1)]
+    fn open_with(
+        &self,
+        request: DesktopOpen,
+        asker: Object<dyn Asker>,
+    ) -> Result<Object<dyn DesktopSession>, ProviderError> {
+        let _ = (request, asker);
+        self.open()
+    }
 }
 
 /// One session on a desktop. The host calls it one call at a time, after its own checks of the grant, the display,
-/// the region and the rates.
+/// the region and the rates. [`DesktopSession::news`] alone may wait on a thread of its own while other calls go on.
 #[guatiao::kind(object, name = "bohio_desktop_session")]
 pub trait DesktopSession: Send + Sync {
     /// The session's state: who owns it, whether it is at the screen and locked, and its displays.
@@ -97,5 +119,95 @@ pub trait DesktopSession: Send + Sync {
     fn set_clipboard_text(&self, text: &str) -> Result<(), ProviderError> {
         let _ = text;
         Err(ProviderError::unsupported("this desktop has no clipboard"))
+    }
+
+    /// What happened since the last call, waiting up to `wait_ms` for something; empty when nothing did.
+    ///
+    /// The first call names every display whole. What was told is not told again: a host that wants it anew asks for a
+    /// [`DesktopSession::refresh`]. Whatever happens between two calls is joined, so that a host that is slow to ask makes
+    /// nothing grow. When an area is told its pixels are there: a picture taken afterwards has them as they were then, or
+    /// newer. Once the session is over every call says so at once.
+    ///
+    /// A source that tells offers `news`. The pictures of one that does not are taken whole and compared.
+    ///
+    /// # Errors
+    ///
+    /// `UNSUPPORTED` when the source does not tell.
+    #[guatiao(since = 1)]
+    fn news(&self, wait_ms: u64) -> Result<DesktopNews, ProviderError> {
+        let _ = wait_ms;
+        Err(ProviderError::unsupported(
+            "this desktop does not tell what changes",
+        ))
+    }
+
+    /// Writes a picture of `region` of `display` (all of it when absent) into `dst` in the pixel format `format`
+    /// ([`crate::vocab::pixels`]), each row `stride` bytes after the one before, and answers its size. What lies between the
+    /// rows is left as it is.
+    ///
+    /// # Errors
+    ///
+    /// As `capture`, and `BAD_VALUE` for a format the source does not write, rows that overlap or a `dst` too small.
+    #[guatiao(since = 1)]
+    fn read_pixels(
+        &self,
+        display: &str,
+        region: Option<RectModel>,
+        format: &str,
+        stride: u64,
+        dst: &mut [u8],
+    ) -> Result<FrameHeader, ProviderError> {
+        let size = self.frame_size(display, region)?;
+        pixels::layout(size, format, stride, dst.len())?;
+        let room = usize::try_from(size.len()).map_err(|_| {
+            ProviderError::new(
+                Status::GUATIAO_ERR_BAD_VALUE,
+                "the picture does not fit memory",
+            )
+        })?;
+        let mut rgb = vec![0; room];
+        let size = self.capture(display, region, &mut rgb)?;
+        rgb.truncate(usize::try_from(size.len()).unwrap_or(room));
+        pixels::write_rgb(&rgb, size, format, stride, dst)?;
+        Ok(size)
+    }
+
+    /// The pointer's picture, written into `dst` when it has room for it; the size is answered either way, so a host with
+    /// too little room asks again. `None` when the source does not know it: the pointer is then in the display's picture, or
+    /// nowhere.
+    ///
+    /// # Errors
+    ///
+    /// `GONE`.
+    #[guatiao(since = 1)]
+    fn pointer_picture(&self, dst: &mut [u8]) -> Result<Option<PointerModel>, ProviderError> {
+        let _ = dst;
+        Ok(None)
+    }
+
+    /// Asks for `display` to be `width` by `height` pixels. Answers `done`, or `later` when the answer of the far side is
+    /// still to come: `news` tells then that the state changed ([`crate::vocab::desktop`]).
+    ///
+    /// # Errors
+    ///
+    /// `REFUSED` when the far side does not allow it, `UNSUPPORTED` when it cannot be asked.
+    #[guatiao(since = 1)]
+    fn resize(&self, display: &str, width: u64, height: u64) -> Result<String, ProviderError> {
+        let _ = (display, width, height);
+        Err(ProviderError::unsupported(
+            "the size of this desktop cannot be changed",
+        ))
+    }
+
+    /// Fetches everything again: `news` then names every display whole, once its picture came anew.
+    ///
+    /// # Errors
+    ///
+    /// `UNSUPPORTED` when the source always shows what is there now.
+    #[guatiao(since = 1)]
+    fn refresh(&self) -> Result<(), ProviderError> {
+        Err(ProviderError::unsupported(
+            "this desktop always shows what is there now",
+        ))
     }
 }

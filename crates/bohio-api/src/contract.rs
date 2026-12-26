@@ -14,12 +14,12 @@ mod exec;
 use std::time::{Duration, Instant};
 
 use guatiao::Status;
-use guatiao::library::ProviderError;
+use guatiao::library::{Object, ProviderError};
 
 pub use self::exec::exec;
-use crate::desktop::DesktopSource;
+use crate::desktop::{DesktopSession, DesktopSource};
 use crate::media::MediaSource;
-use crate::model::{InputModel, ProgramSpec, SourceInfo, TerminalOpen};
+use crate::model::{FrameHeader, InputModel, ProgramSpec, SourceInfo, StateModel, TerminalOpen};
 use crate::power::PowerSource;
 use crate::terminal::TerminalSource;
 use crate::vocab;
@@ -258,6 +258,107 @@ pub fn terminal(source: &dyn TerminalSource, open: TerminalOpen, settings: &Cont
     }
 }
 
+/// A picture in the formats a host shows, and with rows further apart than they are long.
+fn desktop_pixels(session: &Object<dyn DesktopSession>, display: &str, size: FrameHeader) {
+    let row = size.width * 4;
+    let stride = row + 8;
+    let room = usize::try_from(stride * size.height).expect("a picture fits memory");
+    let mut picture = vec![7_u8; room];
+    let written = session
+        .read_pixels(display, None, vocab::pixels::BGRA8, stride, &mut picture)
+        .unwrap_or_else(|error| panic!("desktop: read_pixels failed: {error:?}"));
+    assert_eq!(
+        written, size,
+        "desktop: read_pixels wrote a picture other than frame_size said"
+    );
+    let row = usize::try_from(row).expect("a row fits memory");
+    assert_eq!(
+        picture[row..row + 8],
+        [7; 8],
+        "desktop: read_pixels wrote between the rows"
+    );
+    for (what, format, stride, room) in [
+        ("a format nobody has", "no-such-format", stride, room),
+        ("overlapping rows", vocab::pixels::BGRA8, 1, room),
+        ("no room", vocab::pixels::BGRA8, stride, 0),
+    ] {
+        let answer = session.read_pixels(display, None, format, stride, &mut picture[..room]);
+        assert_eq!(
+            answer.as_ref().err().map(status_of),
+            Some(Status::GUATIAO_ERR_BAD_VALUE),
+            "desktop: read_pixels with {what} is not bad_value: {answer:?}"
+        );
+    }
+}
+
+/// What a desktop tells, and what it answers when it offers none of that.
+fn desktop_news(
+    session: &Object<dyn DesktopSession>,
+    info: &SourceInfo,
+    state: &StateModel,
+    settings: &ContractSettings,
+) {
+    let unsupported = |what: &str, error: Option<&ProviderError>| {
+        assert_eq!(
+            error.map(status_of),
+            Some(Status::GUATIAO_ERR_UNSUPPORTED),
+            "desktop: does not offer `{what}` and does not answer unsupported: {error:?}"
+        );
+    };
+    if offered(info, vocab::desktop::NEWS) {
+        let mut untold: Vec<_> = state.displays.iter().collect();
+        let until = Instant::now() + settings.slack;
+        while !untold.is_empty() {
+            assert!(
+                Instant::now() < until,
+                "desktop: the first news do not name every display whole: {untold:?}"
+            );
+            let news = session
+                .news(100)
+                .unwrap_or_else(|error| panic!("desktop: offers `news` and fails it: {error:?}"));
+            untold.retain(|display| {
+                !news.changed.iter().any(|changed| {
+                    changed.display == display.id
+                        && (changed.area.x, changed.area.y) == (0, 0)
+                        && (changed.area.width, changed.area.height)
+                            == (display.width, display.height)
+                })
+            });
+        }
+        let started = Instant::now();
+        session
+            .news(0)
+            .unwrap_or_else(|error| panic!("desktop: news failed the second time: {error:?}"));
+        assert!(
+            started.elapsed() <= settings.slack,
+            "desktop: news that were not to be waited for took {:?}",
+            started.elapsed()
+        );
+    } else {
+        unsupported(vocab::desktop::NEWS, session.news(0).err().as_ref());
+    }
+    if let Some(display) = state.displays.first()
+        && !offered(info, vocab::desktop::RESIZE)
+    {
+        let answer = session.resize(&display.id, display.width, display.height);
+        unsupported(vocab::desktop::RESIZE, answer.err().as_ref());
+    }
+    if offered(info, vocab::desktop::REFRESH) {
+        session
+            .refresh()
+            .unwrap_or_else(|error| panic!("desktop: offers `refresh` and fails it: {error:?}"));
+    } else {
+        unsupported(vocab::desktop::REFRESH, session.refresh().err().as_ref());
+    }
+    let picture = session
+        .pointer_picture(&mut [])
+        .unwrap_or_else(|error| panic!("desktop: pointer_picture failed: {error:?}"));
+    assert!(
+        picture.is_none() || offered(info, vocab::desktop::POINTER_PICTURE),
+        "desktop: has a picture of the pointer and does not offer `pointer_picture`"
+    );
+}
+
 /// The suite of the desktop kind.
 ///
 /// # Panics
@@ -307,7 +408,9 @@ pub fn desktop(source: &dyn DesktopSource, settings: &ContractSettings) {
             written, header,
             "desktop: capture wrote a frame other than frame_size said"
         );
+        desktop_pixels(&session, &display.id, header);
     }
+    desktop_news(&session, &info, &state, settings);
     // A display no desktop has is `not_found`, never a panic.
     let missing = session.frame_size("no-such-display", None);
     assert_eq!(

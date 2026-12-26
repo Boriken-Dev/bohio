@@ -190,6 +190,145 @@ pub struct StateModel {
     /// The displays and their layout.
     #[map(default)]
     pub displays: Vec<DisplayModel>,
+    /// What the desktop is called, when it has a name.
+    pub name: Option<String>,
+    /// Which locks of the keyboard are on; absent when the source cannot tell.
+    pub locks: Option<KeyLocks>,
+    /// What this one session cannot do although its source offers it, in the source's vocabulary: `input` where the far
+    /// side lets it only watch.
+    #[map(default)]
+    pub lacks: Vec<String>,
+}
+
+/// The locks of a keyboard.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[map(crate = ::guatiao)]
+pub struct KeyLocks {
+    /// Caps Lock.
+    #[map(default)]
+    pub caps: bool,
+    /// Num Lock.
+    #[map(default)]
+    pub num: bool,
+    /// Scroll Lock.
+    #[map(default)]
+    pub scroll: bool,
+}
+
+/// How a desktop session is to be opened. A wish the source cannot meet is left out, and the session's state says what
+/// it is.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
+#[map(crate = ::guatiao)]
+#[non_exhaustive]
+pub struct DesktopOpen {
+    /// The display to show, as the source names it; its own choice when absent.
+    pub display: Option<String>,
+    /// The width wanted, in pixels.
+    pub width: Option<u64>,
+    /// The height wanted, in pixels.
+    pub height: Option<u64>,
+    /// Whether others who watch the same desktop stay; the source's own choice when absent.
+    pub shared: Option<bool>,
+    /// The session only watches.
+    #[map(default)]
+    pub view_only: bool,
+}
+
+/// What happened to a desktop since it was last asked.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
+#[map(crate = ::guatiao)]
+#[non_exhaustive]
+pub struct DesktopNews {
+    /// Where the picture changed.
+    #[map(default)]
+    pub changed: Vec<ChangedArea>,
+    /// The state is another: a display's size, the name, a lock.
+    #[map(default)]
+    pub state: bool,
+    /// The pointer has another picture, or is hidden or shown.
+    #[map(default)]
+    pub pointer: bool,
+    /// The clipboard holds something else.
+    #[map(default)]
+    pub clipboard: bool,
+    /// The bell rang.
+    #[map(default)]
+    pub bell: bool,
+    /// What a person should be told.
+    #[map(default)]
+    pub notices: Vec<Notice>,
+    /// The session is over, and why.
+    pub ended: Option<Ending>,
+}
+
+impl DesktopNews {
+    /// Whether nothing happened.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// A part of a display whose picture changed.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
+#[map(crate = ::guatiao)]
+pub struct ChangedArea {
+    /// The display.
+    pub display: String,
+    /// Where on it.
+    pub area: RectModel,
+}
+
+/// Something a person should be told while a session goes on. It is never written into a terminal's output.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
+#[map(crate = ::guatiao)]
+pub struct Notice {
+    /// `info`, `warning` or `error` ([`crate::vocab::severity`]).
+    pub severity: String,
+    /// What it is about, for a program: a word that stays the same, such as `not_encrypted`.
+    pub code: String,
+    /// The sentence for the person, with no secret in it.
+    pub text: String,
+}
+
+/// Why a session is over.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
+#[map(crate = ::guatiao)]
+pub struct Ending {
+    /// One of [`crate::vocab::ending`]; a host takes a word it does not know as `lost`.
+    pub why: String,
+    /// More of it, for a person.
+    pub text: Option<String>,
+}
+
+/// The pointer's picture, which is then `width * height * 4` bytes in `rgba8`, rows from the top, no padding.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[map(crate = ::guatiao)]
+pub struct PointerModel {
+    /// Width in pixels; 0 for a pointer that is hidden.
+    pub width: u64,
+    /// Height in pixels.
+    pub height: u64,
+    /// The pixel that points, from the left edge.
+    #[map(default)]
+    pub hot_x: u64,
+    /// The pixel that points, from the top edge.
+    #[map(default)]
+    pub hot_y: u64,
+}
+
+impl PointerModel {
+    /// The bytes the picture takes.
+    #[must_use]
+    pub fn len(&self) -> u64 {
+        self.width.saturating_mul(self.height).saturating_mul(4)
+    }
+
+    /// Whether there is no picture: the pointer is hidden.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 /// A rectangle in a display's pixels.
@@ -257,6 +396,11 @@ pub struct InputModel {
     pub dy: i64,
     /// A key name or one character.
     pub key: Option<String>,
+    /// The same key as an X11 keysym, when whoever sends it knows it.
+    pub keysym: Option<u64>,
+    /// Where the key is on the keyboard, as a PC scan code (set 1; an extended key has `0xE000` added), when whoever sends
+    /// it knows it.
+    pub scan_code: Option<u64>,
     /// Text typed as it is.
     pub text: Option<String>,
 }

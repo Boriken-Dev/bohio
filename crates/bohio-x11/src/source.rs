@@ -60,6 +60,18 @@ pub fn rect_model(rect: Rect) -> RectModel {
     }
 }
 
+/// The rectangle a model says, cut off where a number of pixels ends.
+#[must_use]
+pub fn rect_within(model: RectModel) -> Rect {
+    let narrow = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
+    Rect::new(
+        narrow(model.x),
+        narrow(model.y),
+        narrow(model.width),
+        narrow(model.height),
+    )
+}
+
 fn rect_of(model: RectModel) -> Result<Rect, GuiError> {
     let narrow = |value: u64| {
         u32::try_from(value).map_err(|_| GuiError::bad_request("the region is out of range"))
@@ -358,6 +370,7 @@ impl DesktopSession for SessionOf {
             active: state.active,
             locked: state.locked,
             displays: state.displays.iter().map(display_model).collect(),
+            ..StateModel::default()
         })
     }
 

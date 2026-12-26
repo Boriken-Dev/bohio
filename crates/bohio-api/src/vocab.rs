@@ -68,6 +68,55 @@ pub mod desktop {
     pub const LOCK_DETECTION: &str = "lock_detection";
     /// More than one display.
     pub const MULTI_DISPLAY: &str = "multi_display";
+    /// What changed is told, area by area (`DesktopSession::news`).
+    pub const NEWS: &str = "news";
+    /// The pointer's own picture, which the display's then leaves out.
+    pub const POINTER_PICTURE: &str = "pointer_picture";
+    /// The size of a display can be asked for.
+    pub const RESIZE: &str = "resize";
+    /// Everything can be asked for again.
+    pub const REFRESH: &str = "refresh";
+    /// Opening a session may ask whoever opens it (`DesktopSource::open_with`).
+    pub const ASKS: &str = "asks";
+
+    /// The answer to a resize: the display has the new size.
+    pub const DONE: &str = "done";
+    /// The answer to a resize: it was asked for, and `news` tells when the size changed, if it does.
+    pub const LATER: &str = "later";
+}
+
+/// How the pixels of a picture lie in memory, in the order of their bytes.
+pub mod pixels {
+    /// Red, green, blue: three bytes.
+    pub const RGB8: &str = "rgb8";
+    /// Red, green, blue, opacity: four bytes.
+    pub const RGBA8: &str = "rgba8";
+    /// Blue, green, red, opacity: four bytes.
+    pub const BGRA8: &str = "bgra8";
+}
+
+/// Why a session is over ([`crate::model::Ending`]).
+pub mod ending {
+    /// The program, or the far side's own session, came to its end.
+    pub const EXITED: &str = "exited";
+    /// Somebody closed it.
+    pub const CLOSED: &str = "closed";
+    /// The device or the link to it is gone.
+    pub const LOST: &str = "lost";
+    /// The host is stopping.
+    pub const STOPPED: &str = "stopped";
+    /// It is not allowed, or not any more.
+    pub const REFUSED: &str = "refused";
+}
+
+/// How much a notice matters ([`crate::model::Notice`]).
+pub mod severity {
+    /// Good to know.
+    pub const INFO: &str = "info";
+    /// Something a person should decide about, such as a session that is not encrypted.
+    pub const WARNING: &str = "warning";
+    /// Something that did not work.
+    pub const ERROR: &str = "error";
 }
 
 /// What a power source offers: the actions it takes.

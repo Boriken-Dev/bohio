@@ -10,7 +10,7 @@
 //! `Registry::register_local`.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -21,8 +21,9 @@ use crate::ask::{Asked, Asker, Question};
 use crate::desktop::{DesktopSession, DesktopSource};
 use crate::media::{BlockReader, MediaSource};
 use crate::model::{
-    Delivery, DisplayModel, FrameHeader, InputModel, MediaSlot, PowerState, RectModel, SourceInfo,
-    StateModel, TerminalExit, TerminalOpen,
+    ChangedArea, Delivery, DesktopNews, DesktopOpen, DisplayModel, Ending, FrameHeader, InputModel,
+    MediaSlot, Notice, PointerModel, PowerState, RectModel, SourceInfo, StateModel, TerminalExit,
+    TerminalOpen,
 };
 use crate::power::PowerSource;
 use crate::terminal::{Terminal, TerminalSource};
@@ -328,15 +329,76 @@ impl Terminal for FakeSession {
 // ---------------------------------------------------------------------------------------------------------------
 // Desktop
 
+/// The one display of a fake desktop.
+const DISPLAY: &str = "fake-1";
+
+/// The pixels of a fake desktop, and what happened to it.
+#[derive(Debug)]
+struct Shown {
+    width: u64,
+    height: u64,
+    rgb: Vec<[u8; 3]>,
+    name: Option<String>,
+    pointer: Option<(PointerModel, Vec<u8>)>,
+    ended: Option<Ending>,
+    /// What each session has not been told yet, by its number.
+    untold: BTreeMap<u64, DesktopNews>,
+    sessions: u64,
+}
+
+impl Shown {
+    fn whole(&self) -> RectModel {
+        RectModel {
+            x: 0,
+            y: 0,
+            width: self.width,
+            height: self.height,
+        }
+    }
+
+    fn fill(&mut self, rgb: [u8; 3]) {
+        let count = usize::try_from(self.width * self.height).unwrap_or(0);
+        self.rgb = vec![rgb; count];
+        let area = self.whole();
+        self.tell(|news| news.changed = vec![changed(area)]);
+    }
+
+    fn tell(&mut self, happened: impl Fn(&mut DesktopNews)) {
+        for news in self.untold.values_mut() {
+            happened(news);
+        }
+    }
+}
+
+fn changed(area: RectModel) -> ChangedArea {
+    ChangedArea {
+        display: DISPLAY.to_owned(),
+        area,
+    }
+}
+
+/// The smallest area that holds both.
+fn joined(one: RectModel, two: RectModel) -> RectModel {
+    let (x, y) = (one.x.min(two.x), one.y.min(two.y));
+    RectModel {
+        x,
+        y,
+        width: (one.x + one.width).max(two.x + two.width) - x,
+        height: (one.y + one.height).max(two.y + two.height) - y,
+    }
+}
+
 /// The screen of a fake desktop, which a test paints and reads the input of.
 #[derive(Debug)]
 pub struct DesktopLink {
-    width: Mutex<u64>,
-    height: Mutex<u64>,
-    colour: Mutex<[u8; 3]>,
+    shown: Mutex<Shown>,
+    happened: Condvar,
     input: Mutex<Vec<InputModel>>,
     clipboard: Mutex<String>,
+    opened: Mutex<Vec<DesktopOpen>>,
     available: AtomicBool,
+    tells: AtomicBool,
+    pixels_read: AtomicU64,
 }
 
 impl LinkKind for DesktopLink {
@@ -347,26 +409,102 @@ impl LinkKind for DesktopLink {
 
     fn fresh() -> Self {
         Self {
-            width: Mutex::new(8),
-            height: Mutex::new(4),
-            colour: Mutex::new([10, 20, 30]),
+            shown: Mutex::new(Shown {
+                width: 8,
+                height: 4,
+                rgb: vec![[10, 20, 30]; 32],
+                name: None,
+                pointer: None,
+                ended: None,
+                untold: BTreeMap::new(),
+                sessions: 0,
+            }),
+            happened: Condvar::new(),
             input: Mutex::new(Vec::new()),
             clipboard: Mutex::new(String::new()),
+            opened: Mutex::new(Vec::new()),
             available: AtomicBool::new(true),
+            tells: AtomicBool::new(true),
+            pixels_read: AtomicU64::new(0),
         }
     }
 }
 
 impl DesktopLink {
-    /// Fills the screen with one colour.
-    pub fn paint(&self, rgb: [u8; 3]) {
-        *lock(&self.colour) = rgb;
+    fn change(&self, change: impl FnOnce(&mut Shown)) {
+        change(&mut lock(&self.shown));
+        self.happened.notify_all();
     }
 
-    /// Resizes the screen.
+    /// Fills the screen with one colour.
+    pub fn paint(&self, rgb: [u8; 3]) {
+        self.change(|shown| shown.fill(rgb));
+    }
+
+    /// Fills `area` of the screen, as much of it as there is, with one colour.
+    pub fn paint_area(&self, area: RectModel, rgb: [u8; 3]) {
+        self.change(|shown| {
+            for y in area.y..(area.y + area.height).min(shown.height) {
+                for x in area.x..(area.x + area.width).min(shown.width) {
+                    let at = usize::try_from(y * shown.width + x).unwrap_or(usize::MAX);
+                    if let Some(pixel) = shown.rgb.get_mut(at) {
+                        *pixel = rgb;
+                    }
+                }
+            }
+            shown.tell(|news| {
+                let known = news.changed.first().map(|known| known.area);
+                let area = known.map_or(area, |known| joined(known, area));
+                news.changed = vec![changed(area)];
+            });
+        });
+    }
+
+    /// Resizes the screen, which keeps the colour of its first pixel.
     pub fn resize(&self, width: u64, height: u64) {
-        *lock(&self.width) = width;
-        *lock(&self.height) = height;
+        self.change(|shown| {
+            let rgb = shown.rgb.first().copied().unwrap_or_default();
+            (shown.width, shown.height) = (width, height);
+            shown.tell(|news| news.state = true);
+            shown.fill(rgb);
+        });
+    }
+
+    /// Names the desktop.
+    pub fn set_name(&self, name: &str) {
+        self.change(|shown| {
+            shown.name = Some(name.to_owned());
+            shown.tell(|news| news.state = true);
+        });
+    }
+
+    /// Gives the pointer a picture: `rgba` is as many bytes as `picture` says.
+    pub fn set_pointer(&self, picture: PointerModel, rgba: Vec<u8>) {
+        self.change(|shown| {
+            shown.pointer = Some((picture, rgba));
+            shown.tell(|news| news.pointer = true);
+        });
+    }
+
+    /// Puts text on the clipboard, as somebody at the desktop does.
+    pub fn copy(&self, text: &str) {
+        *lock(&self.clipboard) = text.to_owned();
+        self.change(|shown| shown.tell(|news| news.clipboard = true));
+    }
+
+    /// Rings the bell.
+    pub fn ring(&self) {
+        self.change(|shown| shown.tell(|news| news.bell = true));
+    }
+
+    /// Tells the sessions something for a person.
+    pub fn say(&self, notice: Notice) {
+        self.change(|shown| shown.tell(|news| news.notices.push(notice.clone())));
+    }
+
+    /// Ends every session.
+    pub fn end(&self, ending: Ending) {
+        self.change(|shown| shown.ended = Some(ending));
     }
 
     /// The input events taken so far.
@@ -374,9 +512,24 @@ impl DesktopLink {
         lock(&self.input).clone()
     }
 
+    /// How the sessions opened by `open_with` were asked for.
+    pub fn opened(&self) -> Vec<DesktopOpen> {
+        lock(&self.opened).clone()
+    }
+
+    /// How many pixels were read from it.
+    pub fn pixels_read(&self) -> u64 {
+        self.pixels_read.load(Ordering::Acquire)
+    }
+
     /// The desktop is reachable (`true`) or not.
     pub fn set_available(&self, available: bool) {
         self.available.store(available, Ordering::Release);
+    }
+
+    /// Whether it tells what changes (`true`, as it is at first) or is one that has to be looked at.
+    pub fn set_tells(&self, tells: bool) {
+        self.tells.store(tells, Ordering::Release);
     }
 }
 
@@ -418,22 +571,25 @@ impl TryFrom<FakeDesktopConfig> for FakeDesktop {
 
 impl DesktopSource for FakeDesktop {
     fn describe(&self) -> Result<SourceInfo, ProviderError> {
-        let link = self
-            .link
-            .as_ref()
-            .ok_or_else(|| ProviderError::new(Status::GUATIAO_ERR_NULL, "no link"))?;
-        let info = SourceInfo::new(
-            "fake_desktop",
-            &[
-                vocab::desktop::CAPTURE,
-                vocab::desktop::INPUT,
-                vocab::desktop::CLIPBOARD,
-            ],
-            &[
-                vocab::desktop::LOCK_DETECTION,
-                vocab::desktop::MULTI_DISPLAY,
-            ],
-        );
+        let link = self.linked()?;
+        let mut offers = vec![
+            vocab::desktop::CAPTURE,
+            vocab::desktop::INPUT,
+            vocab::desktop::CLIPBOARD,
+            vocab::desktop::POINTER_PICTURE,
+            vocab::desktop::RESIZE,
+        ];
+        let mut lacks = vec![
+            vocab::desktop::LOCK_DETECTION,
+            vocab::desktop::MULTI_DISPLAY,
+        ];
+        let news = [vocab::desktop::NEWS, vocab::desktop::REFRESH];
+        if link.tells.load(Ordering::Acquire) {
+            offers.extend(news);
+        } else {
+            lacks.extend(news);
+        }
+        let info = SourceInfo::new("fake_desktop", &offers, &lacks);
         Ok(if link.available.load(Ordering::Acquire) {
             info
         } else {
@@ -442,27 +598,57 @@ impl DesktopSource for FakeDesktop {
     }
 
     fn open(&self) -> Result<Object<dyn DesktopSession>, ProviderError> {
-        let link = self
-            .link
-            .as_ref()
-            .ok_or_else(|| ProviderError::new(Status::GUATIAO_ERR_NULL, "no link"))?;
+        let link = self.linked()?;
         if !link.available.load(Ordering::Acquire) {
             return Err(crate::unavailable("the fake screen is off"));
         }
+        let mut shown = lock(&link.shown);
+        shown.sessions += 1;
+        let number = shown.sessions;
+        let first = DesktopNews {
+            changed: vec![changed(shown.whole())],
+            ..DesktopNews::default()
+        };
+        shown.untold.insert(number, first);
         Ok(FakeScreen {
             link: Arc::clone(link),
+            number,
         }
         .into_object())
+    }
+
+    fn open_with(
+        &self,
+        request: DesktopOpen,
+        _asker: Object<dyn Asker>,
+    ) -> Result<Object<dyn DesktopSession>, ProviderError> {
+        lock(&self.linked()?.opened).push(request);
+        self.open()
+    }
+}
+
+impl FakeDesktop {
+    fn linked(&self) -> Result<&Arc<DesktopLink>, ProviderError> {
+        self.link
+            .as_ref()
+            .ok_or_else(|| ProviderError::new(Status::GUATIAO_ERR_NULL, "no link"))
     }
 }
 
 struct FakeScreen {
     link: Arc<DesktopLink>,
+    number: u64,
+}
+
+impl Drop for FakeScreen {
+    fn drop(&mut self) {
+        lock(&self.link.shown).untold.remove(&self.number);
+    }
 }
 
 impl FakeScreen {
-    fn check(&self, display: &str) -> Result<(), ProviderError> {
-        if display == "fake-1" {
+    fn check(display: &str) -> Result<(), ProviderError> {
+        if display == DISPLAY {
             Ok(())
         } else {
             Err(ProviderError::new(
@@ -472,37 +658,34 @@ impl FakeScreen {
         }
     }
 
-    fn size_of(&self, region: Option<RectModel>) -> FrameHeader {
-        region.map_or_else(
-            || FrameHeader {
-                width: *lock(&self.link.width),
-                height: *lock(&self.link.height),
-            },
-            |rect| FrameHeader {
-                width: rect.width,
-                height: rect.height,
-            },
-        )
+    fn tells(&self) -> Result<(), ProviderError> {
+        if self.link.tells.load(Ordering::Acquire) {
+            Ok(())
+        } else {
+            Err(ProviderError::unsupported("this screen tells nothing"))
+        }
     }
 }
 
 impl DesktopSession for FakeScreen {
     fn state(&self) -> Result<StateModel, ProviderError> {
+        let shown = lock(&self.link.shown);
         Ok(StateModel {
             user: Some("fake".to_owned()),
             active: true,
-            locked: None,
             displays: vec![DisplayModel {
-                id: "fake-1".to_owned(),
+                id: DISPLAY.to_owned(),
                 name: Some("Fake".to_owned()),
                 primary: true,
                 x: 0,
                 y: 0,
-                width: *lock(&self.link.width),
-                height: *lock(&self.link.height),
+                width: shown.width,
+                height: shown.height,
                 scale: 1.0,
                 rotation: None,
             }],
+            name: shown.name.clone(),
+            ..StateModel::default()
         })
     }
 
@@ -511,8 +694,10 @@ impl DesktopSession for FakeScreen {
         display: &str,
         region: Option<RectModel>,
     ) -> Result<FrameHeader, ProviderError> {
-        self.check(display)?;
-        Ok(self.size_of(region))
+        Self::check(display)?;
+        let RectModel { width, height, .. } =
+            region.unwrap_or_else(|| lock(&self.link.shown).whole());
+        Ok(FrameHeader { width, height })
     }
 
     fn capture(
@@ -521,16 +706,32 @@ impl DesktopSession for FakeScreen {
         region: Option<RectModel>,
         dst: &mut [u8],
     ) -> Result<FrameHeader, ProviderError> {
-        self.check(display)?;
-        let header = self.size_of(region);
-        let wanted = usize::try_from(header.len()).unwrap_or(usize::MAX);
-        let rgb = *lock(&self.link.colour);
-        let target = dst.get_mut(..wanted).ok_or_else(|| {
-            ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, "the buffer is too small")
-        })?;
-        for pixel in target.as_chunks_mut::<3>().0 {
-            *pixel = rgb;
+        Self::check(display)?;
+        let shown = lock(&self.link.shown);
+        let area = region.unwrap_or_else(|| shown.whole());
+        let header = FrameHeader {
+            width: area.width,
+            height: area.height,
+        };
+        let bad = |why: &str| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, why);
+        if area.x + area.width > shown.width || area.y + area.height > shown.height {
+            return Err(bad("the region is not inside the display"));
         }
+        let target = usize::try_from(header.len())
+            .ok()
+            .and_then(|wanted| dst.get_mut(..wanted))
+            .ok_or_else(|| bad("the buffer is too small"))?;
+        let mut pixels = target.as_chunks_mut::<3>().0.iter_mut();
+        for y in area.y..area.y + area.height {
+            for x in area.x..area.x + area.width {
+                let at = usize::try_from(y * shown.width + x).unwrap_or(usize::MAX);
+                if let (Some(to), Some(from)) = (pixels.next(), shown.rgb.get(at)) {
+                    *to = *from;
+                }
+            }
+        }
+        let count = header.width * header.height;
+        self.link.pixels_read.fetch_add(count, Ordering::AcqRel);
         Ok(header)
     }
 
@@ -546,6 +747,63 @@ impl DesktopSession for FakeScreen {
 
     fn set_clipboard_text(&self, text: &str) -> Result<(), ProviderError> {
         *lock(&self.link.clipboard) = text.to_owned();
+        Ok(())
+    }
+
+    fn news(&self, wait_ms: u64) -> Result<DesktopNews, ProviderError> {
+        self.tells()?;
+        let end = Instant::now() + Duration::from_millis(wait_ms);
+        let mut shown = lock(&self.link.shown);
+        loop {
+            let mut news = shown
+                .untold
+                .get_mut(&self.number)
+                .map(std::mem::take)
+                .unwrap_or_default();
+            news.ended.clone_from(&shown.ended);
+            let left = end.saturating_duration_since(Instant::now());
+            if !news.is_empty() || left.is_zero() {
+                return Ok(news);
+            }
+            shown = self
+                .link
+                .happened
+                .wait_timeout(shown, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    fn pointer_picture(&self, dst: &mut [u8]) -> Result<Option<PointerModel>, ProviderError> {
+        let shown = lock(&self.link.shown);
+        Ok(shown.pointer.as_ref().map(|(picture, rgba)| {
+            if let Some(target) = dst.get_mut(..rgba.len()) {
+                target.copy_from_slice(rgba);
+            }
+            *picture
+        }))
+    }
+
+    fn resize(&self, display: &str, width: u64, height: u64) -> Result<String, ProviderError> {
+        Self::check(display)?;
+        if width == 0 || height == 0 {
+            return Err(ProviderError::new(
+                Status::GUATIAO_ERR_REFUSED,
+                "a screen has at least one pixel",
+            ));
+        }
+        self.link.resize(width, height);
+        Ok(vocab::desktop::DONE.to_owned())
+    }
+
+    fn refresh(&self) -> Result<(), ProviderError> {
+        self.tells()?;
+        self.link.change(|shown| {
+            let area = shown.whole();
+            if let Some(news) = shown.untold.get_mut(&self.number) {
+                news.changed = vec![changed(area)];
+            }
+        });
         Ok(())
     }
 }
