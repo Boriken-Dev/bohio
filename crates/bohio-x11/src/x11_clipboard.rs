@@ -362,8 +362,10 @@ impl Held {
             let data = fetch(session, target, TARGETS * 4, settings)?;
             let data = data.and_then(Result::ok).unwrap_or_default();
             Ok(data
-                .chunks_exact(4)
-                .map(|word| u32::from_ne_bytes([word[0], word[1], word[2], word[3]]))
+                .as_chunks()
+                .0
+                .iter()
+                .map(|word| u32::from_ne_bytes(*word))
                 .collect())
         };
         // X counts no changes, but each owner says since when it is one.
@@ -418,8 +420,10 @@ fn utf8_of(html: Vec<u8>) -> Vec<u8> {
         return html;
     };
     let units: Vec<u16> = units
-        .chunks_exact(2)
-        .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
+        .as_chunks()
+        .0
+        .iter()
+        .map(|unit| u16::from_le_bytes(*unit))
         .collect();
     String::from_utf16_lossy(&units).into_bytes()
 }

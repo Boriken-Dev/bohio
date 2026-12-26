@@ -137,8 +137,10 @@ fn has(format: u32) -> bool {
 
 fn text_of(block: &[u8]) -> String {
     let units: Vec<u16> = block
-        .chunks_exact(2)
-        .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
+        .as_chunks()
+        .0
+        .iter()
+        .map(|unit| u16::from_le_bytes(*unit))
         .collect();
     session::text_of_clipboard(&units)
 }
@@ -393,7 +395,8 @@ mod formats {
             let path = std::env::temp_dir().join("bohio-test-clipboard.lock");
             let alone = std::fs::File::create(path).expect("a lock");
             alone.lock().expect("its turn");
-            let clipboard = Clipboard::open(WAIT).expect("open");
+            // Every background program of this logon shares the station and may hold its clipboard.
+            let clipboard = Clipboard::open(WAIT * 6).expect("open");
             clipboard.replace(&[]).expect("emptied");
             alone
         }
