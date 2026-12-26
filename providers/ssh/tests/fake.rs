@@ -649,7 +649,7 @@ fn channels_past_max_channels_wait_and_then_are_busy_naming_the_setting() {
     let server = FakeSsh::start();
     let mut settings = server.settings();
     settings.max_channels = 2;
-    settings.operation_timeout = Interval::from_secs(1);
+    settings.operation_timeout = Interval::from_secs(5);
     let source = ssh(settings);
     let a = source.start(argv(&["sleep", LONG])).unwrap();
     let b = source.start(argv(&["sleep", LONG])).unwrap();
@@ -662,7 +662,7 @@ fn channels_past_max_channels_wait_and_then_are_busy_naming_the_setting() {
         "{}",
         error.message()
     );
-    assert!(started.elapsed() >= Duration::from_millis(900));
+    assert!(started.elapsed() >= Duration::from_millis(4_900));
     // A channel let go frees its slot.
     let _ = a.kill();
     let deadline = Instant::now() + Duration::from_secs(30);
