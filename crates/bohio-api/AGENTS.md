@@ -11,10 +11,10 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 MSRV Rust 1.89. Depends on `guatiao` (a git revision, feature `provider`), re-exported as `bohio_api::guatiao`.
 `#![forbid(unsafe_code)]`: guatiao's macros generate the C shims safely. Version `0.0.0-alpha.0`, not published.
 
-Imports: the root holds the six source traits (`TerminalSource`, `DesktopSource`, `PowerSource`, `MediaSource`, `ExecSource`,
-`FilesSource`), the object kinds (`Terminal`, `DesktopSession`, `SoundSession`, `VideoSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `unavailable(msg)` (the
+Imports: the root holds the seven source traits (`TerminalSource`, `DesktopSource`, `PowerSource`, `MediaSource`, `ExecSource`,
+`FilesSource`, `DiscoverySource`), the object kinds (`Terminal`, `Search`, `DesktopSession`, `SoundSession`, `VideoSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `unavailable(msg)` (the
 `ProviderError` a provider answers when its source cannot be used now; `ProviderError::unsupported`, `::not_found` and the rest are guatiao's), and `Interval(pub Duration)`, the type of a provider setting that is a length of time: a number of
-seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `clipboard`, `sound`, `video`, `power`, `media`, `exec`, `files`, `interval`, `model`, `pixels`, `vocab`, `contract`,
+seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `clipboard`, `sound`, `video`, `power`, `media`, `exec`, `files`, `discovery`, `interval`, `model`, `pixels`, `vocab`, `contract`,
 `testing` (feature).
 
 ## Kinds
@@ -136,6 +136,24 @@ A failure starts its message with a word (`files::word`: `not_found`, `denied`, 
 `unnamed` says the name is not text and the host skips it); `TimeModel { secs, nanos }`; `VfsStat`. Offers and lacks (`vocab::files`):
 `read`, `write`, `confined`, `symlink`, `hard_link`, `set_times`, `set_mode`, `set_readonly`, `statvfs`, `atomic_replace`, `sync`,
 `list_stats`, `posix_paths`. `contract::files(&dyn FilesSource, root, &ContractSettings)` works inside an empty directory the caller made.
+
+## Discovery (`bohio_api::discovery`)
+
+```rust
+#[guatiao::kind(name = "bohio_discovery")]        pub trait DiscoverySource: Send + Sync { fn describe(..); fn search(&self, SearchWanted, Object<dyn Asker>) -> Result<Object<dyn Search>, _>; }
+#[guatiao::kind(object, name = "bohio_search")]   pub trait Search: Send + Sync { fn next(&self, wait_ms: u64) -> Result<SearchNews, _>; }   // letting go of it ends the search
+#[non_exhaustive] pub struct SearchWanted { pub watch: bool, pub for_ms: Option<u64> }          // Default; watching(), .lasting(for_ms)
+#[non_exhaustive] pub struct Found { id, name: String, group, detail, state, advice: Option<String>, tags: Vec<String>, ways: Vec<Reachable> }   // new(id, name), .way(address, shows)
+pub struct Reachable { address: String, shows, name: Option<String> }                           // vocab::discovery::{TERMINAL, DESKTOP}
+#[non_exhaustive] pub struct SearchNews { found: Vec<Found>, gone: Vec<String>, notices: Vec<Notice>, complete: bool, ended: Option<Ending> }
+pub fn finds() -> (Finder, Object<dyn Search>);   // a search to answer with, and the end the source's own thread tells what it finds
+impl Finder { found(Found); gone(id); notice(Notice); complete(); finish(); end(Ending); wanted_after(Duration) -> bool /* false once the search was let go of */ }
+```
+
+- `search` answers before anything is found; one that cannot look at all is `GONE`, never an empty search. A failure beside what was
+  found is a notice.
+- Something found again takes the place of what has its id. What cannot be opened now has no `ways` and says in `advice` what would help.
+- `ended.why` is `exited` when everything was looked at. `contract::discovery(&dyn DiscoverySource, &ContractSettings)` is the suite.
 
 ## Questions while opening (`bohio_api::ask`)
 

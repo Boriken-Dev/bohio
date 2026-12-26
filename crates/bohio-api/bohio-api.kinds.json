@@ -1503,6 +1503,70 @@
           "doc": "Asks for a `key` soon: whoever decodes lost its place. A source that cannot ask its encoder does nothing.\n\n# Errors\n\n`GONE` when it is over."
         }
       ]
+    },
+    {
+      "name": "bohio_discovery",
+      "floor_hash": 2414761341,
+      "object": false,
+      "doc": "A source that finds what can be reached.",
+      "slots": [
+        {
+          "name": "describe",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What this source is and can do now.\n\n# Errors\n\nOnly a source that cannot even describe itself."
+        },
+        {
+          "name": "search",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wanted",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "asker",
+              "type": "object",
+              "kind": "bohio_asker",
+              "pass": "taken"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "bohio_search"
+          },
+          "doc": "Begins to look, and answers before anything is found. `asker` is asked what the source needs to know, such as a\npassword it was not configured with; a source that asks offers [`crate::vocab::discovery::ASKS`].\n\n# Errors\n\n`GONE` when it cannot look at all (the reason is the message): that is no empty search."
+        }
+      ]
+    },
+    {
+      "name": "bohio_search",
+      "floor_hash": 357593116,
+      "object": true,
+      "doc": "One search. Letting go of it ends it.",
+      "slots": [
+        {
+          "name": "next",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What it came to since the last call, waiting up to `wait_ms` for something. Once it is over every call says so at\nonce.\n\n# Errors\n\n`INTERNAL`."
+        }
+      ]
     }
   ],
   "models": {
@@ -3840,6 +3904,305 @@
             "why"
           ],
           "description": "The video is over, and why."
+        }
+      },
+      "additionalProperties": false
+    },
+    "SearchWanted": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "watch": {
+          "type": "boolean",
+          "description": "The search goes on after everything was found once, and tells what comes, changes and goes. A source that lacks [`crate::vocab::discovery::WATCH`] ends all the same.",
+          "default": false
+        },
+        "for_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "How long to look, in milliseconds, where only time tells that there is no more; the source's own choice when absent."
+        }
+      },
+      "additionalProperties": false
+    },
+    "Reachable": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "Its address, with a scheme and without a password: `vnc://attic:5900`."
+        },
+        "shows": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What is there ([`crate::vocab::discovery`]): a terminal or a desktop."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A name for this way, where there are several."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address"
+      ]
+    },
+    "Found": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The same each time it is found, also in another search: a serial number, never a place in a list."
+        },
+        "name": {
+          "type": "string",
+          "description": "What it calls itself, for a person."
+        },
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is part of: a cluster's node, a network."
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "More of it, for a person: its model, its address."
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How it is, in the source's own word: `running`, `offline`."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What else is known of it, as `name:value` or one word: `model:R440`, `wireless`.",
+          "default": []
+        },
+        "ways": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "Its address, with a scheme and without a password: `vnc://attic:5900`."
+              },
+              "shows": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What is there ([`crate::vocab::discovery`]): a terminal or a desktop."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A name for this way, where there are several."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "address"
+            ]
+          },
+          "description": "How it can be opened, the usual way first. None when it cannot be opened now.",
+          "default": []
+        },
+        "advice": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What a person can do so that it can be opened."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "SearchNews": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "found": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The same each time it is found, also in another search: a serial number, never a place in a list."
+              },
+              "name": {
+                "type": "string",
+                "description": "What it calls itself, for a person."
+              },
+              "group": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What it is part of: a cluster's node, a network."
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "More of it, for a person: its model, its address."
+              },
+              "state": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "How it is, in the source's own word: `running`, `offline`."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What else is known of it, as `name:value` or one word: `model:R440`, `wireless`.",
+                "default": []
+              },
+              "ways": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "description": "Its address, with a scheme and without a password: `vnc://attic:5900`."
+                    },
+                    "shows": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "What is there ([`crate::vocab::discovery`]): a terminal or a desktop."
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "A name for this way, where there are several."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "address"
+                  ]
+                },
+                "description": "How it can be opened, the usual way first. None when it cannot be opened now.",
+                "default": []
+              },
+              "advice": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What a person can do so that it can be opened."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "description": "What was found. One with an id that was told before takes its place.",
+          "default": []
+        },
+        "gone": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The ids of what is not there any more.",
+          "default": []
+        },
+        "notices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "severity": {
+                "type": "string",
+                "description": "`info`, `warning` or `error` ([`crate::vocab::severity`])."
+              },
+              "code": {
+                "type": "string",
+                "description": "What it is about, for a program: a word that stays the same, such as `not_encrypted`."
+              },
+              "text": {
+                "type": "string",
+                "description": "The sentence for the person, with no secret in it."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "severity",
+              "code",
+              "text"
+            ]
+          },
+          "description": "What went wrong beside what was found: one of several machines did not answer.",
+          "default": []
+        },
+        "complete": {
+          "type": "boolean",
+          "description": "Everything there is was told once. A search that watches goes on.",
+          "default": false
+        },
+        "ended": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "why": {
+              "type": "string",
+              "description": "One of [`crate::vocab::ending`]; a host takes a word it does not know as `lost`."
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "More of it, for a person."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "why"
+          ],
+          "description": "The search is over, and why: `exited` when it came to its end, anything else when it could not go on."
         }
       },
       "additionalProperties": false

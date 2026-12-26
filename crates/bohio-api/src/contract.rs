@@ -17,8 +17,10 @@ use guatiao::Status;
 use guatiao::library::{Object, ProviderError};
 
 pub use self::exec::exec;
+use crate::ask::{Asker, Nobody};
 use crate::clipboard::ClipboardItem;
 use crate::desktop::{DesktopSession, DesktopSource};
+use crate::discovery::{DiscoverySource, SearchWanted};
 use crate::media::MediaSource;
 use crate::model::{
     FrameHeader, InputModel, LineModel, ProgramSpec, SourceInfo, StateModel, TerminalOpen,
@@ -49,6 +51,8 @@ pub struct ContractSettings {
     pub terminal_output: Option<&'static [u8]>,
     /// How long the suite waits for `terminal_output`.
     pub terminal_output_wait: Duration,
+    /// How long a search that does not watch may take to come to its end.
+    pub search_wait: Duration,
     /// The power actions the suite may take of a source that offers them. Taking one acts on the system, so the
     /// default takes none and a real host is never powered off; a source over a test system names them all.
     pub power_actions: &'static [&'static str],
@@ -65,6 +69,7 @@ impl Default for ContractSettings {
             terminal_input: b"echo bohio\n",
             terminal_output: None,
             terminal_output_wait: Duration::from_secs(10),
+            search_wait: Duration::from_secs(30),
             power_actions: &[],
         }
     }
@@ -852,3 +857,86 @@ pub fn media(source: &dyn MediaSource, settings: &ContractSettings) {
 
 mod files;
 pub use files::files;
+
+/// The suite of the discovery kind: one search that does not watch, with nobody to ask. What it finds depends on what is
+/// there, so the suite checks how it is told.
+///
+/// # Panics
+///
+/// With a message naming what the source got wrong.
+pub fn discovery(source: &dyn DiscoverySource, settings: &ContractSettings) {
+    let info = describe_of("discovery", source.describe(), source.describe());
+    let started = Instant::now();
+    let answer = source.search(SearchWanted::default(), Nobody.into_object());
+    assert!(
+        started.elapsed() <= settings.slack,
+        "discovery: search took {:?}: it answers before anything is found",
+        started.elapsed()
+    );
+    if !info.available {
+        assert!(answer.is_err(), "discovery: an unavailable source searched");
+        return;
+    }
+    let search = answer.unwrap_or_else(|error| panic!("discovery: search failed: {error:?}"));
+    let next = |wait: Duration| {
+        let asked = Instant::now();
+        let wait_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
+        let news = search
+            .next(wait_ms)
+            .unwrap_or_else(|error| panic!("discovery: next failed: {error:?}"));
+        assert!(
+            asked.elapsed() <= wait + settings.slack,
+            "discovery: next was given {wait:?} and took {:?}",
+            asked.elapsed()
+        );
+        news
+    };
+    let mut complete = false;
+    let ended = loop {
+        assert!(
+            started.elapsed() <= settings.search_wait,
+            "discovery: a search that does not watch is not over after {:?}",
+            started.elapsed()
+        );
+        let news = next(settings.read_wait);
+        let mut ids: Vec<_> = news.found.iter().map(|found| &found.id).collect();
+        ids.extend(&news.gone);
+        ids.sort_unstable();
+        let told = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), told, "discovery: one id was told twice at once");
+        for found in &news.found {
+            assert!(
+                !found.id.is_empty() && !found.name.is_empty(),
+                "discovery: something without an id or a name: {found:?}"
+            );
+            for way in &found.ways {
+                assert!(
+                    way.address.contains("://"),
+                    "discovery: an address without a scheme: {:?}",
+                    way.address
+                );
+            }
+        }
+        complete |= news.complete;
+        if let Some(ended) = news.ended {
+            break ended;
+        }
+    };
+    assert_eq!(
+        complete,
+        ended.why == vocab::ending::EXITED,
+        "discovery: a search is complete when it came to its end, and only then"
+    );
+    let again = Instant::now();
+    assert_eq!(
+        next(settings.search_wait).ended,
+        Some(ended),
+        "discovery: a search that is over says so every time"
+    );
+    assert!(
+        again.elapsed() <= settings.slack,
+        "discovery: a search that is over took {:?} to say so",
+        again.elapsed()
+    );
+}

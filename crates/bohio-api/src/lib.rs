@@ -6,8 +6,8 @@
 //!
 //! A node reaches a system through a **source**: a configured instance of a **provider**. A provider serves a
 //! **capability**, and each capability is one `guatiao` kind: [`TerminalSource`] (a console), [`DesktopSource`]
-//! (a screen with input), [`PowerSource`] and [`MediaSource`] (virtual media), [`ExecSource`] (programs) and
-//! [`FilesSource`] (a directory tree). The host (`bohio`) and every provider compile against this crate and nothing
+//! (a screen with input), [`PowerSource`] and [`MediaSource`] (virtual media), [`ExecSource`] (programs),
+//! [`FilesSource`] (a directory tree) and [`DiscoverySource`] (what can be reached). The host (`bohio`) and every provider compile against this crate and nothing
 //! else of Bohío's; it re-exports [`guatiao`], and a provider names guatiao only through it, so the two sides cannot
 //! drift to different versions.
 //!
@@ -29,6 +29,7 @@ pub mod ask;
 pub mod clipboard;
 pub mod contract;
 pub mod desktop;
+pub mod discovery;
 pub mod exec;
 pub mod files;
 pub mod interval;
@@ -47,6 +48,7 @@ pub mod vocab;
 pub use ask::{Asked, Asker, Identity, Question};
 pub use clipboard::{ClipboardContents, ClipboardFormat, ClipboardFormats, ClipboardItem};
 pub use desktop::{DesktopSession, DesktopSource};
+pub use discovery::{DiscoverySource, Found, Reachable, Search, SearchNews, SearchWanted};
 pub use exec::{ExecSource, Process};
 pub use files::{DirReader, Directory, File, FilesSource};
 pub use interval::Interval;

@@ -16,6 +16,9 @@ use std::path::PathBuf;
 use bohio_api::ask::{AskedVtable, AskerVtable, Identity, Question};
 use bohio_api::clipboard::{ClipboardContents, ClipboardFormat, ClipboardFormats, ClipboardItem};
 use bohio_api::desktop::{DesktopSessionVtable, DesktopSourceVtable};
+use bohio_api::discovery::{
+    DiscoverySourceVtable, Found, Reachable, SearchNews, SearchVtable, SearchWanted,
+};
 use bohio_api::exec::{ExecSourceVtable, ProcessVtable};
 use bohio_api::files::{DirReaderVtable, DirectoryVtable, FileVtable, FilesSourceVtable};
 use bohio_api::guatiao::{Alloc, Schema};
@@ -34,7 +37,7 @@ use guatiao_serde::Presentation;
 use guatiao_serde::text::json;
 
 /// The floor hash of each kind: FNV-1a over every slot's signature.
-const HASHES: [(&str, u32); 17] = [
+const HASHES: [(&str, u32); 19] = [
     ("terminal", 4_168_119_332),
     ("terminal_session", 1_879_845_119),
     ("desktop", 1_612_473_616),
@@ -52,9 +55,11 @@ const HASHES: [(&str, u32); 17] = [
     ("asked", 3_331_450_061),
     ("sound_session", 3_619_929_097),
     ("video_session", 850_842_038),
+    ("discovery", 2414761341),
+    ("search", 357593116),
 ];
 
-fn actual() -> [(&'static str, u32); 17] {
+fn actual() -> [(&'static str, u32); 19] {
     [
         ("terminal", TerminalSourceVtable::FLOOR_HASH),
         ("terminal_session", TerminalVtable::FLOOR_HASH),
@@ -73,6 +78,8 @@ fn actual() -> [(&'static str, u32); 17] {
         ("asked", AskedVtable::FLOOR_HASH),
         ("sound_session", SoundSessionVtable::FLOOR_HASH),
         ("video_session", VideoSessionVtable::FLOOR_HASH),
+        ("discovery", DiscoverySourceVtable::FLOOR_HASH),
+        ("search", SearchVtable::FLOOR_HASH),
     ]
 }
 
@@ -123,6 +130,10 @@ fn models() -> String {
         one::<VideoFormat>("VideoFormat"),
         one::<VideoPacket>("VideoPacket"),
         one::<VideoSeen>("VideoSeen"),
+        one::<SearchWanted>("SearchWanted"),
+        one::<Reachable>("Reachable"),
+        one::<Found>("Found"),
+        one::<SearchNews>("SearchNews"),
     ]
     .join(",")
 }
@@ -146,6 +157,8 @@ fn rendered() -> String {
         AskedVtable::description(),
         SoundSessionVtable::description(),
         VideoSessionVtable::description(),
+        DiscoverySourceVtable::description(),
+        SearchVtable::description(),
     ];
     let document = format!(
         "{{\"kinds\":[{}],\"models\":{{{}}}}}",

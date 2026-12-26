@@ -105,6 +105,19 @@ pub mod clipboard {
     pub const PNG: &str = "image/png";
 }
 
+/// What a source of discovery offers, and what is found ([`crate::discovery`]).
+pub mod discovery {
+    /// A search can go on and tell what comes, changes and goes.
+    pub const WATCH: &str = "watch";
+    /// Searching may ask whoever searches.
+    pub const ASKS: &str = "asks";
+
+    /// There is a terminal.
+    pub const TERMINAL: &str = "terminal";
+    /// There is a desktop.
+    pub const DESKTOP: &str = "desktop";
+}
+
 /// How sound is written, and whose it is ([`crate::sound`]).
 pub mod sound {
     /// Samples of 16 bits, signed, the low byte first. Every source has it.

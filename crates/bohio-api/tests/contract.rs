@@ -6,6 +6,7 @@
 //! `register_local`, found by kind, configured from a value checked against the provider's schema.
 
 use bohio_api::contract::{self, ContractSettings};
+use bohio_api::discovery::{DiscoverySource, Found, Search, SearchWanted, finds};
 use bohio_api::guatiao::library::{Object, ProviderError, Registry};
 use bohio_api::guatiao::{FromValue, Map, Provider, Schema, Status, ToValue};
 use bohio_api::model::{
@@ -16,7 +17,7 @@ use bohio_api::terminal::{Terminal, TerminalSource};
 use bohio_api::testing::{
     self, FakeDesktopConfig, FakeMediaConfig, FakePowerConfig, FakeTerminalConfig,
 };
-use bohio_api::{DesktopSession, DesktopSource, MediaSource, PowerSource, vocab};
+use bohio_api::{Asker, DesktopSession, DesktopSource, MediaSource, PowerSource, vocab};
 
 fn registry() -> Registry {
     let mut registry = Registry::new("bohio-api-tests", "0");
@@ -1102,4 +1103,31 @@ fn a_desktop_that_offers_sound_and_has_none_fails_the_suite() {
         },
         &ContractSettings::default(),
     );
+}
+
+struct Shed;
+
+impl DiscoverySource for Shed {
+    fn describe(&self) -> Result<SourceInfo, ProviderError> {
+        Ok(SourceInfo::new("shed", &[], &[vocab::discovery::WATCH]))
+    }
+
+    fn search(
+        &self,
+        _wanted: SearchWanted,
+        _asker: Object<dyn Asker>,
+    ) -> Result<Object<dyn Search>, ProviderError> {
+        let (finder, search) = finds();
+        std::thread::spawn(move || {
+            finder.found(Found::new("1", "Barn"));
+            finder.found(Found::new("2", "Attic").way("ssh://attic", "terminal"));
+            finder.finish();
+        });
+        Ok(search)
+    }
+}
+
+#[test]
+fn a_search_passes_the_suite() {
+    contract::discovery(&Shed, &ContractSettings::default());
 }
