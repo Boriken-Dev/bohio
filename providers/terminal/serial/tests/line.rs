@@ -39,7 +39,11 @@ fn line() -> (OwnedFd, Serial) {
 #[test]
 fn the_contract_holds() {
     let (_master, source) = line();
-    terminal(&source, &ContractSettings::default());
+    terminal(
+        &source,
+        TerminalOpen::default(),
+        &ContractSettings::default(),
+    );
 }
 
 #[test]
