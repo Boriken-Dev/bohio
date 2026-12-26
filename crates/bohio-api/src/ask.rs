@@ -20,7 +20,7 @@ use guatiao::library::{Object, ProviderError};
 use guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder};
 use guatiao::{FromValue, List, Map, Schema, Text, ToValue, TryAsMut, TryAsRef, Value};
 
-use crate::model::Notice;
+use crate::model::{Ending, Notice};
 use crate::vocab::ask as word;
 
 /// Whoever opened a session, as a provider sees them.
@@ -313,6 +313,16 @@ impl Notice {
         for text in [&mut self.severity, &mut self.code, &mut self.text] {
             *text = shown(text, MAX_LINE, false);
         }
+        self
+    }
+}
+
+impl Ending {
+    /// The same with its words as they may be shown to a person: see [`Question::plain`].
+    #[must_use]
+    pub fn plain(mut self) -> Self {
+        self.why = shown(&self.why, MAX_LINE, false);
+        self.text = self.text.map(|text| shown(&text, MAX_LINE, false));
         self
     }
 }

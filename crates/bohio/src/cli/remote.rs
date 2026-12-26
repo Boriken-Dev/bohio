@@ -2223,6 +2223,25 @@ fn report_undelivered(answer: &bohio_proto::signal::Signalled) {
     }
 }
 
+/// Says why a terminal is over, unless its program came to its end or the person closed it.
+fn report_ended(ended: bohio_proto::shell::Ended) {
+    let ended = bohio_api::Ending {
+        why: ended.why,
+        text: ended.text,
+    }
+    .plain();
+    let what = match ended.why.as_str() {
+        bohio_api::vocab::ending::EXITED | bohio_api::vocab::ending::CLOSED => return,
+        bohio_api::vocab::ending::STOPPED => "the host ended the session",
+        bohio_api::vocab::ending::REFUSED => "the session is not allowed any more",
+        _ => "the session was lost",
+    };
+    match ended.text {
+        Some(text) => output::note(&format!("{what}: {text}")),
+        None => output::note(what),
+    }
+}
+
 /// Says what the far source has to say on standard error, on a line of its own where the terminal is raw.
 fn report_notice(notice: bohio_proto::notice::Notice, raw: bool) {
     let notice = bohio_api::Notice {
@@ -2719,6 +2738,8 @@ fn drive_terminal(
     let exit = result?;
     if output::json() {
         output::status(&serde_json::json!({ "done": { "exit": exit } }));
+    } else if let Some(ended) = exit.ended.clone() {
+        report_ended(ended);
     }
     Ok(status_of(exit.code, exit.signal, exit.timed_out))
 }

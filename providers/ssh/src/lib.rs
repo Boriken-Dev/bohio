@@ -33,7 +33,7 @@ use std::time::Instant;
 
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::guatiao::{Provider, Status};
-use bohio_api::model::{Delivery, ExecStart, SourceInfo, TerminalExit, TerminalOpen};
+use bohio_api::model::{Delivery, Ending, ExecStart, SourceInfo, TerminalExit, TerminalOpen};
 use bohio_api::{
     Asker, DesktopSession, DesktopSource, Directory, ExecSource, FilesSource, Process, Terminal,
     TerminalSource, vocab,
@@ -541,6 +541,13 @@ impl Terminal for Term {
 
     fn exit(&self) -> Result<Option<TerminalExit>, ProviderError> {
         Ok(self.0.exit())
+    }
+
+    fn ending(&self) -> Result<Option<Ending>, ProviderError> {
+        Ok(self.0.is_lost().then(|| Ending {
+            why: vocab::ending::LOST.to_owned(),
+            text: Some("the connection to the SSH server ended".to_owned()),
+        }))
     }
 
     fn resize(&self, cols: u16, rows: u16) -> Result<(), ProviderError> {

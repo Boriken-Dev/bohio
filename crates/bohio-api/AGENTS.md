@@ -38,6 +38,7 @@ pub trait Terminal: Send + Sync {
     #[guatiao(since = 2)] fn send_break(&self, millis: u64) -> Result<(), _> { unsupported }     // offer `break`; returns when it is over
     #[guatiao(since = 2)] fn line(&self) -> Result<LineModel, _> { unsupported }                 // offer `line`
     #[guatiao(since = 2)] fn set_line(&self, line: LineModel) -> Result<LineModel, _> { unsupported }   // what is absent stays; the line as it is then
+    #[guatiao(since = 2)] fn ending(&self) -> Result<Option<Ending>, _> { Ok(None) }   // why it is over (`vocab::ending`), when the source knows more than an exit; asked after `read` gave -1 and after an exit
 }
 pub struct LineModel { baud_rate, data_bits, stop_bits: Option<u64>, parity /* none odd even */, flow_control /* none software hardware */: Option<String>, dtr, rts: Option<bool> }   // Default
 #[guatiao::kind(name = "bohio_desktop")]           pub trait DesktopSource: Send + Sync { fn describe(..); fn open(&self) -> Result<Object<dyn DesktopSession>, _>;

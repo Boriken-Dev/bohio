@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A terminal that is over says why: `shell-exit` gains `ended` (`exited`, `closed`, `lost`, `stopped`, `refused`, with words for a person). A provider knows it through `Terminal::ending`; the ssh provider tells a lost connection from a program that ended, and a console whose device is gone now ends. `bohio_proto::shell::Exit` gains `ended` and is no longer `Copy`.
 - A serial console takes a Break and other line settings while it is open. `bohio-shell/1` and `bohio-attach/1` say in `serves` what the terminal takes and gain the frames `break`, `set-line` and `done`; `bohio remote ... console` has `--line SETTINGS` and `Ctrl-]` `b`. In `bohio-client`: `Shell::send_break`, `Shell::set_line`, `Shell::serves`, `shell::Event::Done`. A terminal provider answers them in `Terminal::send_break`, `line` and `set_line` (offers `break` and `line`); the serial provider does.
 - `bohio-shell/1` and `bohio-attach/1` carry what a terminal's source has to say to a person (`notice`, frame `0x0c`), beside the output. In `bohio-client`: `shell::Event::Notice`.
 - `bohio-gui/1` tells a watch that asks (`tell`) what happens beside the picture: the bell, notices, another content of the clipboard, and the pointer's own picture. `resize` gives a display another size and `refresh` fetches everything again, where the desktop can. In `bohio-client`: `WatchEvent::Told`, `Gui::resize`, `Gui::refresh`. A `bohio_x11::Desktop` tells it in `Changes` and with `pointer_picture`, `resize` and `refresh`.

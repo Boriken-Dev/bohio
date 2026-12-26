@@ -32,9 +32,20 @@ struct Exit {
     done: bool,
     code: Option<i64>,
     signal: Option<i64>,
+    /// The connection was gone before the program said how it ended.
+    lost: bool,
 }
 
 impl Remote {
+    fn lose(&self) {
+        let mut state = lock(&self.state);
+        if !state.done {
+            state.done = true;
+            state.lost = true;
+        }
+        self.changed.notify_all();
+    }
+
     fn finish(&self, code: Option<i64>, signal: Option<i64>) {
         let mut state = lock(&self.state);
         if !state.done {
@@ -42,6 +53,7 @@ impl Remote {
                 done: true,
                 code,
                 signal,
+                lost: false,
             };
         }
         self.changed.notify_all();
@@ -359,6 +371,11 @@ impl Session {
         self.remote.snapshot()
     }
 
+    /// The connection was gone before the program said how it ended.
+    pub(crate) fn is_lost(&self) -> bool {
+        lock(&self.remote.state).lost
+    }
+
     /// Ends the program: the host is asked to kill it and the channel is closed, and the program is over from here
     /// even when the host never answers.
     pub(crate) fn kill(&self) -> TerminalExit {
@@ -636,6 +653,11 @@ async fn pump(mut read: ChannelReadHalf, ends: Pump) {
             message = waiting => message,
         };
         match message {
+            // A server that ends a channel says so; without that the connection is gone.
+            None if exited.is_none() => {
+                remote.lose();
+                break;
+            }
             None | Some(ChannelMsg::Close) => break,
             Some(ChannelMsg::Data { data }) => {
                 if out.send(data.to_vec()).await.is_err() {

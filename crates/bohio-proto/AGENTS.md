@@ -257,7 +257,8 @@ impl Request { pub fn kind(ShellKind) -> Self; pub fn argv(argv) -> Self;
 pub mod line { pub const BREAK: &str = "break"; pub const LINE: &str = "line"; pub const MAX_BREAK_MS: u64 = 5_000; pub struct Break { id: u64, millis: u64 }   pub struct SetLine { id: u64, line: LineSettings }
     pub struct LineSettings { baud_rate: Option<u32>, data_bits: Option<u8>, parity: Option<String>, stop_bits: Option<u8>, flow_control: Option<String>, dtr: Option<bool>, rts: Option<bool> }   pub struct Done { id: u64, error: Option<ErrorBody>, line: Option<LineSettings> } }   // sent only where `serves` has the word
 pub struct Started { pub pid: Option<u32> /* none for a console */, pub session: Option<String>, pub serves: Vec<String> /* line::BREAK, line::LINE */ }   // Started::new(pid)
-pub struct Exit { pub code: Option<i32>, pub signal: Option<i32>, pub timed_out: bool, pub killed: bool }   // Default
+pub struct Exit { pub code: Option<i32>, pub signal: Option<i32>, pub timed_out: bool, pub killed: bool, pub ended: Option<Ended> }   // Default
+pub struct Ended { pub why: String /* exited, closed, lost, stopped, refused */, pub text: Option<String> }
 pub struct Size { pub cols: u16, pub rows: u16 }
 #[non_exhaustive] pub enum Output { Started(Started), Data(Vec<u8>), Signalled(Signalled) /* 0x08 */, Exit(Exit), Error(ErrorBody), Question(Question) /* 0x0a */, Withdrawn(Withdrawn) /* 0x0b */, Notice(notice::Notice) /* 0x0c */, Done(line::Done) /* 0x0d */ }   // host to client
 #[non_exhaustive] pub enum Input { Data(Vec<u8>), Resize(Size), Kill, Signal(Signal) /* 0x15 */, Answer(Answer) /* 0x16 */, Break(line::Break) /* 0x17 */, Line(line::SetLine) /* 0x18 */ }                                       // client to host

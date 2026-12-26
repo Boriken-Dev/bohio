@@ -1065,12 +1065,21 @@ fn shell_cases() -> Vec<Case> {
         signal: None,
         timed_out: false,
         killed: false,
+        ended: None,
     };
     let deadline_exit = shell::Exit {
         code: None,
         signal: Some(9),
         timed_out: true,
         killed: true,
+        ended: None,
+    };
+    let lost_exit = shell::Exit {
+        ended: Some(shell::Ended {
+            why: "lost".into(),
+            text: Some("the connection to the server ended".into()),
+        }),
+        ..shell::Exit::default()
     };
     let answer = shell::Signalled {
         signal: Signal::Terminate,
@@ -1165,7 +1174,7 @@ fn shell_cases() -> Vec<Case> {
         ),
         output(
             "exit_at_the_deadline",
-            shell::Output::Exit(deadline_exit),
+            shell::Output::Exit(deadline_exit.clone()),
             to_json(&deadline_exit),
         ),
         output(
@@ -1173,7 +1182,12 @@ fn shell_cases() -> Vec<Case> {
             shell::Output::Data(b"\x1b[32mok\x1b[0m\r\n".to_vec()),
             raw(b"\x1b[32mok\x1b[0m\r\n"),
         ),
-        output("exit", shell::Output::Exit(exit), to_json(&exit)),
+        output(
+            "exit_lost",
+            shell::Output::Exit(lost_exit.clone()),
+            to_json(&lost_exit),
+        ),
+        output("exit", shell::Output::Exit(exit.clone()), to_json(&exit)),
         output(
             "error_denied",
             shell::Output::Error(ErrorBody::new(ErrorCode::Denied, "not allowed")),

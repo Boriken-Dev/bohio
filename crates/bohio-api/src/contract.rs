@@ -231,6 +231,11 @@ pub fn terminal(source: &dyn TerminalSource, open: TerminalOpen, settings: &Cont
     let _ = terminal.resize(0, 0);
     let _ = terminal.signal("no-such-signal");
 
+    let ending = terminal.ending();
+    assert!(
+        matches!(ending, Ok(None)),
+        "terminal: it goes on and says it is over: {ending:?}"
+    );
     let exit = terminal.exit();
     assert!(exit.is_ok(), "terminal: exit failed: {exit:?}");
     if info.lacks(vocab::terminal::EXIT_STATUS)

@@ -10,7 +10,7 @@
 use guatiao::library::{Object, ProviderError};
 
 use crate::ask::Asker;
-use crate::model::{Delivery, LineModel, Notice, SourceInfo, TerminalExit, TerminalOpen};
+use crate::model::{Delivery, Ending, LineModel, Notice, SourceInfo, TerminalExit, TerminalOpen};
 
 /// A source of terminals.
 #[guatiao::kind(name = "bohio_terminal")]
@@ -157,6 +157,18 @@ pub trait Terminal: Send + Sync {
     fn set_line(&self, line: LineModel) -> Result<LineModel, ProviderError> {
         let _ = line;
         Err(no_line())
+    }
+
+    /// Why the terminal is over, when the source knows more than that its program ended: the link to the machine was lost, the
+    /// device is gone. `None` while it goes on, and for a program that came to its own end. It is asked after `read` answered
+    /// `-1` and after `exit` answered; a console whose `read` answers `-1` ends with it.
+    ///
+    /// # Errors
+    ///
+    /// Never, by default.
+    #[guatiao(since = 2)]
+    fn ending(&self) -> Result<Option<Ending>, ProviderError> {
+        Ok(None)
     }
 }
 

@@ -572,7 +572,8 @@ shell-request = { program: program, ? cwd: opt<text>, ? env: env, ? cols: uint, 
                   ? asks: asks }                              ; somebody answers what the source asks: see "Questions"
 program       = { type: "kind", kind: shell-kind } / { type: "argv", argv: [+ text] }
 size          = { cols: uint, rows: uint }
-shell-exit    = { ? code: opt<int>, ? signal: opt<int>, ? timed_out: bool, ? killed: bool }
+shell-exit    = { ? code: opt<int>, ? signal: opt<int>, ? timed_out: bool, ? killed: bool, ? ended: ended }
+ended         = { why: "exited" / "closed" / "lost" / "stopped" / "refused", ? text: text }   ; text: more of it, for a person
 notice        = { severity: "info" / "warning" / "error", code: text, text: text }   ; code: a word for programs, such as not_encrypted
 ```
 
@@ -598,6 +599,8 @@ A `notice` may come at any time after `started`, on a `bohio-attach/1` stream af
 | client to host | `0x16` | CBOR `answer` |
 | client to host | `0x17` | CBOR `break`, only where `serves` has `break` |
 | client to host | `0x18` | CBOR `set-line`, only where `serves` has `line` |
+
+`ended` says why the session is over: its program came to its end, somebody closed it, the device or the link to it is gone, the host stopped it (its deadline too), it is not allowed any more. A word a client does not know counts as `lost`.
 
 `started` is the first frame, but for questions; `shell-exit` and `error` are the last the host sends. The terminal merges standard output and error. The session's tree is ended when the stream closes, unless the request asked for a [detached session](#detached-sessions-bohio-attach1).
 

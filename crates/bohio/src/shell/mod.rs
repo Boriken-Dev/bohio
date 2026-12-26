@@ -18,12 +18,13 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use bohio_api::guatiao::library::Object;
-use bohio_api::model::{EnvVar, ProgramSpec, TerminalExit, TerminalOpen};
+use bohio_api::model::{Ending, EnvVar, ProgramSpec, TerminalExit, TerminalOpen};
+use bohio_api::vocab::ending;
 use bohio_api::{Asker, Terminal, TerminalSource};
 use bohio_proto::exec::Env;
 use bohio_proto::shell::{
-    Asks, Exit, Input, MAX_DIMENSION, Output, Program, Request, ShellKind, Signal, Signalled,
-    Started,
+    Asks, Ended, Exit, Input, MAX_DIMENSION, Output, Program, Request, ShellKind, Signal,
+    Signalled, Started,
 };
 use bohio_proto::{ErrorBody, ErrorCode};
 use coqui_transport::{Channel, Failure};
@@ -78,6 +79,15 @@ impl Open {
             .kill()
             .map(|exit| exit_of(&exit))
             .unwrap_or_default()
+    }
+
+    /// Why the source says it is over, when it says so.
+    fn ending(&self) -> Option<Ended> {
+        let ending = self.terminal.ending().ok().flatten()?.plain();
+        Some(Ended {
+            why: ending.why,
+            text: ending.text,
+        })
     }
 
     /// How the program ended, `None` while it runs; `Err` when it cannot be looked at, or the source was reconfigured
@@ -227,6 +237,8 @@ struct Shared {
     sending: AtomicBool,
     /// When the terminal last produced output.
     last_output: Mutex<Instant>,
+    /// Why the terminal could not be read any more.
+    lost: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -241,6 +253,7 @@ impl Shared {
             reader_done: AtomicBool::new(false),
             sending: AtomicBool::new(false),
             last_output: Mutex::new(Instant::now()),
+            lost: Mutex::new(None),
         }
     }
 
@@ -263,6 +276,17 @@ impl Shared {
             .last_output
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    }
+
+    /// That the terminal failed, in the words of its source.
+    fn lost(&self) -> Option<Ended> {
+        let lost = self.lost.lock().unwrap_or_else(PoisonError::into_inner);
+        let ending = Ending {
+            why: ending::LOST.to_owned(),
+            text: Some(lost.clone()?),
+        }
+        .plain();
+        Some(ended(&ending.why, ending.text.as_deref()))
     }
 
     fn quiet_for(&self) -> Duration {
@@ -559,8 +583,13 @@ fn read_output(shared: &Shared, open: &Open, chunk: usize) {
                 shared.touch();
                 deliver(shared, buffer[..count].to_vec())
             }
-            // The terminal ended for good, or its device is gone.
-            Ok(_) | Err(_) => false,
+            // The terminal ended for good.
+            Ok(_) => false,
+            Err(error) => {
+                *shared.lost.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(error.message().to_string());
+                false
+            }
         };
         if tells {
             tells = tell(shared, open);
@@ -593,6 +622,13 @@ fn deliver(shared: &Shared, output: Vec<u8>) -> bool {
     sent
 }
 
+fn ended(why: &str, text: Option<&str>) -> Ended {
+    Ended {
+        why: why.to_owned(),
+        text: text.map(str::to_owned),
+    }
+}
+
 /// Watches the program until it has ended and its output is sent, then sends the last frame.
 fn monitor(
     shared: &Shared,
@@ -603,6 +639,7 @@ fn monitor(
 ) -> Exit {
     let started = Instant::now();
     let mut timed_out = false;
+    let mut why = None;
     let natural = loop {
         if shared.gone.load(Ordering::Acquire) || shared.channel.is_closed() {
             shared.gone.store(true, Ordering::Release);
@@ -611,18 +648,36 @@ fn monitor(
         }
         if timeout.is_some_and(|limit| started.elapsed() >= limit) {
             timed_out = true;
+            why = Some(ended(ending::STOPPED, Some("its time is over")));
             shared.killed.store(true, Ordering::Release);
             break false;
         }
         if shared.kill_asked.load(Ordering::Acquire) {
             shared.killed.store(true, Ordering::Release);
+            why = Some(ended(ending::CLOSED, None));
             break false;
         }
         match open.exited() {
-            Ok(Some(_)) => break true,
-            Ok(None) => thread::sleep(shared.poll),
+            Ok(Some(_)) => {
+                why = open.ending().or_else(|| Some(ended(ending::EXITED, None)));
+                break true;
+            }
+            Ok(None) => {
+                // Nothing more comes from a terminal whose device is gone, whether or not a program could end on it.
+                if shared.reader_done.load(Ordering::Acquire) {
+                    why = open.ending().or_else(|| shared.lost());
+                    if why.is_some() {
+                        break true;
+                    }
+                }
+                thread::sleep(shared.poll);
+            }
             Err(()) => {
                 shared.killed.store(true, Ordering::Release);
+                why = Some(ended(
+                    ending::STOPPED,
+                    Some("the source of this terminal was changed or taken away"),
+                ));
                 break false;
             }
         }
@@ -641,7 +696,7 @@ fn monitor(
             thread::sleep(shared.poll);
         }
     }
-    let ended = open.kill();
+    let left = open.kill();
 
     // The tree is gone, so the terminal's output ends; a reader still waiting for the stream to
     // take a frame is given all the time it needs, one that is not is given `kill_wait`.
@@ -654,12 +709,13 @@ fn monitor(
     }
 
     let exit = Exit {
-        code: ended.code,
-        signal: ended.signal,
+        code: left.code,
+        signal: left.signal,
         timed_out,
         killed: shared.killed.load(Ordering::Acquire),
+        ended: why,
     };
-    shared.send(&encode(&Output::Exit(exit)));
+    shared.send(&encode(&Output::Exit(exit.clone())));
     shared.done.store(true, Ordering::Release);
     exit
 }

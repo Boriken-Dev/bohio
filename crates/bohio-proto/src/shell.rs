@@ -274,8 +274,19 @@ impl Started {
     }
 }
 
+/// Why a session is over.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Ended {
+    /// `exited` (the program came to its end), `closed` (somebody closed it), `lost` (the device or the link to it is gone),
+    /// `stopped` (the host stopped it) or `refused` (it is not allowed any more). A word that is not known counts as `lost`.
+    pub why: String,
+    /// More of it, for a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
 /// How the session ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Exit {
     /// The exit code, when the program ended by itself.
@@ -286,6 +297,9 @@ pub struct Exit {
     pub timed_out: bool,
     /// The host ended the tree because the client asked, closed the stream or the deadline passed.
     pub killed: bool,
+    /// Why it is over; absent from a host that does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Ended>,
 }
 
 /// A terminal size.

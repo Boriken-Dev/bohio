@@ -112,6 +112,8 @@ struct State {
     delivered: u64,
     /// The program has not been seen to exit yet.
     exit: Option<Exit>,
+    /// Why a shell is over, as its engine said.
+    why: Option<shell::Ended>,
     exited_at: Option<Instant>,
     /// Answers to signal frames, for the attached stream.
     replies: VecDeque<Vec<u8>>,
@@ -258,12 +260,15 @@ impl Entry {
                 Ok(shell::Output::Data(bytes)) => self.push(false, bytes),
                 Ok(shell::Output::Signalled(_) | shell::Output::Done(_)) => self.reply(frame),
                 Ok(shell::Output::Notice(_)) => self.notice(frame),
-                Ok(shell::Output::Exit(exit)) => self.exited(Exit {
-                    code: exit.code,
-                    signal: exit.signal,
-                    timed_out: exit.timed_out,
-                    killed: exit.killed,
-                }),
+                Ok(shell::Output::Exit(exit)) => {
+                    self.lock().why = exit.ended;
+                    self.exited(Exit {
+                        code: exit.code,
+                        signal: exit.signal,
+                        timed_out: exit.timed_out,
+                        killed: exit.killed,
+                    });
+                }
                 _ => {}
             },
             _ => match exec::Output::decode(frame) {
@@ -1037,6 +1042,7 @@ impl Sessions {
                 buffered: 0,
                 delivered: 0,
                 exit: None,
+                why: None,
                 exited_at: None,
                 replies: VecDeque::new(),
                 notices: VecDeque::new(),
@@ -1302,7 +1308,7 @@ impl Sessions {
                         && state.finished
                     {
                         // Every byte is before the exit: the exit is the last frame.
-                        frames.push(entry.exit_frame(exit));
+                        frames.push(entry.exit_frame(exit, state.why.clone()));
                         last = true;
                     }
                     if !frames.is_empty() {
@@ -1347,13 +1353,14 @@ impl Entry {
         }
     }
 
-    fn exit_frame(&self, exit: Exit) -> Vec<u8> {
+    fn exit_frame(&self, exit: Exit, why: Option<shell::Ended>) -> Vec<u8> {
         match self.kind {
             Kind::Shell => shell::Output::Exit(shell::Exit {
                 code: exit.code,
                 signal: exit.signal,
                 timed_out: exit.timed_out,
                 killed: exit.killed,
+                ended: why,
             })
             .encode()
             .unwrap_or_default(),
@@ -1509,6 +1516,7 @@ mod tests {
                 buffered: 0,
                 delivered: 0,
                 exit: None,
+                why: None,
                 exited_at: None,
                 replies: VecDeque::new(),
                 notices: VecDeque::new(),

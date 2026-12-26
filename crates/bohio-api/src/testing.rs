@@ -69,6 +69,7 @@ pub struct TerminalLink {
     typed: Mutex<Vec<u8>>,
     available: AtomicBool,
     ended: AtomicBool,
+    ending: Mutex<Option<Ending>>,
     opened: Mutex<u32>,
     killed: Mutex<u32>,
     notices: Mutex<Vec<Notice>>,
@@ -89,6 +90,7 @@ impl LinkKind for TerminalLink {
             typed: Mutex::new(Vec::new()),
             available: AtomicBool::new(true),
             ended: AtomicBool::new(false),
+            ending: Mutex::new(None),
             opened: Mutex::new(0),
             killed: Mutex::new(0),
             notices: Mutex::new(Vec::new()),
@@ -106,6 +108,13 @@ impl TerminalLink {
     /// The source has something to tell the person whose terminal is open.
     pub fn say(&self, notice: Notice) {
         lock(&self.notices).push(notice);
+    }
+
+    /// The terminal is over for `ending`.
+    pub fn end_with(&self, ending: Ending) {
+        *lock(&self.ending) = Some(ending);
+        self.ended.store(true, Ordering::Release);
+        self.arrived.notify_all();
     }
 
     /// The device writes `bytes`: the terminal's reader gets them.
@@ -323,6 +332,10 @@ impl Terminal for FakeSession {
         }
         self.link.arrived.notify_all();
         Ok(TerminalExit::default())
+    }
+
+    fn ending(&self) -> Result<Option<Ending>, ProviderError> {
+        Ok(lock(&self.link.ending).clone())
     }
 
     fn exit(&self) -> Result<Option<TerminalExit>, ProviderError> {

@@ -12,7 +12,7 @@ use bohio::config::{AccessConfig, NodeConfig, SourceTables, Span};
 use bohio::node::{MemoryGrants, MemoryKeys, Node, PeerLink};
 use bohio::policy::{Grant, Permission};
 use bohio_api::testing::{self, TerminalLink};
-use bohio_api::{Notice, vocab};
+use bohio_api::{Ending, Notice, vocab};
 use bohio_client::Error;
 use bohio_client::control::Control;
 use bohio_client::link::{Settings, stream};
@@ -488,6 +488,24 @@ fn a_break_and_another_speed_reach_the_line_of_a_console() {
     let id = later.set_line(LineSettings::default()).expect("asked");
     let line = done(&later, id).line.expect("the line");
     assert_eq!(line.baud_rate, Some(9_600));
+}
+
+#[test]
+fn a_console_whose_device_is_gone_ends_and_says_why() {
+    let world = world(&fake("console-lost"), granted());
+    let device = testing::terminal_link("console-lost");
+    let shell = console(&world);
+    device.device_writes(b"the last words");
+    device.end_with(Ending {
+        why: vocab::ending::LOST.to_owned(),
+        text: Some("the adapter was\u{1b}[2J unplugged".to_owned()),
+    });
+    let (output, exit) = shell.wait(Some(WAIT)).expect("it ends");
+    assert_eq!(output, b"the last words");
+    let ended = exit.ended.expect("it says why");
+    assert_eq!(ended.why, "lost");
+    assert_eq!(ended.text.as_deref(), Some("the adapter was[2J unplugged"));
+    assert_eq!((exit.code, exit.killed), (None, false));
 }
 
 #[test]
