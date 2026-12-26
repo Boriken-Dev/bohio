@@ -140,7 +140,8 @@ A source that starts no program (a serial line) is reached with `bohio remote HO
 node's **console**, one session the node owns for each such source (`console:<source>`): its output is kept (`[sessions]
 scrollback`), a newer attach supersedes an older one, a client's `kill` or a closed stream only detaches, and
 `bohio remote HOST attach console:NAME --from OFFSET` (or an agent's `session_read`) reads what was kept. Leave `console` with
-`Ctrl-]` then `q`. A request to start a program (`shell`, `exec`) on a source that lacks `programs` is `unsupported`, naming the
+`Ctrl-]` then `q`; `Ctrl-]` then `b` sends a Break. `--line 9600,8N1,hardware` changes the line first (each part where it is named), for
+everybody who uses it. A request to start a program (`shell`, `exec`) on a source that lacks `programs` is `unsupported`, naming the
 source.
 
 ## Writing a provider

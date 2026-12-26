@@ -26,10 +26,12 @@ Provider id `serial`. `[source.<name>] provider = "serial"` and:
 A key it does not have, or a value out of range, is refused naming `source.<name>.<key>` before the provider is built. The port opens the first
 time the source is used (`describe` at `info`, or a peer's attach), never when the configuration is read.
 
-`describe`: offers `read`, `write`; lacks `resize`, `signals`, `exit_status`, `programs`, `break`; `available: false` with the operating
+`describe`: offers `read`, `write`, `break`, `line`; lacks `resize`, `signals`, `exit_status`, `programs`; `available: false` with the operating
 system's reason while the device cannot be opened (an unplugged adapter), true again within `reopen_after` of its return. `open` refuses a request
 that names a program (`bad_request`) and a port that is not open (`unavailable`). `kill` on a terminal only lets go of its attach; nothing is
-ended on the far end. A line has no end of stream: `exit` is `None` and `read` answers `-1` only after the source was dropped or the attach let go.
+ended on the far end. `set_line` changes the open port for everybody and is kept when the port comes back, until the provider is dropped; what is
+out of range is `bad_request` and changes nothing. A Break is held for its time and holds up other writers; a pseudo-terminal takes one and does nothing.
+A line has no end of stream: `exit` is `None` and `read` answers `-1` only after the source was dropped or the attach let go.
 
 As a library: `providers/terminal/serial/plugin/` (`bohio-provider-serial-plugin`, a `cdylib`) is this provider behind one `providers!` line, loaded with `[providers] paths`; `crates/bohio/tests/plugins.rs` loads it.
 

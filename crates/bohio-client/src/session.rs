@@ -53,7 +53,10 @@ pub fn attach_within(
     let (channel, attached) = attach_channel(link, session, from, timeout)?;
     let attachment = match attached.kind {
         Kind::Exec => Attachment::Exec(Box::new(Exec::attached_to(channel, session))),
-        Kind::Shell => Attachment::Shell(Shell::attached_to(channel, session)),
+        Kind::Shell => {
+            let serves = attached.serves.clone();
+            Attachment::Shell(Shell::attached_to(channel, session, serves))
+        }
         _ => {
             channel.close();
             return Err(Error::Protocol(bohio_proto::Error::Decode));

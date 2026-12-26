@@ -2560,7 +2560,17 @@ fn console_command(
         Shell::start(link, &request, Some(client.reply)).map_err(|error| explain(&error))?
     };
     if interactive {
-        eprintln!("bohio: connected to the console; Ctrl-] then q leaves it");
+        let also = if shell.serves(bohio_proto::line::BREAK) {
+            ", Ctrl-] then b sends a Break"
+        } else {
+            ""
+        };
+        eprintln!("bohio: connected to the console; Ctrl-] then q leaves it{also}");
+    }
+    if let Some(line) = &args.line {
+        shell
+            .set_line(line.clone())
+            .map_err(|error| explain(&error))?;
     }
     drive_terminal(
         &Arc::new(shell),
@@ -2611,7 +2621,8 @@ fn drive_terminal(
     client: &Client,
     escape: bool,
 ) -> Result<ExitCode, String> {
-    // A console is left with Ctrl-] then q (telnet's pair); what is typed after Ctrl-] and is not q goes to the host.
+    // A console is left with Ctrl-] then q (telnet's pair), and Ctrl-] then b is a serial line's Break; what else is typed
+    // after Ctrl-] goes to the host.
     let leave = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut size = size;
     // Typed keys go to the host as they are, so the local terminal must not echo or edit them, and a typed Ctrl-C is the
@@ -2648,6 +2659,14 @@ fn drive_terminal(
                             leave.store(true, std::sync::atomic::Ordering::Release);
                             return;
                         }
+                        if byte == b'b' && shell.serves(bohio_proto::line::BREAK) {
+                            if !typed.is_empty() && shell.write(&typed).is_err() {
+                                return;
+                            }
+                            typed.clear();
+                            let _ = shell.send_break(super::line::BREAK);
+                            continue;
+                        }
                         typed.push(0x1d);
                     }
                     if escape && byte == 0x1d {
@@ -2679,6 +2698,7 @@ fn drive_terminal(
             Ok(Some(ShellEvent::Exit(exit))) => break Ok(exit),
             Ok(Some(ShellEvent::Signalled(answer))) => report_undelivered(&answer),
             Ok(Some(ShellEvent::Notice(notice))) => report_notice(notice, raw),
+            Ok(Some(ShellEvent::Done(done))) => super::line::report(&done, raw),
             Ok(Some(_)) => {}
             Ok(None) => break Err("the stream ended before the shell's exit".to_owned()),
             Err(Error::Timeout) => {

@@ -279,6 +279,26 @@ pub struct ChangedArea {
     pub area: RectModel,
 }
 
+/// The settings of a serial line. One that is absent stays as it is when they are set, and is not known when they are read.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
+#[map(crate = ::guatiao)]
+pub struct LineModel {
+    /// Bits a second.
+    pub baud_rate: Option<u64>,
+    /// Data bits, 5 to 8.
+    pub data_bits: Option<u64>,
+    /// `none`, `odd` or `even`.
+    pub parity: Option<String>,
+    /// 1 or 2.
+    pub stop_bits: Option<u64>,
+    /// `none`, `software` (XON/XOFF) or `hardware` (RTS/CTS).
+    pub flow_control: Option<String>,
+    /// The DTR line.
+    pub dtr: Option<bool>,
+    /// The RTS line.
+    pub rts: Option<bool>,
+}
+
 /// Something a person should be told while a session goes on. It is never written into a terminal's output.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
 #[map(crate = ::guatiao)]

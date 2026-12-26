@@ -190,12 +190,16 @@
     },
     {
       "direction": "host_to_client",
-      "hex": "01a16773657373696f6e6f636f6e736f6c653a636f6e736f6c65",
+      "hex": "01a26773657373696f6e6f636f6e736f6c653a636f6e736f6c65667365727665738265627265616b646c696e65",
       "kind": "frame",
       "name": "started_console",
       "type": "shell.Output",
       "value": {
         "message": {
+          "serves": [
+            "break",
+            "line"
+          ],
           "session": "console:console"
         },
         "tag": 1
@@ -331,6 +335,75 @@
           "text": "anybody on the way can read this"
         },
         "tag": 12
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "0da262696408646c696e65a669626175645f7261746519258069646174615f626974730766706172697479646576656e6973746f705f62697473016c666c6f775f636f6e74726f6c646e6f6e6563647472f5",
+      "kind": "frame",
+      "name": "done_line",
+      "type": "shell.Output",
+      "value": {
+        "message": {
+          "id": 8,
+          "line": {
+            "baud_rate": 9600,
+            "data_bits": 7,
+            "dtr": true,
+            "flow_control": "none",
+            "parity": "even",
+            "stop_bits": 1
+          }
+        },
+        "tag": 13
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "0da262696407656572726f72a264636f64656b756e617661696c61626c65676d65737361676574746865206c696e65206973206e6f74206f70656e",
+      "kind": "frame",
+      "name": "done_refused",
+      "type": "shell.Output",
+      "value": {
+        "message": {
+          "error": {
+            "code": "unavailable",
+            "message": "the line is not open"
+          },
+          "id": 7
+        },
+        "tag": 13
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "17a262696407666d696c6c697318fa",
+      "kind": "frame",
+      "name": "break",
+      "type": "shell.Input",
+      "value": {
+        "message": {
+          "id": 7,
+          "millis": 250
+        },
+        "tag": 23
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "18a262696408646c696e65a269626175645f7261746519258066706172697479646576656e",
+      "kind": "frame",
+      "name": "line",
+      "type": "shell.Input",
+      "value": {
+        "message": {
+          "id": 8,
+          "line": {
+            "baud_rate": 9600,
+            "parity": "even"
+          }
+        },
+        "tag": 24
       }
     },
     {

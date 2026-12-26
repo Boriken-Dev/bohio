@@ -511,6 +511,7 @@ dependencies = [
  "coqui-transport",
  "coqui-transport-serial",
  "guatiao-source-remote",
+ "rustix",
 ]
 
 [[package]]
@@ -1029,7 +1030,7 @@ dependencies = [
 [[package]]
 name = "coqui-transport-serial"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-transport-serial?rev=b5588b334065986ae5b545e92ffb6819e14482fd#b5588b334065986ae5b545e92ffb6819e14482fd"
+source = "git+https://github.com/Boriken-Dev/coqui-transport-serial?rev=82c57131a7774a7de0a45bb22be8442b08e71476#82c57131a7774a7de0a45bb22be8442b08e71476"
 dependencies = [
  "cobs",
  "coqui-builder",
@@ -4078,9 +4079,9 @@ dependencies = [
 
 [[package]]
 name = "serial2"
-version = "0.2.39"
+version = "0.2.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c924c7ef58d1fb741cfecb65b9b38a9e049841edd1e419544089f0cbb5a127e7"
+checksum = "900b0c1a23bdcf0d1e202621b1306c6e1dffa723b372b161376ffaeeb49d2db5"
 dependencies = [
  "cfg-if",
  "libc",

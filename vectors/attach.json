@@ -41,7 +41,7 @@
     },
     {
       "direction": "host_to_client",
-      "hex": "09a3646b696e64657368656c6c6466726f6d191000646c6f7374191000",
+      "hex": "09a4646b696e64657368656c6c6466726f6d191000646c6f7374191000667365727665738165627265616b",
       "kind": "frame",
       "name": "attached_shell_with_loss",
       "type": "session.Attached",
@@ -49,7 +49,10 @@
         "message": {
           "from": 4096,
           "kind": "shell",
-          "lost": 4096
+          "lost": 4096,
+          "serves": [
+            "break"
+          ]
         },
         "tag": 9
       }

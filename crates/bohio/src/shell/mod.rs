@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod ask;
+mod line;
 
 use std::ffi::OsStr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,6 +67,8 @@ struct Open {
     source: Source<dyn TerminalSource>,
     /// The request was for the node's console: a client's `kill` only lets go, the source is never ended by a peer.
     console: bool,
+    /// What the stream serves beyond the first version of the protocol.
+    serves: Vec<String>,
 }
 
 impl Open {
@@ -140,7 +143,9 @@ pub fn serve(
         .unwrap_or(0);
     tracing::debug!(pid, "shell started");
 
-    if !shared.send(&encode(&Output::Started(Started::new(pid)))) {
+    let mut started = Started::new(pid);
+    started.serves.clone_from(&open.serves);
+    if !shared.send(&encode(&Output::Started(started))) {
         let _ = open.kill();
         return Ok(Exit {
             killed: true,
@@ -313,6 +318,7 @@ fn start<'a>(
         .asks
         .as_ref()
         .filter(|_| described.as_ref().is_ok_and(asks_while_opening));
+    let serves = described.as_ref().map_or_else(|_| Vec::new(), line::serves);
     crate::access::refuse_display_forward(context.grant, described)?;
     let program = resolve(&request.program, &request.env, context)?;
     if !console
@@ -370,6 +376,7 @@ fn start<'a>(
         source,
         // What was opened with a peer's answers is that peer's.
         console: console && asks.is_none(),
+        serves,
     };
     let Some(permit) = permit.or_else(|| context.slots.acquire_for(context.peer)) else {
         let _ = open.kill();
@@ -716,6 +723,15 @@ fn apply(shared: &Shared, open: &Open, frame: &[u8]) {
                 },
             };
             let _ = shared.send(&encode(&Output::Signalled(signalled)));
+        }
+        // The Break and the settings of a line are of the same right as typing at it.
+        Ok(Input::Break(asked)) => {
+            let done = line::send_break(&*open.terminal, asked);
+            let _ = shared.send(&encode(&Output::Done(done)));
+        }
+        Ok(Input::Line(asked)) => {
+            let done = line::set(&*open.terminal, asked);
+            let _ = shared.send(&encode(&Output::Done(done)));
         }
         // A frame this version does not know, or a body that is not what its tag says,
         // is skipped: the session goes on.

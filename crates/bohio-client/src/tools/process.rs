@@ -274,7 +274,7 @@ pub(super) fn exec(tools: &Tools, arguments: Value, cancel: &Cancel) -> Result<O
                 match shell.next(Some(poll)) {
                     Ok(Some(ShellEvent::Data(bytes))) => output.push(&bytes),
                     Ok(Some(ShellEvent::Signalled(answer))) => signals.push(exit_json(&answer)),
-                    Ok(Some(ShellEvent::Notice(_))) => {}
+                    Ok(Some(ShellEvent::Notice(_) | ShellEvent::Done(_))) => {}
                     Ok(Some(ShellEvent::Exit(exit))) => return Ok(exit),
                     Ok(None) => return Err(ToolError::from(Error::Closed)),
                     Err(Error::Timeout) => {}

@@ -35,7 +35,11 @@ pub trait Terminal: Send + Sync {
     fn resize(&self, cols: u16, rows: u16) -> Result<(), _> { unsupported }
     fn signal(&self, name: &str) -> Result<Delivery, _> { unsupported }
     #[guatiao(since = 1)] fn notices(&self) -> Result<Vec<Notice>, _> { Ok(vec![]) }   // for a person, since last asked
+    #[guatiao(since = 2)] fn send_break(&self, millis: u64) -> Result<(), _> { unsupported }     // offer `break`; returns when it is over
+    #[guatiao(since = 2)] fn line(&self) -> Result<LineModel, _> { unsupported }                 // offer `line`
+    #[guatiao(since = 2)] fn set_line(&self, line: LineModel) -> Result<LineModel, _> { unsupported }   // what is absent stays; the line as it is then
 }
+pub struct LineModel { baud_rate, data_bits, stop_bits: Option<u64>, parity /* none odd even */, flow_control /* none software hardware */: Option<String>, dtr, rts: Option<bool> }   // Default
 #[guatiao::kind(name = "bohio_desktop")]           pub trait DesktopSource: Send + Sync { fn describe(..); fn open(&self) -> Result<Object<dyn DesktopSession>, _>;
     #[guatiao(since = 1)] fn open_with(&self, DesktopOpen, Object<dyn Asker>) -> Result<Object<dyn DesktopSession>, _> { self.open() } }
 #[guatiao::kind(object, name = "bohio_desktop_session")]

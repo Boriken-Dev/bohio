@@ -12,6 +12,7 @@ pub mod fs;
 pub mod gui;
 pub mod hash;
 pub mod info;
+pub mod line;
 pub mod local;
 pub mod media;
 pub mod notice;

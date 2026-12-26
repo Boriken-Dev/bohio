@@ -26,6 +26,8 @@ pub mod terminal {
     pub const ASKS: &str = "asks";
     /// A BREAK condition can be sent.
     pub const BREAK: &str = "break";
+    /// It is a serial line whose speed and framing can be read and changed.
+    pub const LINE: &str = "line";
 }
 
 /// What a question is about, who answers one and how it ends ([`crate::ask`]).

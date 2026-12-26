@@ -20,10 +20,12 @@ pub use self::exec::exec;
 use crate::clipboard::ClipboardItem;
 use crate::desktop::{DesktopSession, DesktopSource};
 use crate::media::MediaSource;
-use crate::model::{FrameHeader, InputModel, ProgramSpec, SourceInfo, StateModel, TerminalOpen};
+use crate::model::{
+    FrameHeader, InputModel, LineModel, ProgramSpec, SourceInfo, StateModel, TerminalOpen,
+};
 use crate::power::PowerSource;
 use crate::sound::SoundWanted;
-use crate::terminal::TerminalSource;
+use crate::terminal::{Terminal, TerminalSource};
 use crate::vocab;
 
 /// What the suite waits, takes and bounds, as parameters rather than constants.
@@ -224,6 +226,7 @@ pub fn terminal(source: &dyn TerminalSource, open: TerminalOpen, settings: &Cont
             "terminal: offers `signals` and did not deliver `interrupt`: {delivery:?}"
         );
     }
+    terminal_line(&terminal, &info);
     // A size no terminal has, and a signal no one knows, are refused or ignored, never a panic.
     let _ = terminal.resize(0, 0);
     let _ = terminal.signal("no-such-signal");
@@ -258,6 +261,49 @@ pub fn terminal(source: &dyn TerminalSource, open: TerminalOpen, settings: &Cont
             "terminal: lacks `programs` and opened one: {answer:?}"
         );
     }
+}
+
+/// A serial line's Break and settings, or that there are none.
+fn terminal_line(terminal: &Object<dyn Terminal>, info: &SourceInfo) {
+    let unsupported = |what: &str, error: Option<&ProviderError>| {
+        assert_eq!(
+            error.map(status_of),
+            Some(Status::GUATIAO_ERR_UNSUPPORTED),
+            "terminal: does not offer `{what}` and does not answer unsupported: {error:?}"
+        );
+    };
+    let broke = terminal.send_break(1);
+    if offered(info, vocab::terminal::BREAK) {
+        broke.unwrap_or_else(|error| panic!("terminal: offers `break` and fails it: {error:?}"));
+    } else {
+        unsupported(vocab::terminal::BREAK, broke.err().as_ref());
+    }
+    let line = terminal.line();
+    if !offered(info, vocab::terminal::LINE) {
+        unsupported(vocab::terminal::LINE, line.err().as_ref());
+        let set = terminal.set_line(LineModel::default());
+        unsupported(vocab::terminal::LINE, set.err().as_ref());
+        return;
+    }
+    let line = line.unwrap_or_else(|error| panic!("terminal: offers `line`: {error:?}"));
+    let set = terminal
+        .set_line(line.clone())
+        .unwrap_or_else(|error| panic!("terminal: refuses the line it has: {error:?}"));
+    assert_eq!(set, line, "terminal: setting the line it has changed it");
+    let refused = terminal.set_line(LineModel {
+        parity: Some("no-such-parity".to_owned()),
+        ..LineModel::default()
+    });
+    assert_eq!(
+        refused.as_ref().err().map(status_of),
+        Some(Status::GUATIAO_ERR_BAD_VALUE),
+        "terminal: took a parity no line has: {refused:?}"
+    );
+    assert_eq!(
+        terminal.line().ok(),
+        Some(line),
+        "terminal: a refused setting changed the line"
+    );
 }
 
 /// A picture in the formats a host shows, and with rows further apart than they are long.

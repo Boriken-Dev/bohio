@@ -43,6 +43,7 @@ use bohio_proto::info::{
     Limits, PROTOCOL_VERSION, SearchLimits, Service, SessionInfo, ShellInfo, TransferInfo,
     WalkLimits,
 };
+use bohio_proto::line;
 use bohio_proto::notice::Notice;
 use bohio_proto::search::{
     SearchDone, SearchFile, SearchItemError, SearchMatch, SearchOutput, SearchRequest, SearchScope,
@@ -980,6 +981,36 @@ fn exec_cases() -> Vec<Case> {
 }
 
 fn shell_cases() -> Vec<Case> {
+    let broken = line::Break { id: 7, millis: 250 };
+    let line_asked = line::SetLine {
+        id: 8,
+        line: line::LineSettings {
+            baud_rate: Some(9_600),
+            parity: Some("even".into()),
+            ..line::LineSettings::default()
+        },
+    };
+    let line_done = line::Done {
+        id: 8,
+        error: None,
+        line: Some(line::LineSettings {
+            baud_rate: Some(9_600),
+            data_bits: Some(7),
+            parity: Some("even".into()),
+            stop_bits: Some(1),
+            flow_control: Some("none".into()),
+            dtr: Some(true),
+            rts: None,
+        }),
+    };
+    let line_refused = line::Done {
+        id: 7,
+        error: Some(ErrorBody::new(
+            ErrorCode::Unavailable,
+            "the line is not open",
+        )),
+        line: None,
+    };
     let notice = Notice {
         severity: "warning".into(),
         code: "not_encrypted".into(),
@@ -1106,10 +1137,12 @@ fn shell_cases() -> Vec<Case> {
             shell::Output::Started(shell::Started {
                 pid: Some(77),
                 session: Some("ffeeddccbbaa99887766554433221100".into()),
+                serves: Vec::new(),
             }),
             to_json(&shell::Started {
                 pid: Some(77),
                 session: Some("ffeeddccbbaa99887766554433221100".into()),
+                serves: Vec::new(),
             }),
         ),
         output(
@@ -1117,10 +1150,12 @@ fn shell_cases() -> Vec<Case> {
             shell::Output::Started(shell::Started {
                 pid: None,
                 session: Some("console:console".into()),
+                serves: vec!["break".into(), "line".into()],
             }),
             to_json(&shell::Started {
                 pid: None,
                 session: Some("console:console".into()),
+                serves: vec!["break".into(), "line".into()],
             }),
         ),
         output(
@@ -1158,6 +1193,26 @@ fn shell_cases() -> Vec<Case> {
             "notice",
             shell::Output::Notice(notice.clone()),
             to_json(&notice),
+        ),
+        output(
+            "done_line",
+            shell::Output::Done(line_done.clone()),
+            to_json(&line_done),
+        ),
+        output(
+            "done_refused",
+            shell::Output::Done(line_refused.clone()),
+            to_json(&line_refused),
+        ),
+        input(
+            "break",
+            shell::Input::Break(broken),
+            json!({ "id": 7, "millis": 250 }),
+        ),
+        input(
+            "line",
+            shell::Input::Line(line_asked.clone()),
+            to_json(&line_asked),
         ),
         input(
             "answer",
@@ -1229,6 +1284,7 @@ fn attach_cases() -> Vec<Case> {
                 kind: Kind::Exec,
                 from: 0,
                 lost: 0,
+                serves: Vec::new(),
             },
         ),
         attached(
@@ -1237,6 +1293,7 @@ fn attach_cases() -> Vec<Case> {
                 kind: Kind::Shell,
                 from: 4096,
                 lost: 4096,
+                serves: vec!["break".into()],
             },
         ),
         frame(

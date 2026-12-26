@@ -45,7 +45,7 @@ x509-parser = { version = "0.18", default-features = false }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 # Tests: a certificate whose validity starts later.
 time = { version = "0.3", default-features = false, features = ["std"] }
-coqui-transport-serial = { git = "https://github.com/Boriken-Dev/coqui-transport-serial", rev = "b5588b334065986ae5b545e92ffb6819e14482fd" }
+coqui-transport-serial = { git = "https://github.com/Boriken-Dev/coqui-transport-serial", rev = "82c57131a7774a7de0a45bb22be8442b08e71476" }
 # TCP socket buffer sizes, set before connecting and on a listener.
 socket2 = "0.6"
 # A WebSocket endpoint is a URL.

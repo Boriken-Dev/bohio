@@ -26,8 +26,8 @@ use crate::desktop::{DesktopSession, DesktopSource};
 use crate::media::{BlockReader, MediaSource};
 use crate::model::{
     ChangedArea, Delivery, DesktopNews, DesktopOpen, DisplayModel, Ending, FrameHeader, InputModel,
-    MediaSlot, Notice, PointerModel, PowerState, RectModel, SourceInfo, StateModel, TerminalExit,
-    TerminalOpen,
+    LineModel, MediaSlot, Notice, PointerModel, PowerState, RectModel, SourceInfo, StateModel,
+    TerminalExit, TerminalOpen,
 };
 use crate::power::PowerSource;
 use crate::sound::{SoundSession, SoundWanted};
@@ -72,6 +72,8 @@ pub struct TerminalLink {
     opened: Mutex<u32>,
     killed: Mutex<u32>,
     notices: Mutex<Vec<Notice>>,
+    breaks: Mutex<Vec<u64>>,
+    line: Mutex<LineModel>,
 }
 
 impl LinkKind for TerminalLink {
@@ -90,6 +92,12 @@ impl LinkKind for TerminalLink {
             opened: Mutex::new(0),
             killed: Mutex::new(0),
             notices: Mutex::new(Vec::new()),
+            breaks: Mutex::new(Vec::new()),
+            line: Mutex::new(LineModel {
+                baud_rate: Some(115_200),
+                parity: Some("none".to_owned()),
+                ..LineModel::default()
+            }),
         }
     }
 }
@@ -139,6 +147,11 @@ impl TerminalLink {
         self.ended.store(false, Ordering::Release);
     }
 
+    /// How long each Break was that reached the device, in milliseconds.
+    pub fn breaks(&self) -> Vec<u64> {
+        lock(&self.breaks).clone()
+    }
+
     /// How many terminals were opened on it.
     pub fn opened(&self) -> u32 {
         *lock(&self.opened)
@@ -161,7 +174,8 @@ pub fn terminal_link(name: &str) -> Arc<TerminalLink> {
 pub struct FakeTerminalConfig {
     /// The in-memory link this source is wired to.
     pub link: String,
-    /// A console: it starts no program, cannot resize and cannot be signalled. `false` is a terminal that does all.
+    /// A console on a line: it starts no program, cannot resize and cannot be signalled. `false` is a terminal that does all
+    /// that, and has no line.
     #[map(default = true)]
     pub console: bool,
 }
@@ -205,13 +219,17 @@ impl TerminalSource for FakeTerminal {
         let info = if self.console {
             SourceInfo::new(
                 "fake_terminal",
-                &[vocab::terminal::READ, vocab::terminal::WRITE],
+                &[
+                    vocab::terminal::READ,
+                    vocab::terminal::WRITE,
+                    vocab::terminal::BREAK,
+                    vocab::terminal::LINE,
+                ],
                 &[
                     vocab::terminal::RESIZE,
                     vocab::terminal::SIGNALS,
                     vocab::terminal::EXIT_STATUS,
                     vocab::terminal::PROGRAMS,
-                    vocab::terminal::BREAK,
                 ],
             )
         } else {
@@ -224,7 +242,7 @@ impl TerminalSource for FakeTerminal {
                     vocab::terminal::SIGNALS,
                     vocab::terminal::PROGRAMS,
                 ],
-                &[vocab::terminal::BREAK],
+                &[vocab::terminal::BREAK, vocab::terminal::LINE],
             )
         };
         Ok(if link.available.load(Ordering::Acquire) {
@@ -339,6 +357,38 @@ impl Terminal for FakeSession {
 
     fn notices(&self) -> Result<Vec<Notice>, ProviderError> {
         Ok(std::mem::take(&mut *lock(&self.link.notices)))
+    }
+
+    fn send_break(&self, millis: u64) -> Result<(), ProviderError> {
+        if !self.console {
+            return Err(ProviderError::unsupported("a program has no Break"));
+        }
+        lock(&self.link.breaks).push(millis);
+        Ok(())
+    }
+
+    fn line(&self) -> Result<LineModel, ProviderError> {
+        if !self.console {
+            return Err(ProviderError::unsupported("a program has no line"));
+        }
+        Ok(lock(&self.link.line).clone())
+    }
+
+    fn set_line(&self, line: LineModel) -> Result<LineModel, ProviderError> {
+        self.line()?;
+        if let Some(parity) = &line.parity
+            && !["none", "odd", "even"].contains(&parity.as_str())
+        {
+            return Err(ProviderError::bad_value("parity is none, odd or even"));
+        }
+        let mut now = lock(&self.link.line);
+        if line.baud_rate.is_some() {
+            now.baud_rate = line.baud_rate;
+        }
+        if line.parity.is_some() {
+            now.parity = line.parity;
+        }
+        Ok(now.clone())
     }
 }
 

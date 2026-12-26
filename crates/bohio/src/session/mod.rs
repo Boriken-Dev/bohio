@@ -144,6 +144,8 @@ struct Entry {
     linger: Duration,
     /// What the program's kind needs besides `session`.
     needs: Permission,
+    /// What a stream on its terminal serves ([`shell::Started::serves`]).
+    serves: Vec<String>,
     state: Mutex<State>,
     changed: Condvar,
     /// The session layer's end of the engine's channel.
@@ -254,7 +256,7 @@ impl Entry {
         match self.kind {
             Kind::Shell => match shell::Output::decode(frame) {
                 Ok(shell::Output::Data(bytes)) => self.push(false, bytes),
-                Ok(shell::Output::Signalled(_)) => self.reply(frame),
+                Ok(shell::Output::Signalled(_) | shell::Output::Done(_)) => self.reply(frame),
                 Ok(shell::Output::Notice(_)) => self.notice(frame),
                 Ok(shell::Output::Exit(exit)) => self.exited(Exit {
                     code: exit.code,
@@ -944,6 +946,7 @@ impl Sessions {
         let started = shell::Output::Started(shell::Started {
             pid: None,
             session: Some(entry.id.clone()),
+            serves: entry.serves.clone(),
         })
         .encode()
         .unwrap_or_default();
@@ -982,9 +985,9 @@ impl Sessions {
             Some(id) => Ok(id.clone()),
             None => Self::id(),
         };
-        let (pid, id) = match starting.kind {
+        let (pid, id, serves) = match starting.kind {
             Kind::Shell => match shell::Output::decode(&first) {
-                Ok(shell::Output::Started(started)) => (started.pid, fresh_id()?),
+                Ok(shell::Output::Started(started)) => (started.pid, fresh_id()?, started.serves),
                 Ok(shell::Output::Error(error)) => {
                     let _ = channel.send(&first);
                     return Err(error);
@@ -997,7 +1000,7 @@ impl Sessions {
                 }
             },
             _ => match exec::Output::decode(&first) {
-                Ok(exec::Output::Started(started)) => (Some(started.pid), Self::id()?),
+                Ok(exec::Output::Started(started)) => (Some(started.pid), Self::id()?, Vec::new()),
                 Ok(exec::Output::Error(error)) => {
                     let _ = channel.send(&first);
                     return Err(error);
@@ -1026,6 +1029,7 @@ impl Sessions {
             scrollback,
             linger,
             needs: starting.needs,
+            serves,
             state: Mutex::new(State {
                 chunks: VecDeque::new(),
                 base: 0,
@@ -1084,6 +1088,7 @@ impl Sessions {
             Kind::Shell => shell::Output::Started(shell::Started {
                 pid,
                 session: Some(id),
+                serves: entry.serves.clone(),
             })
             .encode(),
             _ => exec::Output::Started(exec::Started {
@@ -1182,6 +1187,7 @@ impl Sessions {
             kind: entry.kind,
             from,
             lost,
+            serves: entry.serves.clone(),
         };
         let frame = attached
             .encode()
@@ -1495,6 +1501,7 @@ mod tests {
             scrollback: 1024,
             linger: Duration::from_secs(60),
             needs: Permission::Exec,
+            serves: Vec::new(),
             state: Mutex::new(State {
                 chunks: VecDeque::new(),
                 base: 0,

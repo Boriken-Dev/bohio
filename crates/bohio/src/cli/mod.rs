@@ -9,6 +9,7 @@ mod commands;
 mod gui;
 mod gui_helper;
 mod host;
+mod line;
 mod mcp;
 pub(crate) mod output;
 mod remote;
@@ -833,6 +834,10 @@ pub(crate) struct RemoteConsoleArgs {
     /// Pick the console up from this output offset of what the host kept (`attach`, with the source named), then live.
     #[arg(long, value_name = "OFFSET")]
     pub from: Option<u64>,
+    /// Change the serial line first, for everybody who uses it: a speed, the characters, the flow control (`none`,
+    /// `software`, `hardware`), each where it is named: `9600`, `9600,8N1`, `7E1,hardware`.
+    #[arg(long, value_name = "SETTINGS", value_parser = line::parse)]
+    pub line: Option<bohio_proto::line::LineSettings>,
     /// How soon a second Ctrl-C after the first (`1s`, `500ms`; a bare number is seconds) interrupts again; a console's
     /// program is never ended from here.
     #[arg(long, value_name = "SPAN", value_parser = parse_positive_span)]

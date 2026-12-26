@@ -17,6 +17,7 @@ use bohio_client::Error;
 use bohio_client::control::Control;
 use bohio_client::link::{Settings, stream};
 use bohio_client::shell::{Event, Shell};
+use bohio_proto::line::{BREAK, LINE, LineSettings};
 use bohio_proto::shell::{Request, ShellKind};
 use bohio_proto::signal::Signal;
 use bohio_proto::{ErrorBody, ErrorCode};
@@ -433,6 +434,73 @@ fn what_the_source_has_to_say_reaches_whoever_attaches_and_never_the_output() {
     assert_eq!(notice(&second).text, "still");
     link.device_writes(b"ready");
     assert_eq!(heard(&second, "ready"), b"ready");
+}
+
+/// The answer to the request `id` of `shell`.
+fn done(shell: &Shell, id: u64) -> bohio_proto::line::Done {
+    let until = Instant::now() + WAIT;
+    while Instant::now() < until {
+        match shell.next(Some(WAIT)).expect("the stream goes on") {
+            Some(Event::Done(done)) if done.id == id => return done,
+            Some(_) => {}
+            None => break,
+        }
+    }
+    panic!("no answer to {id}");
+}
+
+#[test]
+fn a_break_and_another_speed_reach_the_line_of_a_console() {
+    let world = world(&fake("break-and-speed"), granted());
+    let device = testing::terminal_link("break-and-speed");
+    let shell = console(&world);
+    assert!(shell.serves(BREAK) && shell.serves(LINE));
+
+    let id = shell.send_break(Duration::from_millis(250)).expect("asked");
+    assert_eq!(done(&shell, id).error, None);
+    assert_eq!(device.breaks(), [250]);
+    let id = shell.send_break(Duration::from_secs(60)).expect("asked");
+    let refused = done(&shell, id).error.expect("too long");
+    assert_eq!(refused.code, ErrorCode::BadRequest);
+    assert_eq!(device.breaks(), [250], "a refused Break reached the line");
+
+    let id = shell
+        .set_line(LineSettings {
+            baud_rate: Some(9_600),
+            ..LineSettings::default()
+        })
+        .expect("asked");
+    let line = done(&shell, id).line.expect("the line");
+    assert_eq!(line.baud_rate, Some(9_600));
+    assert_eq!(line.parity.as_deref(), Some("none"));
+    let id = shell
+        .set_line(LineSettings {
+            parity: Some("sideways".to_owned()),
+            ..LineSettings::default()
+        })
+        .expect("asked");
+    let refused = done(&shell, id).error.expect("no such parity");
+    assert_eq!(refused.code, ErrorCode::BadRequest);
+
+    // Whoever attaches later is told the same and sees what was set.
+    let (later, attached) = Shell::attach(&world.link, "console:console", None).expect("attached");
+    assert_eq!(attached.serves, [BREAK, LINE]);
+    let id = later.set_line(LineSettings::default()).expect("asked");
+    let line = done(&later, id).line.expect("the line");
+    assert_eq!(line.baud_rate, Some(9_600));
+}
+
+#[test]
+fn a_terminal_without_a_line_says_so_before_anything_is_sent() {
+    let source = fake("no-line") + "console = false\n";
+    let world = world(&source, granted());
+    let shell = console(&world);
+    for refused in [
+        shell.send_break(Duration::from_millis(1)).unwrap_err(),
+        shell.set_line(LineSettings::default()).unwrap_err(),
+    ] {
+        assert_eq!(remote(&refused).code, ErrorCode::Unsupported);
+    }
 }
 
 #[test]

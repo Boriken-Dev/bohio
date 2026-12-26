@@ -103,7 +103,7 @@ impl Attach {
 }
 
 /// The host's first frame on an attached stream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attached {
     /// Which protocol's frames follow.
     pub kind: Kind,
@@ -111,6 +111,9 @@ pub struct Attached {
     pub from: u64,
     /// Bytes between the offset asked for and `from` that were forgotten (`0` when none).
     pub lost: u64,
+    /// As [`Started::serves`](crate::shell::Started::serves) of a shell; empty for an exec.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub serves: Vec<String>,
 }
 
 const ATTACHED: u8 = 0x09;

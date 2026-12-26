@@ -5,7 +5,8 @@
 //! `bohio-provider-serial`: the console of a system reached through a serial line, as a Bohío terminal source.
 //!
 //! The line is the console: nothing is started, what the far end writes is what a peer reads and what a peer types is
-//! what the far end reads. A line has no size, no signals and no exit status, and says so in `describe`. The port is
+//! what the far end reads. A line has no size, no signals and no exit status, and says so in `describe`; it has a Break,
+//! and its speed and framing change while it is open. The port is
 //! opened when the source is first used and opened again `reopen_after` after it vanishes (an unplugged USB adapter, a
 //! device that reset), so a console outlives the cable.
 
@@ -20,11 +21,12 @@ use std::time::{Duration, Instant};
 
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::guatiao::{FromValue, Provider, Schema, Status, ToValue};
-use bohio_api::model::{SourceInfo, TerminalExit, TerminalOpen};
+use bohio_api::model::{LineModel, SourceInfo, TerminalExit, TerminalOpen};
 use bohio_api::{Interval, Terminal, TerminalSource, unavailable, vocab};
 use coqui_transport::Split;
 use coqui_transport_serial::{
-    DataBits, FlowControl, Parity, ReadHalf, SerialBuilder, StopBits, WriteHalf,
+    DataBits, FlowControl, Lines, Parity, ReadHalf, Serial as Port, SerialBuilder, SerialSettings,
+    StopBits, WriteHalf,
 };
 
 /// `[source.<name>]` of a serial console: the line and how long to wait for it. Every key but `path` is optional.
@@ -74,9 +76,86 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn check_line(config: &SerialConfig) -> Result<(), ProviderError> {
+    if config.baud_rate == 0 || u32::try_from(config.baud_rate).is_err() {
+        return Err(refuse("baud_rate is 1 to 4294967295"));
+    }
+    if !(5..=8).contains(&config.data_bits) {
+        return Err(refuse("data_bits is 5, 6, 7 or 8"));
+    }
+    if !["none", "odd", "even"].contains(&config.parity.as_str()) {
+        return Err(refuse("parity is none, odd or even"));
+    }
+    if ![1, 2].contains(&config.stop_bits) {
+        return Err(refuse("stop_bits is 1 or 2"));
+    }
+    if !["none", "software", "hardware"].contains(&config.flow_control.as_str()) {
+        return Err(refuse("flow_control is none, software or hardware"));
+    }
+    Ok(())
+}
+
+/// The settings of the port that `config` says.
+fn settings_of(config: &SerialConfig) -> SerialSettings {
+    let mut settings = SerialSettings::new();
+    settings.baud_rate = u32::try_from(config.baud_rate).unwrap_or(u32::MAX);
+    settings.data_bits = match config.data_bits {
+        5 => DataBits::Five,
+        6 => DataBits::Six,
+        7 => DataBits::Seven,
+        _ => DataBits::Eight,
+    };
+    settings.parity = match config.parity.as_str() {
+        "odd" => Parity::Odd,
+        "even" => Parity::Even,
+        _ => Parity::None,
+    };
+    settings.stop_bits = if config.stop_bits == 2 {
+        StopBits::Two
+    } else {
+        StopBits::One
+    };
+    settings.flow_control = match config.flow_control.as_str() {
+        "software" => FlowControl::Software,
+        "hardware" => FlowControl::Hardware,
+        _ => FlowControl::None,
+    };
+    settings.dtr = config.dtr;
+    settings.rts = config.rts;
+    settings
+}
+
+fn line_of(config: &SerialConfig) -> LineModel {
+    LineModel {
+        baud_rate: Some(config.baud_rate),
+        data_bits: Some(config.data_bits),
+        parity: Some(config.parity.clone()),
+        stop_bits: Some(config.stop_bits),
+        flow_control: Some(config.flow_control.clone()),
+        dtr: config.dtr,
+        rts: config.rts,
+    }
+}
+
+/// Gives the open port the settings of `config`. DTR and RTS come last: setting the rest may have changed them.
+fn apply(lines: &Lines, config: &SerialConfig) -> std::io::Result<()> {
+    lines.configure(settings_of(config))?;
+    if let Some(dtr) = config.dtr {
+        lines.set_dtr(dtr)?;
+    }
+    if let Some(rts) = config.rts {
+        lines.set_rts(rts)?;
+    }
+    Ok(())
+}
+
 /// What the device's thread and the terminals share.
 struct Shared {
-    config: SerialConfig,
+    path: String,
+    /// The line's settings, as they were last set. A port that opens again gets them.
+    config: Mutex<SerialConfig>,
+    /// The open port beside its bytes: its settings, DTR, RTS and Break.
+    lines: Mutex<Option<Lines>>,
     reopen: Duration,
     write_stall: Duration,
     capacity: usize,
@@ -93,42 +172,61 @@ struct Shared {
 }
 
 impl Shared {
+    /// Opens the port with the line's settings, which nobody changes meanwhile.
     fn open(&self) -> Result<(ReadHalf, WriteHalf), String> {
-        let config = &self.config;
-        let data_bits = match config.data_bits {
-            5 => DataBits::Five,
-            6 => DataBits::Six,
-            7 => DataBits::Seven,
-            _ => DataBits::Eight,
-        };
-        let parity = match config.parity.as_str() {
-            "odd" => Parity::Odd,
-            "even" => Parity::Even,
-            _ => Parity::None,
-        };
-        let stop_bits = if config.stop_bits == 2 {
-            StopBits::Two
-        } else {
-            StopBits::One
-        };
-        let flow = match config.flow_control.as_str() {
-            "software" => FlowControl::Software,
-            "hardware" => FlowControl::Hardware,
-            _ => FlowControl::None,
-        };
-        let port = SerialBuilder::new()
-            .path(&config.path)
-            .baud_rate(u32::try_from(config.baud_rate).unwrap_or(u32::MAX))
-            .data_bits(data_bits)
-            .parity(parity)
-            .stop_bits(stop_bits)
-            .flow_control(flow)
-            .dtr(config.dtr)
-            .rts(config.rts)
+        let config = lock(&self.config);
+        let settings = settings_of(&config);
+        let port: Port = SerialBuilder::new()
+            .path(&self.path)
+            .baud_rate(settings.baud_rate)
+            .data_bits(settings.data_bits)
+            .parity(settings.parity)
+            .stop_bits(settings.stop_bits)
+            .flow_control(settings.flow_control)
+            .dtr(settings.dtr)
+            .rts(settings.rts)
             .build()
             .map_err(|error| error.to_string())?;
+        let lines = port.lines();
         let halves = port.split().map_err(|error| error.to_string())?;
+        *lock(&self.lines) = Some(lines);
         Ok((halves.reader, halves.writer))
+    }
+
+    /// Changes what `asked` names, or nothing at all when the port takes less than that.
+    fn set_line(&self, asked: LineModel) -> Result<LineModel, ProviderError> {
+        let mut config = lock(&self.config);
+        let mut wanted = config.clone();
+        wanted.baud_rate = asked.baud_rate.unwrap_or(wanted.baud_rate);
+        wanted.data_bits = asked.data_bits.unwrap_or(wanted.data_bits);
+        wanted.parity = asked.parity.unwrap_or(wanted.parity);
+        wanted.stop_bits = asked.stop_bits.unwrap_or(wanted.stop_bits);
+        wanted.flow_control = asked.flow_control.unwrap_or(wanted.flow_control);
+        wanted.dtr = asked.dtr.or(wanted.dtr);
+        wanted.rts = asked.rts.or(wanted.rts);
+        check_line(&wanted)?;
+        let lines = lock(&self.lines);
+        let lines = lines
+            .as_ref()
+            .ok_or_else(|| unavailable("the line is not open"))?;
+        if let Err(error) = apply(lines, &wanted) {
+            let _ = apply(lines, &config);
+            return Err(refuse(&format!("the port did not take it: {error}")));
+        }
+        *config = wanted;
+        Ok(line_of(&config))
+    }
+
+    /// Holds the Break for `time`. What is written meanwhile waits: it would be lost.
+    fn send_break(&self, time: Duration) -> Result<(), ProviderError> {
+        let _writer = lock(&self.writer);
+        let lines = lock(&self.lines)
+            .clone()
+            .ok_or_else(|| unavailable("the line is not open"))?;
+        let failed = |error: std::io::Error| unavailable(&format!("no Break was sent: {error}"));
+        lines.set_break(true).map_err(failed)?;
+        thread::sleep(time);
+        lines.set_break(false).map_err(failed)
     }
 
     fn set_status(&self, status: Result<(), String>) {
@@ -184,6 +282,7 @@ impl Shared {
                     self.set_status(Ok(()));
                     self.pump(reader);
                     *lock(&self.writer) = None;
+                    *lock(&self.lines) = None;
                     self.set_status(Err("the line closed".to_owned()));
                 }
                 Err(reason) => self.set_status(Err(reason)),
@@ -217,21 +316,7 @@ impl TryFrom<SerialConfig> for Serial {
         if config.path.is_empty() {
             return Err(refuse("path names no device"));
         }
-        if config.baud_rate == 0 {
-            return Err(refuse("baud_rate is 0"));
-        }
-        if !(5..=8).contains(&config.data_bits) {
-            return Err(refuse("data_bits is 5, 6, 7 or 8"));
-        }
-        if !["none", "odd", "even"].contains(&config.parity.as_str()) {
-            return Err(refuse("parity is none, odd or even"));
-        }
-        if ![1, 2].contains(&config.stop_bits) {
-            return Err(refuse("stop_bits is 1 or 2"));
-        }
-        if !["none", "software", "hardware"].contains(&config.flow_control.as_str()) {
-            return Err(refuse("flow_control is none, software or hardware"));
-        }
+        check_line(&config)?;
         let reopen = Some(config.reopen_after.get())
             .filter(|reopen| !reopen.is_zero())
             .ok_or_else(|| refuse("reopen_after is a time above zero, such as 1s or 500ms"))?;
@@ -246,7 +331,9 @@ impl TryFrom<SerialConfig> for Serial {
         let capacity = usize::try_from(config.queue_bytes).unwrap_or(usize::MAX);
         Ok(Self {
             shared: Some(Arc::new(Shared {
-                config,
+                path: config.path.clone(),
+                config: Mutex::new(config),
+                lines: Mutex::new(None),
                 reopen,
                 write_stall,
                 capacity,
@@ -319,13 +406,17 @@ impl TerminalSource for Serial {
         let shared = self.started()?;
         let info = SourceInfo::new(
             "serial",
-            &[vocab::terminal::READ, vocab::terminal::WRITE],
+            &[
+                vocab::terminal::READ,
+                vocab::terminal::WRITE,
+                vocab::terminal::BREAK,
+                vocab::terminal::LINE,
+            ],
             &[
                 vocab::terminal::RESIZE,
                 vocab::terminal::SIGNALS,
                 vocab::terminal::EXIT_STATUS,
                 vocab::terminal::PROGRAMS,
-                vocab::terminal::BREAK,
             ],
         );
         Ok(match Self::reason(shared) {
@@ -354,6 +445,16 @@ impl TerminalSource for Serial {
 struct Console {
     shared: Arc<Shared>,
     closed: AtomicBool,
+}
+
+impl Console {
+    /// The line, while this attach has not let go of it.
+    fn held(&self) -> Result<&Shared, ProviderError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(unavailable("the console was let go"));
+        }
+        Ok(&self.shared)
+    }
 }
 
 impl Terminal for Console {
@@ -386,10 +487,7 @@ impl Terminal for Console {
     }
 
     fn write(&self, data: &[u8]) -> Result<u64, ProviderError> {
-        if self.closed.load(Ordering::Acquire) {
-            return Err(unavailable("the console was let go"));
-        }
-        let mut writer = lock(&self.shared.writer);
+        let mut writer = lock(&self.held()?.writer);
         let Some(writer) = writer.as_mut() else {
             return Err(unavailable("the line is not open"));
         };
@@ -430,6 +528,18 @@ impl Terminal for Console {
 
     fn exit(&self) -> Result<Option<TerminalExit>, ProviderError> {
         Ok(None)
+    }
+
+    fn send_break(&self, millis: u64) -> Result<(), ProviderError> {
+        self.held()?.send_break(Duration::from_millis(millis))
+    }
+
+    fn line(&self) -> Result<LineModel, ProviderError> {
+        Ok(line_of(&lock(&self.held()?.config)))
+    }
+
+    fn set_line(&self, line: LineModel) -> Result<LineModel, ProviderError> {
+        self.held()?.set_line(line)
     }
 }
 

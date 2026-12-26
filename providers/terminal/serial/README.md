@@ -13,6 +13,7 @@ a terminal server. Documentation: <https://boriken-dev.github.io/bohio/rust/bohi
 
 - A console source over a serial port: `path`, the line settings (baud rate, data bits, parity, stop bits, flow control) and the bounds
   of the reader and the writer, each a setting.
+- A Break and other line settings while the console is open: `Ctrl-]` `b` and `--line 9600,8N1` in `bohio remote HOST console`.
 - A write that cannot make progress for `write_stall` ends instead of waiting for good.
 
 ## Installation

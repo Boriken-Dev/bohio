@@ -1,7 +1,10 @@
 //! An interactive shell on a host: `bohio-shell/1`.
 
+mod line;
+
 use std::time::{Duration, Instant};
 
+use bohio_proto::line::Done;
 use bohio_proto::notice::Notice;
 use bohio_proto::protocol;
 use bohio_proto::session::{Attached, Kind};
@@ -20,6 +23,8 @@ pub enum Event {
     Signalled(Signalled),
     /// What the terminal's source has to say to a person. The host's words: show them as text, without control characters.
     Notice(Notice),
+    /// The answer to a [`Shell::send_break`] or a [`Shell::set_line`].
+    Done(Done),
     /// The shell ended; the last event.
     Exit(Exit),
 }
@@ -30,6 +35,8 @@ pub struct Shell {
     channel: Box<dyn Channel>,
     pid: u32,
     session: Option<String>,
+    serves: Vec<String>,
+    numbers: line::Numbers,
 }
 
 impl core::fmt::Debug for Shell {
@@ -62,11 +69,7 @@ impl Shell {
             };
             match Output::decode(&frame) {
                 Ok(Output::Started(started)) => {
-                    return Ok(Self {
-                        channel,
-                        pid: started.pid.unwrap_or(0),
-                        session: started.session,
-                    });
+                    return Ok(Self::on(channel, started));
                 }
                 Ok(Output::Error(body)) => return Err(Error::Remote(body)),
                 Ok(_) | Err(bohio_proto::Error::Tag(_)) => {}
@@ -99,12 +102,13 @@ impl Shell {
     }
 
     /// A shell on a channel whose host answered `started`.
-    #[cfg(feature = "ask")]
     pub(crate) fn on(channel: Box<dyn Channel>, started: bohio_proto::shell::Started) -> Self {
         Self {
             channel,
             pid: started.pid.unwrap_or(0),
             session: started.session,
+            serves: started.serves,
+            numbers: line::Numbers::default(),
         }
     }
 
@@ -144,7 +148,8 @@ impl Shell {
                 found: attached.kind,
             });
         }
-        Ok((Self::attached_to(channel, session), attached))
+        let serves = attached.serves.clone();
+        Ok((Self::attached_to(channel, session, serves), attached))
     }
 
     /// The id of the console session of the terminal source `source`, or of the host's default terminal source when `None`:
@@ -179,11 +184,17 @@ impl Shell {
     }
 
     /// A shell on a channel that attached to the session `session`.
-    pub(crate) fn attached_to(channel: Box<dyn Channel>, session: &str) -> Self {
+    pub(crate) fn attached_to(
+        channel: Box<dyn Channel>,
+        session: &str,
+        serves: Vec<String>,
+    ) -> Self {
         Self {
             channel,
             pid: 0,
             session: Some(session.to_owned()),
+            serves,
+            numbers: line::Numbers::default(),
         }
     }
 
@@ -215,6 +226,7 @@ impl Shell {
                 Ok(Output::Data(bytes)) => return Ok(Some(Event::Data(bytes))),
                 Ok(Output::Signalled(answer)) => return Ok(Some(Event::Signalled(answer))),
                 Ok(Output::Notice(notice)) => return Ok(Some(Event::Notice(notice))),
+                Ok(Output::Done(done)) => return Ok(Some(Event::Done(done))),
                 Ok(Output::Exit(exit)) => return Ok(Some(Event::Exit(exit))),
                 Ok(Output::Error(body)) => return Err(Error::Remote(body)),
                 Ok(_) | Err(bohio_proto::Error::Tag(_)) => {}
@@ -287,7 +299,7 @@ impl Shell {
             let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
             match self.next(left)? {
                 Some(Event::Data(bytes)) => seen.extend_from_slice(&bytes),
-                Some(Event::Signalled(_) | Event::Notice(_)) => {}
+                Some(Event::Signalled(_) | Event::Notice(_) | Event::Done(_)) => {}
                 Some(Event::Exit(_)) | None => return Err(Error::Closed),
             }
         }
@@ -307,7 +319,7 @@ impl Shell {
             let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
             match self.next(left)? {
                 Some(Event::Data(bytes)) => output.extend_from_slice(&bytes),
-                Some(Event::Signalled(_) | Event::Notice(_)) => {}
+                Some(Event::Signalled(_) | Event::Notice(_) | Event::Done(_)) => {}
                 Some(Event::Exit(exit)) => return Ok((output, exit)),
                 None => return Err(Error::Closed),
             }

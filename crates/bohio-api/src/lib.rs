@@ -52,9 +52,9 @@ pub use interval::Interval;
 pub use media::{BlockReader, MediaSource};
 pub use model::{
     ChangedArea, Delivery, DesktopNews, DesktopOpen, DirEntryModel, DisplayModel, Ending, EnvVar,
-    ExecStart, FileStat, FrameHeader, InputModel, KeyLocks, MediaSlot, Notice, OpenModel,
-    PointerModel, PowerState, ProgramSpec, RectModel, SourceInfo, StateModel, TerminalExit,
-    TerminalOpen, TimeModel, VfsStat,
+    ExecStart, FileStat, FrameHeader, InputModel, KeyLocks, LineModel, MediaSlot, Notice,
+    OpenModel, PointerModel, PowerState, ProgramSpec, RectModel, SourceInfo, StateModel,
+    TerminalExit, TerminalOpen, TimeModel, VfsStat,
 };
 pub use power::PowerSource;
 pub use sound::{SoundFormat, SoundHeard, SoundPacket, SoundSession, SoundWanted};

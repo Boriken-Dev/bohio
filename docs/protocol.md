@@ -578,7 +578,7 @@ notice        = { severity: "info" / "warning" / "error", code: text, text: text
 
 A `notice` may come at any time after `started`, on a `bohio-attach/1` stream after `attached`. It is never part of the output. A session keeps its last 16 and sends them to every stream that attaches.
 
-`started` is `{pid: uint, ? session: text}` (the session's id when the request had a `session`), and `env` is the exec `env`. A request with `program: { type: "argv" }` runs that program on a terminal under the `shell` grant and its program list: it is `exec` with a terminal, which `bohio remote exec --pty` opens, with `timeout_ms` as its deadline.
+`started` is `{pid: uint, ? session: text, ? serves: [* text]}` (the session's id when the request had a `session`; what the terminal takes beyond this, see [A serial line](#a-serial-line)), and `env` is the exec `env`. A request with `program: { type: "argv" }` runs that program on a terminal under the `shell` grant and its program list: it is `exec` with a terminal, which `bohio remote exec --pty` opens, with `timeout_ms` as its deadline.
 
 | Direction | Tag | Body |
 | --- | --- | --- |
@@ -590,11 +590,14 @@ A `notice` may come at any time after `started`, on a `bohio-attach/1` stream af
 | host to client | `0x0a` | CBOR `question`, only before `started` and only when the request has `asks` |
 | host to client | `0x0b` | CBOR `withdrawn`: that question needs no answer any more |
 | host to client | `0x0c` | CBOR `notice`: what the source has to say to a person |
+| host to client | `0x0d` | CBOR `done`: the answer to a `0x17` or a `0x18` frame |
 | client to host | `0x10` | raw terminal input (Enter is `\r`) |
 | client to host | `0x11` | CBOR `size`: resize the terminal |
 | client to host | `0x12` | empty: kill the shell's tree |
 | client to host | `0x15` | CBOR `signal-request`: deliver a signal to the program ([Signals](#signals)) |
 | client to host | `0x16` | CBOR `answer` |
+| client to host | `0x17` | CBOR `break`, only where `serves` has `break` |
+| client to host | `0x18` | CBOR `set-line`, only where `serves` has `line` |
 
 `started` is the first frame, but for questions; `shell-exit` and `error` are the last the host sends. The terminal merges standard output and error. The session's tree is ended when the stream closes, unless the request asked for a [detached session](#detached-sessions-bohio-attach1).
 
@@ -625,6 +628,22 @@ asked     = { kind: "identity" / "password" / "passphrase" / "prompts", title: t
 - The host cleans every text of a question: no control characters, no marks that turn the reading direction, a bounded length. A client does the same before it shows one, since the host may be any host.
 - A host that does not know `asks` ignores it.
 
+### A serial line
+
+A terminal that is a serial line can take a Break and another speed. `started`, and `attached` on a `bohio-attach/1` stream, name in `serves` which of the two it takes: `break`, `line`. A client sends neither frame where its word is absent: a host that does not know them, or whose terminal has no line, does not answer.
+
+```text
+break    = { id: uint, millis: uint }                    ; 1 to 5000
+set-line = { id: uint, line: line }
+line     = { ? baud_rate: uint, ? data_bits: 5..8, ? parity: "none" / "odd" / "even", ? stop_bits: 1 / 2,
+             ? flow_control: "none" / "software" / "hardware", ? dtr: bool, ? rts: bool }
+done     = { id: uint, ? error: error-body, ? line: line }   ; line: as it is now, for a set-line that was done
+```
+
+- A `set-line` changes what its `line` names and leaves the rest; one that names nothing only asks. It is changed for everybody who uses that line, and stays until the host stops.
+- A `done` comes when the Break is over. What is typed meanwhile goes out after it.
+- The client chooses `id`. A console is shared, so a client starts its numbers at a random one and passes over a `done` with a number it did not send.
+
 ## Detached sessions: `bohio-attach/1`
 
 An exec or a shell whose request carries a `session` keeps running when its stream ends, with its output kept on the host for the next stream to pick up. It is opt-in twice: the peer holds `session` (and `exec` or `shell` for what it runs), and the request asks.
@@ -636,7 +655,7 @@ session-request = { ? name: opt<text>,               ; for listings
                     ? linger_ms: opt<uint>,          ; how long an unattached session is kept: at most the host's linger
                     ? detach: bool }                 ; answer `started` and end the stream, sending it no output
 attach-request  = { session: text, ? from: opt<uint> }          ; the open's metadata of bohio-attach/1
-attached        = { kind: "exec" / "shell", from: uint, lost: uint }
+attached        = { kind: "exec" / "shell", from: uint, lost: uint, ? serves: [* text] }   ; serves: as in `started`
 session-entry   = { id: text, ? name: opt<text>, kind: "exec" / "shell", program: text,   ; the program's first word, never its arguments
                     started: timestamp, attached: bool, ? exit: opt<exit>,
                     next: uint, buffered: uint, ? peer: opt<text> }   ; peer only in a listing an admin asked for

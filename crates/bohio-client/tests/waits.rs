@@ -115,6 +115,7 @@ impl Open for Attaches {
                 kind,
                 from: 0,
                 lost: 0,
+                serves: Vec::new(),
             };
             let _ = host.send(&frame.encode().unwrap());
             let _ = host.receive(Some(Duration::from_secs(2)));

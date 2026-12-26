@@ -55,13 +55,16 @@ impl Shell {
     pub fn signal(&self, signal: Signal) -> Result<(), Error>;    // the host answers with Event::Signalled
     pub fn next(&self, timeout: Option<Duration>) -> Result<Option<Event>, Error>;          // Ok(None): the host closed in order
     pub fn write(&self, bytes: &[u8]) -> Result<(), Error>;       // typed input, split to the channel's message size; Enter is \r
+    pub fn serves(&self, word: &str) -> bool;                     // `line::BREAK`, `line::LINE`
+    pub fn send_break(&self, time: Duration) -> Result<u64, Error>;   // the number Event::Done carries; Error::Remote `unsupported` at once where not served
+    pub fn set_line(&self, line: line::LineSettings) -> Result<u64, Error>;   // what is absent stays; nothing named: only asks
     pub fn resize(&self, cols: u16, rows: u16) -> Result<(), Error>;
     pub fn kill(&self) -> Result<(), Error>;
     pub fn read_until(&self, needle: &[u8], timeout: Option<Duration>) -> Result<Vec<u8>, Error>;   // everything read, up to and past the match
     pub fn wait(&self, timeout: Option<Duration>) -> Result<(Vec<u8>, bohio_proto::shell::Exit), Error>;
     pub fn close(&self);
 }
-#[non_exhaustive] pub enum Event { Data(Vec<u8>), Signalled(Signalled), Notice(notice::Notice), Exit(Exit) }
+#[non_exhaustive] pub enum Event { Data(Vec<u8>), Signalled(Signalled), Notice(notice::Notice), Done(line::Done) /* pass over a number you did not send: a console is shared */, Exit(Exit) }
 ```
 
 A refusal (`denied`, `not_found`, `busy`, `bad_request`, ...) comes from `Shell::start` as `Error::Remote`. `read_until` is
