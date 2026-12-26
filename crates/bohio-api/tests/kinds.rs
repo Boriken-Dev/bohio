@@ -13,6 +13,7 @@
 
 use std::path::PathBuf;
 
+use bohio_api::ask::{AskedVtable, AskerVtable, Identity, Question};
 use bohio_api::desktop::{DesktopSessionVtable, DesktopSourceVtable};
 use bohio_api::exec::{ExecSourceVtable, ProcessVtable};
 use bohio_api::files::{DirReaderVtable, DirectoryVtable, FileVtable, FilesSourceVtable};
@@ -29,7 +30,7 @@ use guatiao_serde::Presentation;
 use guatiao_serde::text::json;
 
 /// The floor hash of each kind: FNV-1a over every slot's signature.
-const HASHES: [(&str, u32); 13] = [
+const HASHES: [(&str, u32); 15] = [
     ("terminal", 4_168_119_332),
     ("terminal_session", 1_879_845_119),
     ("desktop", 1_612_473_616),
@@ -43,9 +44,11 @@ const HASHES: [(&str, u32); 13] = [
     ("directory", 4168229759),
     ("dir_reader", 3339468807),
     ("file", 316669372),
+    ("asker", 1_507_931_759),
+    ("asked", 3_331_450_061),
 ];
 
-fn actual() -> [(&'static str, u32); 13] {
+fn actual() -> [(&'static str, u32); 15] {
     [
         ("terminal", TerminalSourceVtable::FLOOR_HASH),
         ("terminal_session", TerminalVtable::FLOOR_HASH),
@@ -60,6 +63,8 @@ fn actual() -> [(&'static str, u32); 13] {
         ("directory", DirectoryVtable::FLOOR_HASH),
         ("dir_reader", DirReaderVtable::FLOOR_HASH),
         ("file", FileVtable::FLOOR_HASH),
+        ("asker", AskerVtable::FLOOR_HASH),
+        ("asked", AskedVtable::FLOOR_HASH),
     ]
 }
 
@@ -89,6 +94,8 @@ fn models() -> String {
         one::<DirEntryModel>("DirEntryModel"),
         one::<OpenModel>("OpenModel"),
         one::<VfsStat>("VfsStat"),
+        one::<Question>("Question"),
+        one::<Identity>("Identity"),
     ]
     .join(",")
 }
@@ -108,6 +115,8 @@ fn rendered() -> String {
         DirectoryVtable::description(),
         DirReaderVtable::description(),
         FileVtable::description(),
+        AskerVtable::description(),
+        AskedVtable::description(),
     ];
     let document = format!(
         "{{\"kinds\":[{}],\"models\":{{{}}}}}",

@@ -13,6 +13,9 @@
 //!
 //! `native`, the node's own pseudo-terminal and screen, is a provider of these kinds like any other.
 //!
+//! What a provider needs to know while it opens something (a password, whether to trust a machine) it asks of the
+//! [`Asker`] the host gives it ([`ask`]).
+//!
 //! Every optional method has a default body that answers `unsupported`, and a kind grows only by appending
 //! methods with a default body after the existing ones. [`contract`] holds the suite every provider of a kind
 //! passes, and `bohio-api.kinds.json` describes the kinds for a provider written in another language.
@@ -22,6 +25,7 @@
 
 pub use guatiao;
 
+pub mod ask;
 pub mod contract;
 pub mod desktop;
 pub mod exec;
@@ -36,6 +40,7 @@ pub mod terminal;
 pub mod testing;
 pub mod vocab;
 
+pub use ask::{Asked, Asker, Identity, Question};
 pub use desktop::{DesktopSession, DesktopSource};
 pub use exec::{ExecSource, Process};
 pub use files::{DirReader, Directory, File, FilesSource};

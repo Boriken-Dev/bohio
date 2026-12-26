@@ -9,6 +9,7 @@
 
 use guatiao::library::{Object, ProviderError};
 
+use crate::ask::Asker;
 use crate::model::{Delivery, SourceInfo, TerminalExit, TerminalOpen};
 
 /// A source of terminals.
@@ -29,6 +30,23 @@ pub trait TerminalSource: Send + Sync {
     /// `NOT_FOUND` (the program), `BAD_VALUE` (a request the source cannot serve, as a program for a console),
     /// `GONE` (the source is unavailable), `BUSY`.
     fn open(&self, request: TerminalOpen) -> Result<Object<dyn Terminal>, ProviderError>;
+
+    /// Opens a terminal as [`TerminalSource::open`] does, asking `asker` what the source needs to know for it. What an
+    /// answer gave (a connection logged in, a key trusted) serves only those of the same [`Asker::who`]. A source that asks
+    /// offers `asks`; one that does not opens without a question.
+    ///
+    /// # Errors
+    ///
+    /// As `open`, and `REFUSED` when an answer was needed and not given.
+    #[guatiao(since = 1)]
+    fn open_asking(
+        &self,
+        request: TerminalOpen,
+        asker: Object<dyn Asker>,
+    ) -> Result<Object<dyn Terminal>, ProviderError> {
+        let _ = asker;
+        self.open(request)
+    }
 }
 
 /// One open terminal. Every method takes `&self`: the host reads on one thread and writes on another.

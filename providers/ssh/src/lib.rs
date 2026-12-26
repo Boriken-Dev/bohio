@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 mod agent;
+mod asking;
 mod command;
 mod connection;
 mod desktop;
@@ -26,21 +27,23 @@ mod reverse;
 mod session;
 mod settings;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::guatiao::{Provider, Status};
 use bohio_api::model::{Delivery, ExecStart, SourceInfo, TerminalExit, TerminalOpen};
 use bohio_api::{
-    DesktopSession, DesktopSource, Directory, ExecSource, FilesSource, Process, Terminal,
+    Asker, DesktopSession, DesktopSource, Directory, ExecSource, FilesSource, Process, Terminal,
     TerminalSource, vocab,
 };
 use bohio_x11::source::DesktopOf;
 use russh::Sig;
 
+use crate::asking::Asking;
 pub use crate::connection::{Captured, Connection, Platform};
-use crate::link::{Link, Rt, refuse};
+use crate::link::{Link, Rt, lock, refuse};
 pub use crate::reverse::ReverseForward;
 use crate::session::{Open, Session};
 pub use crate::settings::SshSettings;
@@ -62,6 +65,8 @@ pub const ID: &str = "ssh";
 )]
 pub struct Ssh {
     link: Option<Arc<Link>>,
+    /// The connections made with somebody's answers, by who that is. Each lasts while something runs on it.
+    asked: Mutex<HashMap<String, Weak<Link>>>,
     /// Whether the login shell read the probe line as POSIX does, once it was asked and the answer was the shell's own.
     posix: std::sync::OnceLock<bool>,
     files: Option<crate::files::SftpFiles>,
@@ -86,6 +91,7 @@ impl TryFrom<SshSettings> for Ssh {
             ))))
         });
         Ok(Self {
+            asked: Mutex::default(),
             posix: std::sync::OnceLock::new(),
             desktop,
             files: Some(crate::files::SftpFiles(crate::files::Files::new(
@@ -121,8 +127,7 @@ impl Ssh {
 
     /// Refuses a command line that carries words until the account's login shell has been seen to read quotes as a POSIX
     /// shell does (`login_shell_check`); the probe runs once for the source.
-    fn require_posix_shell(&self) -> Result<(), ProviderError> {
-        let link = self.link()?;
+    fn require_posix_shell(&self, link: &Arc<Link>) -> Result<(), ProviderError> {
         if !link.settings.login_shell_check {
             return Ok(());
         }
@@ -193,6 +198,22 @@ impl Ssh {
         let ended = session.wait(left()).is_some();
         let _ = session.kill();
         Ok(command::probe_verdict(&output, ended))
+    }
+
+    /// The link of `asking`'s own, connected: made with the source's settings and with what they answer.
+    fn link_asking(&self, shared: &Arc<Link>, asking: Asking) -> Result<Arc<Link>, ProviderError> {
+        let who = asking.who()?;
+        let link = {
+            let mut asked = lock(&self.asked);
+            asked.retain(|_, link| link.strong_count() > 0);
+            asked.get(&who).and_then(Weak::upgrade).unwrap_or_else(|| {
+                let link = Link::new((*shared.settings).clone(), Arc::clone(&shared.rt));
+                asked.insert(who, Arc::downgrade(&link));
+                link
+            })
+        };
+        link.rt.block_on(link.conn_for(Some(&Arc::new(asking))))?;
+        Ok(link)
     }
 
     fn sftp(&self) -> Result<&crate::files::SftpFiles, ProviderError> {
@@ -299,13 +320,37 @@ impl TerminalSource for Ssh {
                 word::RESIZE,
                 word::SIGNALS,
                 word::EXIT_STATUS,
+                word::ASKS,
             ],
             &[word::BREAK],
         ))
     }
 
     fn open(&self, request: TerminalOpen) -> Result<Object<dyn Terminal>, ProviderError> {
-        let link = self.link()?;
+        self.terminal(self.link()?, request)
+    }
+
+    fn open_asking(
+        &self,
+        request: TerminalOpen,
+        asker: Object<dyn Asker>,
+    ) -> Result<Object<dyn Terminal>, ProviderError> {
+        let shared = self.link()?;
+        // The system's ssh client asks nothing, and a connection that is there needs nothing asked.
+        if shared.settings.openssh.is_some() || shared.rt.block_on(shared.current()).is_some() {
+            return self.terminal(shared, request);
+        }
+        let link = self.link_asking(shared, Asking::new(asker))?;
+        self.terminal(&link, request)
+    }
+}
+
+impl Ssh {
+    fn terminal(
+        &self,
+        link: &Arc<Link>,
+        request: TerminalOpen,
+    ) -> Result<Object<dyn Terminal>, ProviderError> {
         let bad = |why: String| refuse(Status::GUATIAO_ERR_BAD_VALUE, why);
         let cwd = request.cwd.as_deref();
         if request.program.is_some()
@@ -313,7 +358,7 @@ impl TerminalSource for Ssh {
             || request.clear_env
             || !request.env.is_empty()
         {
-            self.require_posix_shell()?;
+            self.require_posix_shell(link)?;
         }
         let command = match request.program.as_ref().map(command::terminal_words) {
             Some(words) => {
@@ -400,7 +445,7 @@ impl ExecSource for Ssh {
         let link = self.link()?;
         let bad = |why: String| refuse(Status::GUATIAO_ERR_BAD_VALUE, why);
         let words = command::exec_words(&request).map_err(bad)?;
-        self.require_posix_shell()?;
+        self.require_posix_shell(self.link()?)?;
         let command = command::line(
             &words,
             request.cwd.as_deref(),

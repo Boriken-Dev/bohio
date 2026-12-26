@@ -113,6 +113,20 @@ Building the source never touches the network or a key file; the first `describe
 - `describe`: asks for the connection (waiting at most `connect_timeout + operation_timeout`); `available: false` with the reason when it
   fails, and for `reconnect_after` after that without trying again.
 
+## Questions (`open_asking`)
+
+`TerminalSource::open_asking` asks the `Asker` it is given (`bohio_api::ask`) for what the settings leave open, in this order: an
+`identity` question for a host key neither `host_key` nor `known_hosts` knows (never for one that differs from the known one, and not
+with `tofu` or `off`); a `passphrase` for an encrypted key file with no `passphrase` set, up to three times; then, once agent, keys and
+the `password` setting have failed, the host's own questions (`prompts`, keyboard-interactive, its words as they are) or else a
+`password`, up to three times. A declined question leaves the ways that need no answer; `cancelled` and `timed_out` end the opening; both
+fail it with `REFUSED`. The time a question stands does not count against `connect_timeout`; a host that closes the connection
+meanwhile withdraws it.
+
+A live connection the source made by itself is used with no question. One made with answers belongs to the asker's `who()`: it serves
+their terminals only, never `open`, files, programs or the desktop, and ends with the last of them. Nothing is written to `known_hosts`:
+the host keeps what was accepted, and gives it back as `host_key` or as the next answer. With `client = "openssh"` nothing is asked.
+
 ## Files (SFTP)
 
 One SFTP session on a channel of the connection (it counts against `max_channels`), opened on first use and again after the connection is

@@ -3,6 +3,9 @@
     {
       "name": "bohio_terminal",
       "floor_hash": 4168119332,
+      "generations": [
+        3574867261
+      ],
       "object": false,
       "doc": "A source of terminals.",
       "slots": [
@@ -32,6 +35,30 @@
             "kind": "bohio_terminal_session"
           },
           "doc": "Opens a terminal. The host has already decided the grant: the request holds what the source needs and nothing\na peer may not ask.\n\n# Errors\n\n`NOT_FOUND` (the program), `BAD_VALUE` (a request the source cannot serve, as a program for a console),\n`GONE` (the source is unavailable), `BUSY`."
+        },
+        {
+          "name": "open_asking",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "asker",
+              "type": "object",
+              "kind": "bohio_asker",
+              "pass": "taken"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "bohio_terminal_session"
+          },
+          "doc": "Opens a terminal as [`TerminalSource::open`] does, asking `asker` what the source needs to know for it. What an\nanswer gave (a connection logged in, a key trusted) serves only those of the same [`Asker::who`]. A source that asks\noffers `asks`; one that does not opens without a question.\n\n# Errors\n\nAs `open`, and `REFUSED` when an answer was needed and not given."
         }
       ]
     },
@@ -1041,6 +1068,85 @@
             }
           ],
           "doc": "Sets the file's permission bits.\n\n# Errors\n\nA [`failure`] (`unsupported` where the system has no modes)."
+        }
+      ]
+    },
+    {
+      "name": "bohio_asker",
+      "floor_hash": 1507931759,
+      "object": true,
+      "doc": "Whoever opened a session, as a provider sees them.",
+      "slots": [
+        {
+          "name": "who",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "Who is behind this, in the host's own naming; the same for the same peer. A provider keeps what it got with one's\nanswers (a connection, a key it was told to trust) from every other.\n\n# Errors\n\nNever, by contract."
+        },
+        {
+          "name": "answered_by",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "Who would answer: `person`, `program` or `nobody` ([`crate::vocab::ask`]).\n\n# Errors\n\nNever, by contract."
+        },
+        {
+          "name": "ask",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "question",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "bohio_asked"
+          },
+          "doc": "Puts a question and answers at once, before anybody has. The question stands until its [`Asked`] is let go.\n\n# Errors\n\n`BAD_VALUE` for a question the host cannot put. That nobody is there is an outcome, not an error."
+        }
+      ]
+    },
+    {
+      "name": "bohio_asked",
+      "floor_hash": 3331450061,
+      "object": true,
+      "doc": "One question that was put. Letting go of it withdraws the question.",
+      "slots": [
+        {
+          "name": "outcome",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "How it ended, waiting up to `wait_ms` for that; `None` while it stands. An outcome is one of\n[`crate::vocab::ask`]: `answered`, `declined`, `cancelled`, `timed_out`, `nobody`. It stays the same once given. A\nprovider takes a word it does not know as `declined`.\n\n# Errors\n\nAnything that keeps the host from telling."
+        },
+        {
+          "name": "values",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "map"
+          },
+          "sensitive": true,
+          "doc": "What was filled in, by the names the question's schema gives its fields; empty unless the outcome is `answered`.\n\n# Errors\n\nAnything that keeps the host from telling."
         }
       ]
     }
@@ -2211,6 +2317,116 @@
         "blocks",
         "blocks_free",
         "blocks_avail"
+      ]
+    },
+    "Question": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "What kind of question it is: `identity`, `password`, `passphrase` or `prompts` ([`crate::vocab::ask`])."
+        },
+        "title": {
+          "type": "string",
+          "description": "The question in one line, in the provider's words."
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What else there is to know, in the provider's words."
+        },
+        "said": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the far machine said (a banner, the reason it gives). A host shows it as that machine's words."
+        },
+        "schema": {
+          "description": "What is to be filled in: the schema of an object, a secret field marked `x-sensitive`. In a `prompts` question the titles of the fields are the far machine's words too."
+        },
+        "identity": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "machine": {
+              "type": "string",
+              "description": "The machine, as `HOST:PORT` or what else its provider reaches it by."
+            },
+            "algorithm": {
+              "type": "string",
+              "description": "What the key is (`ssh-ed25519`, `x509`)."
+            },
+            "fingerprint": {
+              "type": "string",
+              "description": "The key's fingerprint, `sha256:HEX`."
+            },
+            "shown": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The same as the machine's own tools print it (`SHA256:BASE64` by OpenSSH), for a person who compares."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "machine",
+            "algorithm",
+            "fingerprint"
+          ],
+          "description": "Who the far machine says it is, in an `identity` question."
+        },
+        "time_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "How long an answer is of use, in milliseconds. A host may give up sooner."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "title"
+      ]
+    },
+    "Identity": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string",
+          "description": "The machine, as `HOST:PORT` or what else its provider reaches it by."
+        },
+        "algorithm": {
+          "type": "string",
+          "description": "What the key is (`ssh-ed25519`, `x509`)."
+        },
+        "fingerprint": {
+          "type": "string",
+          "description": "The key's fingerprint, `sha256:HEX`."
+        },
+        "shown": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The same as the machine's own tools print it (`SHA256:BASE64` by OpenSSH), for a person who compares."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "machine",
+        "algorithm",
+        "fingerprint"
       ]
     }
   }

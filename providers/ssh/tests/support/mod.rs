@@ -30,6 +30,9 @@ pub const USER: &str = "tester";
 /// The password the fake server accepts when it takes one.
 pub const PASSWORD: &str = "open-sesame";
 
+/// The code the fake server asks for after the password.
+pub const CODE: &str = "271828";
+
 /// What the fake server saw clients ask for.
 #[derive(Default, Debug)]
 pub struct Seen {
@@ -45,6 +48,8 @@ pub struct Seen {
     pub connections: usize,
     /// The most session channels one connection had open at once.
     pub most_open: usize,
+    /// How many connections have ended.
+    pub ended: usize,
 }
 
 /// How the fake server behaves.
@@ -56,6 +61,10 @@ pub struct Options {
     pub password: bool,
     /// Whether public-key login is accepted.
     pub keys: bool,
+    /// Whether the server asks its own questions: the password, and then a code (`CODE`) whose digits it lets be seen.
+    pub interactive: bool,
+    /// What the server says before the login.
+    pub banner: Option<&'static str>,
     /// What the SFTP subsystem advertises; `None` serves no SFTP subsystem.
     pub sftp: Option<Advertise>,
     /// Start the program of a command line the provider built (`cd DIR && exec env ... PROGRAM ARGS`) directly, with no shell:
@@ -78,6 +87,8 @@ impl Default for Options {
             max_sessions: 100,
             password: false,
             keys: true,
+            interactive: false,
+            banner: None,
             sftp: Some(Advertise::default()),
             direct: false,
             fish: false,
@@ -310,6 +321,7 @@ impl russh::server::Server for Server {
             kill: HashMap::new(),
             stalled: Vec::new(),
             open: 0,
+            step: 0,
         }
     }
 }
@@ -327,6 +339,14 @@ struct Connection {
     /// The channel opens never answered (`stall_opens`).
     stalled: Vec<ChannelOpenHandle>,
     open: usize,
+    /// Which of its own questions the server has put.
+    step: usize,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.seen.lock().unwrap().ended += 1;
+    }
 }
 
 impl russh::server::Handler for Connection {
@@ -347,9 +367,51 @@ impl russh::server::Handler for Connection {
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
         if self.options.password && user == USER && password == PASSWORD {
             Ok(Auth::Accept)
+        } else if self.options.password {
+            // As OpenSSH does: another try is welcome.
+            Ok(Auth::Reject {
+                proceed_with_methods: Some([russh::MethodKind::Password].as_slice().into()),
+                partial_success: false,
+            })
         } else {
             Ok(Auth::reject())
         }
+    }
+
+    async fn authentication_banner(&mut self) -> Result<Option<String>, Self::Error> {
+        Ok(self.options.banner.map(str::to_owned))
+    }
+
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        user: &str,
+        _submethods: &str,
+        response: Option<russh::server::Response<'a>>,
+    ) -> Result<Auth, Self::Error> {
+        if !self.options.interactive || user != USER {
+            return Ok(Auth::reject());
+        }
+        let ask = |instructions: &'static str, prompt: &'static str, echo: bool| Auth::Partial {
+            name: "".into(),
+            instructions: instructions.into(),
+            prompts: vec![(prompt.into(), echo)].into(),
+        };
+        let given: Option<String> = response
+            .and_then(|mut answers| answers.next())
+            .map(|answer| String::from_utf8_lossy(&answer).into_owned());
+        let step = std::mem::take(&mut self.step);
+        Ok(match (step, given.as_deref()) {
+            (0, _) => {
+                self.step = 1;
+                ask("", "Password: ", false)
+            }
+            (1, Some(PASSWORD)) => {
+                self.step = 2;
+                ask("A code was sent to your telephone.", "Code: ", true)
+            }
+            (2, Some(CODE)) => Auth::Accept,
+            _ => Auth::reject(),
+        })
     }
 
     async fn auth_succeeded(&mut self, session: &mut Session) -> Result<(), Self::Error> {

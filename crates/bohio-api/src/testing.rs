@@ -10,13 +10,14 @@
 //! `Registry::register_local`.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use guatiao::library::{Object, ProviderError};
-use guatiao::{FromValue, Provider, Schema, Status, ToValue};
+use guatiao::{FromValue, Map, Provider, Schema, Status, ToValue};
 
+use crate::ask::{Asked, Asker, Question};
 use crate::desktop::{DesktopSession, DesktopSource};
 use crate::media::{BlockReader, MediaSource};
 use crate::model::{
@@ -889,3 +890,132 @@ guatiao::local_providers!(
     version = env!("CARGO_PKG_VERSION"),
     providers = [FakeTerminal, FakeDesktop, FakePower, FakeMedia]
 );
+
+/// What a [`FakeAsker`] makes of one question.
+#[derive(Debug, Clone)]
+pub enum FakeAnswer {
+    /// Fills in these fields.
+    Fills(Vec<(&'static str, String)>),
+    /// Accepts the identity the question asks about.
+    Trusts,
+    /// Ends it with this outcome.
+    Ends(&'static str),
+    /// Never answers: the question stands until it is withdrawn.
+    Stands,
+}
+
+/// What a [`FakeAsker`] was asked.
+#[derive(Debug, Default)]
+pub struct Questions {
+    asked: Mutex<Vec<Question>>,
+    withdrawn: AtomicU32,
+}
+
+impl Questions {
+    /// Every question, in order.
+    pub fn asked(&self) -> Vec<Question> {
+        lock(&self.asked).clone()
+    }
+
+    /// The kinds of every question, in order.
+    pub fn kinds(&self) -> Vec<String> {
+        lock(&self.asked)
+            .iter()
+            .map(|question| question.kind.clone())
+            .collect()
+    }
+
+    /// How many were let go of while they stood.
+    pub fn withdrawn(&self) -> u32 {
+        self.withdrawn.load(Ordering::Acquire)
+    }
+}
+
+/// Somebody who answers as a test says.
+pub struct FakeAsker {
+    who: String,
+    answers: Box<dyn Fn(&Question) -> FakeAnswer + Send + Sync>,
+    questions: Arc<Questions>,
+}
+
+impl FakeAsker {
+    /// `who`, answering by `answers`; the second half is what it was asked.
+    pub fn answering(
+        who: &str,
+        answers: impl Fn(&Question) -> FakeAnswer + Send + Sync + 'static,
+    ) -> (Object<dyn Asker>, Arc<Questions>) {
+        let questions = Arc::new(Questions::default());
+        let asker = Self {
+            who: who.to_owned(),
+            answers: Box::new(answers),
+            questions: Arc::clone(&questions),
+        };
+        (asker.into_object(), questions)
+    }
+}
+
+impl Asker for FakeAsker {
+    fn who(&self) -> Result<String, ProviderError> {
+        Ok(self.who.clone())
+    }
+
+    fn answered_by(&self) -> Result<String, ProviderError> {
+        Ok(vocab::ask::PROGRAM.to_owned())
+    }
+
+    fn ask(&self, question: Question) -> Result<Object<dyn Asked>, ProviderError> {
+        let answer = (self.answers)(&question);
+        lock(&self.questions.asked).push(question.clone());
+        Ok(FakeAsked {
+            question,
+            answer,
+            questions: Arc::clone(&self.questions),
+        }
+        .into_object())
+    }
+}
+
+struct FakeAsked {
+    question: Question,
+    answer: FakeAnswer,
+    questions: Arc<Questions>,
+}
+
+impl Asked for FakeAsked {
+    fn outcome(&self, wait_ms: u64) -> Result<Option<String>, ProviderError> {
+        Ok(Some(match &self.answer {
+            FakeAnswer::Fills(_) | FakeAnswer::Trusts => vocab::ask::ANSWERED.to_owned(),
+            FakeAnswer::Ends(outcome) => (*outcome).to_owned(),
+            FakeAnswer::Stands => {
+                std::thread::sleep(Duration::from_millis(wait_ms));
+                return Ok(None);
+            }
+        }))
+    }
+
+    fn values(&self) -> Result<Map, ProviderError> {
+        let mut values = Map::new();
+        match &self.answer {
+            FakeAnswer::Fills(fields) => {
+                for (name, text) in fields {
+                    values.set(name, text.as_str());
+                }
+            }
+            FakeAnswer::Trusts => {
+                if let Some(identity) = &self.question.identity {
+                    values.set(Question::TRUSTED, identity.fingerprint.as_str());
+                }
+            }
+            FakeAnswer::Ends(_) | FakeAnswer::Stands => {}
+        }
+        Ok(values)
+    }
+}
+
+impl Drop for FakeAsked {
+    fn drop(&mut self) {
+        if matches!(self.answer, FakeAnswer::Stands) {
+            self.questions.withdrawn.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+}

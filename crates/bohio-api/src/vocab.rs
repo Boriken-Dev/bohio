@@ -22,8 +22,38 @@ pub mod terminal {
     pub const EXIT_STATUS: &str = "exit_status";
     /// Programs the source starts get the node's own display: they can read its windows, type into them and set its clipboard.
     pub const X11_FORWARD: &str = "x11_forward";
+    /// Opening a terminal may ask whoever opens it (`TerminalSource::open_asking`).
+    pub const ASKS: &str = "asks";
     /// A BREAK condition can be sent.
     pub const BREAK: &str = "break";
+}
+
+/// What a question is about, who answers one and how it ends ([`crate::ask`]).
+pub mod ask {
+    /// Whether the machine is the one that is meant: the question carries who it says it is.
+    pub const IDENTITY: &str = "identity";
+    /// The password of an account.
+    pub const PASSWORD: &str = "password";
+    /// The passphrase that opens a key the host holds.
+    pub const PASSPHRASE: &str = "passphrase";
+    /// What the far machine wants to know, in its own words: a one-time code, a new password.
+    pub const PROMPTS: &str = "prompts";
+
+    /// A person would answer.
+    pub const PERSON: &str = "person";
+    /// A program would answer, by itself.
+    pub const PROGRAM: &str = "program";
+    /// Nobody would; as an outcome, nobody was there to ask.
+    pub const NOBODY: &str = "nobody";
+
+    /// It was filled in.
+    pub const ANSWERED: &str = "answered";
+    /// Whoever was asked does not answer this question. The provider goes on without it where it can.
+    pub const DECLINED: &str = "declined";
+    /// The opening itself is given up, or the link to whoever was asked is gone.
+    pub const CANCELLED: &str = "cancelled";
+    /// Nobody answered in time.
+    pub const TIMED_OUT: &str = "timed_out";
 }
 
 /// What a desktop source offers and lacks.

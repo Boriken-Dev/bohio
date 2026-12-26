@@ -23,7 +23,8 @@ Every method takes `&self` and answers `Result<_, ProviderError>`. A defaulted m
 A kind grows only by appending defaulted methods; each kind's `FLOOR_HASH` is pinned by `tests/kinds.rs`.
 
 ```rust
-#[guatiao::kind(name = "bohio_terminal")]          pub trait TerminalSource: Send + Sync { fn describe(&self) -> Result<SourceInfo, _>; fn open(&self, TerminalOpen) -> Result<Object<dyn Terminal>, _>; }
+#[guatiao::kind(name = "bohio_terminal")]          pub trait TerminalSource: Send + Sync { fn describe(&self) -> Result<SourceInfo, _>; fn open(&self, TerminalOpen) -> Result<Object<dyn Terminal>, _>;
+    #[guatiao(since = 1)] fn open_asking(&self, TerminalOpen, Object<dyn Asker>) -> Result<Object<dyn Terminal>, _> { self.open(request) } }
 #[guatiao::kind(object, name = "bohio_terminal_session")]
 pub trait Terminal: Send + Sync {
     fn read(&self, dst: &mut [u8], wait_ms: u64) -> Result<i64, _>;   // bytes; 0 = none in time; -1 = ended for good
@@ -113,6 +114,31 @@ A failure starts its message with a word (`files::word`: `not_found`, `denied`, 
 `read`, `write`, `confined`, `symlink`, `hard_link`, `set_times`, `set_mode`, `set_readonly`, `statvfs`, `atomic_replace`, `sync`,
 `list_stats`, `posix_paths`. `contract::files(&dyn FilesSource, root, &ContractSettings)` works inside an empty directory the caller made.
 
+## Questions while opening (`bohio_api::ask`)
+
+```rust
+#[guatiao::kind(object, name = "bohio_asker")]   // the host gives it; the provider asks
+pub trait Asker: Send + Sync { fn who(&self) -> Result<String, _>; fn answered_by(&self) -> Result<String, _>; fn ask(&self, Question) -> Result<Object<dyn Asked>, _>; }
+#[guatiao::kind(object, name = "bohio_asked")]   // letting go of it withdraws the question
+pub trait Asked: Send + Sync { fn outcome(&self, wait_ms: u64) -> Result<Option<String>, _>; #[sensitive] fn values(&self) -> Result<Map, _>; }
+#[non_exhaustive] pub struct Question { pub kind: String, pub title: String, pub detail: Option<String>, pub said: Option<String>, pub schema: Option<Value>, pub identity: Option<Identity>, pub time_ms: Option<u64> }
+#[non_exhaustive] pub struct Identity { pub machine: String, pub algorithm: String, pub fingerprint: String /* sha256:HEX */, pub shown: Option<String> }
+impl Question { pub const TRUSTED: &str = "fingerprint"; fn new(kind, title); fn identity(title, Identity); fn filling(self, &[(name, title, secret)]) -> Result<Self, _>; fn detail(self, &str); fn said(self, Option<String>); fn trusts(&self, &Map) -> bool; }
+impl Identity { fn new(machine, algorithm, fingerprint); }
+pub fn text<'a>(values: &'a Map, name: &str) -> Option<&'a str>;
+pub struct Nobody;                                // an Asker whose every question ends at once with `nobody`
+```
+
+- `ask` answers before anybody has; the provider waits with `outcome`, `None` while the question stands. The words are in
+  `vocab::ask`: kinds `identity`, `password`, `passphrase`, `prompts`; outcomes `answered`, `declined`, `cancelled`,
+  `timed_out`, `nobody`; who answers `person`, `program`, `nobody`. A provider takes an outcome it does not know as `declined`.
+- `title` and `detail` are the provider's words, `said` the far machine's (and in `prompts` the titles of the fields): a host shows
+  those as the machine's own.
+- An identity is accepted by answering with its own fingerprint under `Question::TRUSTED`, never by a yes. The host keeps what was
+  accepted; the provider writes nothing down.
+- What one's answers gave (a login, a trusted key) serves only those with the same `who()`.
+- A provider answers `REFUSED` when it needed an answer and got none, and offers `asks` when `open_asking` may ask.
+
 ## Models (`bohio_api::model`)
 
 All derive guatiao's `ToValue`, `FromValue` and `Schema`; an `Option` field is optional on the wire and a model grows by such fields.
@@ -142,4 +168,5 @@ in-memory fakes take every one). A desktop run takes real input and sets the cli
 
 `library` (register with `Registry::register_local("bohio-api-testing", testing::library)`) holds providers `fake_terminal`, `fake_desktop`,
 `fake_power` and `fake_media`, each configured with the name of an in-memory link a test reaches with `terminal_link(name)`, `desktop_link`,
-`power_link` and `media_link` to play the far end.
+`power_link` and `media_link` to play the far end. `FakeAsker::answering(who, |question| FakeAnswer)` is an `Asker` that answers as a test
+says (`Fills`, `Trusts`, `Ends(outcome)`, `Stands`) and the `Questions` it was asked.

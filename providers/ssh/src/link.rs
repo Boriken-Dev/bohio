@@ -10,15 +10,16 @@ use std::time::{Duration, Instant};
 
 use bohio_api::guatiao::Status;
 use bohio_api::guatiao::library::ProviderError;
-use bohio_api::unavailable;
-use russh::client::{self, Handle, Msg};
+use bohio_api::{Identity, Question, unavailable};
+use russh::client::{self, AuthResult, Handle, Msg};
 use russh::keys::{
     Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, load_secret_key,
 };
-use russh::{Channel, ChannelOpenFailure};
+use russh::{Channel, ChannelOpenFailure, MethodSet};
 use tokio::runtime::Runtime;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use crate::asking::{Account, Asking, Unanswered};
 use crate::forward::Forward;
 use crate::reverse::Reverse;
 use crate::settings::{HostKeyCheck, Settings, home};
@@ -72,14 +73,31 @@ impl Drop for Rt {
 #[derive(Default)]
 pub(crate) struct HostKeys {
     pub(crate) trusted: Mutex<Option<String>>,
+    /// The key whoever opened this link accepted when asked.
+    accepted: Mutex<Option<String>>,
     refusal: Mutex<Option<String>>,
+    /// What the host said before the login.
+    said: Mutex<String>,
 }
+
+/// The most characters kept of what a host says before the login.
+const MAX_BANNER: usize = 4096;
 
 pub(crate) struct Client {
     settings: Arc<Settings>,
     keys: Arc<HostKeys>,
     forward: Option<Arc<Forward>>,
     reverse: Arc<Reverse>,
+    /// Who can be asked whether the host is the one that is meant.
+    asking: Option<Arc<Asking>>,
+}
+
+/// Why a host's key is not accepted.
+enum NoKey {
+    /// Nothing says whose it is: a person may know.
+    Unknown(String),
+    /// It is not the key the host is known by.
+    Wrong(String),
 }
 
 /// The SHA-256 of the public key blob, as `sha256:HEX`.
@@ -93,7 +111,7 @@ pub(crate) fn fingerprint(key: &PublicKey) -> String {
 }
 
 impl Client {
-    fn verdict(&self, key: &PublicKey) -> Result<(), String> {
+    fn verdict(&self, key: &PublicKey) -> Result<(), NoKey> {
         let settings = &self.settings;
         let presented = fingerprint(key);
         if settings.check == HostKeyCheck::Off {
@@ -103,9 +121,18 @@ impl Client {
             return if *pin == presented {
                 Ok(())
             } else {
-                Err(format!(
+                Err(NoKey::Wrong(format!(
                     "the host presented key {presented}, which is not the pinned {pin}"
-                ))
+                )))
+            };
+        }
+        if let Some(accepted) = lock(&self.keys.accepted).as_deref() {
+            return if accepted == presented {
+                Ok(())
+            } else {
+                Err(NoKey::Wrong(format!(
+                    "the host presented key {presented}, which is not the {accepted} accepted before"
+                )))
             };
         }
         match russh::keys::known_hosts::check_known_hosts_path(
@@ -117,10 +144,10 @@ impl Client {
             Ok(true) => return Ok(()),
             Ok(false) => {}
             Err(russh::keys::Error::KeyChanged { line }) => {
-                return Err(format!(
+                return Err(NoKey::Wrong(format!(
                     "the host presented key {presented}, which is not the key line {line} of {} holds for it",
                     settings.known_hosts.display()
-                ));
+                )));
             }
             // A missing or unreadable file knows no host.
             Err(_) => {}
@@ -130,10 +157,10 @@ impl Client {
             // file that cannot be read cannot say that it is.
             let path = &settings.known_hosts;
             if path.exists() && std::fs::File::open(path).is_err() {
-                return Err(format!(
+                return Err(NoKey::Wrong(format!(
                     "{} exists but cannot be read, so trust on first use cannot tell whether the host is known",
                     path.display()
-                ));
+                )));
             }
             match russh::keys::known_hosts::known_host_keys_path(
                 &settings.host,
@@ -141,19 +168,19 @@ impl Client {
                 path,
             ) {
                 Err(error) => {
-                    return Err(format!(
+                    return Err(NoKey::Wrong(format!(
                         "{} cannot be read as known_hosts ({error}), so trust on first use cannot tell whether the host is known",
                         path.display()
-                    ));
+                    )));
                 }
                 Ok(listed) if !listed.is_empty() => {
                     let lines: Vec<String> =
                         listed.iter().map(|(line, _)| line.to_string()).collect();
-                    return Err(format!(
+                    return Err(NoKey::Wrong(format!(
                         "the host presented key {presented}, but line {} of {} lists another key for it; trust on first use accepts only a host the file does not list",
                         lines.join(", "),
                         path.display()
-                    ));
+                    )));
                 }
                 Ok(_) => {}
             }
@@ -164,20 +191,53 @@ impl Client {
                     Ok(())
                 }
                 Some(known) if known == presented => Ok(()),
-                Some(known) => Err(format!(
+                Some(known) => Err(NoKey::Wrong(format!(
                     "the host presented key {presented}, which is not the {known} trusted at first contact"
-                )),
+                ))),
             };
         }
         if settings.known_hosts.as_os_str().is_empty() {
-            return Err(format!(
+            return Err(NoKey::Unknown(format!(
                 "the host presented key {presented}, and the node has no home directory to find a known_hosts file in; set `known_hosts` or pin it with `host_key = \"{presented}\"` (after checking it with the host's owner)"
-            ));
+            )));
         }
-        Err(format!(
+        Err(NoKey::Unknown(format!(
             "the host presented key {presented}, which neither `host_key` nor {} holds for it; pin it with `host_key = \"{presented}\"` (after checking it with the host's owner), add it to known_hosts, or set host_key_check = \"tofu\" to trust it at first contact",
             settings.known_hosts.display()
-        ))
+        )))
+    }
+
+    /// Asks whether the host with `key`, which nothing here knows, is the one that is meant.
+    async fn accepts(&self, asking: &Asking, key: &PublicKey) -> Result<bool, &'static str> {
+        let settings = &self.settings;
+        let presented = fingerprint(key);
+        let mut identity = Identity::new(
+            &format!("{}:{}", settings.host, settings.port),
+            key.algorithm().as_str(),
+            &presented,
+        );
+        identity.shown = Some(key.fingerprint(HashAlg::Sha256).to_string());
+        let mut question = Question::identity("Is this the machine that is meant?", identity);
+        let listed = russh::keys::known_hosts::known_host_keys_path(
+            &settings.host,
+            settings.port,
+            &settings.known_hosts,
+        )
+        .unwrap_or_default();
+        if let Some((line, _)) = listed.first() {
+            question = question.detail(&format!(
+                "Line {line} of {} holds a key of another kind for it",
+                settings.known_hosts.display()
+            ));
+        }
+        match asking.put(question.clone(), || false).await {
+            Ok(values) if question.trusts(&values) => {
+                *lock(&self.keys.accepted) = Some(presented);
+                Ok(true)
+            }
+            Ok(_) | Err(Unanswered::Declined) => Ok(false),
+            Err(Unanswered::Over(why)) => Err(why),
+        }
     }
 }
 
@@ -188,13 +248,34 @@ impl client::Handler for Client {
         &mut self,
         server_public_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
-        match self.verdict(&server_public_key.public_key()) {
-            Ok(()) => Ok(true),
-            Err(reason) => {
-                *lock(&self.keys.refusal) = Some(reason);
-                Ok(false)
+        let key = server_public_key.public_key();
+        // The connection outlives the opening it was made for, and only that one is asked.
+        let asking = self.asking.take();
+        let reason = match (self.verdict(&key), asking) {
+            (Ok(()), _) => return Ok(true),
+            (Err(NoKey::Unknown(reason)), Some(asking)) => {
+                match self.accepts(&asking, &key).await {
+                    Ok(true) => return Ok(true),
+                    Ok(false) => reason,
+                    Err(why) => format!("{why}: {reason}"),
+                }
             }
-        }
+            (Err(NoKey::Unknown(reason) | NoKey::Wrong(reason)), _) => reason,
+        };
+        *lock(&self.keys.refusal) = Some(reason);
+        Ok(false)
+    }
+
+    async fn auth_banner(
+        &mut self,
+        banner: &str,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let mut said = lock(&self.keys.said);
+        // A host may send any number of these; what is kept of them is what a person would read.
+        let room = MAX_BANNER.saturating_sub(said.len());
+        said.extend(banner.chars().take(room));
+        Ok(())
     }
 
     async fn server_channel_open_forwarded_tcpip(
@@ -317,6 +398,15 @@ impl Link {
 
     /// The live connection, made when there is none.
     pub(crate) async fn conn(&self) -> Result<Arc<Conn>, ProviderError> {
+        self.conn_for(None).await
+    }
+
+    /// The live connection, made when there is none by asking `asking` what is needed for it. What was made with an answer
+    /// serves whoever this link is for, so a link that is shared is never given an `asking`.
+    pub(crate) async fn conn_for(
+        &self,
+        asking: Option<&Arc<Asking>>,
+    ) -> Result<Arc<Conn>, ProviderError> {
         let mut state = self.state.lock().await;
         if let Some(conn) = &state.conn {
             if !conn.is_closed() {
@@ -333,12 +423,13 @@ impl Link {
                 self.target()
             )));
         }
-        if let Some((when, why)) = &state.failed
+        if asking.is_none()
+            && let Some((when, why)) = &state.failed
             && when.elapsed() < self.settings.reconnect_after
         {
             return Err(unavailable(why));
         }
-        match self.connect().await {
+        match self.connect(asking).await {
             Ok(conn) => {
                 let conn = Arc::new(conn);
                 // A remade connection asks the host to listen again for every reverse forward still open. A port the
@@ -349,6 +440,9 @@ impl Link {
                 state.conn = Some(Arc::clone(&conn));
                 state.failed = None;
                 Ok(conn)
+            }
+            Err(why) if asking.is_some_and(|asking| asking.unanswered()) => {
+                Err(refuse(Status::GUATIAO_ERR_REFUSED, why))
             }
             Err(why) => {
                 state.failed = Some((Instant::now(), why.clone()));
@@ -462,7 +556,7 @@ impl Link {
         )
     }
 
-    async fn connect(&self) -> Result<Conn, String> {
+    async fn connect(&self, asking: Option<&Arc<Asking>>) -> Result<Conn, String> {
         let settings = &self.settings;
         let target = self.target();
         let config = Arc::new(client::Config {
@@ -476,10 +570,13 @@ impl Link {
             keys: Arc::clone(&self.keys),
             forward: self.forward.clone(),
             reverse: Arc::clone(&self.reverse),
+            asking: asking.map(Arc::clone),
         };
         *lock(&self.keys.refusal) = None;
+        lock(&self.keys.said).clear();
         let timeout = settings.connect_timeout;
-        let attempt = tokio::time::timeout(timeout, async {
+        let asking = asking.map(Arc::as_ref);
+        let attempt = crate::asking::within(timeout, asking, async {
             let mut handle =
                 client::connect(config, (settings.host.as_str(), settings.port), handler)
                     .await
@@ -488,17 +585,17 @@ impl Link {
                             .clone()
                             .unwrap_or_else(|| error.to_string())
                     })?;
-            login(&mut handle, settings).await?;
+            login(&mut handle, settings, &self.keys, asking).await?;
             Ok::<_, String>(handle)
         })
         .await;
         match attempt {
-            Err(_) => Err(format!(
+            None => Err(format!(
                 "{target}: no answer within {} ms",
                 timeout.as_millis()
             )),
-            Ok(Err(why)) => Err(format!("{target}: {why}")),
-            Ok(Ok(handle)) => Ok(Conn { handle }),
+            Some(Err(why)) => Err(format!("{target}: {why}")),
+            Some(Ok(handle)) => Ok(Conn { handle }),
         }
     }
 }
@@ -519,10 +616,18 @@ fn identity_files(settings: &Settings) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-/// Logs in with the agent's keys, then the key files, then the password; the error names each way that was tried.
-async fn login(handle: &mut Handle<Client>, settings: &Settings) -> Result<(), String> {
+/// Logs in with the agent's keys, then the key files, then the password, then with what `asking` answers; the error names
+/// each way that was tried.
+async fn login(
+    handle: &mut Handle<Client>,
+    settings: &Settings,
+    keys: &HostKeys,
+    asking: Option<&Asking>,
+) -> Result<(), String> {
     let user = settings.user.as_str();
     let mut tried: Vec<String> = Vec::new();
+    // What the host said it still takes, when it last refused.
+    let mut left: Option<MethodSet> = None;
     let rsa_hash = handle
         .best_supported_rsa_hash()
         .await
@@ -537,7 +642,22 @@ async fn login(handle: &mut Handle<Client>, settings: &Settings) -> Result<(), S
         }
     }
     for path in identity_files(settings) {
-        match load_secret_key(&path, settings.passphrase.as_deref()) {
+        let loaded = match (
+            load_secret_key(&path, settings.passphrase.as_deref()),
+            asking,
+        ) {
+            (Err(russh::keys::Error::KeyIsEncrypted), Some(asking)) => {
+                match crate::asking::unlock(asking, &path, || handle.is_closed()).await? {
+                    Some(key) => Ok(key),
+                    None => {
+                        tried.push(format!("{} was not opened", path.display()));
+                        continue;
+                    }
+                }
+            }
+            (loaded, _) => loaded,
+        };
+        match loaded {
             Ok(key) => {
                 let hash = matches!(key.algorithm(), Algorithm::Rsa { .. })
                     .then_some(rsa_hash)
@@ -546,8 +666,18 @@ async fn login(handle: &mut Handle<Client>, settings: &Settings) -> Result<(), S
                     .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
                     .await
                 {
-                    Ok(result) if result.success() => return Ok(()),
-                    Ok(_) => tried.push(format!("the host refused the key {}", path.display())),
+                    Ok(AuthResult::Success) => return Ok(()),
+                    Ok(AuthResult::Failure {
+                        remaining_methods,
+                        partial_success,
+                    }) => {
+                        left = Some(remaining_methods);
+                        tried.push(if partial_success {
+                            format!("the host took the key {} and wants more", path.display())
+                        } else {
+                            format!("the host refused the key {}", path.display())
+                        });
+                    }
                     Err(error) => tried.push(format!("{}: {error}", path.display())),
                 }
             }
@@ -560,9 +690,24 @@ async fn login(handle: &mut Handle<Client>, settings: &Settings) -> Result<(), S
     }
     if let Some(password) = &settings.password {
         match handle.authenticate_password(user, password.clone()).await {
-            Ok(result) if result.success() => return Ok(()),
-            Ok(_) => tried.push("the host refused the password".to_owned()),
+            Ok(AuthResult::Success) => return Ok(()),
+            Ok(AuthResult::Failure {
+                remaining_methods, ..
+            }) => {
+                left = Some(remaining_methods);
+                tried.push("the host refused the password".to_owned());
+            }
             Err(error) => tried.push(format!("password: {error}")),
+        }
+    }
+    if let Some(asking) = asking {
+        let machine = format!("{}:{}", settings.host, settings.port);
+        let account = Account {
+            user,
+            machine: &machine,
+        };
+        if crate::asking::login(handle, asking, account, &keys.said, left, &mut tried).await? {
+            return Ok(());
         }
     }
     if tried.is_empty() {
