@@ -15,6 +15,8 @@
 
 #[path = "../examples/support/x11_pattern.rs"]
 mod pattern;
+#[path = "../../../providers/ssh/tests/support/x_display.rs"]
+mod x_display;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -40,6 +42,7 @@ use bohio_proto::gui::{
 use cabuya::auth::{Identity, Method};
 use coqui_peer::PeerId;
 use coqui_transport::{Channel, StreamChannel, memory};
+use x_display::XDisplay;
 use x11rb::connection::Connection;
 use x11rb::protocol::randr::{ConnectionExt as _, MonitorInfo};
 use x11rb::protocol::xproto::{ConnectionExt as _, MapState};
@@ -68,87 +71,18 @@ fn live(test: &str) -> bool {
     false
 }
 
-/// A display for a test: a server of its own, or one that exists.
-struct Server {
-    display: String,
-    /// Whether this test started it, so that it may define monitors and own the whole screen.
-    private: bool,
-    child: Option<Child>,
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-fn xvfb() -> Option<Server> {
-    let mut child = Command::new("Xvfb")
-        .args([
-            "-displayfd",
-            "1",
-            "-screen",
-            "0",
-            "1280x800x24",
-            "-nolisten",
-            "tcp",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let stdout = child.stdout.take()?;
-    let (send, receive) = mpsc::channel();
-    thread::spawn(move || {
-        let mut line = String::new();
-        let _ = BufReader::new(stdout).read_line(&mut line);
-        let _ = send.send(line);
-    });
-    match receive.recv_timeout(WAIT) {
-        Ok(line) if !line.trim().is_empty() => Some(Server {
-            display: format!(":{}", line.trim()),
-            private: true,
-            child: Some(child),
-        }),
-        _ => {
-            let _ = child.kill();
-            let _ = child.wait();
-            None
-        }
-    }
-}
-
 /// The display a live test runs on, or `None` (after saying why) when there is none.
-fn server(test: &str) -> Option<Server> {
+fn server(test: &str) -> Option<XDisplay> {
     if !live(test) {
         return None;
     }
-    if let Some(server) = xvfb() {
-        return Some(server);
-    }
-    match std::env::var("BOHIO_TEST_X11_DISPLAY") {
-        Ok(display) if !display.is_empty() => Some(Server {
-            display,
-            private: false,
-            child: None,
-        }),
-        _ => {
-            println!(
-                "SKIPPED: {test}: no Xvfb on PATH and BOHIO_TEST_X11_DISPLAY names no display"
-            );
-            None
-        }
-    }
+    XDisplay::of_the_test(test)
 }
 
-fn desktop(server: &Server) -> X11Desktop {
+fn desktop(server: &XDisplay) -> X11Desktop {
     X11Desktop::new({
         let mut s = X11Settings::default();
-        s.display = Some(server.display.clone());
+        s.display = Some(server.name.clone());
         s
     })
 }
@@ -522,7 +456,7 @@ fn the_state_names_the_displays() {
     }
     println!(
         "DISPLAYS ({}): {}",
-        if server.private {
+        if server.is_own() {
             "private server"
         } else {
             "ambient server"
@@ -554,7 +488,7 @@ fn lock_detection_is_logind_or_nothing() {
     // A system bus that is not there: no detection, an unknown lock state, and the screen is still served.
     let without = X11Desktop::new({
         let mut s = X11Settings::default();
-        s.display = Some(server.display.clone());
+        s.display = Some(server.name.clone());
         s.system_bus = Some("unix:path=/nonexistent/bohio-test-bus".to_owned());
         s
     });
@@ -566,7 +500,7 @@ fn lock_detection_is_logind_or_nothing() {
     // session (`BOHIO_TEST_X11_SESSION`).
     let with = X11Desktop::new({
         let mut s = X11Settings::default();
-        s.display = Some(server.display.clone());
+        s.display = Some(server.name.clone());
         s.session = std::env::var("BOHIO_TEST_X11_SESSION").ok();
         s
     });
@@ -587,7 +521,7 @@ fn the_probe_window_is_captured_and_driven() {
     };
     let desktop = desktop(&server);
     let state = desktop.state().expect("a state");
-    let mut probe = Probe::start(&server.display, server.private.then_some((40, 30)));
+    let mut probe = Probe::start(&server.name, server.is_own().then_some((40, 30)));
     probe.placed_on(&state);
     let (display, left, top) = display_of(&state, probe.x, probe.y).unwrap_or_else(|| {
         panic!(
@@ -611,7 +545,7 @@ fn the_probe_window_is_captured_and_driven() {
     let (different, first) = differences(frame.rgb());
     println!(
         "CAPTURE ({}): {different} of {} pixels differ from the pattern, first at {first:?}",
-        if server.private {
+        if server.is_own() {
             "private server"
         } else {
             "ambient server"
@@ -658,7 +592,7 @@ fn the_probe_window_is_captured_and_driven() {
     assert_eq!(error.code, ErrorCode::BadRequest);
 
     let centre = (probe.x + 64, probe.y + 48);
-    if !uncovered(&server.display, probe.window, centre) {
+    if !uncovered(&server.name, probe.window, centre) {
         println!(
             "SKIPPED: input: another window covers the probe's centre, so nothing is sent there"
         );
@@ -693,7 +627,7 @@ fn the_probe_window_is_captured_and_driven() {
     }
     if !moved {
         assert!(
-            !server.private,
+            !server.is_own(),
             "the pointer did not move on a server this test started"
         );
         println!(
@@ -813,7 +747,7 @@ fn a_clipboard_text_round_trips_through_a_selection_of_its_own() {
     let made = |selection: &str, max: usize| {
         X11Desktop::new({
             let mut s = X11Settings::default();
-            s.display = Some(server.display.clone());
+            s.display = Some(server.name.clone());
             s.selection = selection.to_owned();
             s.clipboard_max_bytes = max;
             s
@@ -849,7 +783,7 @@ fn a_clipboard_goes_through_a_selection_of_its_own_in_every_format() {
     let made = || {
         X11Desktop::new({
             let mut s = X11Settings::default();
-            s.display = Some(server.display.clone());
+            s.display = Some(server.name.clone());
             s.selection = name.clone();
             s
         })
@@ -923,7 +857,7 @@ fn an_owner_of_the_clipboard_that_nobody_asks_does_not_wake() {
     };
     let desktop = X11Desktop::new({
         let mut s = X11Settings::default();
-        s.display = Some(server.display.clone());
+        s.display = Some(server.name.clone());
         s.selection = format!("BOHIO_TEST_IDLE_{}", std::process::id());
         s
     });
@@ -952,14 +886,14 @@ fn a_click_on_the_second_monitor_lands_at_its_root_point() {
     let Some(server) = server("a_click_on_the_second_monitor_lands_at_its_root_point") else {
         return;
     };
-    if !server.private {
+    if !server.is_own() {
         println!(
             "SKIPPED: a_click_on_the_second_monitor_lands_at_its_root_point: monitors are defined only on a server this test started"
         );
         return;
     }
     // Two monitors side by side, defined on the root, as a second display would be.
-    let (connection, number) = RustConnection::connect(Some(&server.display)).expect("a display");
+    let (connection, number) = RustConnection::connect(Some(&server.name)).expect("a display");
     let root = connection.setup().roots[number].root;
     let atom = |name: &str| {
         connection
@@ -1001,7 +935,7 @@ fn a_click_on_the_second_monitor_lands_at_its_root_point() {
     assert_eq!((right.x, right.width), (640, 640));
 
     // The probe sits on the second monitor: at root (700, 100), which is (60, 100) of that monitor.
-    let probe = Probe::start(&server.display, Some((700, 100)));
+    let probe = Probe::start(&server.name, Some((700, 100)));
     assert_eq!((probe.x, probe.y), (700, 100));
     let frame = desktop
         .capture(&right.id, Some(Rect::new(60, 100, 128, 96)))
@@ -1013,7 +947,7 @@ fn a_click_on_the_second_monitor_lands_at_its_root_point() {
     );
     drop(probe);
 
-    let mut probe = Probe::start(&server.display, Some((700, 100)));
+    let mut probe = Probe::start(&server.name, Some((700, 100)));
     let _pointer = Pointer::save(&desktop);
     desktop
         .input(&[InputEvent::Button {
@@ -1158,7 +1092,7 @@ fn a_node_serves_the_probe_window_and_names_the_x11_backend() {
     assert_eq!(info.gui.sessions.len(), 1);
     assert_eq!(info.gui.sessions[0].displays, expected.displays);
 
-    let mut probe = Probe::start(&server.display, server.private.then_some((40, 30)));
+    let mut probe = Probe::start(&server.name, server.is_own().then_some((40, 30)));
     probe.placed_on(&expected);
     let (display, left, top) = display_of(&expected, probe.x, probe.y).expect("a display");
     let gui = Gui::open(&world.link, &GuiRequest::new([Want::View])).unwrap();

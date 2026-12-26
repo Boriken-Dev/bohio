@@ -24,6 +24,11 @@ use coqui_transport::{Channel as _, memory};
 #[path = "../../../providers/ssh/tests/support/mod.rs"]
 mod support;
 use support::{FakeSsh, Options};
+#[cfg(target_os = "linux")]
+#[path = "../../../providers/ssh/tests/support/x_display.rs"]
+mod x_display;
+#[cfg(target_os = "linux")]
+use x_display::XDisplay;
 
 const WAIT: Duration = Duration::from_secs(60);
 
@@ -230,24 +235,16 @@ fn a_peer_sees_and_clicks_the_desktop_of_a_helper_the_node_runs_through_an_ssh_s
     scenario(vec![program], Some(320));
 }
 
-/// The real helper, `bohio gui-helper --stdio`, on the machine's own X display.
+/// The real helper, `bohio gui-helper --stdio`, on an X display.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_real_helper_serves_the_machines_x_display_through_an_ssh_source() {
-    let Some(display) = std::fs::read_dir("/tmp/.X11-unix")
-        .ok()
-        .and_then(|mut found| found.find_map(Result::ok))
-        .and_then(|entry| {
-            entry
-                .file_name()
-                .to_str()?
-                .strip_prefix('X')
-                .map(|number| format!(":{number}"))
-        })
-    else {
-        eprintln!("SKIPPED: this machine has no X server");
+    let Some(screen) = XDisplay::of_the_test(
+        "the_real_helper_serves_the_machines_x_display_through_an_ssh_source",
+    ) else {
         return;
     };
+    let display = &screen.name;
     scenario(
         vec![
             "env".to_owned(),
@@ -639,20 +636,12 @@ fn russh_key_pair(dir: &std::path::Path) -> String {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_node_puts_its_own_helper_on_a_real_sshd_and_serves_the_x_display_through_it() {
-    let Some(display) = std::fs::read_dir("/tmp/.X11-unix")
-        .ok()
-        .and_then(|mut found| found.find_map(Result::ok))
-        .and_then(|entry| {
-            entry
-                .file_name()
-                .to_str()?
-                .strip_prefix('X')
-                .map(|number| format!(":{number}"))
-        })
-    else {
-        eprintln!("SKIPPED: this machine has no X server");
+    let Some(screen) = XDisplay::of_the_test(
+        "a_node_puts_its_own_helper_on_a_real_sshd_and_serves_the_x_display_through_it",
+    ) else {
         return;
     };
+    let display = &screen.name;
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::DEBUG)
         .with_test_writer()

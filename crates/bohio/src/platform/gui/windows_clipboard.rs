@@ -33,7 +33,7 @@ const RETRY: Duration = Duration::from_millis(10);
 struct Clipboard;
 
 impl Clipboard {
-    /// Opens it, trying again for up to `wait` while another program holds it.
+    /// Opens it, trying again for up to `wait` while another program holds it. While the screen is locked nobody can.
     fn open(wait: Duration) -> Result<Self, GuiError> {
         let start = Instant::now();
         loop {
@@ -44,6 +44,11 @@ impl Clipboard {
                     return Err(GuiError::unavailable(format!(
                         "another program holds the clipboard: {error}"
                     )));
+                }
+                Err(_) if super::windows::is_locked() == Some(true) => {
+                    return Err(GuiError::unavailable(
+                        "the clipboard cannot be used while the screen is locked",
+                    ));
                 }
                 Err(_) => thread::sleep(RETRY),
             }
@@ -377,7 +382,8 @@ mod formats {
 
         /// Moves this process from the desktop's window station, and so from its clipboard, to the one that programs of the
         /// same logon without a desktop share, and empties the clipboard there. One test at a time holds what it returns.
-        fn other_clipboard() -> std::fs::File {
+        /// `None` while the screen is locked, when no program has a clipboard.
+        fn other_clipboard() -> Option<std::fs::File> {
             let mut name = [0_u16; 64];
             // SAFETY: plain calls; the station is this process's until it ends, and `name` is written inside its length.
             unsafe {
@@ -396,9 +402,15 @@ mod formats {
             let alone = std::fs::File::create(path).expect("a lock");
             alone.lock().expect("its turn");
             // Every background program of this logon shares the station and may hold its clipboard.
-            let clipboard = Clipboard::open(WAIT * 6).expect("open");
+            let clipboard = match Clipboard::open(WAIT * 6) {
+                Err(error) if error.message.contains("locked") => {
+                    println!("SKIPPED: {error}");
+                    return None;
+                }
+                opened => opened.expect("open"),
+            };
             clipboard.replace(&[]).expect("emptied");
-            alone
+            Some(alone)
         }
 
         /// Runs alone, in a process of its own: a window station is a process's.
@@ -416,9 +428,14 @@ mod formats {
                 let said = String::from_utf8_lossy(&said);
                 assert!(run.status.success(), "{said}");
                 assert!(said.contains("1 passed"), "{said}");
+                if let Some(at) = said.find("SKIPPED") {
+                    println!("{}", said[at..].lines().next().unwrap_or_default());
+                }
                 return;
             }
-            let _alone = other_clipboard();
+            let Some(_alone) = other_clipboard() else {
+                return;
+            };
             assert_eq!(text(WAIT, 100).expect("empty"), "");
             assert!(holds(WAIT).expect("empty").formats.is_empty());
 

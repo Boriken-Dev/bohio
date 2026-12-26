@@ -18,8 +18,9 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
 };
 use windows::Win32::System::RemoteDesktop::{
-    ProcessIdToSessionId, WTS_CURRENT_SERVER_HANDLE, WTSActive, WTSConnectState, WTSFreeMemory,
-    WTSQuerySessionInformationW, WTSUserName,
+    ProcessIdToSessionId, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSActive,
+    WTSConnectState, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
+    WTSUserName,
 };
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS, GetUserObjectInformationW,
@@ -508,6 +509,32 @@ fn connection_of(session: u32) -> Option<Connection> {
     } else {
         Connection::Away
     })
+}
+
+/// Whether this process's session is locked, when the terminal service answers.
+pub(super) fn is_locked() -> Option<bool> {
+    /// `WTS_SESSIONSTATE_LOCK`.
+    const LOCK: i32 = 0;
+    let mut buffer = PWSTR::null();
+    let mut length = 0_u32;
+    // SAFETY: the out pointers are locals; a successful call hands over a buffer that is freed below.
+    unsafe {
+        WTSQuerySessionInformationW(
+            Some(WTS_CURRENT_SERVER_HANDLE),
+            WTS_CURRENT_SESSION,
+            WTSSessionInfoEx,
+            &mut buffer,
+            &mut length,
+        )
+        .ok()?;
+        // SAFETY: for `WTSSessionInfoEx` the buffer holds one `WTSINFOEXW`; its union has the one level there is.
+        let locked = (length as usize >= size_of::<WTSINFOEXW>())
+            .then(|| buffer.0.cast::<WTSINFOEXW>().read_unaligned())
+            .filter(|info| info.Level == 1)
+            .map(|info| info.Data.WTSInfoExLevel1.SessionFlags == LOCK);
+        WTSFreeMemory(buffer.0.cast());
+        locked
+    }
 }
 
 /// The name of the account the session belongs to.

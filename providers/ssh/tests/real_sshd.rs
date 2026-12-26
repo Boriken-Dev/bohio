@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 use bohio_api::model::{ExecStart, ProgramSpec, TerminalExit, TerminalOpen};
 use bohio_api::{ExecSource, Interval, Process, TerminalSource};
 
+#[path = "support/x_display.rs"]
+mod x_display;
+use x_display::XDisplay;
+
 /// Makes every server of this process its own: the tests run side by side.
 static STARTED: AtomicU64 = AtomicU64::new(0);
 use bohio_provider_ssh::{Ssh, SshSettings};
@@ -818,16 +822,6 @@ fn a_large_file_goes_to_a_real_server_and_comes_back_whole() {
 // ---------------------------------------------------------------------------------------------------------------
 // The host's X display.
 
-/// The X server these tests use on the host: the first socket there (a desktop session's, or a virtual server's).
-fn host_x_display() -> Option<String> {
-    let found = output_of("ls /tmp/.X11-unix 2>/dev/null | head -n 1").ok()?;
-    let number = found.strip_prefix('X')?;
-    number
-        .bytes()
-        .all(|b| b.is_ascii_digit())
-        .then(|| format!(":{number}"))
-}
-
 /// The window program as the host runs it: built beside the tests on Linux, named by `BOHIO_TEST_X11_WINDOW` when the
 /// tests run on Windows against a Linux host.
 fn window_program() -> Option<String> {
@@ -877,16 +871,18 @@ fn the_hosts_x_display_is_a_desktop_that_is_seen_and_clicked() {
     use bohio_api::model::InputModel;
 
     let server = sshd!("");
-    let Some(display) = host_x_display() else {
-        eprintln!("SKIPPED: the host has no X server");
-        return;
-    };
     let Some(program) = window_program() else {
         eprintln!(
             "SKIPPED: no x11_window program for the host (cargo build -p bohio-x11 --example x11_window)"
         );
         return;
     };
+    let Some(screen) =
+        XDisplay::of_the_test("the_hosts_x_display_is_a_desktop_that_is_seen_and_clicked")
+    else {
+        return;
+    };
+    let display = screen.name.clone();
     let window = Window::start(
         &server,
         &program,
@@ -1015,10 +1011,16 @@ fn a_program_the_source_starts_opens_its_window_on_the_nodes_display() {
         eprintln!("SKIPPED: a Windows node has no X display to forward to");
         return;
     }
-    let (Some(display), Some(program)) = (host_x_display(), window_program()) else {
-        eprintln!("SKIPPED: the node has no X server or no x11_window program");
+    let Some(program) = window_program() else {
+        eprintln!("SKIPPED: the node has no x11_window program");
         return;
     };
+    let Some(screen) =
+        XDisplay::of_the_test("a_program_the_source_starts_opens_its_window_on_the_nodes_display")
+    else {
+        return;
+    };
+    let display = screen.name.clone();
     let mut settings = server.settings();
     settings.x11_forward = true;
     settings.x11_trusted = true;
