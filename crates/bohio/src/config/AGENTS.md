@@ -217,6 +217,7 @@ with file, line, column and key (a value of the file is never quoted). Defaults:
 | `[shell] poll_interval` | `20ms` | how often a session looks at its program and its stream; not zero |
 | `[shell] drain_quiet` | `200ms` | how long the terminal must stay quiet after the program exited before the session ends |
 | `[shell] kill_wait` | `2s` | how long the host waits for the output reader after the tree was ended before it reports the exit regardless |
+| `[shell] ask_timeout` | `2m` | how long a question the source asks while it opens may stand before it is `timed_out`; a source may ask for less; not zero |
 
 **Layers.** `Layers::load` reads each file alone (syntax, unknown keys, types: the error names the file, line, column and key) and then merges them with
 `anycfg` over `toml::Value`: tables merge by key, arrays and scalars replace (an array is one setting, so a higher layer can narrow a root list or `[[listen]]`;

@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+#[cfg(feature = "ask")]
+mod ask;
 pub mod bundle;
 mod certificate;
 pub mod connect;

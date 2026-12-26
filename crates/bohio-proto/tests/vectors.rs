@@ -51,7 +51,7 @@ use bohio_proto::walk::{
     WalkDone, WalkEntries, WalkEntry, WalkHeader, WalkInput, WalkItemError, WalkOutput,
     WalkRequest, WalkRoot,
 };
-use bohio_proto::{Error, ErrorBody, ErrorCode, decode, encode};
+use bohio_proto::{Document, Error, ErrorBody, ErrorCode, decode, encode};
 use ciborium::Value as Cbor;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -990,6 +990,36 @@ fn shell_cases() -> Vec<Case> {
         linger_ms: None,
         detach: false,
     });
+    let mut asking = shell::Request::console(Some("attic"));
+    asking.asks = Some(shell::Asks {
+        answered_by: "person".into(),
+        who: Some("ana".into()),
+    });
+    // What the byte string of a question or an answer holds, shown here as what it is.
+    let password = json!({
+        "kind": "password",
+        "title": "The password of root",
+        "schema": {
+            "type": "object",
+            "properties": { "password": { "type": "string", "title": "Password", "x-sensitive": true } },
+            "required": ["password"],
+        },
+        "machine": "attic:22",
+        "account": "root",
+        "again": false,
+    });
+    let given = json!({ "password": "correct horse" });
+    let question = shell::Question {
+        id: 1,
+        question: Document::of(&password).unwrap(),
+    };
+    let answered = |outcome: &str, values: Option<&Value>| {
+        shell::Input::Answer(shell::Answer {
+            id: 1,
+            outcome: outcome.into(),
+            values: values.map(|values| Document::of(values).unwrap()),
+        })
+    };
     let exit = shell::Exit {
         code: Some(0),
         signal: None,
@@ -1040,6 +1070,13 @@ fn shell_cases() -> Vec<Case> {
             "open",
             "shell.Request",
             &shell::Request::console(None),
+        ),
+        message(
+            "open_console_asking",
+            OPEN,
+            "open",
+            "shell.Request",
+            &asking,
         ),
         message("open_argv_sized", OPEN, "open", "shell.Request", &by_argv),
         message(
@@ -1097,6 +1134,26 @@ fn shell_cases() -> Vec<Case> {
             "error_denied",
             shell::Output::Error(ErrorBody::new(ErrorCode::Denied, "not allowed")),
             to_json(&ErrorBody::new(ErrorCode::Denied, "not allowed")),
+        ),
+        output(
+            "question",
+            shell::Output::Question(question),
+            json!({ "id": 1, "question": password }),
+        ),
+        output(
+            "question_withdrawn",
+            shell::Output::Withdrawn(shell::Withdrawn { id: 1 }),
+            json!({ "id": 1 }),
+        ),
+        input(
+            "answer",
+            answered("answered", Some(&given)),
+            json!({ "id": 1, "outcome": "answered", "values": given }),
+        ),
+        input(
+            "answer_declined",
+            answered("declined", None),
+            json!({ "id": 1, "outcome": "declined" }),
         ),
         input("data", shell::Input::Data(b"ls\r".to_vec()), raw(b"ls\r")),
         input(

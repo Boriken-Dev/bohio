@@ -1559,7 +1559,10 @@ fn stream_served(shared: &Shared, stream: &dyn LinkStream, accepted: &Open) {
                     Err(error) => tracing::info!(code = ?error.code, "session refused"),
                 }
             }
-            protocol::SHELL if session::wants_console(metadata) => {
+            protocol::SHELL
+                if session::wants_console(metadata)
+                    && !shell::opens_own(metadata, &grant, &shared.sources) =>
+            {
                 let host = session::ShellHost {
                     grant: &grant,
                     config: &config.shell,

@@ -4,7 +4,7 @@ Header-file-style reference for the `bohio-client` crate: every public item with
 crate can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives
 with the source at <https://github.com/Boriken-Dev/bohio>.
 
-Cargo features: `zstd` (decode zstd), `screen` (the compositor of a watch: `bohio-transfer/screen`). MSRV Rust 1.89. Depends on `bohio-proto`, `coqui-transport` (with `process`), `cabuya` (with `sealed`), `coqui-peer`, `coqui-transport-pipe` (`channel`), `coqui-transport-web` (`websocket`, `webtransport`), `coqui-peer-tls`, `rustls` and
+Cargo features: `zstd` (decode zstd), `screen` (the compositor of a watch: `bohio-transfer/screen`), `ask` (`shell::Shell::start_asking`, with `bohio-api`). MSRV Rust 1.89. Depends on `bohio-proto`, `coqui-transport` (with `process`), `cabuya` (with `sealed`), `coqui-peer`, `coqui-transport-pipe` (`channel`), `coqui-transport-web` (`websocket`, `webtransport`), `coqui-peer-tls`, `rustls` and
 `coqui-transport-serial` (each a git revision, one copy), `url`, `socket2`, `serde`, `serde_json`, `tracing` and `thiserror`. Version
 `0.0.0-alpha.0`, not published.
 

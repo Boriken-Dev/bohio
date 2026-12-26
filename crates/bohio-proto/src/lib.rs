@@ -4,6 +4,7 @@
 pub mod codec;
 pub mod compress;
 pub mod control;
+mod document;
 pub mod error;
 pub mod exec;
 pub mod forward;
@@ -22,6 +23,7 @@ pub mod vscode;
 pub mod walk;
 
 pub use codec::{DEFAULT_DEPTH, decode, decode_with_depth, encode};
+pub use document::Document;
 pub use error::{Error, ErrorBody, ErrorCode};
 pub use info::PROTOCOL_VERSION;
 

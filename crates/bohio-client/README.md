@@ -36,7 +36,7 @@ so a theater provider, a command line and the host's own tests share one client.
 cargo add bohio-client --git https://github.com/Boriken-Dev/bohio
 ```
 
-Cargo features: `zstd` (decode zstd) and `screen` (the compositor of a desktop watch); neither is on by default.
+Cargo features, none of them on by default: `zstd` (decode zstd), `screen` (the compositor of a desktop watch) and `ask` (answer what a terminal's source asks before it opens).
 
 ## Quick start
 

@@ -1317,6 +1317,9 @@ pub struct ShellConfig {
     /// What happens to a session's program tree when the host itself dies without ending it, as
     /// `[execution] host_death` does for processes. Default `kill`.
     pub host_death: HostDeath,
+    /// How long a question the source asks while it opens may stand before it ends as `timed_out`; a source may ask for
+    /// less. Same units as `link.recheck`; not zero. Default `2m`.
+    pub ask_timeout: Span,
 }
 
 impl Default for ShellConfig {
@@ -1330,6 +1333,7 @@ impl Default for ShellConfig {
             drain_quiet: Span(Duration::from_millis(200)),
             kill_wait: Span(Duration::from_secs(2)),
             host_death: HostDeath::default(),
+            ask_timeout: Span(Duration::from_secs(120)),
         }
     }
 }
@@ -2517,6 +2521,9 @@ impl NodeConfig {
         }
         if self.shell.poll_interval.0.is_zero() {
             return Err(invalid("shell.poll_interval", "must not be zero"));
+        }
+        if self.shell.ask_timeout.0.is_zero() {
+            return Err(invalid("shell.ask_timeout", "must not be zero"));
         }
         let sessions = &self.sessions;
         for (key, zero) in [

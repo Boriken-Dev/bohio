@@ -22,8 +22,12 @@ rustdoc-args = ["--cfg", "docsrs"]
 zstd = ["bohio-transfer/zstd"]
 # The screen of a `bohio-gui/1` watch: the compositor that builds the frame from updates (PNG and JPEG rectangles come from `image`).
 screen = ["bohio-transfer/screen"]
+# `shell::Shell::start_asking`: a terminal whose source asks before it opens, answered through the kinds of `bohio-api`.
+ask = ["dep:bohio-api", "dep:guatiao-serde"]
 
 [dependencies]
+bohio-api = { workspace = true, optional = true }
+guatiao-serde = { workspace = true, optional = true }
 bohio-transfer.workspace = true
 tempfile.workspace = true
 bohio-proto.workspace = true

@@ -394,6 +394,7 @@ dependencies = [
  "getrandom 0.4.3",
  "globset",
  "guatiao",
+ "guatiao-serde",
  "guatiao-source-remote",
  "image",
  "image-webp",
@@ -465,6 +466,7 @@ dependencies = [
 name = "bohio-client"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "bohio-api",
  "bohio-proto",
  "bohio-transfer",
  "cabuya",
@@ -474,6 +476,7 @@ dependencies = [
  "coqui-transport-pipe",
  "coqui-transport-serial",
  "coqui-transport-web",
+ "guatiao-serde",
  "rustls",
  "serde",
  "serde_json",

@@ -734,14 +734,20 @@ fn a_file_kind_a_newer_host_adds_decodes_as_other_and_a_write_mode_defaults_to_r
 
 #[test]
 fn every_shell_message_round_trips() {
+    use bohio_proto::Document;
     use bohio_proto::shell::{
-        DEFAULT_COLS, DEFAULT_ROWS, Exit, Input, Output, Program, Request, Size, Started,
+        Answer, Asks, DEFAULT_COLS, DEFAULT_ROWS, Exit, Input, Output, Program, Question, Request,
+        Size, Started, Withdrawn,
     };
     let mut request = Request::argv(["pwsh", "-NoLogo"]);
     request.cwd = Some("/srv".into());
     request.env.set.insert("A".into(), "b".into());
     request.cols = 132;
     request.rows = 43;
+    request.asks = Some(Asks {
+        answered_by: "person".into(),
+        who: Some("ana".into()),
+    });
     for request in [request, Request::kind(ShellKind::Bash)] {
         assert_eq!(
             Request::from_metadata(&request.to_metadata().unwrap()).unwrap(),
@@ -763,10 +769,26 @@ fn every_shell_message_round_trips() {
             killed: true,
         }),
         Output::Error(ErrorBody::new(ErrorCode::Busy, "full")),
+        Output::Question(Question {
+            id: 1,
+            question: Document::of(&"a map").unwrap(),
+        }),
+        Output::Withdrawn(Withdrawn { id: u64::MAX }),
     ];
     for output in outputs {
         assert_eq!(Output::decode(&output.encode().unwrap()).unwrap(), output);
     }
+    let secret = Document::of(&"hunter2").unwrap();
+    assert_eq!(secret.read::<String>().unwrap(), "hunter2");
+    assert!(secret.read::<u64>().is_err());
+    let answer = Input::Answer(Answer {
+        id: 1,
+        outcome: "answered".into(),
+        values: Some(secret),
+    });
+    assert!(!format!("{answer:?}").contains("104"), "{answer:?}");
+    assert!(!format!("{answer:?}").contains("hunter2"));
+    assert_eq!(Input::decode(&answer.encode().unwrap()).unwrap(), answer);
     let inputs = [
         Input::Data(b"ls\r".to_vec()),
         Input::Resize(Size {

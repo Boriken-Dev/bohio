@@ -72,6 +72,39 @@ impl Shell {
         }
     }
 
+    /// As [`Shell::start`], with `asker` answering what the terminal's source asks before it opens: whether a machine is
+    /// the one that is meant, a password, what a far machine wants to know. The time a question stands does not count
+    /// against `timeout`. An asker behind whom nobody is ([`bohio_api::ask::Nobody`]) makes this [`Shell::start`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Shell::start`]; [`Error::Remote`] also when an answer was needed and not given.
+    #[cfg(feature = "ask")]
+    pub fn start_asking(
+        link: &dyn Open,
+        request: &Request,
+        asker: &dyn bohio_api::Asker,
+        timeout: Option<Duration>,
+    ) -> Result<Self, Error> {
+        let Some(asks) = crate::ask::asks(asker) else {
+            return Self::start(link, request, timeout);
+        };
+        let mut request = request.clone();
+        request.asks = Some(asks);
+        let channel = link.open(protocol::SHELL, &request.to_metadata()?)?;
+        crate::ask::answering(channel, asker, timeout)
+    }
+
+    /// A shell on a channel whose host answered `started`.
+    #[cfg(feature = "ask")]
+    pub(crate) fn on(channel: Box<dyn Channel>, started: bohio_proto::shell::Started) -> Self {
+        Self {
+            channel,
+            pid: started.pid.unwrap_or(0),
+            session: started.session,
+        }
+    }
+
     /// Attaches to the detached session `session` of a shell on `link` (`bohio-attach/1`), reading the terminal's output from
     /// the offset `from` (`0` for all that is still kept, `None` for only what comes next). The returned [`Attached`] says
     /// where the output starts and how much of what was asked for the host had already forgotten. Typing, resizing and signals

@@ -48,6 +48,7 @@ for a request with `Stdin::Open`. Dropping an `Exec` before the exit closes the 
 pub struct Shell;                                                 // Debug; every method takes &self; Drop closes the stream: the host ends the tree
 impl Shell {
     pub fn start(link: &dyn Open, request: &bohio_proto::shell::Request, timeout: Option<Duration>) -> Result<Self, Error>;   // waits for `started`
+    #[cfg(feature = "ask")] pub fn start_asking(link: &dyn Open, request: &bohio_proto::shell::Request, asker: &dyn bohio_api::Asker, timeout: Option<Duration>) -> Result<Self, Error>;   // the asker answers what the source asks; that time is not `timeout`'s
     pub const fn pid(&self) -> u32;                               // the host's process id of the shell; 0 for a stream that attached
     pub fn session(&self) -> Option<&str>;                        // the id, when the request made a session or the stream attached to one
     pub fn attach(link: &dyn Open, session: &str, from: Option<u64>) -> Result<(Self, Attached), Error>;   // `bohio-attach/1`; Error::WrongKind { found } for an exec session; `attach_within(.., timeout)` as Exec's

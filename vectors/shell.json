@@ -66,6 +66,31 @@
     },
     {
       "direction": "client_to_host",
+      "hex": "a66770726f6772616da2647479706567636f6e736f6c6566736f7572636565617474696363637764f663656e76a365636c656172f463736574a06672656d6f76658064636f6c73185064726f777318186461736b73a26b616e7377657265645f627966706572736f6e6377686f63616e61",
+      "kind": "open",
+      "name": "open_console_asking",
+      "type": "shell.Request",
+      "value": {
+        "asks": {
+          "answered_by": "person",
+          "who": "ana"
+        },
+        "cols": 80,
+        "cwd": null,
+        "env": {
+          "clear": false,
+          "remove": [],
+          "set": {}
+        },
+        "program": {
+          "source": "attic",
+          "type": "console"
+        },
+        "rows": 24
+      }
+    },
+    {
+      "direction": "client_to_host",
       "hex": "a56770726f6772616da264747970656461726776646172677682682f62696e2f7a7368622d6c63637764642f73727663656e76a365636c656172f463736574a06672656d6f76658064636f6c73188464726f7773182b",
       "kind": "open",
       "name": "open_argv_sized",
@@ -245,6 +270,83 @@
           "message": "not allowed"
         },
         "tag": 5
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "0aa262696401687175657374696f6e58b4a6676163636f756e7464726f6f7465616761696ef4646b696e646870617373776f7264676d616368696e656861747469633a323266736368656d61a36a70726f70657274696573a16870617373776f7264a3657469746c656850617373776f7264647479706566737472696e676b782d73656e736974697665f5687265717569726564816870617373776f72646474797065666f626a656374657469746c65745468652070617373776f7264206f6620726f6f74",
+      "kind": "frame",
+      "name": "question",
+      "type": "shell.Output",
+      "value": {
+        "message": {
+          "id": 1,
+          "question": {
+            "account": "root",
+            "again": false,
+            "kind": "password",
+            "machine": "attic:22",
+            "schema": {
+              "properties": {
+                "password": {
+                  "title": "Password",
+                  "type": "string",
+                  "x-sensitive": true
+                }
+              },
+              "required": [
+                "password"
+              ],
+              "type": "object"
+            },
+            "title": "The password of root"
+          }
+        },
+        "tag": 10
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "0ba162696401",
+      "kind": "frame",
+      "name": "question_withdrawn",
+      "type": "shell.Output",
+      "value": {
+        "message": {
+          "id": 1
+        },
+        "tag": 11
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "16a362696401676f7574636f6d6568616e7377657265646676616c7565735818a16870617373776f72646d636f727265637420686f727365",
+      "kind": "frame",
+      "name": "answer",
+      "type": "shell.Input",
+      "value": {
+        "message": {
+          "id": 1,
+          "outcome": "answered",
+          "values": {
+            "password": "correct horse"
+          }
+        },
+        "tag": 22
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "16a262696401676f7574636f6d65686465636c696e6564",
+      "kind": "frame",
+      "name": "answer_declined",
+      "type": "shell.Input",
+      "value": {
+        "message": {
+          "id": 1,
+          "outcome": "declined"
+        },
+        "tag": 22
       }
     },
     {

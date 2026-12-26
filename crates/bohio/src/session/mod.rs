@@ -748,6 +748,7 @@ impl Sessions {
                 "the request asks for no session",
             ))
         })?;
+        request.asks = None;
         self.admit(host.grant, peer, Permission::Shell)
             .map_err(refuse)?;
         let (scrollback, on_full, linger) =
@@ -825,12 +826,14 @@ impl Sessions {
             let _ = channel.send(&encode_error_shell(&error));
             error
         };
-        let request = shell::Request::from_metadata(metadata).map_err(|_| {
+        let mut request = shell::Request::from_metadata(metadata).map_err(|_| {
             refuse(ErrorBody::new(
                 ErrorCode::BadRequest,
                 "the request cannot be read",
             ))
         })?;
+        // The console is every peer's: nobody's answers open it.
+        request.asks = None;
         let shell::Program::Console { source } = &request.program else {
             return Err(refuse(ErrorBody::new(
                 ErrorCode::BadRequest,

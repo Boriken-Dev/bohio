@@ -568,7 +568,8 @@ A host also decides per file for reads: a file whose extension is in `[compressi
 ```text
 shell-request = { program: program, ? cwd: opt<text>, ? env: env, ? cols: uint, ? rows: uint,   ; 80 by 24 by default, at most 32767
                   ? timeout_ms: opt<uint>,                    ; the deadline: the host ends the tree and says `timed_out`
-                  ? session: session-request }                ; run detached: see "Detached sessions"
+                  ? session: session-request,                 ; run detached: see "Detached sessions"
+                  ? asks: asks }                              ; somebody answers what the source asks: see "Questions"
 program       = { type: "kind", kind: shell-kind } / { type: "argv", argv: [+ text] }
 size          = { cols: uint, rows: uint }
 shell-exit    = { ? code: opt<int>, ? signal: opt<int>, ? timed_out: bool, ? killed: bool }
@@ -583,12 +584,42 @@ shell-exit    = { ? code: opt<int>, ? signal: opt<int>, ? timed_out: bool, ? kil
 | host to client | `0x04` | CBOR `shell-exit`: after every output byte |
 | host to client | `0x05` | CBOR `error-body` |
 | host to client | `0x08` | CBOR `signalled`: the answer to a `0x15` frame |
+| host to client | `0x0a` | CBOR `question`, only before `started` and only when the request has `asks` |
+| host to client | `0x0b` | CBOR `withdrawn`: that question needs no answer any more |
 | client to host | `0x10` | raw terminal input (Enter is `\r`) |
 | client to host | `0x11` | CBOR `size`: resize the terminal |
 | client to host | `0x12` | empty: kill the shell's tree |
 | client to host | `0x15` | CBOR `signal-request`: deliver a signal to the program ([Signals](#signals)) |
+| client to host | `0x16` | CBOR `answer` |
 
-`started` is the first frame; `shell-exit` and `error` are the last the host sends. The terminal merges standard output and error. The session's tree is ended when the stream closes, unless the request asked for a [detached session](#detached-sessions-bohio-attach1).
+`started` is the first frame, but for questions; `shell-exit` and `error` are the last the host sends. The terminal merges standard output and error. The session's tree is ended when the stream closes, unless the request asked for a [detached session](#detached-sessions-bohio-attach1).
+
+### Questions
+
+A source that reaches another machine may need to know something before it opens: whether that machine is the one that is meant, a password, a one-time code. A request with `asks` says that somebody answers; without it nothing is asked, and the source opens with what it was configured with or fails.
+
+```text
+asks      = { answered_by: "person" / "program", ? who: text }     ; who: whose answers these are, at most 256 characters
+question  = { id: uint, question: bytes }                          ; a CBOR asked
+withdrawn = { id: uint }
+answer    = { id: uint, outcome: "answered" / "declined" / "cancelled" / "timed_out" / "nobody", ? values: bytes }   ; a CBOR { * text => any }
+asked     = { kind: "identity" / "password" / "passphrase" / "prompts", title: text,
+              ? detail: text,                ; in the words of the source
+              ? said: text,                  ; in the words of the far machine: show them as its own
+              ? schema: any,                 ; what to fill in: the JSON Schema of an object; a secret has `x-sensitive: true`
+              ? identity: { machine: text, algorithm: text, fingerprint: text, ? shown: text },
+              ? machine: text, ? account: text, ? key: text,       ; what the answer is for: a store goes by these, not by the title
+              ? again: bool,                 ; the last answer was wrong: a store does not give the same one again
+              ? time_ms: uint }
+```
+
+- `values` has the fields of `schema` by name. An `identity` is accepted with `{fingerprint: ...}`, its own fingerprint as it was asked; anything else, a `true` too, trusts nobody.
+- `declined` leaves the source to go on without the answer where it can; `cancelled` gives the opening up, as a `kill` frame and a closed stream do. An outcome the host does not know is `declined`. When an answer was needed and none came, the open ends with an `error`.
+- A question stands for at most `[shell] ask_timeout` and then is withdrawn. While one stands the open holds none of the host's session slots, so it can still be `busy` afterwards.
+- What one's answers gave (a login, a trusted machine) serves later opens of the same peer with the same `who` while one of them is open, and nobody else. Without a `who` each open is somebody else's.
+- With `asks`, the `console` of a source that asks is this stream's own terminal: it ends with the stream or a `kill`, and is not the console the host's peers share. A source that asks nothing opens as without `asks`. A request with a `session` is not asked.
+- The host cleans every text of a question: no control characters, no marks that turn the reading direction, a bounded length. A client does the same before it shows one, since the host may be any host.
+- A host that does not know `asks` ignores it.
 
 ## Detached sessions: `bohio-attach/1`
 

@@ -11,6 +11,9 @@ use bohio::access::Sources;
 use bohio::config::{AccessConfig, NodeConfig, SourceTables, Span};
 use bohio::node::{MemoryGrants, MemoryKeys, Node, PeerLink};
 use bohio::policy::{Grant, Permission};
+use bohio_api::Asker;
+use bohio_api::guatiao::library::Object;
+use bohio_api::testing::{FakeAnswer, FakeAsker, Questions};
 use bohio_client::Error;
 use bohio_client::control::Control;
 use bohio_client::exec::Exec;
@@ -18,7 +21,7 @@ use bohio_client::link::{Settings, stream};
 use bohio_client::shell::Shell;
 use bohio_proto::ErrorCode;
 use bohio_proto::exec::Request;
-use bohio_proto::shell::Request as ShellRequest;
+use bohio_proto::shell::{Answer, Input, Output, Request as ShellRequest};
 use cabuya::auth::{Identity, Method};
 use coqui_transport::{Channel, StreamChannel, memory};
 
@@ -754,4 +757,250 @@ fn a_write_the_machine_refuses_in_the_last_window_is_not_reported_as_done() {
     drop(remote);
     assert!(outcome.is_err(), "the write was reported done");
     assert_eq!(std::fs::read(&target).unwrap(), b"the old file");
+}
+
+/// The source of a machine that takes a password, and a node that knows neither it nor the machine.
+fn unknown_toml(server: &FakeSsh) -> String {
+    let file = |name: &str| server.dir.path().join(name).to_string_lossy().into_owned();
+    format!(
+        "[source.remote]\nprovider = \"ssh\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"{}\"\nidentity = {:?}\nknown_hosts = {:?}\nagent = false\nreconnect_after = \"0s\"\n",
+        server.port,
+        support::USER,
+        file("no_key"),
+        file("no_known_hosts"),
+    )
+}
+
+fn by_password() -> FakeSsh {
+    FakeSsh::start_with(support::Options {
+        password: true,
+        keys: false,
+        ..support::Options::default()
+    })
+}
+
+/// Somebody who trusts the machine and gives its password.
+fn knows(who: &str) -> (Object<dyn Asker>, Arc<Questions>) {
+    FakeAsker::answering(who, |question| match question.kind.as_str() {
+        "identity" => FakeAnswer::Trusts,
+        _ => FakeAnswer::Fills(vec![("password", support::PASSWORD.to_owned())]),
+    })
+}
+
+fn open_asking(world: &World, asker: &Object<dyn Asker>) -> Result<Shell, Error> {
+    Shell::start_asking(
+        &world.link,
+        &ShellRequest::console(Some("remote")),
+        &**asker,
+        Some(WAIT),
+    )
+}
+
+fn refusal(result: Result<Shell, Error>) -> bohio_proto::ErrorBody {
+    match result {
+        Err(Error::Remote(body)) => body,
+        other => panic!("expected the host's refusal, got {other:?}"),
+    }
+}
+
+fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
+    let until = Instant::now() + WAIT;
+    while !holds() {
+        assert!(Instant::now() < until, "never: {what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_peer_answers_what_the_machine_wants_and_has_a_terminal_of_its_own() {
+    need_shell!();
+    let server = by_password();
+    let world = world(
+        &unknown_toml(&server),
+        Grant::allowing([Permission::Info, Permission::Shell, Permission::Session])
+            .with_sources(["remote"]),
+    );
+    let (me, seen) = knows("me");
+    let shell = open_asking(&world, &me).expect("the terminal opens");
+    assert_eq!(seen.kinds(), ["identity", "password"]);
+    let asked = seen.asked();
+    assert_eq!(
+        asked[0].identity.as_ref().unwrap().fingerprint,
+        server.pin()
+    );
+    assert_eq!(asked[1].account.as_deref(), Some(support::USER));
+    shell.write(b"echo from-$((6*7))\n").expect("typing");
+    shell
+        .read_until(b"from-42", Some(WAIT))
+        .expect("the machine answers");
+
+    // It is not the console the node's peers share, and nobody who does not answer gets one on these answers.
+    let sessions = Control::open(&world.link)
+        .expect("control")
+        .sessions(Some(WAIT))
+        .expect("sessions");
+    assert!(sessions.is_empty(), "{sessions:?}");
+    let console = ShellRequest::console(Some("remote"));
+    refusal(Shell::start(&world.link, &console, Some(WAIT)));
+
+    // The same one is not asked again while it is open; another of the same peer is.
+    let (again, seen) = knows("me");
+    let second = open_asking(&world, &again).expect("the terminal opens");
+    assert!(seen.asked().is_empty());
+    let (other, seen) = knows("other");
+    let third = open_asking(&world, &other).expect("the terminal opens");
+    assert_eq!(seen.kinds(), ["identity", "password"]);
+
+    // It is the peer's own, so asking to end it ends it.
+    shell.kill().expect("the frame is sent");
+    let (_, exit) = shell.wait(Some(WAIT)).expect("it ends");
+    assert!(exit.killed);
+    drop((second, third));
+}
+
+#[test]
+fn each_way_a_peers_answer_can_fail_ends_the_opening() {
+    let server = by_password();
+    let mut config = NodeConfig::default();
+    config.shell.ask_timeout = Span(Duration::from_millis(600));
+    let world = world_with(&unknown_toml(&server), granted(), config);
+    for (answer, words) in [
+        (FakeAnswer::Ends("declined"), "neither"),
+        (FakeAnswer::Ends("cancelled"), "given up"),
+        (FakeAnswer::Ends("nobody"), "neither"),
+        (FakeAnswer::Ends("timed_out"), "in time"),
+        (FakeAnswer::Stands, "in time"),
+    ] {
+        let given = answer.clone();
+        let (asker, seen) = FakeAsker::answering("me", move |_| given.clone());
+        let body = refusal(open_asking(&world, &asker));
+        assert!(body.message.contains(words), "{answer:?}: {body:?}");
+        assert_eq!(seen.asked().len(), 1);
+        let stood = u32::from(matches!(answer, FakeAnswer::Stands));
+        assert_eq!(seen.withdrawn(), stood, "{answer:?}");
+    }
+    // Nobody at all: the source is opened as by a peer that never heard of questions.
+    let nobody = Asker::into_object(bohio_api::ask::Nobody);
+    refusal(open_asking(&world, &nobody));
+}
+
+#[test]
+fn a_question_that_stands_holds_no_slot_and_ends_with_the_stream() {
+    need_shell!();
+    let server = by_password();
+    let mut config = NodeConfig::default();
+    config.shell.max_sessions = 1;
+    config.shell.max_sessions_per_peer = 1;
+    let world = world_with(
+        &unknown_toml(&server),
+        granted().with_sources(["native", "remote"]),
+        config,
+    );
+    let mut request = ShellRequest::console(Some("remote"));
+    request.asks = Some(bohio_proto::shell::Asks {
+        answered_by: "person".to_owned(),
+        who: None,
+    });
+    // A slot is free again once what held it has ended on the host, a moment after this side let go of it.
+    let until = Instant::now() + WAIT;
+    let ask = || loop {
+        let channel = bohio_client::Open::open(
+            &world.link,
+            bohio_proto::protocol::SHELL,
+            &request.to_metadata().unwrap(),
+        )
+        .expect("the stream opens");
+        let frame = channel.receive(Some(WAIT)).unwrap().unwrap();
+        let first = Output::decode(&frame).unwrap();
+        match first {
+            Output::Question(question) => break (channel, question.id),
+            Output::Error(body) if body.code == ErrorCode::Busy && Instant::now() < until => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            other => panic!("expected a question, got {other:?}"),
+        }
+    };
+    let (channel, _) = ask();
+    eventually("the only slot is free", || {
+        Shell::start(&world.link, &ShellRequest::argv(["sh"]), Some(WAIT)).is_ok()
+    });
+
+    // Asking to end it while it stands ends the opening.
+    channel.send(&Input::Kill.encode().unwrap()).unwrap();
+    let last = loop {
+        let frame = channel.receive(Some(WAIT)).unwrap().unwrap();
+        match Output::decode(&frame).unwrap() {
+            Output::Withdrawn(_) => {}
+            other => break other,
+        }
+    };
+    assert!(matches!(last, Output::Error(_)), "{last:?}");
+
+    // So does a stream that closes: the machine's connection goes with it.
+    let ended = || server.seen.lock().unwrap().ended;
+    let (channel, _) = ask();
+    let before = ended();
+    channel.close();
+    eventually("the machine's connection ends", || ended() > before);
+}
+
+#[test]
+fn an_answer_to_another_question_is_dropped() {
+    let server = by_password();
+    let world = world(&unknown_toml(&server), granted());
+    let mut request = ShellRequest::console(Some("remote"));
+    request.asks = Some(bohio_proto::shell::Asks {
+        answered_by: "program".to_owned(),
+        who: Some("me".to_owned()),
+    });
+    let channel = bohio_client::Open::open(
+        &world.link,
+        bohio_proto::protocol::SHELL,
+        &request.to_metadata().unwrap(),
+    )
+    .expect("the stream opens");
+    let mut asked = Vec::new();
+    let answered = |id: u64, outcome: &str| {
+        let answer = Input::Answer(Answer {
+            id,
+            outcome: outcome.to_owned(),
+            values: None,
+        });
+        channel.send(&answer.encode().unwrap()).unwrap();
+    };
+    let last = loop {
+        let frame = channel.receive(Some(WAIT)).unwrap().unwrap();
+        match Output::decode(&frame).unwrap() {
+            Output::Question(question) => {
+                asked.push(question.id);
+                // Answered without the fingerprint, it trusts nobody.
+                answered(question.id + 7, "declined");
+                answered(question.id, "answered");
+                answered(question.id, "cancelled");
+            }
+            Output::Withdrawn(_) => {}
+            other => break other,
+        }
+    };
+    let Output::Error(body) = last else {
+        panic!("expected the refusal, got {last:?}");
+    };
+    assert_eq!(asked, [1]);
+    assert!(body.message.contains(&server.pin()), "{body:?}");
+}
+
+#[test]
+fn a_source_that_asks_nothing_opens_for_one_who_answers() {
+    need_shell!();
+    let server = FakeSsh::start();
+    let world = world(
+        &source_toml(&server, ""),
+        granted().with_sources(["native", "remote"]),
+    );
+    let (me, seen) = knows("me");
+    let request = ShellRequest::argv(["sh", "-c", "echo native-$((6*7))"]);
+    let shell = Shell::start_asking(&world.link, &request, &*me, Some(WAIT)).expect("it opens");
+    let (output, _) = shell.wait(Some(WAIT)).expect("it ends");
+    assert!(String::from_utf8_lossy(&output).contains("native-42"));
+    assert!(seen.asked().is_empty());
 }

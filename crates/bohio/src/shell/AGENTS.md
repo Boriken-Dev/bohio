@@ -18,6 +18,13 @@ while a kind is always allowed: `shell` already means a shell), the size (`bad_r
 directory (`not_found`), a free slot (`busy`), the start (`not_found`, `denied`, else `io`). A refused request gets one `error` frame,
 the same error is returned, and the stream stays open for the caller to close. With `argv` the request is `exec` on a terminal: `timeout_ms` is its deadline (`Exit::timed_out`, `killed`). On Windows an `interrupt` signal types Ctrl-C (`0x03`) at the pseudo-console, which reaches the program unless Ctrl-C is ignored in the host's process chain (inherited; measured); on Unix signals go to the program's process group.
 
+**Questions.** With `asks` in the request and `asks` among what the source offers, the source is opened with `TerminalSource::open_asking`
+and an `Asker` that passes its questions to this stream's peer and to nobody else (the texts cleaned with `Question::plain`), each for at
+most `[shell] ask_timeout`. `who()` is the node's: `PEER/NAME` with the name the peer gave, a new one for each open without one. No
+session slot is held while a question stands. A `kill` frame or the stream's end gives the opening up; other frames sent meanwhile (16
+at most) are applied once it is open. Such a console is the stream's own and not the node's shared one. A request without `asks`, or
+with a `session`, asks nothing.
+
 The program runs on a terminal (a pty on Unix, ConPTY on Windows) in a tree of its own (a job object on Windows, which holds the program from its first instruction; on
 Unix the host makes it a session and group leader on a pty whose descriptors are all close-on-exec, and also walks the descendants (`/proc` on Linux, `ps` elsewhere) for what left the group, such as a
 job-control shell's background jobs). Frames out: `started {pid}`, `data` as the terminal produces output, then `exit` after every
