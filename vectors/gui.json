@@ -613,6 +613,66 @@
     },
     {
       "direction": "host_to_client",
+      "hex": "24ac637365711165636f646563646832363465776964746819043866686569676874190924676672616d696e67666c656e6774686b6c656e6774685f73697a6504657365747570440164002868726f746174696f6e185a666d61747269786562743730396572616e6765676c696d69746564697072696d6172696573f6687472616e73666572f6",
+      "kind": "frame",
+      "name": "video_begins",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "codec": "h264",
+          "framing": "length",
+          "height": 2340,
+          "length_size": 4,
+          "matrix": "bt709",
+          "primaries": null,
+          "range": "limited",
+          "rotation": 90,
+          "seq": 17,
+          "setup": [
+            1,
+            100,
+            0,
+            40
+          ],
+          "transfer": null,
+          "width": 1080
+        },
+        "tag": 36
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "25a5667061636b6574036561745f7573198235636b6579f56764726f7070656402666c656e6774681a00011170",
+      "kind": "frame",
+      "name": "video_packet",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "at_us": 33333,
+          "dropped": 2,
+          "key": true,
+          "length": 70000,
+          "packet": 3
+        },
+        "tag": 37
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "26a2637365711166726561736f6e717468652073657373696f6e20656e646564",
+      "kind": "frame",
+      "name": "video_over",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "reason": "the session ended",
+          "seq": 17
+        },
+        "tag": 38
+      }
+    },
+    {
+      "direction": "host_to_client",
       "hex": "0fa46462656c6cf569636c6970626f617264f5676e6f746963657381a3687365766572697479677761726e696e6764636f64656d6e6f745f656e6372797074656464746578747820616e79626f6479206f6e20746865207761792063616e2072656164207468697367706f696e746572a46577696474681066686569676874181865686f745f780365686f745f7904",
       "kind": "frame",
       "name": "told",
@@ -760,6 +820,63 @@
           "seq": 14
         },
         "tag": 29
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "30a3637365711167646973706c6179613066636f646563738264686576636468323634",
+      "kind": "frame",
+      "name": "video_on",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "codecs": [
+            "hevc",
+            "h264"
+          ],
+          "display": "0",
+          "seq": 17
+        },
+        "tag": 48
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "31a16373657112",
+      "kind": "frame",
+      "name": "video_off",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "seq": 18
+        },
+        "tag": 49
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "32a1667061636b657403",
+      "kind": "frame",
+      "name": "video_ack",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "packet": 3
+        },
+        "tag": 50
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "33a16373657113",
+      "kind": "frame",
+      "name": "video_key",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "seq": 19
+        },
+        "tag": 51
       }
     },
     {

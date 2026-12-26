@@ -28,6 +28,9 @@
 //! | host to client | `0x20` | [`GuiOutput::SoundBegins`] | CBOR [`SoundBegins`] |
 //! | host to client | `0x21` | [`GuiOutput::SoundPiece`] | [`SoundPiece`], raw |
 //! | host to client | `0x22` | [`GuiOutput::SoundOver`] | CBOR [`SoundOver`] |
+//! | host to client | `0x24` | [`GuiOutput::VideoBegins`] | CBOR [`VideoBegins`] |
+//! | host to client | `0x25` | [`GuiOutput::VideoPacket`] | CBOR [`VideoPacket`], then `0x03` frames |
+//! | host to client | `0x26` | [`GuiOutput::VideoOver`] | CBOR [`VideoOver`] |
 //! | client to host | `0x10` | [`GuiInput::Snapshot`] | CBOR [`Snapshot`] |
 //! | client to host | `0x11` | [`GuiInput::Watch`] | CBOR [`Watch`] |
 //! | client to host | `0x12` | [`GuiInput::Unwatch`] | CBOR [`Unwatch`] |
@@ -42,6 +45,10 @@
 //! | client to host | `0x1b` | [`GuiInput::Data`] | the clipboard's bytes, raw |
 //! | client to host | `0x1c` | [`GuiInput::SoundOn`] | CBOR [`SoundOn`] |
 //! | client to host | `0x1d` | [`GuiInput::SoundOff`] | CBOR [`SoundOff`] |
+//! | client to host | `0x30` | [`GuiInput::VideoOn`] | CBOR [`VideoOn`] |
+//! | client to host | `0x31` | [`GuiInput::VideoOff`] | CBOR [`VideoOff`] |
+//! | client to host | `0x32` | [`GuiInput::VideoAck`] | CBOR [`VideoAck`] |
+//! | client to host | `0x33` | [`GuiInput::VideoKey`] | CBOR [`VideoKey`] |
 //!
 //! The frames from `0x0c` and from `0x18` on are only for a host whose [`Ready::serves`] has the word for them: one that does
 //! not know a frame skips it.
@@ -59,9 +66,11 @@ use crate::{decode, encode};
 
 pub use carried::*;
 pub use told::*;
+pub use video::*;
 
 mod carried;
 mod told;
+mod video;
 
 /// One display of a desktop, named by the host.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -276,7 +285,7 @@ pub struct Ready {
     pub granted: Vec<Want>,
     /// The desktop as it is now.
     pub state: State,
-    /// What the host serves of this session beyond the first version of this protocol: [`CLIPBOARD_FORMATS`], [`SOUND`].
+    /// What the host serves of this session beyond the first version of this protocol: [`CLIPBOARD_FORMATS`], [`SOUND`], [`VIDEO`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub serves: Vec<String>,
 }
@@ -972,6 +981,9 @@ const SOUND_BEGINS: u8 = 0x20;
 const SOUND_PIECE: u8 = 0x21;
 const SOUND_OVER: u8 = 0x22;
 const DONE: u8 = 0x23;
+const VIDEO_BEGINS: u8 = 0x24;
+const VIDEO_PACKET: u8 = 0x25;
+const VIDEO_OVER: u8 = 0x26;
 const SNAPSHOT: u8 = 0x10;
 const WATCH: u8 = 0x11;
 const UNWATCH: u8 = 0x12;
@@ -988,6 +1000,10 @@ const SOUND_ON: u8 = 0x1c;
 const SOUND_OFF: u8 = 0x1d;
 const RESIZE_DISPLAY: u8 = 0x1e;
 const REFRESH_ALL: u8 = 0x1f;
+const VIDEO_ON: u8 = 0x30;
+const VIDEO_OFF: u8 = 0x31;
+const VIDEO_ACK: u8 = 0x32;
+const VIDEO_KEY: u8 = 0x33;
 
 /// A frame of a GUI stream, from the host.
 #[derive(Debug, Clone, PartialEq)]
@@ -1029,8 +1045,14 @@ pub enum GuiOutput {
     SoundPiece(SoundPiece),
     /// What happened beside the picture; a pointer's picture follows.
     Told(Told),
-    /// A [`Resize`] or a [`Refresh`] was asked for.
+    /// A [`Resize`], a [`Refresh`] or a [`VideoKey`] was asked for.
     Done(Done),
+    /// How the video that follows is to be decoded.
+    VideoBegins(VideoBegins),
+    /// A coded picture; its bytes follow.
+    VideoPacket(VideoPacket),
+    /// No more video follows.
+    VideoOver(VideoOver),
 }
 
 impl GuiOutput {
@@ -1060,6 +1082,9 @@ impl GuiOutput {
             Self::SoundPiece(piece) => tagged(SOUND_PIECE, &piece.write()),
             Self::Told(body) => tagged(TOLD, &encode(body)?),
             Self::Done(body) => tagged(DONE, &encode(body)?),
+            Self::VideoBegins(body) => tagged(VIDEO_BEGINS, &encode(body)?),
+            Self::VideoPacket(body) => tagged(VIDEO_PACKET, &encode(body)?),
+            Self::VideoOver(body) => tagged(VIDEO_OVER, &encode(body)?),
         })
     }
 
@@ -1091,6 +1116,9 @@ impl GuiOutput {
             SOUND_PIECE => SoundPiece::read(body).map(Self::SoundPiece),
             TOLD => decode(body).map(Self::Told),
             DONE => decode(body).map(Self::Done),
+            VIDEO_BEGINS => decode(body).map(Self::VideoBegins),
+            VIDEO_PACKET => decode(body).map(Self::VideoPacket),
+            VIDEO_OVER => decode(body).map(Self::VideoOver),
             other => Err(Error::Tag(other)),
         }
     }
@@ -1130,6 +1158,14 @@ pub enum GuiInput {
     Resize(Resize),
     /// Fetch everything again.
     Refresh(Refresh),
+    /// Send the video of a display.
+    VideoOn(VideoOn),
+    /// Send no more of it.
+    VideoOff(VideoOff),
+    /// A coded picture was taken.
+    VideoAck(VideoAck),
+    /// The decoder needs a key.
+    VideoKey(VideoKey),
     /// A piece of the bytes of a [`ClipboardPut`].
     Data(Vec<u8>),
 }
@@ -1157,6 +1193,10 @@ impl GuiInput {
             Self::SoundOff(body) => tagged(SOUND_OFF, &encode(body)?),
             Self::Resize(body) => tagged(RESIZE_DISPLAY, &encode(body)?),
             Self::Refresh(body) => tagged(REFRESH_ALL, &encode(body)?),
+            Self::VideoOn(body) => tagged(VIDEO_ON, &encode(body)?),
+            Self::VideoOff(body) => tagged(VIDEO_OFF, &encode(body)?),
+            Self::VideoAck(body) => tagged(VIDEO_ACK, &encode(body)?),
+            Self::VideoKey(body) => tagged(VIDEO_KEY, &encode(body)?),
             Self::Data(body) => tagged(INPUT_DATA, body),
         })
     }
@@ -1185,6 +1225,10 @@ impl GuiInput {
             SOUND_OFF => decode(body).map(Self::SoundOff),
             RESIZE_DISPLAY => decode(body).map(Self::Resize),
             REFRESH_ALL => decode(body).map(Self::Refresh),
+            VIDEO_ON => decode(body).map(Self::VideoOn),
+            VIDEO_OFF => decode(body).map(Self::VideoOff),
+            VIDEO_ACK => decode(body).map(Self::VideoAck),
+            VIDEO_KEY => decode(body).map(Self::VideoKey),
             INPUT_DATA => Ok(Self::Data(body.to_vec())),
             other => Err(Error::Tag(other)),
         }
@@ -1233,6 +1277,8 @@ pub struct GuiInfo {
     pub clipboard_formats: bool,
     /// What the desktop plays can be heard. A host that does not say so refuses an open that wants `sound`.
     pub sound: bool,
+    /// The picture can be had as the video the desktop's source already has.
+    pub video: bool,
     /// The image formats a snapshot may ask for.
     pub formats: Vec<ImageFormat>,
     /// The desktop sessions; empty unless the peer holds `gui.view` or `gui.input`.

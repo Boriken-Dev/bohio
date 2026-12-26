@@ -41,6 +41,7 @@ pub mod terminal;
 #[cfg(feature = "testing")]
 #[cfg_attr(docsrs, doc(cfg(feature = "testing")))]
 pub mod testing;
+pub mod video;
 pub mod vocab;
 
 pub use ask::{Asked, Asker, Identity, Question};
@@ -59,6 +60,7 @@ pub use model::{
 pub use power::PowerSource;
 pub use sound::{SoundFormat, SoundHeard, SoundPacket, SoundSession, SoundWanted};
 pub use terminal::{Terminal, TerminalSource};
+pub use video::{VideoFormat, VideoPacket, VideoSeen, VideoSession, VideoWanted};
 
 use guatiao::Status;
 use guatiao::library::ProviderError;

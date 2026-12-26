@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use guatiao::library::{Object, ProviderError};
 use guatiao::{FromValue, Map, Provider, Schema, Status, ToValue};
 
-use self::carried::{Copied, Listener, Speaker};
+use self::carried::{Copied, Encoder, Listener, Speaker, Viewer};
 use crate::ask::{Asked, Asker, Question};
 use crate::clipboard::{ClipboardContents, ClipboardFormats, ClipboardItem};
 use crate::desktop::{DesktopSession, DesktopSource};
@@ -32,6 +32,7 @@ use crate::model::{
 use crate::power::PowerSource;
 use crate::sound::{SoundSession, SoundWanted};
 use crate::terminal::{Terminal, TerminalSource};
+use crate::video::{VideoFormat, VideoPacket, VideoSession, VideoWanted};
 use crate::vocab;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -479,6 +480,7 @@ pub struct DesktopLink {
     input: Mutex<Vec<InputModel>>,
     clipboard: Mutex<Copied>,
     speakers: Mutex<Vec<Arc<Speaker>>>,
+    encoders: Mutex<Vec<Arc<Encoder>>>,
     opened: Mutex<Vec<DesktopOpen>>,
     available: AtomicBool,
     tells: AtomicBool,
@@ -507,6 +509,7 @@ impl LinkKind for DesktopLink {
             input: Mutex::new(Vec::new()),
             clipboard: Mutex::new(Copied::default()),
             speakers: Mutex::new(Vec::new()),
+            encoders: Mutex::new(Vec::new()),
             opened: Mutex::new(Vec::new()),
             available: AtomicBool::new(true),
             tells: AtomicBool::new(true),
@@ -596,6 +599,28 @@ impl DesktopLink {
         speakers.len()
     }
 
+    /// Sends a coded picture to everybody who watches the video, which is H.264 by name only.
+    pub fn film(&self, packet: &VideoPacket) {
+        for encoder in lock(&self.encoders).iter() {
+            encoder.show(packet.clone());
+        }
+    }
+
+    /// The video is of another format from here on.
+    pub fn film_as(&self, format: &VideoFormat) {
+        for encoder in lock(&self.encoders).iter() {
+            encoder.turn(format.clone());
+        }
+    }
+
+    /// How many watch the video, and how often they asked for a key.
+    pub fn viewers(&self) -> (usize, u32) {
+        let mut encoders = lock(&self.encoders);
+        encoders.retain(|encoder| Arc::strong_count(encoder) > 1);
+        let keys = encoders.iter().map(|encoder| encoder.keys_wanted()).sum();
+        (encoders.len(), keys)
+    }
+
     /// Rings the bell.
     pub fn ring(&self) {
         self.change(|shown| shown.tell(|news| news.bell = true));
@@ -610,6 +635,9 @@ impl DesktopLink {
     pub fn end(&self, ending: Ending) {
         for speaker in lock(&self.speakers).iter() {
             speaker.end(ending.clone());
+        }
+        for encoder in lock(&self.encoders).iter() {
+            encoder.end(ending.clone());
         }
         self.change(|shown| shown.ended = Some(ending));
     }
@@ -685,6 +713,7 @@ impl DesktopSource for FakeDesktop {
             vocab::desktop::CLIPBOARD,
             vocab::desktop::CLIPBOARD_FORMATS,
             vocab::desktop::SOUND,
+            vocab::desktop::VIDEO,
             vocab::desktop::POINTER_PICTURE,
             vocab::desktop::RESIZE,
         ];
@@ -890,6 +919,31 @@ impl DesktopSession for FakeScreen {
         let speaker = Arc::new(Speaker::default());
         lock(&self.link.speakers).push(Arc::clone(&speaker));
         Ok(Listener(speaker).into_object())
+    }
+
+    fn video(&self, wanted: VideoWanted) -> Result<Object<dyn VideoSession>, ProviderError> {
+        if wanted.display.is_some_and(|display| display != DISPLAY) {
+            return Err(ProviderError::new(
+                Status::GUATIAO_ERR_NOT_FOUND,
+                "the fake desktop has no such display",
+            ));
+        }
+        if !wanted
+            .codecs
+            .iter()
+            .any(|codec| codec == vocab::video::H264)
+        {
+            return Err(ProviderError::unsupported("the fake encoder writes h264"));
+        }
+        let (width, height) = {
+            let shown = lock(&self.link.shown);
+            (shown.width, shown.height)
+        };
+        let mut format = VideoFormat::new(vocab::video::H264, width, height);
+        format.framing = Some(vocab::video::ANNEX_B.to_owned());
+        let encoder = Arc::new(Encoder::new(format));
+        lock(&self.link.encoders).push(Arc::clone(&encoder));
+        Ok(Viewer(encoder).into_object())
     }
 
     fn news(&self, wait_ms: u64) -> Result<DesktopNews, ProviderError> {

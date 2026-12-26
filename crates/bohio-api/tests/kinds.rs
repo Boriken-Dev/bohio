@@ -29,11 +29,12 @@ use bohio_api::model::{
 use bohio_api::power::PowerSourceVtable;
 use bohio_api::sound::{SoundFormat, SoundHeard, SoundPacket, SoundSessionVtable, SoundWanted};
 use bohio_api::terminal::{TerminalSourceVtable, TerminalVtable};
+use bohio_api::video::{VideoFormat, VideoPacket, VideoSeen, VideoSessionVtable, VideoWanted};
 use guatiao_serde::Presentation;
 use guatiao_serde::text::json;
 
 /// The floor hash of each kind: FNV-1a over every slot's signature.
-const HASHES: [(&str, u32); 16] = [
+const HASHES: [(&str, u32); 17] = [
     ("terminal", 4_168_119_332),
     ("terminal_session", 1_879_845_119),
     ("desktop", 1_612_473_616),
@@ -50,9 +51,10 @@ const HASHES: [(&str, u32); 16] = [
     ("asker", 1_507_931_759),
     ("asked", 3_331_450_061),
     ("sound_session", 3_619_929_097),
+    ("video_session", 850_842_038),
 ];
 
-fn actual() -> [(&'static str, u32); 16] {
+fn actual() -> [(&'static str, u32); 17] {
     [
         ("terminal", TerminalSourceVtable::FLOOR_HASH),
         ("terminal_session", TerminalVtable::FLOOR_HASH),
@@ -70,6 +72,7 @@ fn actual() -> [(&'static str, u32); 16] {
         ("asker", AskerVtable::FLOOR_HASH),
         ("asked", AskedVtable::FLOOR_HASH),
         ("sound_session", SoundSessionVtable::FLOOR_HASH),
+        ("video_session", VideoSessionVtable::FLOOR_HASH),
     ]
 }
 
@@ -116,6 +119,10 @@ fn models() -> String {
         one::<SoundFormat>("SoundFormat"),
         one::<SoundPacket>("SoundPacket"),
         one::<SoundHeard>("SoundHeard"),
+        one::<VideoWanted>("VideoWanted"),
+        one::<VideoFormat>("VideoFormat"),
+        one::<VideoPacket>("VideoPacket"),
+        one::<VideoSeen>("VideoSeen"),
     ]
     .join(",")
 }
@@ -138,6 +145,7 @@ fn rendered() -> String {
         AskerVtable::description(),
         AskedVtable::description(),
         SoundSessionVtable::description(),
+        VideoSessionVtable::description(),
     ];
     let document = format!(
         "{{\"kinds\":[{}],\"models\":{{{}}}}}",

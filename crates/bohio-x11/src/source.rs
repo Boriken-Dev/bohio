@@ -18,7 +18,7 @@ use bohio_api::model::{
 };
 use bohio_api::{
     ClipboardContents, ClipboardFormats, ClipboardItem, DesktopSession, DesktopSource,
-    SoundSession, SoundWanted, vocab,
+    SoundSession, SoundWanted, VideoSession, VideoWanted, vocab,
 };
 use bohio_proto::ErrorCode;
 use bohio_proto::gui::{Button, ButtonAction, Display, DisplayId, InputEvent, KeyAction, Rect};
@@ -314,6 +314,7 @@ impl DesktopSource for DesktopOf {
                 capabilities.clipboard_formats,
             ),
             (vocab::desktop::SOUND, capabilities.sound),
+            (vocab::desktop::VIDEO, capabilities.video),
             (vocab::desktop::NEWS, capabilities.news),
             (vocab::desktop::POINTER_PICTURE, capabilities.news),
             (vocab::desktop::REFRESH, capabilities.news),
@@ -594,6 +595,12 @@ impl DesktopSession for SessionOf {
     fn sound(&self, wanted: SoundWanted) -> Result<Object<dyn SoundSession>, ProviderError> {
         self.desktop
             .sound(wanted)
+            .map_err(|error| provider_error(&error))
+    }
+
+    fn video(&self, wanted: VideoWanted) -> Result<Object<dyn VideoSession>, ProviderError> {
+        self.desktop
+            .video(wanted)
             .map_err(|error| provider_error(&error))
     }
 }

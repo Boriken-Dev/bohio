@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What a fake desktop has beside its picture: a clipboard and sound.
+//! What a fake desktop has beside its picture: a clipboard, sound and video.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -15,6 +15,7 @@ use super::lock;
 use crate::clipboard::{ClipboardFormat, ClipboardFormats, ClipboardItem};
 use crate::model::Ending;
 use crate::sound::{SoundFormat, SoundHeard, SoundPacket, SoundSession};
+use crate::video::{VideoFormat, VideoPacket, VideoSeen, VideoSession};
 use crate::vocab;
 
 /// What was copied last.
@@ -150,6 +151,119 @@ impl SoundSession for Listener {
     }
 }
 
+/// How many packets wait for a viewer that is slow to ask.
+const PACKETS: usize = 8;
+
+#[derive(Debug, Default)]
+struct Unseen {
+    packets: VecDeque<VideoPacket>,
+    dropped: u64,
+    /// Packets were left out: the next that is kept has to be a key.
+    lost: bool,
+    format: VideoFormat,
+    changed: bool,
+    keys_wanted: u32,
+    ended: Option<Ending>,
+}
+
+/// The encoder of a fake desktop, for one who watches.
+#[derive(Debug)]
+pub(super) struct Encoder {
+    unseen: Mutex<Unseen>,
+    happened: Condvar,
+}
+
+impl Encoder {
+    pub(super) fn new(format: VideoFormat) -> Self {
+        Self {
+            unseen: Mutex::new(Unseen {
+                format,
+                ..Unseen::default()
+            }),
+            happened: Condvar::new(),
+        }
+    }
+
+    pub(super) fn show(&self, packet: VideoPacket) {
+        let mut unseen = lock(&self.unseen);
+        if packet.key {
+            unseen.lost = false;
+        }
+        if unseen.lost {
+            unseen.dropped += 1;
+            return;
+        }
+        if unseen.packets.len() == PACKETS {
+            unseen.dropped += unseen.packets.len() as u64;
+            unseen.packets.clear();
+            if !packet.key {
+                unseen.lost = true;
+                unseen.dropped += 1;
+                return;
+            }
+        }
+        unseen.packets.push_back(packet);
+        drop(unseen);
+        self.happened.notify_all();
+    }
+
+    /// What follows is of another format. What waits is let go of.
+    pub(super) fn turn(&self, format: VideoFormat) {
+        let mut unseen = lock(&self.unseen);
+        unseen.dropped += unseen.packets.len() as u64;
+        unseen.packets.clear();
+        unseen.format = format;
+        unseen.changed = true;
+        unseen.lost = true;
+    }
+
+    pub(super) fn keys_wanted(&self) -> u32 {
+        lock(&self.unseen).keys_wanted
+    }
+
+    pub(super) fn end(&self, ending: Ending) {
+        lock(&self.unseen).ended = Some(ending);
+        self.happened.notify_all();
+    }
+}
+
+/// Somebody who watches the video of an [`Encoder`].
+pub(super) struct Viewer(pub(super) Arc<Encoder>);
+
+impl VideoSession for Viewer {
+    fn format(&self) -> Result<VideoFormat, ProviderError> {
+        Ok(lock(&self.0.unseen).format.clone())
+    }
+
+    fn read(&self, wait_ms: u64) -> Result<VideoSeen, ProviderError> {
+        let end = Instant::now() + Duration::from_millis(wait_ms);
+        let mut unseen = lock(&self.0.unseen);
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            if !unseen.packets.is_empty() || unseen.ended.is_some() || left.is_zero() {
+                let format = std::mem::take(&mut unseen.changed).then(|| unseen.format.clone());
+                return Ok(VideoSeen {
+                    packets: std::mem::take(&mut unseen.packets).into(),
+                    dropped: std::mem::take(&mut unseen.dropped),
+                    format,
+                    ended: unseen.ended.clone(),
+                });
+            }
+            unseen = self
+                .0
+                .happened
+                .wait_timeout(unseen, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    fn want_key(&self) -> Result<(), ProviderError> {
+        lock(&self.0.unseen).keys_wanted += 1;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,5 +282,33 @@ mod tests {
         assert_eq!(heard.packets[0].at_us, 500_000);
         assert_eq!(heard.packets[0].data.0[..4], [1, 0, 255, 255]);
         assert_eq!(listener.read(0).unwrap().dropped, 0);
+    }
+
+    #[test]
+    fn a_slow_viewer_goes_on_at_a_key() {
+        let encoder = Arc::new(Encoder::new(VideoFormat::new(vocab::video::H264, 4, 2)));
+        let viewer = Viewer(Arc::clone(&encoder));
+        let show = |at_us: u64, key: bool| {
+            encoder.show(VideoPacket {
+                at_us,
+                key,
+                data: Bytes(vec![0]),
+            });
+        };
+        show(0, true);
+        for at in 1..=9 {
+            show(at, false);
+        }
+        assert!(viewer.read(0).unwrap().packets.is_empty());
+        show(10, true);
+        show(11, false);
+        let seen = viewer.read(0).unwrap();
+        let kept: Vec<_> = seen
+            .packets
+            .iter()
+            .map(|one| (one.at_us, one.key))
+            .collect();
+        assert_eq!(kept, [(10, true), (11, false)]);
+        assert_eq!(seen.dropped, 0, "it was told with the answer before");
     }
 }

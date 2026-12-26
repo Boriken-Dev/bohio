@@ -31,8 +31,8 @@ use bohio_proto::gui::{
     HelperOpen, HelperPolicy, ImageFormat, ImageHeader, Input, InputDone, InputEvent, KeyAction,
     PendingRequest, Point, PointerShape, Ready, Rect, RectEncoding, Refresh, RequestError, Resize,
     Settle, SettleOptions, Settled, SettledFrame, Snapshot, SoundBegins, SoundOff, SoundOn,
-    SoundOver, SoundPiece, State, Told, Unwatch, UpdateHeader, UpdateRect, Want, Watch,
-    WatchEncoding,
+    SoundOver, SoundPiece, State, Told, Unwatch, UpdateHeader, UpdateRect, VideoAck, VideoBegins,
+    VideoKey, VideoOff, VideoOn, VideoOver, VideoPacket, Want, Watch, WatchEncoding,
 };
 use bohio_proto::hash::{
     Algorithm, BlockOptions, Digests, HashBlocks, HashDone, HashInput, HashItem, HashOutput,
@@ -2500,6 +2500,36 @@ fn gui_cases() -> Vec<Case> {
         channels: 2,
         scope: Some("session".into()),
     };
+    let video_on = VideoOn {
+        seq: 17,
+        display: Some(DisplayId::from("0")),
+        codecs: vec!["hevc".into(), "h264".into()],
+    };
+    let video_begins = VideoBegins {
+        seq: 17,
+        codec: "h264".into(),
+        width: 1080,
+        height: 2340,
+        framing: Some("length".into()),
+        length_size: Some(4),
+        setup: vec![1, 0x64, 0, 0x28],
+        rotation: Some(90),
+        matrix: Some("bt709".into()),
+        range: Some("limited".into()),
+        primaries: None,
+        transfer: None,
+    };
+    let video_packet = VideoPacket {
+        packet: 3,
+        at_us: 33_333,
+        key: true,
+        dropped: 2,
+        length: 70_000,
+    };
+    let video_over = VideoOver {
+        seq: 17,
+        reason: Some("the session ended".into()),
+    };
     let over = SoundOver {
         seq: 13,
         reason: Some("the session ended".into()),
@@ -2824,6 +2854,21 @@ fn gui_cases() -> Vec<Case> {
             GuiOutput::SoundOver(over.clone()),
             to_json(&over),
         ),
+        output(
+            "video_begins",
+            GuiOutput::VideoBegins(video_begins.clone()),
+            to_json(&video_begins),
+        ),
+        output(
+            "video_packet",
+            GuiOutput::VideoPacket(video_packet.clone()),
+            to_json(&video_packet),
+        ),
+        output(
+            "video_over",
+            GuiOutput::VideoOver(video_over.clone()),
+            to_json(&video_over),
+        ),
         output("told", GuiOutput::Told(told.clone()), to_json(&told)),
         output(
             "told_of_a_pointer_nobody_knows",
@@ -2870,6 +2915,26 @@ fn gui_cases() -> Vec<Case> {
             "sound_off",
             GuiInput::SoundOff(SoundOff { seq: 14 }),
             to_json(&SoundOff { seq: 14 }),
+        ),
+        input(
+            "video_on",
+            GuiInput::VideoOn(video_on.clone()),
+            to_json(&video_on),
+        ),
+        input(
+            "video_off",
+            GuiInput::VideoOff(VideoOff { seq: 18 }),
+            to_json(&VideoOff { seq: 18 }),
+        ),
+        input(
+            "video_ack",
+            GuiInput::VideoAck(VideoAck { packet: 3 }),
+            to_json(&VideoAck { packet: 3 }),
+        ),
+        input(
+            "video_key",
+            GuiInput::VideoKey(VideoKey { seq: 19 }),
+            to_json(&VideoKey { seq: 19 }),
         ),
         input(
             "watch_and_tell",

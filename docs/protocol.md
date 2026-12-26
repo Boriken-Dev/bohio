@@ -704,7 +704,7 @@ One stream is one view of one desktop session. The open's metadata is a `gui-req
 gui-request = { ? source: text, ? session: opt<text>, ? want: [+ ("view" / "input" / "clipboard" / "sound")] }   ; want defaults to ["view"]; a wanted item the grant lacks is "denied"
 display     = { id: text, ? name: opt<text>, ? primary: bool, x: int, y: int, width: uint, height: uint, ? scale: float, ? rotation: opt<uint> }
 state       = { ? active: bool, ? locked: opt<bool>, ? displays: [* display] }
-ready       = { session: text, granted: [* ("view" / "input" / "clipboard" / "sound")], state: state, ? serves: [* text] }   ; serves: "clipboard_formats", "sound", "news", "refresh", "resize"
+ready       = { session: text, granted: [* ("view" / "input" / "clipboard" / "sound")], state: state, ? serves: [* text] }   ; serves: "clipboard_formats", "sound", "video", "news", "refresh", "resize"
 rect        = { x: uint, y: uint, width: uint, height: uint }
 snapshot    = { seq: uint, ? display: opt<text>, ? region: opt<rect>, ? format: opt<"png" / "jpeg" / "webp">, ? quality: opt<uint>,
                 ? max_width: opt<uint>, ? max_height: opt<uint>, ? cursor: bool, ? settle: opt<{ ? quiet_ms: opt<uint>, ? timeout_ms: opt<uint> }> }
@@ -738,6 +738,10 @@ clipboard-header = { seq: uint, revision: uint, ? private: bool, ? items: [* cli
 clipboard-put    = { seq: uint, items: [+ clipboard-part] }
 sound-begins     = { seq: uint, codec: "pcm_s16le" / "opus", rate: uint, channels: uint, ? scope: opt<"computer" / "session"> }
 sound-over       = { seq: uint, ? reason: opt<text> }
+video-begins     = { seq: uint, codec: "h264" / "hevc" / "av1" / "vp9" / "vp8", width: uint, height: uint, ? framing: opt<"annexb" / "length">, ? length_size: opt<uint>,
+                     ? setup: bytes, ? rotation: opt<0 / 90 / 180 / 270>, ? matrix: opt<text>, ? range: opt<"limited" / "full">, ? primaries: opt<text>, ? transfer: opt<text> }
+video-packet     = { packet: uint, at_us: uint, ? key: bool, ? dropped: uint, length: uint }
+video-over       = { seq: uint, ? reason: opt<text> }
 told        = { ? bell: bool, ? clipboard: bool, ? notices: [* notice], ? pointer: pointer }
 pointer     = { width: uint, height: uint, ? hot_x: uint, ? hot_y: uint, ? known: bool }   ; width 0: hidden; known is true when absent
 ```
@@ -767,6 +771,9 @@ Key names, snake case: `enter`, `tab`, `escape`, `backspace`, `delete`, `insert`
 | host to client | `0x21` | `sound_piece` | big-endian `at_us` (8 bytes), `frames` (4), `dropped` (4), then the sound |
 | host to client | `0x22` | `sound_over` | CBOR `sound-over` |
 | host to client | `0x23` | `done` | CBOR `{ seq: uint, ? later: bool }` |
+| host to client | `0x24` | `video_begins` | CBOR `video-begins` |
+| host to client | `0x25` | `video_packet` | CBOR `video-packet`; its `length` bytes follow in `0x03` frames |
+| host to client | `0x26` | `video_over` | CBOR `video-over` |
 | client to host | `0x10` | `snapshot` | CBOR `snapshot` |
 | client to host | `0x11` | `watch` | CBOR `watch` |
 | client to host | `0x12` | `unwatch` | CBOR `unwatch` |
@@ -783,6 +790,10 @@ Key names, snake case: `enter`, `tab`, `escape`, `backspace`, `delete`, `insert`
 | client to host | `0x1d` | `sound_off` | CBOR `{ seq: uint }` |
 | client to host | `0x1e` | `resize` | CBOR `{ seq: uint, ? display: opt<text>, width: uint, height: uint }` |
 | client to host | `0x1f` | `refresh` | CBOR `{ seq: uint }` |
+| client to host | `0x30` | `video_on` | CBOR `{ seq: uint, ? display: opt<text>, codecs: [+ text] }` |
+| client to host | `0x31` | `video_off` | CBOR `{ seq: uint }` |
+| client to host | `0x32` | `video_ack` | CBOR `{ packet: uint }` |
+| client to host | `0x33` | `video_key` | CBOR `{ seq: uint }` |
 
 A frame with another tag is skipped, so a client asks for what `ready.serves` names only where it is named: a host that does not know the frame leaves it without an answer.
 
@@ -794,6 +805,7 @@ The host decides the open in this order: the request (`bad_request`), `[gui] ena
 - **Clipboard.** `clipboard_get` and `clipboard_set` carry text only, at most `clipboard_max_bytes`; each read is an event the owner hears.
 - **Clipboard in its formats.** Only where `ready.serves` has `clipboard_formats`. `clipboard_ask` is answered by `clipboard_holds`: the MIME types, and a `revision` that changes with the content. `clipboard_fetch` is answered by `clipboard_header` and the bytes; what is past `[gui] clipboard_max_content` in all is in `left_out`. `clipboard_put` replaces everything the clipboard holds by one content in from 1 to 16 formats; the bytes come part after part, other requests may come between them, and `clipboard_taken` names what was taken. A second `clipboard_put` before the first is whole ends the first with a `request_error`. `private` is set for what the program that copied it asked not to keep.
 - **Sound.** Only where `ready.serves` has `sound`, with the permission `gui.sound`. `sound_on` names the codecs the client plays, the best first (plain samples for none), and is answered by `sound_begins`; a second one replaces the first. `sound_piece` frames follow: `at_us` counts from the `sound_on`, `dropped` the frames lost before the piece, and no sound after the header is silence. `sound_begins` comes again when the format changes, `sound_over` when the sound ends by itself or as the answer to `sound_off`. Nothing is acknowledged: a host drops the oldest sound when the link is slower than it.
+- **Video.** Only where `ready.serves` has `video`: the desktop's source has its picture coded already (a phone, an encoder of its own), and the host hands the packets on as they are. It needs `gui.view`, and goes on beside a `watch` or without one. `video_on` names from 1 to 16 codecs the client decodes, the best first, and is answered by `video_begins`, or by a `request_error` (`unsupported`) when the source has none of them; a second one replaces the first. Each `video_packet` is one coded picture, `at_us` counts from the `video_on`, and `packet` goes up by one within the stream. The first packet, the first after `dropped` and the first after another `video_begins` is a `key`. The client acknowledges each packet it takes with `video_ack`; while one it was sent is older than a second and not acknowledged the host sends no more, the source lets go of what waits up to its next key, and `dropped` says how much that was. `video_key` asks the source for a key soon and is answered by `done`. `video_over` comes when the video ends by itself or as the answer to `video_off`. A still picture sends nothing.
 - **What else happens.** Only where `ready.serves` has `news`. A `watch` with `tell: true` is sent `told` frames: the bell, what a person should be told, that the clipboard changed (on a stream opened for `clipboard`) and how the pointer looks, first once as it is and then whenever it changes. The pointer's picture is red, green, blue and opacity, at most 512 pixels a side, and the display's picture then leaves the pointer out; `known: false` is a pointer whose looks the host does not know. What happens between two frames is joined into one.
 - **Size, and everything again.** `resize`, only where `ready.serves` has `resize`, needs `gui.input` and is answered by `done`; with `later: true` the display does not have the size yet, and a `state` tells when it does, if it ever does. `refresh`, only where `ready.serves` has `refresh`, has the desktop fetch everything again, is answered by `done`, and the watch then sends a key frame.
 - **Watch.** `watch` (it needs `gui.view`) starts a stream of what changes on a display; a `watch` while one runs replaces its settings (an absent field is the host default again) and `key: true` asks for a key frame. The *frame* is the display, or the `region`, scaled to fit `max_width` and `max_height` (never up). The host compares the frame with the one before in tiles of `[gui] tile` pixels (XXH3), merges the changed tiles into rectangles (touching tiles of a row make a run, runs of the same columns in the next rows join it) and sends them in an `update`; `key` is true for the first update, after the frame's size changed and when asked, and then the rectangles cover the whole frame. A client applies each update to the frame it holds. An unchanged screen sends nothing; a pointer that moved alone sends a `cursor` frame when the watch asked for `cursor`.

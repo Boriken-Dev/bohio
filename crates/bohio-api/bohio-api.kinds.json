@@ -293,7 +293,8 @@
       "floor_hash": 27463504,
       "generations": [
         2976534216,
-        3343863912
+        3343863912,
+        951757933
       ],
       "object": true,
       "doc": "One session on a desktop. The host calls it one call at a time, after its own checks of the grant, the display,\nthe region and the rates. [`DesktopSession::news`] alone may wait on a thread of its own while other calls go on.",
@@ -563,6 +564,24 @@
             "kind": "bohio_sound_session"
           },
           "doc": "Listens to what the desktop plays. Where the source can, the person at the desktop sees that somebody does.\n\n# Errors\n\n`UNSUPPORTED` when the source has no sound, `REFUSED` when it does not allow it, `GONE` when there is no output\ndevice to listen to."
+        },
+        {
+          "name": "video",
+          "required": false,
+          "fallible": true,
+          "since": 3,
+          "args": [
+            {
+              "name": "wanted",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "bohio_video_session"
+          },
+          "doc": "Watches a display as the video the source already has of it.\n\n# Errors\n\n`UNSUPPORTED` when the source has no video, or none in a codec that is wanted, `NOT_FOUND` for a display it does not\nhave, `REFUSED` when it does not allow it."
         }
       ]
     },
@@ -1442,6 +1461,46 @@
             "type": "value"
           },
           "doc": "What was heard since the last call, waiting up to `wait_ms` for something. A source keeps no more than a second for\none that is slow to ask, and says how much it dropped. Once it is over every call says so at once.\n\n# Errors\n\n`INTERNAL`."
+        }
+      ]
+    },
+    {
+      "name": "bohio_video_session",
+      "floor_hash": 850842038,
+      "object": true,
+      "doc": "Somebody watching a desktop's video. It is apart from the desktop's session, so that waiting for a picture holds up\nnothing else; it is over when that session is.",
+      "slots": [
+        {
+          "name": "format",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "How the first packets are to be decoded. The first of them is a `key`.\n\n# Errors\n\n`GONE` when it is over."
+        },
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What came since the last call, waiting up to `wait_ms` for something. A source keeps a bounded number of packets for\none that is slow to ask; past it, everything up to the next `key` is left out. Once it is over every call says so at\nonce.\n\n# Errors\n\n`INTERNAL`."
+        },
+        {
+          "name": "want_key",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "doc": "Asks for a `key` soon: whoever decodes lost its place. A source that cannot ask its encoder does nothing.\n\n# Errors\n\n`GONE` when it is over."
         }
       ]
     }
@@ -3486,6 +3545,301 @@
             "why"
           ],
           "description": "The sound is over, and why."
+        }
+      },
+      "additionalProperties": false
+    },
+    "VideoWanted": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "display": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The display; the primary one when absent."
+        },
+        "codecs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The codecs whoever watches can decode ([`crate::vocab::video`]), the best first. A source that has none of them says so and gives no other.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "VideoFormat": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "codec": {
+          "type": "string",
+          "description": "The codec ([`crate::vocab::video`])."
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "Width of the picture in pixels."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "Height in pixels."
+        },
+        "framing": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How the units of H.264 and HEVC are framed ([`crate::vocab::video`])."
+        },
+        "length_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "The bytes of each length, for units framed by their length."
+        },
+        "setup": {
+          "type": [
+            "bytes",
+            "null"
+          ],
+          "description": "What the decoder is set up with before the first packet, where the packets do not carry it."
+        },
+        "rotation": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "How far the picture has to be turned clockwise to be upright: 0, 90, 180 or 270 degrees."
+        },
+        "matrix": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The matrix, range, primaries and transfer of its colours, by the names of ITU-T H.273's common use: `bt709`, `limited`."
+        },
+        "range": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "See `matrix`."
+        },
+        "primaries": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "See `matrix`."
+        },
+        "transfer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "See `matrix`."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "codec",
+        "width",
+        "height"
+      ]
+    },
+    "VideoPacket": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "at_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "When it is shown, in microseconds since the video was asked for."
+        },
+        "key": {
+          "type": "boolean",
+          "description": "Decoding can begin with it.",
+          "default": false
+        },
+        "data": {
+          "type": "bytes",
+          "description": "The picture as the encoder wrote it."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "at_us",
+        "data"
+      ]
+    },
+    "VideoSeen": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "packets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "at_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "When it is shown, in microseconds since the video was asked for."
+              },
+              "key": {
+                "type": "boolean",
+                "description": "Decoding can begin with it.",
+                "default": false
+              },
+              "data": {
+                "type": "bytes",
+                "description": "The picture as the encoder wrote it."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "at_us",
+              "data"
+            ]
+          },
+          "description": "The packets, in the order they are decoded in. None when nothing came in time: a still screen sends nothing.",
+          "default": []
+        },
+        "dropped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "How many packets were left out before these because nobody read in time. The first that follows is then a `key`.",
+          "default": 0
+        },
+        "format": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "codec": {
+              "type": "string",
+              "description": "The codec ([`crate::vocab::video`])."
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "Width of the picture in pixels."
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "Height in pixels."
+            },
+            "framing": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "How the units of H.264 and HEVC are framed ([`crate::vocab::video`])."
+            },
+            "length_size": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "The bytes of each length, for units framed by their length."
+            },
+            "setup": {
+              "type": [
+                "bytes",
+                "null"
+              ],
+              "description": "What the decoder is set up with before the first packet, where the packets do not carry it."
+            },
+            "rotation": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "How far the picture has to be turned clockwise to be upright: 0, 90, 180 or 270 degrees."
+            },
+            "matrix": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The matrix, range, primaries and transfer of its colours, by the names of ITU-T H.273's common use: `bt709`, `limited`."
+            },
+            "range": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "See `matrix`."
+            },
+            "primaries": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "See `matrix`."
+            },
+            "transfer": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "See `matrix`."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "codec",
+            "width",
+            "height"
+          ],
+          "description": "The packets are of another format from here on, and the first of them is a `key`."
+        },
+        "ended": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "why": {
+              "type": "string",
+              "description": "One of [`crate::vocab::ending`]; a host takes a word it does not know as `lost`."
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "More of it, for a person."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "why"
+          ],
+          "description": "The video is over, and why."
         }
       },
       "additionalProperties": false

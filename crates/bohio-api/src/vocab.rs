@@ -70,6 +70,8 @@ pub mod desktop {
     pub const CLIPBOARD_FORMATS: &str = "clipboard_formats";
     /// What the desktop plays can be heard (`DesktopSession::sound`).
     pub const SOUND: &str = "sound";
+    /// The picture can be had as the video the source has it in (`DesktopSession::video`).
+    pub const VIDEO: &str = "video";
     /// The screen's lock can be told.
     pub const LOCK_DETECTION: &str = "lock_detection";
     /// More than one display.
@@ -114,6 +116,25 @@ pub mod sound {
     pub const COMPUTER: &str = "computer";
     /// What this session plays, and nothing else.
     pub const SESSION: &str = "session";
+}
+
+/// How video is coded ([`crate::video`]).
+pub mod video {
+    /// H.264.
+    pub const H264: &str = "h264";
+    /// H.265.
+    pub const HEVC: &str = "hevc";
+    /// AV1.
+    pub const AV1: &str = "av1";
+    /// VP8.
+    pub const VP8: &str = "vp8";
+    /// VP9.
+    pub const VP9: &str = "vp9";
+
+    /// Each unit after a start code (`00 00 01`), its setup in the stream: ITU-T H.264, Annex B.
+    pub const ANNEX_B: &str = "annexb";
+    /// Each unit after its length, big-endian, its setup apart in the form MP4 has.
+    pub const LENGTH: &str = "length";
 }
 
 /// How the pixels of a picture lie in memory, in the order of their bytes.

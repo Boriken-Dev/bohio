@@ -7,18 +7,21 @@ use std::time::{Duration, Instant};
 
 use bohio_proto::gui::{
     Ack, ClipboardGet, ClipboardHeader, ClipboardSet, CursorFrame, GuiInput, GuiOutput, GuiRequest,
-    ImageHeader, Input, InputEvent, Point, Ready, Settle, State, Told, Unwatch, UpdateHeader, Want,
+    ImageHeader, Input, InputEvent, Point, Ready, Settle, State, Told, Unwatch, UpdateHeader,
+    VideoPacket, Want,
 };
 pub use bohio_proto::gui::{Snapshot, Watch};
 use bohio_proto::protocol;
 pub use carried::{ClipboardContent, SoundEvent};
 use coqui_transport::Channel;
 pub use told::{PointerPicture, ToldInfo};
+pub use video::VideoEvent;
 
 use crate::{Error, Open};
 
 mod carried;
 mod told;
+mod video;
 
 /// What a watch's stream says next.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,6 +94,7 @@ pub struct Gui {
     image_limit: AtomicU64,
     /// The most bytes of clipboard content this side reads at once.
     clipboard_limit: AtomicU64,
+    video_limit: AtomicU64,
     /// Held while content goes to the host's clipboard.
     putting: Mutex<()>,
     #[cfg(feature = "screen")]
@@ -112,6 +116,7 @@ enum Header {
     Update(UpdateHeader),
     Clipboard(ClipboardHeader),
     Told(Told),
+    Video(VideoPacket),
 }
 
 impl Assembly {
@@ -129,6 +134,7 @@ impl Assembly {
             Header::Update(header) => Item::Update(header, self.bytes),
             Header::Clipboard(header) => Item::Clipboard(header, self.bytes),
             Header::Told(told) => Item::Told(told, self.bytes),
+            Header::Video(packet) => Item::Video(packet, self.bytes),
         }
     }
 }
@@ -147,6 +153,8 @@ struct Inbox {
     events: VecDeque<Result<WatchEvent, Error>>,
     /// For [`Gui::next_sound`].
     sounds: carried::Sounds,
+    /// For [`Gui::next_video`].
+    videos: video::Videos,
     /// Why the stream is over.
     ended: Option<Error>,
 }
@@ -170,6 +178,8 @@ enum Item {
     Clipboard(ClipboardHeader, Vec<u8>),
     /// What happened beside the picture, and the bytes of a pointer.
     Told(Told, Vec<u8>),
+    /// A coded picture and its bytes.
+    Video(VideoPacket, Vec<u8>),
 }
 
 impl core::fmt::Debug for Gui {
@@ -223,6 +233,7 @@ impl Gui {
                         update_limit: AtomicU64::new(DEFAULT_UPDATE_BYTES),
                         image_limit: AtomicU64::new(DEFAULT_UPDATE_BYTES),
                         clipboard_limit: AtomicU64::new(DEFAULT_UPDATE_BYTES),
+                        video_limit: AtomicU64::new(DEFAULT_UPDATE_BYTES),
                         putting: Mutex::new(()),
                         #[cfg(feature = "screen")]
                         screen: Mutex::new(bohio_transfer::screen::Compositor::new(
@@ -328,6 +339,19 @@ impl Gui {
                         return Ok(Item::Told(told, Vec::new()));
                     }
                     *assembling = Some(Assembly::new(Header::Told(told), total));
+                }
+                Ok(GuiOutput::VideoPacket(packet)) => {
+                    // The pictures after one that is left out cannot be decoded.
+                    if packet.length > self.video_limit.load(Ordering::Relaxed) {
+                        return Err(Error::Screen(
+                            "a coded picture holds more bytes than this side accepts".to_owned(),
+                        ));
+                    }
+                    if packet.length == 0 {
+                        return Ok(Item::Video(packet, Vec::new()));
+                    }
+                    let total = packet.length;
+                    *assembling = Some(Assembly::new(Header::Video(packet), total));
                 }
                 Ok(GuiOutput::Data(piece)) => {
                     if let Some(mut assembly) = assembling.take() {
@@ -484,8 +508,31 @@ impl Gui {
             Ok(Item::Frame(GuiOutput::SoundOver(over))) if !inbox.waiting.contains(&over.seq) => {
                 return Self::heard(inbox, SoundEvent::Over(over.reason));
             }
+            Ok(Item::Video(packet, bytes)) => {
+                return Self::viewed(inbox, VideoEvent::Packet(packet, bytes));
+            }
+            Ok(Item::Frame(GuiOutput::VideoBegins(begins)))
+                if !inbox.waiting.contains(&begins.seq) =>
+            {
+                if !inbox.abandoned.contains(&begins.seq) {
+                    Self::viewed(inbox, VideoEvent::Begins(begins));
+                }
+                return;
+            }
+            Ok(Item::Frame(GuiOutput::VideoOver(over))) if !inbox.waiting.contains(&over.seq) => {
+                return Self::viewed(inbox, VideoEvent::Over(over.reason));
+            }
             Ok(item) => {
                 let seq = match &item {
+                    // What waits is of the video before.
+                    Item::Frame(GuiOutput::VideoBegins(begins)) => {
+                        inbox.videos.clear();
+                        begins.seq
+                    }
+                    Item::Frame(GuiOutput::VideoOver(over)) => {
+                        inbox.videos.clear();
+                        over.seq
+                    }
                     Item::Image(header, _) => header.seq,
                     Item::Clipboard(header, _) => header.seq,
                     Item::Frame(GuiOutput::ClipboardHolds(holds)) => holds.seq,
@@ -519,6 +566,14 @@ impl Gui {
             return;
         }
         inbox.events.push_back(event);
+    }
+
+    fn viewed(inbox: &mut Inbox, event: VideoEvent) {
+        if !inbox.videos.push(event) {
+            inbox.ended = Some(Error::Screen(
+                "the host sent video past what was acknowledged".to_owned(),
+            ));
+        }
     }
 
     fn heard(inbox: &mut Inbox, event: SoundEvent) {

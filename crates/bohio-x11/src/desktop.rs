@@ -3,6 +3,7 @@
 use bohio_api::guatiao::library::Object;
 use bohio_api::{
     ClipboardContents, ClipboardFormats, ClipboardItem, Notice, SoundSession, SoundWanted,
+    VideoSession, VideoWanted,
 };
 use bohio_proto::gui::{Display, DisplayId, InputEvent, Rect, State};
 use bohio_proto::{ErrorBody, ErrorCode};
@@ -215,6 +216,8 @@ pub struct Capabilities {
     pub clipboard_formats: bool,
     /// What the desktop plays can be heard.
     pub sound: bool,
+    /// Its picture can be had as video.
+    pub video: bool,
     /// It tells what happens ([`Desktop::changes`]).
     pub news: bool,
     /// A display can be given another size.
@@ -237,6 +240,7 @@ impl Capabilities {
             lock_detection,
             clipboard_formats: false,
             sound: false,
+            video: false,
             news: false,
             resize: false,
         }
@@ -252,6 +256,7 @@ impl Default for Capabilities {
             lock_detection: false,
             clipboard_formats: false,
             sound: false,
+            video: false,
             news: false,
             resize: false,
         }
@@ -343,6 +348,16 @@ pub trait Desktop: Send + Sync {
     fn sound(&self, wanted: SoundWanted) -> Result<Object<dyn SoundSession>, GuiError> {
         let _ = wanted;
         Err(GuiError::unsupported("this desktop has no sound"))
+    }
+
+    /// Watches a display as the video the desktop already has of it, where [`Capabilities::video`] says that it has one.
+    ///
+    /// # Errors
+    ///
+    /// `unsupported`, as by default, from a desktop without video, or with none in a codec that is wanted.
+    fn video(&self, wanted: VideoWanted) -> Result<Object<dyn VideoSession>, GuiError> {
+        let _ = wanted;
+        Err(GuiError::unsupported("this desktop has no video"))
     }
 
     /// What happened since the last call, without waiting for anything; the first call names every display whole. The engine

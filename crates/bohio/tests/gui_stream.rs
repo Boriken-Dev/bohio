@@ -20,13 +20,15 @@ use bohio::config::{AccessConfig, GuiConfig, LinkConfig, NodeConfig, SourceTable
 use bohio::listen::Listening;
 use bohio::node::{MemoryGrants, MemoryKeys, Node, PeerLink};
 use bohio::policy::{Grant, Permission};
+use bohio_api::guatiao::Bytes;
 use bohio_api::model::{Ending, Notice, PointerModel, RectModel};
 use bohio_api::testing::{self, DesktopLink};
+use bohio_api::video::{VideoFormat, VideoPacket};
 use bohio_api::{ClipboardItem, vocab};
 use bohio_client::Error;
 use bohio_client::connect::Connection;
 use bohio_client::control::Control;
-use bohio_client::gui::{Gui, SoundEvent, ToldInfo, Watch, WatchEvent};
+use bohio_client::gui::{Gui, SoundEvent, ToldInfo, VideoEvent, Watch, WatchEvent};
 use bohio_client::link::{Settings, stream};
 use bohio_proto::ErrorCode;
 use bohio_proto::gui::{
@@ -1436,4 +1438,121 @@ fn what_the_desktop_plays_is_heard_while_it_is_wanted_and_allowed() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(Gui::open(&world.link, &request).is_err());
+}
+
+/// A coded picture of `length` bytes that no two times share.
+fn coded(at_us: u64, key: bool, length: u32) -> VideoPacket {
+    let mut state = (at_us as u32) | 1;
+    let data = (0..length)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect();
+    VideoPacket {
+        at_us,
+        key,
+        data: Bytes(data),
+    }
+}
+
+fn packet(gui: &Gui) -> (bohio_proto::gui::VideoPacket, Vec<u8>) {
+    match gui.next_video(Some(WAIT)) {
+        Ok(VideoEvent::Packet(packet, bytes)) => (packet, bytes),
+        other => panic!("no packet: {other:?}"),
+    }
+}
+
+#[test]
+fn the_video_of_a_source_arrives_byte_for_byte_with_its_times() {
+    const H264: &str = vocab::video::H264;
+    let world = provided_to("stream-video", true, everything());
+    let gui = Gui::open(&world.link, &GuiRequest::new([Want::View])).expect("the stream opens");
+    let info = Control::open(&world.link)
+        .unwrap()
+        .info(Some(WAIT))
+        .unwrap();
+    assert!(info.gui.video);
+    let refused = gui.view(None, &["av1"], Some(WAIT));
+    assert!(matches!(&refused, Err(Error::Remote(body)) if body.code == ErrorCode::Unsupported));
+    assert!(gui.want_key(Some(WAIT)).is_err());
+
+    let begins = gui.view(None, &["av1", H264], Some(WAIT)).unwrap();
+    assert_eq!(
+        (&*begins.codec, begins.width, begins.height),
+        (H264, 320, 200)
+    );
+    assert_eq!(begins.framing.as_deref(), Some(vocab::video::ANNEX_B));
+    // The first is larger than a frame, one is empty.
+    let sent = [
+        coded(0, true, 700_000),
+        coded(16_667, false, 900),
+        coded(33_333, false, 0),
+    ];
+    for one in &sent {
+        world.screen.film(one);
+    }
+    for (number, one) in (1..).zip(&sent) {
+        let (header, bytes) = packet(&gui);
+        assert_eq!((header.packet, header.dropped), (number, 0));
+        assert_eq!((header.at_us, header.key), (one.at_us, one.key));
+        assert!(bytes == one.data.0, "packet {number} arrived changed");
+    }
+
+    // Requests are answered while it plays, and a watch goes on beside it.
+    gui.want_key(Some(WAIT)).unwrap();
+    assert_eq!(world.screen.viewers(), (1, 1));
+    gui.watch(&lossless(15)).unwrap();
+    assert!(update(&gui, WAIT).is_some());
+
+    let mut turned = VideoFormat::new(H264, 200, 320);
+    turned.setup = Some(Bytes(vec![1, 2, 3]));
+    world.screen.film_as(&turned);
+    world.screen.film(&coded(50_000, true, 10));
+    let Ok(VideoEvent::Begins(begins)) = gui.next_video(Some(WAIT)) else {
+        panic!("the format did not change");
+    };
+    assert_eq!((begins.width, begins.height), (200, 320));
+    assert_eq!(begins.setup, [1, 2, 3]);
+    assert!(packet(&gui).0.key);
+
+    gui.stop_viewing(Some(WAIT)).unwrap();
+    assert_eq!(world.screen.viewers().0, 0);
+    gui.view(None, &[H264], Some(WAIT)).unwrap();
+    world.screen.film(&coded(0, true, 5));
+    assert_eq!(packet(&gui).0.packet, 5);
+    world.screen.end(Ending {
+        why: "closed".to_owned(),
+        text: None,
+    });
+    assert_eq!(
+        gui.next_video(Some(WAIT)),
+        Ok(VideoEvent::Over(Some("closed".to_owned())))
+    );
+}
+
+#[test]
+fn a_viewer_that_falls_behind_goes_on_at_a_key() {
+    let world = provided_to("stream-video-slow", true, everything());
+    let gui = Gui::open(&world.link, &GuiRequest::new([Want::View])).expect("the stream opens");
+    gui.view(None, &[vocab::video::H264], Some(WAIT)).unwrap();
+    world.screen.film(&coded(0, true, 10));
+    // Nobody takes it, so after a second the host reads no more and the source lets go of what waits.
+    thread::sleep(Duration::from_millis(1500));
+    for at in 1..=20 {
+        world.screen.film(&coded(at, false, 10));
+    }
+    let mut last = packet(&gui).0;
+    assert!(last.key);
+    thread::sleep(Duration::from_millis(300));
+    world.screen.film(&coded(100, true, 10));
+    let until = Instant::now() + WAIT;
+    while last.at_us != 100 {
+        assert!(Instant::now() < until, "the key did not come");
+        let next = packet(&gui).0;
+        assert!(next.key || next.packet == last.packet + 1);
+        last = next;
+    }
+    assert!(last.key && last.dropped > 0, "{last:?}");
+    assert!(world.screen.viewers().1 > 0, "nobody asked for a key");
 }

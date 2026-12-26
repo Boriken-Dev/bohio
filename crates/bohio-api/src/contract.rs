@@ -26,6 +26,7 @@ use crate::model::{
 use crate::power::PowerSource;
 use crate::sound::SoundWanted;
 use crate::terminal::{Terminal, TerminalSource};
+use crate::video::VideoWanted;
 use crate::vocab;
 
 /// What the suite waits, takes and bounds, as parameters rather than constants.
@@ -525,6 +526,56 @@ fn desktop_sound(
     }
 }
 
+/// Watching the video, which ends when the viewer is let go of.
+fn desktop_video(
+    session: &Object<dyn DesktopSession>,
+    info: &SourceInfo,
+    state: &StateModel,
+    settings: &ContractSettings,
+) {
+    use vocab::video::{AV1, H264, HEVC, VP8, VP9};
+    let unknown = session.video(VideoWanted::of(None, &["no-such-codec"]));
+    assert_eq!(
+        unknown.as_ref().err().map(status_of),
+        Some(Status::GUATIAO_ERR_UNSUPPORTED),
+        "desktop: video in a codec nobody knows is not refused as unsupported"
+    );
+    let codecs = [H264, HEVC, AV1, VP9, VP8];
+    let answer = session.video(VideoWanted::of(None, &codecs));
+    if !has(info, state, vocab::desktop::VIDEO) {
+        assert_eq!(
+            answer.as_ref().err().map(status_of),
+            Some(Status::GUATIAO_ERR_UNSUPPORTED),
+            "desktop: does not offer `video` and does not answer unsupported"
+        );
+        return;
+    }
+    let video = answer.unwrap_or_else(|error| panic!("desktop: video failed: {error:?}"));
+    let format = video
+        .format()
+        .unwrap_or_else(|error| panic!("desktop: the format of the video failed: {error:?}"));
+    assert!(
+        codecs.contains(&&*format.codec) && format.width > 0 && format.height > 0,
+        "desktop: video in a codec that was not wanted, or of no size: {format:?}"
+    );
+    video
+        .want_key()
+        .unwrap_or_else(|error| panic!("desktop: asking for a key failed: {error:?}"));
+    let started = Instant::now();
+    let seen = video
+        .read(0)
+        .unwrap_or_else(|error| panic!("desktop: reading video failed: {error:?}"));
+    assert!(
+        started.elapsed() <= settings.slack,
+        "desktop: video that was not to be waited for took {:?}",
+        started.elapsed()
+    );
+    assert!(
+        seen.packets.first().is_none_or(|packet| packet.key),
+        "desktop: the first packet of a video is no key"
+    );
+}
+
 /// The suite of the desktop kind.
 ///
 /// # Panics
@@ -579,6 +630,7 @@ pub fn desktop(source: &dyn DesktopSource, settings: &ContractSettings) {
     desktop_news(&session, &info, &state, settings);
     desktop_clipboard(&session, &info, &state);
     desktop_sound(&session, &info, &state, settings);
+    desktop_video(&session, &info, &state, settings);
     // A display no desktop has is `not_found`, never a panic.
     let missing = session.frame_size("no-such-display", None);
     assert_eq!(

@@ -495,6 +495,8 @@ fn refused_now(frame: &[u8], context: &Context<'_>, entry: &Entry) -> Option<Req
         GuiInput::ClipboardFetch(request) => (request.seq, Want::Clipboard),
         GuiInput::ClipboardPut(request) => (request.seq, Want::Clipboard),
         GuiInput::SoundOn(request) => (request.seq, Want::Sound),
+        GuiInput::VideoOn(request) => (request.seq, Want::View),
+        GuiInput::VideoKey(request) => (request.seq, Want::View),
         _ => return None,
     };
     let now = match context.current {
@@ -519,7 +521,8 @@ fn refused_now(frame: &[u8], context: &Context<'_>, entry: &Entry) -> Option<Req
     if matches!(want, Want::View)
         && !matches!(
             GuiInput::decode(frame),
-            Ok(GuiInput::Watch(_)) // a watch is bounded by its frames, not by the snapshot rate
+            // Bounded by what the desktop shows, not by the snapshot rate.
+            Ok(GuiInput::Watch(_) | GuiInput::VideoOn(_) | GuiInput::VideoKey(_))
         )
         && !context.state.snapshots.admit(&context.peer.to_string())
     {

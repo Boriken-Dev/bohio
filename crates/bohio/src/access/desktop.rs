@@ -9,7 +9,7 @@ use bohio_api::guatiao::library::Object;
 use bohio_api::model::InputModel;
 use bohio_api::{
     ClipboardContents, ClipboardFormats, ClipboardItem, DesktopSession, DesktopSource,
-    SoundSession, SoundWanted, vocab,
+    SoundSession, SoundWanted, VideoSession, VideoWanted, vocab,
 };
 use bohio_proto::ErrorCode;
 use bohio_proto::gui::{DisplayId, InputEvent, POINTER_SIDE, Rect};
@@ -178,6 +178,13 @@ impl Desktop for KindDesktop {
             .map_err(|error| gui_error(&error))
     }
 
+    fn video(&self, wanted: VideoWanted) -> Result<Object<dyn VideoSession>, GuiError> {
+        self.live()?;
+        self.session
+            .video(wanted)
+            .map_err(|error| gui_error(&error))
+    }
+
     fn changes(&self) -> Option<Changes> {
         if !self.tells.load(Ordering::Relaxed) {
             return None;
@@ -269,14 +276,16 @@ impl Desktop for KindDesktop {
                 let has = |word: &str| info.offers.iter().any(|each| each == word);
                 can.clipboard_formats = has(vocab::desktop::CLIPBOARD_FORMATS);
                 can.sound = has(vocab::desktop::SOUND);
+                can.video = has(vocab::desktop::VIDEO);
                 can.news = has(vocab::desktop::NEWS);
                 can.resize = has(vocab::desktop::RESIZE);
-                if (can.clipboard_formats || can.sound || can.news || can.resize)
+                if (can.clipboard_formats || can.sound || can.video || can.news || can.resize)
                     && let Ok(state) = self.session.state()
                 {
                     let lacks = |word: &str| state.lacks.iter().any(|each| each == word);
                     can.clipboard_formats &= !lacks(vocab::desktop::CLIPBOARD_FORMATS);
                     can.sound &= !lacks(vocab::desktop::SOUND);
+                    can.video &= !lacks(vocab::desktop::VIDEO);
                     can.news &= !lacks(vocab::desktop::NEWS);
                     can.resize &= !lacks(vocab::desktop::RESIZE);
                 }

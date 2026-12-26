@@ -15,6 +15,7 @@ use crate::model::{
 };
 use crate::pixels;
 use crate::sound::{SoundSession, SoundWanted};
+use crate::video::{VideoSession, VideoWanted};
 
 /// A source of desktop sessions.
 #[guatiao::kind(name = "bohio_desktop")]
@@ -261,6 +262,18 @@ pub trait DesktopSession: Send + Sync {
     fn sound(&self, wanted: SoundWanted) -> Result<Object<dyn SoundSession>, ProviderError> {
         let _ = wanted;
         Err(ProviderError::unsupported("this desktop has no sound"))
+    }
+
+    /// Watches a display as the video the source already has of it.
+    ///
+    /// # Errors
+    ///
+    /// `UNSUPPORTED` when the source has no video, or none in a codec that is wanted, `NOT_FOUND` for a display it does not
+    /// have, `REFUSED` when it does not allow it.
+    #[guatiao(since = 3)]
+    fn video(&self, wanted: VideoWanted) -> Result<Object<dyn VideoSession>, ProviderError> {
+        let _ = wanted;
+        Err(ProviderError::unsupported("this desktop has no video"))
     }
 }
 

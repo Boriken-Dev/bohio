@@ -26,6 +26,7 @@ mod settle;
 #[cfg(feature = "gui")]
 mod stream;
 mod told;
+mod video;
 /// Without the `gui` feature a watch is `unsupported`: there are no encoders for its rectangles.
 #[cfg(not(feature = "gui"))]
 mod stream {
@@ -327,6 +328,7 @@ impl GuiState {
         let can = self.call(|| desktop.capabilities());
         info.clipboard_formats = can.clipboard_formats;
         info.sound = can.sound;
+        info.video = can.video;
         match self.call(|| desktop.state()) {
             Ok(state) => {
                 info.available = true;
@@ -574,6 +576,8 @@ fn open(
         held: Held::default(),
         putting: None,
         hearing: None,
+        viewing: None,
+        filmed: 0,
     };
     let ready = GuiOutput::Ready(Ready {
         session: context.session.to_owned(),
@@ -720,6 +724,10 @@ struct Stream<'a> {
     putting: Option<carried::Putting>,
     /// The sound it listens to.
     hearing: Option<carried::Hearing>,
+    /// The video it watches.
+    viewing: Option<video::Viewing>,
+    /// How many packets of video were sent, over all that were watched.
+    filmed: u64,
 }
 
 type Reply = Result<(), ErrorBody>;
@@ -758,7 +766,7 @@ impl Stream<'_> {
         let mut last_request = Instant::now();
         let mut next_state = Instant::now() + interval;
         loop {
-            let wait = self.listening(self.wake_in(poll));
+            let wait = self.looking(self.listening(self.wake_in(poll)));
             match self.channel.receive(Some(wait)) {
                 Ok(Some(frame)) => {
                     last_request = Instant::now();
@@ -767,16 +775,15 @@ impl Stream<'_> {
                     }
                 }
                 Err(Failure::Timeout) => {
-                    // Somebody who only listens says nothing.
-                    if self.channel.is_closed()
-                        || (self.hearing.is_none() && last_request.elapsed() >= idle)
-                    {
+                    // Somebody who only listens, or watches a still picture, says nothing.
+                    let quiet = self.hearing.is_none() && self.viewing.is_none();
+                    if self.channel.is_closed() || (quiet && last_request.elapsed() >= idle) {
                         return;
                     }
                 }
                 Ok(None) | Err(_) => return,
             }
-            if !self.tick() || !self.hear_sound() {
+            if !self.tick() || !self.hear_sound() || !self.show_video() {
                 return;
             }
             if Instant::now() >= next_state {
@@ -829,6 +836,10 @@ impl Stream<'_> {
             GuiInput::Data(data) => self.clipboard_data(&data),
             GuiInput::SoundOn(request) => (request.seq, self.sound_on(request)),
             GuiInput::SoundOff(request) => (request.seq, self.sound_off(request)),
+            GuiInput::VideoOn(request) => (request.seq, self.video_on(request)),
+            GuiInput::VideoOff(request) => (request.seq, self.video_off(request)),
+            GuiInput::VideoAck(request) => (0, self.video_ack(request)),
+            GuiInput::VideoKey(request) => (request.seq, self.video_key(request)),
             GuiInput::Resize(request) => (request.seq, self.resize(&request)),
             GuiInput::Refresh(request) => (request.seq, self.refresh(request)),
             _ => return true,

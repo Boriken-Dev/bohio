@@ -8,7 +8,7 @@ Header-file-style reference for `bohio-x11`: the desktop trait, the X11 backend 
 
 - `Desktop` (trait): `state() -> DesktopState`, `capture(&DisplayId, Option<Rect>) -> Frame` (RGB, 3 bytes a pixel, rows from the top),
   `input(&[InputEvent]) -> u32`, `cursor()`, `clipboard_text()`, `set_clipboard_text()`, `capabilities()`,
-  `clipboard_formats()`, `clipboard(formats, limit)`, `set_clipboard(items) -> formats taken` and `sound(SoundWanted)` (each `unsupported` by default; `Capabilities.clipboard_formats` and `.sound` say who has them),
+  `clipboard_formats()`, `clipboard(formats, limit)`, `set_clipboard(items) -> formats taken` , `sound(SoundWanted)` and `video(VideoWanted)` (each `unsupported` by default; `Capabilities.clipboard_formats`, `.sound` and `.video` say who has them),
   `changes() -> Option<Changes { areas, state, ended, pointer, clipboard, bell, notices }>` (`None` by default: the engine compares whole pictures),
   `pointer_picture() -> Option<Pointer { width, height, hot, rgba }>`, `resize(&DisplayId, w, h) -> done already?` and `refresh()`
   (provided: none, `unsupported`, nothing to do; `Capabilities.news` and `.resize`). One call at a time.
