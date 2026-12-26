@@ -148,9 +148,12 @@ pub(crate) async fn unlock(
     over: impl Fn() -> bool,
 ) -> Result<Option<PrivateKey>, String> {
     let mut detail = path.display().to_string();
-    for _ in 0..TRIES {
+    let file = path.display().to_string();
+    for attempt in 0..TRIES {
         let question = Question::new(word::PASSPHRASE, "The passphrase of a key")
             .detail(&detail)
+            .key(&file)
+            .again(attempt > 0)
             .filling(&[("passphrase", "Passphrase", true)])
             .map_err(|error| error.message().to_string())?;
         let values = match asking.put(question, &over).await {
@@ -265,6 +268,8 @@ async fn password(
         machine.to_owned()
     };
     let question = Question::new(word::PASSWORD, &format!("The password of {user}"))
+        .at(machine, user)
+        .again(again)
         .detail(&detail)
         .said(Some(take(said)))
         .filling(&[("password", "Password", true)])
@@ -291,7 +296,7 @@ async fn answer(
     asking: &Asking,
     Account { user, machine }: Account<'_>,
     said: &Mutex<String>,
-    again: bool,
+    mut again: bool,
 ) -> Result<Option<Went>, String> {
     let mut detail = format!("Logging in as {user}");
     if again {
@@ -343,6 +348,8 @@ async fn answer(
                 })
                 .collect();
             let question = Question::new(word::PROMPTS, &format!("{machine} asks"))
+                .at(machine, user)
+                .again(std::mem::take(&mut again))
                 .detail(&detail)
                 .said(Some(take(said)))
                 .filling(&fields)

@@ -202,12 +202,16 @@ impl Ssh {
 
     /// The link of `asking`'s own, connected: made with the source's settings and with what they answer.
     fn link_asking(&self, shared: &Arc<Link>, asking: Asking) -> Result<Arc<Link>, ProviderError> {
+        let new = || Link::new((*shared.settings).clone(), Arc::clone(&shared.rt));
         let who = asking.who()?;
-        let link = {
+        // An empty name is nobody's: what it opens is shared with no one.
+        let link = if who.is_empty() {
+            new()
+        } else {
             let mut asked = lock(&self.asked);
             asked.retain(|_, link| link.strong_count() > 0);
             asked.get(&who).and_then(Weak::upgrade).unwrap_or_else(|| {
-                let link = Link::new((*shared.settings).clone(), Arc::clone(&shared.rt));
+                let link = new();
                 asked.insert(who, Arc::downgrade(&link));
                 link
             })

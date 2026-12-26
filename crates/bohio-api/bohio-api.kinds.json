@@ -1085,7 +1085,7 @@
           "answer": {
             "type": "text"
           },
-          "doc": "Who is behind this, in the host's own naming; the same for the same peer. A provider keeps what it got with one's\nanswers (a connection, a key it was told to trust) from every other.\n\n# Errors\n\nNever, by contract."
+          "doc": "Whose answers these are, in the host's own naming: the person or the task, not the machine or the link that carries\nthem. A host that cannot tell those apart gives each opening a name of its own. A provider keeps what it got with\none's answers (a connection, a key it was told to trust) from every other name; an empty name is nobody's, and\nequal to no other, not even to an empty one.\n\n# Errors\n\nNever, by contract."
         },
         {
           "name": "answered_by",
@@ -1135,7 +1135,7 @@
           "answer": {
             "type": "value"
           },
-          "doc": "How it ended, waiting up to `wait_ms` for that; `None` while it stands. An outcome is one of\n[`crate::vocab::ask`]: `answered`, `declined`, `cancelled`, `timed_out`, `nobody`. It stays the same once given. A\nprovider takes a word it does not know as `declined`.\n\n# Errors\n\nAnything that keeps the host from telling."
+          "doc": "How it ended, waiting up to `wait_ms` for that; `None` while it stands. An outcome is one of\n[`crate::vocab::ask`]: `answered`, `declined`, `cancelled`, `timed_out`, `nobody`. It stays the same once given. A\nprovider takes a word it does not know as `declined`. A question whose time is over has `timed_out`, whether or not\nanybody saw it.\n\n# Errors\n\nAnything that keeps the host from telling."
         },
         {
           "name": "values",
@@ -1146,7 +1146,7 @@
             "type": "map"
           },
           "sensitive": true,
-          "doc": "What was filled in, by the names the question's schema gives its fields; empty unless the outcome is `answered`.\n\n# Errors\n\nAnything that keeps the host from telling."
+          "doc": "What was filled in, by the names the question's schema gives its fields; empty unless the outcome is `answered`.\nA provider takes it once: a host may forget the answer then.\n\n# Errors\n\nAnything that keeps the host from telling."
         }
       ]
     }
@@ -2380,7 +2380,33 @@
             "algorithm",
             "fingerprint"
           ],
-          "description": "Who the far machine says it is, in an `identity` question."
+          "description": "Who the far machine says it is, in an `identity` question. The provider keeps to an accepted identity for as long as what it opened with it lasts; remembering it for longer is the host's."
+        },
+        "machine": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The machine the answer is for, as [`Identity::machine`] names it. What answers from a store goes by this and `account`, never by the title."
+        },
+        "account": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The account on that machine."
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The key a passphrase opens: the path of its file, on the machine the provider runs on."
+        },
+        "again": {
+          "type": "boolean",
+          "description": "The last answer to this question was wrong. What answers from a store does not give the same entry again: an account locks after a few.",
+          "default": false
         },
         "time_ms": {
           "type": [

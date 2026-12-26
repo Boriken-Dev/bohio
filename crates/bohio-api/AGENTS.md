@@ -121,9 +121,9 @@ A failure starts its message with a word (`files::word`: `not_found`, `denied`, 
 pub trait Asker: Send + Sync { fn who(&self) -> Result<String, _>; fn answered_by(&self) -> Result<String, _>; fn ask(&self, Question) -> Result<Object<dyn Asked>, _>; }
 #[guatiao::kind(object, name = "bohio_asked")]   // letting go of it withdraws the question
 pub trait Asked: Send + Sync { fn outcome(&self, wait_ms: u64) -> Result<Option<String>, _>; #[sensitive] fn values(&self) -> Result<Map, _>; }
-#[non_exhaustive] pub struct Question { pub kind: String, pub title: String, pub detail: Option<String>, pub said: Option<String>, pub schema: Option<Value>, pub identity: Option<Identity>, pub time_ms: Option<u64> }
+#[non_exhaustive] pub struct Question { pub kind: String, pub title: String, pub detail: Option<String>, pub said: Option<String>, pub schema: Option<Value>, pub identity: Option<Identity>, pub machine: Option<String>, pub account: Option<String>, pub key: Option<String>, pub again: bool, pub time_ms: Option<u64> }
 #[non_exhaustive] pub struct Identity { pub machine: String, pub algorithm: String, pub fingerprint: String /* sha256:HEX */, pub shown: Option<String> }
-impl Question { pub const TRUSTED: &str = "fingerprint"; fn new(kind, title); fn identity(title, Identity); fn filling(self, &[(name, title, secret)]) -> Result<Self, _>; fn detail(self, &str); fn said(self, Option<String>); fn trusts(&self, &Map) -> bool; }
+impl Question { pub const TRUSTED: &str = "fingerprint"; fn new(kind, title); fn identity(title, Identity); fn filling(self, &[(name, title, secret)]) -> Result<Self, _>; fn detail(self, &str); fn said(self, Option<String>); fn at(self, machine, account); fn key(self, path); fn again(self, bool); fn trusts(&self, &Map) -> bool; fn plain(self) -> Self; }
 impl Identity { fn new(machine, algorithm, fingerprint); }
 pub fn text<'a>(values: &'a Map, name: &str) -> Option<&'a str>;
 pub struct Nobody;                                // an Asker whose every question ends at once with `nobody`
@@ -133,10 +133,16 @@ pub struct Nobody;                                // an Asker whose every questi
   `vocab::ask`: kinds `identity`, `password`, `passphrase`, `prompts`; outcomes `answered`, `declined`, `cancelled`,
   `timed_out`, `nobody`; who answers `person`, `program`, `nobody`. A provider takes an outcome it does not know as `declined`.
 - `title` and `detail` are the provider's words, `said` the far machine's (and in `prompts` the titles of the fields): a host shows
-  those as the machine's own.
+  those as the machine's own. The host cleans a question with `plain()` before anybody sees it (length, control characters, marks
+  that turn the reading direction); a provider hands on what it got.
+- What answers from a store goes by `machine` and `account` (or `key`), never by the title, and with `again` set does not give the
+  same entry a second time.
+- A machine known by another key is refused, never asked about; only an unknown one is a question. No secret is asked for before it
+  is settled which machine gets it.
 - An identity is accepted by answering with its own fingerprint under `Question::TRUSTED`, never by a yes. The host keeps what was
-  accepted; the provider writes nothing down.
-- What one's answers gave (a login, a trusted key) serves only those with the same `who()`.
+  accepted for good, if it does; the provider keeps to it while what it opened lasts, and writes nothing down.
+- `who()` names whose answers these are, not the machine or link that carries them; a host that cannot tell gives each opening a name
+  of its own. What one's answers gave (a login, a trusted key) serves only the same name, and an empty name is equal to none.
 - A provider answers `REFUSED` when it needed an answer and got none, and offers `asks` when `open_asking` may ask.
 
 ## Models (`bohio_api::model`)

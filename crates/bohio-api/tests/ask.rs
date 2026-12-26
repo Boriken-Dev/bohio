@@ -6,7 +6,8 @@
 #![cfg(feature = "testing")]
 
 use bohio_api::ask::{Asker, Identity, Nobody, Question, text};
-use bohio_api::guatiao::{Map, ToValue};
+use bohio_api::guatiao::schema::SchemaRef;
+use bohio_api::guatiao::{FromValue, Map, ToValue, TryAsMut};
 use bohio_api::testing::{FakeAnswer, FakeAsker};
 use bohio_api::vocab::ask as word;
 
@@ -78,4 +79,43 @@ fn letting_go_of_a_question_withdraws_it() {
     assert_eq!(seen.withdrawn(), 0);
     drop(asked);
     assert_eq!(seen.withdrawn(), 1);
+}
+
+#[test]
+fn what_a_stranger_wrote_is_shown_without_its_tricks() {
+    let mut stranger = Identity::new("attic\u{202e}:22", "ssh\u{1b}[2J", "sha256:ab");
+    stranger.shown = Some("SHA256:\u{7}q".to_owned());
+    let question = Question::identity("Is this\nthe machine?", stranger)
+        .said(Some(format!(
+            "Hello\r\n\u{1b}]0;x\u{7}{}",
+            "a".repeat(9000)
+        )))
+        .filling(&[("title", "Pass\u{8}word\nfor bank", true)])
+        .unwrap()
+        .plain();
+    let identity = question.identity.as_ref().unwrap();
+    assert_eq!(identity.machine, "attic:22");
+    assert_eq!(identity.algorithm, "ssh[2J");
+    assert_eq!(identity.shown.as_deref(), Some("SHA256:q"));
+    assert_eq!(question.title, "Is this the machine?");
+    let said = question.said.as_ref().unwrap();
+    assert!(said.starts_with("Hello\n]0;xaaa"), "{}", &said[..20]);
+    assert_eq!(said.chars().count(), 4096);
+    let schema = question.schema.as_ref().unwrap();
+    let field = SchemaRef::new(schema).unwrap().find("title").unwrap();
+    assert_eq!(field.title(), "Password for bank");
+    assert!(field.is_sensitive());
+}
+
+#[test]
+fn a_question_of_an_older_provider_lacks_only_what_it_did_not_know() {
+    let mut value = Question::new(word::PASSWORD, "The password")
+        .to_value()
+        .unwrap();
+    let map: &mut Map = TryAsMut::<Map>::try_as_mut(&mut value).unwrap();
+    for name in ["machine", "account", "key", "again"] {
+        map.remove(name);
+    }
+    let read = Question::from_value(&value).unwrap();
+    assert_eq!(read, Question::new(word::PASSWORD, "The password"));
 }

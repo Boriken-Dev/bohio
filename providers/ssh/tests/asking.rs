@@ -139,6 +139,17 @@ fn a_password_is_asked_for_until_it_is_right() {
     assert!(asked[0].title.contains(USER), "{asked:?}");
     assert_eq!(asked[0].said.as_deref(), Some("Keep out."));
     assert_eq!(asked[1].said, None, "the banner is said once");
+    assert_eq!((asked[0].again, asked[1].again), (false, true));
+    for question in &asked {
+        assert!(
+            question
+                .machine
+                .as_deref()
+                .unwrap()
+                .starts_with("127.0.0.1:")
+        );
+        assert_eq!(question.account.as_deref(), Some(USER));
+    }
     let detail = asked[1].detail.as_deref().unwrap();
     assert!(detail.contains("refused"), "{detail}");
     let _ = terminal.kill();
@@ -204,6 +215,9 @@ fn the_passphrase_of_a_key_is_asked_for() {
     });
     let terminal = open(&ssh(settings.clone()), asker).unwrap();
     assert_eq!(seen.kinds(), [word::PASSPHRASE, word::PASSPHRASE]);
+    let asked = seen.asked();
+    assert_eq!((asked[0].again, asked[1].again), (false, true));
+    assert_eq!(asked[0].key.as_deref(), path.to_str());
     let _ = terminal.kill();
 
     // A key nobody opens leaves the other ways.
@@ -329,6 +343,23 @@ fn a_connection_made_with_ones_answers_serves_nobody_else() {
     let fourth = open(&source, again).unwrap();
     assert_eq!(seen.asked().len(), 1, "its answers went with it");
     let _ = fourth.kill();
+}
+
+#[test]
+fn those_without_a_name_share_nothing() {
+    need_shell!();
+    let (server, settings) = by_password(password());
+    let source = ssh(settings);
+    let (nameless, _) = knows("");
+    let first = open(&source, nameless).unwrap();
+    let (other, seen) = knows("");
+    let second = open(&source, other).unwrap();
+    assert_eq!(seen.asked().len(), 1);
+    assert_eq!(server.seen.lock().unwrap().connections, 2);
+    refused(open(&source, Asker::into_object(Nobody)));
+    for terminal in [first, second] {
+        let _ = terminal.kill();
+    }
 }
 
 #[test]

@@ -10,19 +10,25 @@
 //! answer and lets go of it to withdraw the question.
 //!
 //! What a question says is kept apart by whose words they are: `title` and `detail` are the provider's, `said` is the far
-//! machine's, which a host shows as such and never as its own.
+//! machine's, which a host shows as such and never as its own. A host cleans every question with [`Question::plain`] before
+//! anybody sees it: what a stranger wrote can hold control characters and be of any length.
+//!
+//! Two rules bind every provider. A machine whose key is not the one it is known by is refused, never asked about: only an
+//! unknown machine is a question. And no secret is asked for before it is settled which machine gets it.
 
 use guatiao::library::{Object, ProviderError};
 use guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder};
-use guatiao::{FromValue, Map, Schema, Text, ToValue, TryAsRef, Value};
+use guatiao::{FromValue, List, Map, Schema, Text, ToValue, TryAsMut, TryAsRef, Value};
 
 use crate::vocab::ask as word;
 
 /// Whoever opened a session, as a provider sees them.
 #[guatiao::kind(object, name = "bohio_asker")]
 pub trait Asker: Send + Sync {
-    /// Who is behind this, in the host's own naming; the same for the same peer. A provider keeps what it got with one's
-    /// answers (a connection, a key it was told to trust) from every other.
+    /// Whose answers these are, in the host's own naming: the person or the task, not the machine or the link that carries
+    /// them. A host that cannot tell those apart gives each opening a name of its own. A provider keeps what it got with
+    /// one's answers (a connection, a key it was told to trust) from every other name; an empty name is nobody's, and
+    /// equal to no other, not even to an empty one.
     ///
     /// # Errors
     ///
@@ -49,7 +55,8 @@ pub trait Asker: Send + Sync {
 pub trait Asked: Send + Sync {
     /// How it ended, waiting up to `wait_ms` for that; `None` while it stands. An outcome is one of
     /// [`crate::vocab::ask`]: `answered`, `declined`, `cancelled`, `timed_out`, `nobody`. It stays the same once given. A
-    /// provider takes a word it does not know as `declined`.
+    /// provider takes a word it does not know as `declined`. A question whose time is over has `timed_out`, whether or not
+    /// anybody saw it.
     ///
     /// # Errors
     ///
@@ -57,6 +64,7 @@ pub trait Asked: Send + Sync {
     fn outcome(&self, wait_ms: u64) -> Result<Option<String>, ProviderError>;
 
     /// What was filled in, by the names the question's schema gives its fields; empty unless the outcome is `answered`.
+    /// A provider takes it once: a host may forget the answer then.
     ///
     /// # Errors
     ///
@@ -81,8 +89,20 @@ pub struct Question {
     /// What is to be filled in: the schema of an object, a secret field marked `x-sensitive`. In a `prompts` question the
     /// titles of the fields are the far machine's words too.
     pub schema: Option<Value>,
-    /// Who the far machine says it is, in an `identity` question.
+    /// Who the far machine says it is, in an `identity` question. The provider keeps to an accepted identity for as long as
+    /// what it opened with it lasts; remembering it for longer is the host's.
     pub identity: Option<Identity>,
+    /// The machine the answer is for, as [`Identity::machine`] names it. What answers from a store goes by this and
+    /// `account`, never by the title.
+    pub machine: Option<String>,
+    /// The account on that machine.
+    pub account: Option<String>,
+    /// The key a passphrase opens: the path of its file, on the machine the provider runs on.
+    pub key: Option<String>,
+    /// The last answer to this question was wrong. What answers from a store does not give the same entry again: an account
+    /// locks after a few.
+    #[map(default)]
+    pub again: bool,
     /// How long an answer is of use, in milliseconds. A host may give up sooner.
     pub time_ms: Option<u64>,
 }
@@ -129,6 +149,10 @@ impl Question {
             said: None,
             schema: None,
             identity: None,
+            machine: None,
+            account: None,
+            key: None,
+            again: false,
             time_ms: None,
         }
     }
@@ -138,9 +162,32 @@ impl Question {
     #[must_use]
     pub fn identity(title: &str, identity: Identity) -> Self {
         Self {
+            machine: Some(identity.machine.clone()),
             identity: Some(identity),
             ..Self::new(word::IDENTITY, title)
         }
+    }
+
+    /// The same question, for `account` on `machine`.
+    #[must_use]
+    pub fn at(mut self, machine: &str, account: &str) -> Self {
+        self.machine = Some(machine.to_owned());
+        self.account = Some(account.to_owned());
+        self
+    }
+
+    /// The same question, for the key in the file `path`.
+    #[must_use]
+    pub fn key(mut self, path: &str) -> Self {
+        self.key = Some(path.to_owned());
+        self
+    }
+
+    /// The same question, saying whether the last answer to it was wrong.
+    #[must_use]
+    pub fn again(mut self, again: bool) -> Self {
+        self.again = again;
+        self
     }
 
     /// Whether `values`, the answer to this question, accept the identity it asks about.
@@ -183,6 +230,77 @@ impl Question {
     #[must_use]
     pub fn said(mut self, said: Option<String>) -> Self {
         self.said = said.filter(|said| !said.trim().is_empty());
+        self
+    }
+}
+
+/// The most characters of what a far machine said that a person is shown.
+const MAX_SAID: usize = 4096;
+/// The most characters of any other text of a question.
+const MAX_LINE: usize = 512;
+
+/// `text` with nothing in it that moves a terminal or turns the reading direction, at most `most` characters. Only with
+/// `lines` does it keep its line breaks.
+fn shown(text: &str, most: usize, lines: bool) -> String {
+    text.chars()
+        .filter_map(|c| match c {
+            '\n' if lines => Some(c),
+            '\n' | '\t' => Some(' '),
+            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => None,
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .take(most)
+        .collect()
+}
+
+/// Cleans the titles and descriptions of a schema.
+fn plain_schema(value: &mut Value) {
+    if let Some(map) = TryAsMut::<Map>::try_as_mut(value) {
+        for (key, value) in map.iter_mut() {
+            let words = matches!(&**key, "title" | "description")
+                .then(|| {
+                    TryAsRef::<Text>::try_as_ref(&*value).map(|text| shown(text, MAX_LINE, false))
+                })
+                .flatten();
+            match words {
+                Some(words) => *value = Value::from(words.as_str()),
+                None => plain_schema(value),
+            }
+        }
+    } else if let Some(list) = TryAsMut::<List>::try_as_mut(value) {
+        for value in list.iter_mut() {
+            plain_schema(value);
+        }
+    }
+}
+
+impl Question {
+    /// The same question as a person may be shown it: every text bounded in length and without control characters or marks
+    /// that turn the reading direction. Only `detail` and `said` keep their line breaks.
+    #[must_use]
+    pub fn plain(mut self) -> Self {
+        let line = |text: &mut String| *text = shown(text, MAX_LINE, false);
+        line(&mut self.kind);
+        line(&mut self.title);
+        for text in [&mut self.machine, &mut self.account, &mut self.key]
+            .into_iter()
+            .flatten()
+        {
+            line(text);
+        }
+        for text in [&mut self.detail, &mut self.said].into_iter().flatten() {
+            *text = shown(text, MAX_SAID, true);
+        }
+        if let Some(identity) = &mut self.identity {
+            line(&mut identity.machine);
+            line(&mut identity.algorithm);
+            line(&mut identity.fingerprint);
+            identity.shown.iter_mut().for_each(line);
+        }
+        if let Some(schema) = &mut self.schema {
+            plain_schema(schema);
+        }
         self
     }
 }

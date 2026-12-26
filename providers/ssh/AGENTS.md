@@ -124,7 +124,7 @@ fail it with `REFUSED`. The time a question stands does not count against `conne
 meanwhile withdraws it.
 
 A live connection the source made by itself is used with no question. One made with answers belongs to the asker's `who()`: it serves
-their terminals only, never `open`, files, programs or the desktop, and ends with the last of them. Nothing is written to `known_hosts`:
+their terminals only (an empty name shares with nobody), never `open`, files, programs or the desktop, and ends with the last of them. Nothing is written to `known_hosts`:
 the host keeps what was accepted, and gives it back as `host_key` or as the next answer. With `client = "openssh"` nothing is asked.
 
 ## Files (SFTP)
