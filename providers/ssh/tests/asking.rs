@@ -159,10 +159,10 @@ fn a_password_is_asked_for_until_it_is_right() {
 fn wrong_passwords_come_to_an_end_and_are_in_no_message() {
     let (_server, settings) = by_password(password());
     let (asker, seen) = FakeAsker::answering("me", |_| fills("password", "hunter2"));
-    let error = open(&ssh(settings), asker).err().unwrap();
+    let message = refused(open(&ssh(settings), asker));
     assert_eq!(seen.asked().len(), 3);
-    assert!(!error.message().contains("hunter2"), "{error}");
-    assert!(error.message().contains("refused 3 answers"), "{error}");
+    assert!(!message.contains("hunter2"), "{message}");
+    assert!(message.contains("refused 3 answers"), "{message}");
 }
 
 #[test]

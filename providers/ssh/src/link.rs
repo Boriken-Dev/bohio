@@ -441,7 +441,7 @@ impl Link {
                 state.failed = None;
                 Ok(conn)
             }
-            Err(why) if asking.is_some_and(|asking| asking.unanswered()) => {
+            Err(why) if asking.is_some_and(|asking| asking.refused()) => {
                 Err(refuse(Status::GUATIAO_ERR_REFUSED, why))
             }
             Err(why) => {
@@ -585,7 +585,13 @@ impl Link {
                             .clone()
                             .unwrap_or_else(|| error.to_string())
                     })?;
-            login(&mut handle, settings, &self.keys, asking).await?;
+            if let Err(why) = login(&mut handle, settings, &self.keys, asking).await {
+                // A host that hung up may answer the next time; one that still listens has said no.
+                if let (Some(asking), false) = (asking, handle.is_closed()) {
+                    asking.turned_away();
+                }
+                return Err(why);
+            }
             Ok::<_, String>(handle)
         })
         .await;

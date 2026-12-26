@@ -37,7 +37,7 @@ pub trait TerminalSource: Send + Sync {
     ///
     /// # Errors
     ///
-    /// As `open`, and `REFUSED` when an answer was needed and not given.
+    /// As `open`, and `REFUSED` when an answer was needed and not given, or when none that was given was right.
     #[guatiao(since = 1)]
     fn open_asking(
         &self,

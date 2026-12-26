@@ -58,7 +58,7 @@
             "type": "object",
             "kind": "bohio_terminal_session"
           },
-          "doc": "Opens a terminal as [`TerminalSource::open`] does, asking `asker` what the source needs to know for it. What an\nanswer gave (a connection logged in, a key trusted) serves only those of the same [`Asker::who`]. A source that asks\noffers `asks`; one that does not opens without a question.\n\n# Errors\n\nAs `open`, and `REFUSED` when an answer was needed and not given."
+          "doc": "Opens a terminal as [`TerminalSource::open`] does, asking `asker` what the source needs to know for it. What an\nanswer gave (a connection logged in, a key trusted) serves only those of the same [`Asker::who`]. A source that asks\noffers `asks`; one that does not opens without a question.\n\n# Errors\n\nAs `open`, and `REFUSED` when an answer was needed and not given, or when none that was given was right."
         }
       ]
     },

@@ -120,7 +120,8 @@ Building the source never touches the network or a key file; the first `describe
 with `tofu` or `off`); a `passphrase` for an encrypted key file with no `passphrase` set, up to three times; then, once agent, keys and
 the `password` setting have failed, the host's own questions (`prompts`, keyboard-interactive, its words as they are) or else a
 `password`, up to three times. A declined question leaves the ways that need no answer; `cancelled` and `timed_out` end the opening; both
-fail it with `REFUSED`. The time a question stands does not count against `connect_timeout`; a host that closes the connection
+fail it with `REFUSED`, and so does a host that is reached and lets nobody in with what it was given (without an asker that is `GONE`, as
+an unreachable one is). The time a question stands does not count against `connect_timeout`; a host that closes the connection
 meanwhile withdraws it.
 
 A live connection the source made by itself is used with no question. One made with answers belongs to the asker's `who()`: it serves

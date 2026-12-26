@@ -40,8 +40,8 @@ pub(crate) struct Asking {
     asker: Arc<Object<dyn Asker>>,
     /// How long questions have stood, and since when one stands.
     stood: Mutex<(Duration, Option<Instant>)>,
-    /// A question was left without an answer.
-    unanswered: Mutex<bool>,
+    /// A question was left without an answer, or the host let nobody in with those it got.
+    refused: Mutex<bool>,
 }
 
 impl Asking {
@@ -49,7 +49,7 @@ impl Asking {
         Self {
             asker: Arc::new(asker),
             stood: Mutex::default(),
-            unanswered: Mutex::new(false),
+            refused: Mutex::new(false),
         }
     }
 
@@ -57,9 +57,14 @@ impl Asking {
         self.asker.who()
     }
 
-    /// Whether the opening failed for want of an answer.
-    pub(crate) fn unanswered(&self) -> bool {
-        *lock(&self.unanswered)
+    /// Whether the opening failed for want of an answer, or of a right one.
+    pub(crate) fn refused(&self) -> bool {
+        *lock(&self.refused)
+    }
+
+    /// The host was reached and lets nobody in.
+    pub(crate) fn turned_away(&self) {
+        *lock(&self.refused) = true;
     }
 
     /// How long questions have stood so far.
@@ -84,7 +89,7 @@ impl Asking {
             }
         }
         if answer.is_err() {
-            *lock(&self.unanswered) = true;
+            *lock(&self.refused) = true;
         }
         answer
     }
