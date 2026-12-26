@@ -67,7 +67,7 @@
       "floor_hash": 1879845119,
       "generations": [
         2655871301,
-        4099465678
+        577826622
       ],
       "object": true,
       "doc": "One open terminal. Every method takes `&self`: the host reads on one thread and writes on another.",
@@ -218,6 +218,17 @@
             "type": "value"
           },
           "doc": "Changes what `line` names of the serial line's settings, for everybody who uses it, and answers them all as they are\nthen. They hold until they are changed again or the source is built anew.\n\n# Errors\n\nAs `line`, and `BAD_VALUE` for a setting no line has. The line is then as it was."
+        },
+        {
+          "name": "ending",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Why the terminal is over, when the source knows more than that its program ended: the link to the machine was lost, the\ndevice is gone. `None` while it goes on, and for a program that came to its own end. It is asked after `read` answered\n`-1` and after `exit` answered; a console whose `read` answers `-1` ends with it.\n\n# Errors\n\nNever, by default."
         }
       ]
     },

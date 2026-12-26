@@ -248,6 +248,26 @@
     },
     {
       "direction": "host_to_client",
+      "hex": "04a564636f6465f6667369676e616cf66974696d65645f6f7574f4666b696c6c6564f465656e646564a263776879646c6f73746474657874782274686520636f6e6e656374696f6e20746f207468652073657276657220656e646564",
+      "kind": "frame",
+      "name": "exit_lost",
+      "type": "shell.Output",
+      "value": {
+        "message": {
+          "code": null,
+          "ended": {
+            "text": "the connection to the server ended",
+            "why": "lost"
+          },
+          "killed": false,
+          "signal": null,
+          "timed_out": false
+        },
+        "tag": 4
+      }
+    },
+    {
+      "direction": "host_to_client",
       "hex": "04a464636f646500667369676e616cf66974696d65645f6f7574f4666b696c6c6564f4",
       "kind": "frame",
       "name": "exit",
