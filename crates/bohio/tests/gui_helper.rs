@@ -1126,6 +1126,7 @@ fn counting_liar<C: Channel>(channel: &C, reported: u64, stop: &AtomicBool) {
                 session: open.session.clone(),
                 granted: open.granted.clone(),
                 state: State::default(),
+                serves: Vec::new(),
             });
             let _ = stream.send(&ready.encode().expect("a ready"));
             loop {

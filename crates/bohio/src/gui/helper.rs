@@ -427,6 +427,7 @@ fn policy_of(config: &GuiConfig) -> HelperPolicy {
         max_batch_events: config.max_batch_events as u64,
         max_text: config.max_text as u64,
         clipboard_max_bytes: config.clipboard_max_bytes as u64,
+        clipboard_max_content: Some(config.clipboard_max_content as u64),
         max_fps: config.max_fps,
     }
 }
@@ -456,6 +457,11 @@ pub fn narrowed(user: &GuiConfig, policy: &HelperPolicy) -> GuiConfig {
     config.clipboard_max_bytes = config
         .clipboard_max_bytes
         .min(usize::try_from(policy.clipboard_max_bytes).unwrap_or(usize::MAX));
+    if let Some(most) = policy.clipboard_max_content {
+        config.clipboard_max_content = config
+            .clipboard_max_content
+            .min(usize::try_from(most).unwrap_or(usize::MAX));
+    }
     config.max_fps = config.max_fps.min(policy.max_fps);
     config.default_fps = config.default_fps.min(config.max_fps);
     config.min_fps = config.min_fps.min(config.max_fps);
@@ -470,6 +476,7 @@ fn grant_of(granted: &[Want]) -> Grant {
         Want::View => Some(Permission::GuiView),
         Want::Input => Some(Permission::GuiInput),
         Want::Clipboard => Some(Permission::GuiClipboard),
+        Want::Sound => Some(Permission::GuiSound),
         _ => None,
     }))
 }
@@ -484,6 +491,10 @@ fn refused_now(frame: &[u8], context: &Context<'_>, entry: &Entry) -> Option<Req
         GuiInput::Input(request) => (request.seq, Want::Input),
         GuiInput::ClipboardGet(request) => (request.seq, Want::Clipboard),
         GuiInput::ClipboardSet(request) => (request.seq, Want::Clipboard),
+        GuiInput::ClipboardAsk(request) => (request.seq, Want::Clipboard),
+        GuiInput::ClipboardFetch(request) => (request.seq, Want::Clipboard),
+        GuiInput::ClipboardPut(request) => (request.seq, Want::Clipboard),
+        GuiInput::SoundOn(request) => (request.seq, Want::Sound),
         _ => return None,
     };
     let now = match context.current {
@@ -1137,6 +1148,8 @@ fn change_of(change: HelperChange) -> Option<GuiChange> {
         },
         HelperChange::ClipboardRead => GuiChange::ClipboardRead,
         HelperChange::ClipboardWritten => GuiChange::ClipboardWritten,
+        HelperChange::SoundStarted => GuiChange::SoundStarted,
+        HelperChange::SoundEnded { reason } => GuiChange::SoundEnded { reason },
         HelperChange::Refused { reason } => GuiChange::Refused { reason },
         _ => return None,
     })
@@ -1165,6 +1178,10 @@ fn helper_change(change: &GuiChange) -> Option<HelperChange> {
         },
         GuiChange::ClipboardRead => HelperChange::ClipboardRead,
         GuiChange::ClipboardWritten => HelperChange::ClipboardWritten,
+        GuiChange::SoundStarted => HelperChange::SoundStarted,
+        GuiChange::SoundEnded { reason } => HelperChange::SoundEnded {
+            reason: reason.clone(),
+        },
         GuiChange::Refused { reason } => HelperChange::Refused {
             reason: reason.clone(),
         },

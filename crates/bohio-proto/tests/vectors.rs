@@ -24,12 +24,14 @@ use bohio_proto::fs::{
     WriteMode, WriteOutput, WriteRequest,
 };
 use bohio_proto::gui::{
-    Ack, ApproveInput, ApproveOutput, Button, ButtonAction, ClipboardGet, ClipboardSet,
-    ClipboardText, CursorFrame, Display, DisplayId, GuiInfo, GuiInput, GuiOutput, GuiRequest,
-    GuiSession, HelperChange, HelperHello, HelperMessage, HelperOpen, HelperPolicy, ImageFormat,
-    ImageHeader, Input, InputDone, InputEvent, KeyAction, PendingRequest, Point, Ready, Rect,
-    RectEncoding, RequestError, Settle, SettleOptions, Settled, SettledFrame, Snapshot, State,
-    Unwatch, UpdateHeader, UpdateRect, Want, Watch, WatchEncoding,
+    Ack, ApproveInput, ApproveOutput, Button, ButtonAction, ClipboardAsk, ClipboardFetch,
+    ClipboardFormat, ClipboardGet, ClipboardHeader, ClipboardHolds, ClipboardPart, ClipboardPut,
+    ClipboardSet, ClipboardTaken, ClipboardText, CursorFrame, Display, DisplayId, GuiInfo,
+    GuiInput, GuiOutput, GuiRequest, GuiSession, HelperChange, HelperHello, HelperMessage,
+    HelperOpen, HelperPolicy, ImageFormat, ImageHeader, Input, InputDone, InputEvent, KeyAction,
+    PendingRequest, Point, Ready, Rect, RectEncoding, RequestError, Settle, SettleOptions, Settled,
+    SettledFrame, Snapshot, SoundBegins, SoundOff, SoundOn, SoundOver, SoundPiece, State, Unwatch,
+    UpdateHeader, UpdateRect, Want, Watch, WatchEncoding,
 };
 use bohio_proto::hash::{
     Algorithm, BlockOptions, Digests, HashBlocks, HashDone, HashInput, HashItem, HashOutput,
@@ -2378,6 +2380,46 @@ fn gui_cases() -> Vec<Case> {
         session: "default".into(),
         granted: vec![Want::View, Want::Input],
         state: sample_state(),
+        serves: Vec::new(),
+    };
+    let part = ClipboardPart {
+        format: "text/html".into(),
+        length: 9,
+    };
+    let picture = ClipboardFormat {
+        format: "image/png".into(),
+        size: Some(1 << 30),
+    };
+    let holds = ClipboardHolds::new(10, 7, true, vec![picture.clone()]);
+    let mut content = ClipboardHeader::new(11, 7, true);
+    content.items = vec![part.clone()];
+    content.left_out = vec![picture];
+    let fetch = ClipboardFetch {
+        seq: 11,
+        formats: vec!["text/html".into(), "image/png".into()],
+    };
+    let put = ClipboardPut {
+        seq: 12,
+        items: vec![part],
+    };
+    let taken = ClipboardTaken {
+        seq: 12,
+        formats: vec!["text/html".into()],
+    };
+    let sound_on = SoundOn {
+        seq: 13,
+        codecs: vec!["opus".into()],
+    };
+    let begins = SoundBegins {
+        seq: 13,
+        codec: "opus".into(),
+        rate: 48_000,
+        channels: 2,
+        scope: Some("session".into()),
+    };
+    let over = SoundOver {
+        seq: 13,
+        reason: Some("the session ended".into()),
     };
     let header = ImageHeader {
         seq: 1,
@@ -2632,6 +2674,71 @@ fn gui_cases() -> Vec<Case> {
                 text: "set".into(),
             }),
         ),
+        output(
+            "clipboard_holds",
+            GuiOutput::ClipboardHolds(holds.clone()),
+            to_json(&holds),
+        ),
+        output(
+            "clipboard_header",
+            GuiOutput::ClipboardHeader(content.clone()),
+            to_json(&content),
+        ),
+        output(
+            "clipboard_taken",
+            GuiOutput::ClipboardTaken(taken.clone()),
+            to_json(&taken),
+        ),
+        output(
+            "sound_begins",
+            GuiOutput::SoundBegins(begins.clone()),
+            to_json(&begins),
+        ),
+        output(
+            "sound_piece",
+            GuiOutput::SoundPiece(SoundPiece {
+                at_us: 20_000,
+                frames: 1,
+                dropped: 480,
+                data: vec![1, 0, 0xfe, 0xff],
+            }),
+            json!({ "at_us": 20_000, "frames": 1, "dropped": 480, "data": "0100feff" }),
+        ),
+        output(
+            "sound_over",
+            GuiOutput::SoundOver(over.clone()),
+            to_json(&over),
+        ),
+        input(
+            "clipboard_ask",
+            GuiInput::ClipboardAsk(ClipboardAsk { seq: 10 }),
+            to_json(&ClipboardAsk { seq: 10 }),
+        ),
+        input(
+            "clipboard_fetch",
+            GuiInput::ClipboardFetch(fetch.clone()),
+            to_json(&fetch),
+        ),
+        input(
+            "clipboard_put",
+            GuiInput::ClipboardPut(put.clone()),
+            to_json(&put),
+        ),
+        input(
+            "clipboard_data",
+            GuiInput::Data(vec![1, 2, 3]),
+            json!({ "data": "010203" }),
+        ),
+        input(
+            "sound_on",
+            GuiInput::SoundOn(sound_on.clone()),
+            to_json(&sound_on),
+        ),
+        input(
+            "sound_off",
+            GuiInput::SoundOff(SoundOff { seq: 14 }),
+            to_json(&SoundOff { seq: 14 }),
+        ),
         message(
             "approve_pending",
             TO_CLIENT,
@@ -2687,6 +2794,7 @@ fn gui_cases() -> Vec<Case> {
                     max_batch_events: 256,
                     max_text: 4096,
                     clipboard_max_bytes: 1_048_576,
+                    clipboard_max_content: Some(16_777_216),
                     max_fps: 15,
                 },
             },

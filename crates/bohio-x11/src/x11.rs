@@ -1275,14 +1275,10 @@ impl Desktop for X11Desktop {
 
     fn capabilities(&self) -> Capabilities {
         let input = lock(&self.link).as_ref().is_none_or(|link| link.input);
-        Capabilities {
-            backend: "x11".to_owned(),
-            input,
-            clipboard: true,
-            lock_detection: !self.settings.headless
-                && !self.settings.lock_unknown
-                && self.locked().is_some(),
-        }
+        let lock_detection = !self.settings.headless
+            && !self.settings.lock_unknown
+            && self.locked().is_some();
+        Capabilities::new("x11", input, true, lock_detection)
     }
 }
 

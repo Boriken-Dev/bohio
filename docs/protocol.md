@@ -54,7 +54,7 @@ A stream's `open` carries a protocol token and metadata. A client ignores a toke
 | `bohio-search/1` | the lines of many files that match a pattern, found on the host | CBOR [`search-request`](#search-bohio-search1) | `fs.read` |
 | `bohio-connect/1` | one connection from the host to a target, then its bytes | CBOR [`connect-request`](#forwarding-bohio-connect1-and-tcp1) | `forward.connect` and a rule that matches the target |
 | `tcp/1` | the same, as [cabuya](https://github.com/Boriken-Dev/cabuya) defines it | the text `HOST:PORT` | `forward.connect` and a rule that matches the target |
-| `bohio-gui/1` | a view of the host's desktop: snapshots, keyboard and mouse, the clipboard's text | CBOR [`gui-request`](#desktop-bohio-gui1) | one of `gui.view`, `gui.input`, and each thing the request wants |
+| `bohio-gui/1` | a view of the host's desktop: snapshots, keyboard and mouse, the clipboard, the sound | CBOR [`gui-request`](#desktop-bohio-gui1) | one of `gui.view`, `gui.input`, and each thing the request wants |
 | `bohio-listen/1` | one listener the host binds for the peer, each arrival announced on the stream | CBOR [`listen-request`](#remote-forwards-bohio-listen1-and-bohio-accept1) | `forward.listen` and a `listen` rule that matches the bind |
 | `bohio-accept/1` | one arrival of the peer's own listener, then its bytes | CBOR [`accept-request`](#remote-forwards-bohio-listen1-and-bohio-accept1) | `forward.listen` |
 | `bohio-attach/1` | a detached session's kept output from an offset, then live, and its input | CBOR [`attach-request`](#detached-sessions-bohio-attach1) | `session` |
@@ -675,10 +675,10 @@ The error codes of a refused connect: `denied` (the grant stopped covering the t
 One stream is one view of one desktop session. The open's metadata is a `gui-request`; the host answers with `ready`, or with an `error` frame and the end. A client then sends requests, each with a `seq` of its own, and the host answers each with frames that carry the same `seq`. A request that fails is a `request_error` and the stream goes on. Coordinates are physical pixels of one display with its top-left corner as the origin; `display` defaults to the primary one.
 
 ```text
-gui-request = { ? source: text, ? session: opt<text>, ? want: [+ ("view" / "input" / "clipboard")] }   ; want defaults to ["view"]; a wanted item the grant lacks is "denied"
+gui-request = { ? source: text, ? session: opt<text>, ? want: [+ ("view" / "input" / "clipboard" / "sound")] }   ; want defaults to ["view"]; a wanted item the grant lacks is "denied"
 display     = { id: text, ? name: opt<text>, ? primary: bool, x: int, y: int, width: uint, height: uint, ? scale: float, ? rotation: opt<uint> }
 state       = { ? active: bool, ? locked: opt<bool>, ? displays: [* display] }
-ready       = { session: text, granted: [* ("view" / "input" / "clipboard")], state: state }
+ready       = { session: text, granted: [* ("view" / "input" / "clipboard" / "sound")], state: state, ? serves: [* text] }   ; serves: "clipboard_formats", "sound"
 rect        = { x: uint, y: uint, width: uint, height: uint }
 snapshot    = { seq: uint, ? display: opt<text>, ? region: opt<rect>, ? format: opt<"png" / "jpeg" / "webp">, ? quality: opt<uint>,
                 ? max_width: opt<uint>, ? max_height: opt<uint>, ? cursor: bool, ? settle: opt<{ ? quiet_ms: opt<uint>, ? timeout_ms: opt<uint> }> }
@@ -705,6 +705,13 @@ update      = { frame: uint, display: text, width: uint, height: uint, scale: fl
                 ? cursor: opt<{ x: int, y: int }>, ? level: uint, ? ack_ms: opt<uint> }
 update-rect = { x: uint, y: uint, width: uint, height: uint, encoding: "zstd_rgb" / "raw_rgb" / "jpeg" / "png", length: uint }
 cursor      = { display: text, x: int, y: int, visible: bool }
+clipboard-format = { format: text, ? size: opt<uint> }             ; a MIME type
+clipboard-part   = { format: text, length: uint }
+clipboard-holds  = { seq: uint, revision: uint, ? private: bool, ? formats: [* clipboard-format] }
+clipboard-header = { seq: uint, revision: uint, ? private: bool, ? items: [* clipboard-part], ? left_out: [* clipboard-format] }
+clipboard-put    = { seq: uint, items: [+ clipboard-part] }
+sound-begins     = { seq: uint, codec: "pcm_s16le" / "opus", rate: uint, channels: uint, ? scope: opt<"computer" / "session"> }
+sound-over       = { seq: uint, ? reason: opt<text> }
 ```
 
 A `quiet_ms` or `timeout_ms` (of a `settle`, or of a snapshot's `settle`) longer than `[gui] max_settle_wait` is `bad_request`, naming the key.
@@ -724,6 +731,12 @@ Key names, snake case: `enter`, `tab`, `escape`, `backspace`, `delete`, `insert`
 | host to client | `0x09` | `state` | CBOR `state`, whenever it changes |
 | host to client | `0x0a` | `cursor` | CBOR `cursor`: only the pointer moved |
 | host to client | `0x0b` | `request_error` | CBOR `request-error`; the stream goes on |
+| host to client | `0x0c` | `clipboard_holds` | CBOR `clipboard-holds` |
+| host to client | `0x0d` | `clipboard_header` | CBOR `clipboard-header`; the bytes of its `items` follow in `0x03` frames, in order, exactly the sum of their `length` |
+| host to client | `0x0e` | `clipboard_taken` | CBOR `{ seq: uint, formats: [* text] }` |
+| host to client | `0x20` | `sound_begins` | CBOR `sound-begins` |
+| host to client | `0x21` | `sound_piece` | big-endian `at_us` (8 bytes), `frames` (4), `dropped` (4), then the sound |
+| host to client | `0x22` | `sound_over` | CBOR `sound-over` |
 | client to host | `0x10` | `snapshot` | CBOR `snapshot` |
 | client to host | `0x11` | `watch` | CBOR `watch` |
 | client to host | `0x12` | `unwatch` | CBOR `unwatch` |
@@ -732,15 +745,23 @@ Key names, snake case: `enter`, `tab`, `escape`, `backspace`, `delete`, `insert`
 | client to host | `0x15` | `settle` | CBOR `settle` |
 | client to host | `0x16` | `clipboard_get` | CBOR `{ seq: uint }` |
 | client to host | `0x17` | `clipboard_set` | CBOR `{ seq: uint, text: text }` |
+| client to host | `0x18` | `clipboard_ask` | CBOR `{ seq: uint }` |
+| client to host | `0x19` | `clipboard_fetch` | CBOR `{ seq: uint, formats: [* text] }` |
+| client to host | `0x1a` | `clipboard_put` | CBOR `clipboard-put`; its bytes follow in `0x1b` frames |
+| client to host | `0x1b` | `data` | raw bytes of a `clipboard_put` |
+| client to host | `0x1c` | `sound_on` | CBOR `{ seq: uint, ? codecs: [* text] }` |
+| client to host | `0x1d` | `sound_off` | CBOR `{ seq: uint }` |
 
-A frame with another tag is skipped.
+A frame with another tag is skipped, so a client asks for what `ready.serves` names only where it is named: a host that does not know the frame leaves it without an answer.
 
 The host decides the open in this order: the request (`bad_request`), `[gui] enabled` and a desktop (`unsupported`), each wanted item against the grant (`denied`; the link refuses an open the grant does not cover before the engine sees it), the session (`not_found`), a free slot (`busy`), and, with `[gui] approval = "local"`, the person at the desk (`denied`, "not approved"). Each request is then decided by the grant as it is at that moment, so a narrowed grant refuses the next frame at once and ends the stream at the next `[link] recheck`.
 
 - **Snapshot.** The host captures the display or the region, scales it down with the same proportions to fit `max_width` and `max_height` (never up) and encodes it. `scale` is image pixels per display pixel. `png` and `webp` (lossless) reproduce the pixels exactly; `jpeg` takes a `quality`. A region outside the display, or with more pixels than `[gui] max_snapshot_pixels`, is `bad_request`. With `settle` the host waits first, as below.
 - **Input.** The events are applied in order and `applied` counts them. A frame holds at most `max_batch_events` events, its `wait` events add up to at most `max_batch_wait`, a `text` event holds at most `max_text` characters, and a stream sends at most `max_input_rate` events a second: a frame that would pass the rate is `busy` and none of it is applied. A click counts as its `count`, a `text` event as its characters and a `scroll` as `abs(dx) + abs(dy)` notches (at least 1). While the session is not at the screen, or the screen is locked and `input_when_locked` is false, or the desktop cannot say whether it is locked (`locked` absent) and `input_when_lock_unknown` is false, input is `unavailable`.
 - **Settle.** The host captures every `settle_interval`, compares the 64 by 64 pixel tiles (XXH3) and answers when no more than `settle_ignore_tiles` tiles changed between captures for `quiet_ms`, or with `settled: false` at `timeout_ms`: one round trip, not one per poll.
-- **Clipboard.** Text only, at most `clipboard_max_bytes`; each read is an event the owner hears.
+- **Clipboard.** `clipboard_get` and `clipboard_set` carry text only, at most `clipboard_max_bytes`; each read is an event the owner hears.
+- **Clipboard in its formats.** Only where `ready.serves` has `clipboard_formats`. `clipboard_ask` is answered by `clipboard_holds`: the MIME types, and a `revision` that changes with the content. `clipboard_fetch` is answered by `clipboard_header` and the bytes; what is past `[gui] clipboard_max_content` in all is in `left_out`. `clipboard_put` replaces everything the clipboard holds by one content in from 1 to 16 formats; the bytes come part after part, other requests may come between them, and `clipboard_taken` names what was taken. A second `clipboard_put` before the first is whole ends the first with a `request_error`. `private` is set for what the program that copied it asked not to keep.
+- **Sound.** Only where `ready.serves` has `sound`, with the permission `gui.sound`. `sound_on` names the codecs the client plays, the best first (plain samples for none), and is answered by `sound_begins`; a second one replaces the first. `sound_piece` frames follow: `at_us` counts from the `sound_on`, `dropped` the frames lost before the piece, and no sound after the header is silence. `sound_begins` comes again when the format changes, `sound_over` when the sound ends by itself or as the answer to `sound_off`. Nothing is acknowledged: a host drops the oldest sound when the link is slower than it.
 - **Watch.** `watch` (it needs `gui.view`) starts a stream of what changes on a display; a `watch` while one runs replaces its settings (an absent field is the host default again) and `key: true` asks for a key frame. The *frame* is the display, or the `region`, scaled to fit `max_width` and `max_height` (never up). The host compares the frame with the one before in tiles of `[gui] tile` pixels (XXH3), merges the changed tiles into rectangles (touching tiles of a row make a run, runs of the same columns in the next rows join it) and sends them in an `update`; `key` is true for the first update, after the frame's size changed and when asked, and then the rectangles cover the whole frame. A client applies each update to the frame it holds. An unchanged screen sends nothing; a pointer that moved alone sends a `cursor` frame when the watch asked for `cursor`.
   - **Encodings.** `zstd_rgb` is the rectangle's RGB24 rows as one zstd frame; `raw_rgb` the same without compression (a host built without zstd); `jpeg` and `png` are images of the rectangle. With `encoding: "lossless"` every rectangle is `zstd_rgb` (or `raw_rgb`); with `"jpeg"` every one is `jpeg` at `quality`; with `"auto"` (the default) each rectangle is `zstd_rgb` when that costs at most `[gui] lossless_max_bpp` bytes a pixel and `jpeg` when it costs more, and a rectangle sent as JPEG that stays unchanged for `[gui] refine_after` is sent again as `zstd_rgb` (`refine`, on for `auto`, off for `jpeg`). `quality` is where JPEG starts (`[gui] watch_quality`, `90`); the host only lowers it.
   - **Flow control.** The host sends at most `[gui] frames_in_flight` updates the client has not acknowledged, and captures only when it may send, so nothing queues and the delay is the link's. The client sends `ack { frame }` after it applied an update; a client that never acknowledges gets `frames_in_flight` updates and no more. An update goes out at most `fps` times a second (`[gui] default_fps`, never above `max_fps`), and the host's `max_rate` and the client's, in bytes a second, space them further: after an update of *n* bytes the next waits *n* / rate.

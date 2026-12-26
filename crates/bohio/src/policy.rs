@@ -65,6 +65,10 @@ pub enum Permission {
     /// Read and write the desktop's clipboard text, beside `gui.view` or `gui.input`. A password manager's copy is in it.
     #[serde(rename = "gui.clipboard")]
     GuiClipboard,
+    /// Hear what the desktop plays, beside `gui.view` or `gui.input`: the whole computer's sound where the desktop cannot
+    /// tell its own apart, so a call somebody is in too.
+    #[serde(rename = "gui.sound")]
+    GuiSound,
     /// Have the host listen where `[peer.<id>.forward] listen` allows (a TCP address, a Unix socket or a Windows named
     /// pipe) and hand each connection it takes to the peer.
     #[serde(rename = "forward.listen")]
@@ -91,7 +95,7 @@ pub enum Permission {
 
 impl Permission {
     /// Every permission, in order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Info,
         Self::FsRead,
         Self::FsWrite,
@@ -102,6 +106,7 @@ impl Permission {
         Self::GuiView,
         Self::GuiInput,
         Self::GuiClipboard,
+        Self::GuiSound,
         Self::ForwardListen,
         Self::Session,
         Self::Power,
@@ -129,6 +134,7 @@ impl Permission {
             Self::GuiView => "gui.view",
             Self::GuiInput => "gui.input",
             Self::GuiClipboard => "gui.clipboard",
+            Self::GuiSound => "gui.sound",
             Self::ForwardListen => "forward.listen",
             Self::Session => "session",
             Self::Power => "power",

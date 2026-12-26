@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bohio_api::guatiao::Status;
 use bohio_api::guatiao::library::Object;
 use bohio_api::model::InputModel;
-use bohio_api::{DesktopSession, DesktopSource, vocab};
+use bohio_api::{
+    ClipboardContents, ClipboardFormats, ClipboardItem, DesktopSession, DesktopSource,
+    SoundSession, SoundWanted, vocab,
+};
 use bohio_proto::ErrorCode;
 use bohio_proto::gui::{DisplayId, InputEvent, Rect};
 use bohio_x11::Changes;
@@ -147,6 +150,34 @@ impl Desktop for KindDesktop {
             .map_err(|error| gui_error(&error))
     }
 
+    fn clipboard_formats(&self) -> Result<ClipboardFormats, GuiError> {
+        self.live()?;
+        self.session
+            .clipboard_formats()
+            .map_err(|error| gui_error(&error))
+    }
+
+    fn clipboard(&self, formats: Vec<String>, limit: u64) -> Result<ClipboardContents, GuiError> {
+        self.live()?;
+        self.session
+            .clipboard(formats, limit)
+            .map_err(|error| gui_error(&error))
+    }
+
+    fn set_clipboard(&self, items: Vec<ClipboardItem>) -> Result<Vec<String>, GuiError> {
+        self.live()?;
+        self.session
+            .set_clipboard(items)
+            .map_err(|error| gui_error(&error))
+    }
+
+    fn sound(&self, wanted: SoundWanted) -> Result<Object<dyn SoundSession>, GuiError> {
+        self.live()?;
+        self.session
+            .sound(wanted)
+            .map_err(|error| gui_error(&error))
+    }
+
     fn changes(&self) -> Option<Changes> {
         if !self.tells.load(Ordering::Relaxed) {
             return None;
@@ -178,12 +209,25 @@ impl Desktop for KindDesktop {
 
     fn capabilities(&self) -> Capabilities {
         match self.source.get().describe() {
-            Ok(info) => Capabilities::new(
-                info.provider.clone(),
-                !info.lacks(vocab::desktop::INPUT),
-                !info.lacks(vocab::desktop::CLIPBOARD),
-                !info.lacks(vocab::desktop::LOCK_DETECTION),
-            ),
+            Ok(info) => {
+                let mut can = Capabilities::new(
+                    info.provider.clone(),
+                    !info.lacks(vocab::desktop::INPUT),
+                    !info.lacks(vocab::desktop::CLIPBOARD),
+                    !info.lacks(vocab::desktop::LOCK_DETECTION),
+                );
+                let has = |word: &str| info.offers.iter().any(|each| each == word);
+                can.clipboard_formats = has(vocab::desktop::CLIPBOARD_FORMATS);
+                can.sound = has(vocab::desktop::SOUND);
+                if (can.clipboard_formats || can.sound)
+                    && let Ok(state) = self.session.state()
+                {
+                    let lacks = |word: &str| state.lacks.iter().any(|each| each == word);
+                    can.clipboard_formats &= !lacks(vocab::desktop::CLIPBOARD_FORMATS);
+                    can.sound &= !lacks(vocab::desktop::SOUND);
+                }
+                can
+            }
             Err(_) => Capabilities::default(),
         }
     }

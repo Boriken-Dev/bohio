@@ -124,7 +124,7 @@ bohio remote tcp://inner.example:7620 --server <inner id> --jump tcp://gw.exampl
 
 ## A host's desktop
 
-A host that runs in, or is attached to, a graphical session can show it and be driven. It is off until the owner enables `[gui]` and grants a peer `gui.view`, `gui.input` or `gui.clipboard`; `bohio peer approve ID --allow gui.view,gui.input` writes the grant. The person at the screen gets a notice while someone views or controls it, and `approval = "local"` makes each peer wait for `bohio gui allow`.
+A host that runs in, or is attached to, a graphical session can show it and be driven. It is off until the owner enables `[gui]` and grants a peer `gui.view`, `gui.input`, `gui.clipboard` or `gui.sound`; `bohio peer approve ID --allow gui.view,gui.input` writes the grant. The person at the screen gets a notice while someone views or controls it, and `approval = "local"` makes each peer wait for `bohio gui allow`.
 
 ```bash
 bohio remote tcp://host.example:7620 gui info

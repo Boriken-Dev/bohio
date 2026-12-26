@@ -487,6 +487,13 @@ pub enum GuiChange {
     ClipboardRead,
     /// The clipboard was written.
     ClipboardWritten,
+    /// The peer began to hear what the desktop plays.
+    SoundStarted,
+    /// The peer hears it no more.
+    SoundEnded {
+        /// Why.
+        reason: String,
+    },
     /// An open was refused.
     Refused {
         /// Why, with no request content in it.

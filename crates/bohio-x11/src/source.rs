@@ -11,7 +11,10 @@ use std::sync::Arc;
 use bohio_api::guatiao::Status;
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::model::{DisplayModel, FrameHeader, InputModel, RectModel, SourceInfo, StateModel};
-use bohio_api::{DesktopSession, DesktopSource, vocab};
+use bohio_api::{
+    ClipboardContents, ClipboardFormats, ClipboardItem, DesktopSession, DesktopSource,
+    SoundSession, SoundWanted, vocab,
+};
 use bohio_proto::ErrorCode;
 use bohio_proto::gui::{Button, ButtonAction, Display, DisplayId, InputEvent, KeyAction, Rect};
 
@@ -299,6 +302,11 @@ impl DesktopSource for DesktopOf {
             (vocab::desktop::INPUT, capabilities.input),
             (vocab::desktop::CLIPBOARD, capabilities.clipboard),
             (vocab::desktop::LOCK_DETECTION, capabilities.lock_detection),
+            (
+                vocab::desktop::CLIPBOARD_FORMATS,
+                capabilities.clipboard_formats,
+            ),
+            (vocab::desktop::SOUND, capabilities.sound),
         ] {
             if has {
                 offers.push(word);
@@ -440,6 +448,34 @@ impl DesktopSession for SessionOf {
     fn set_clipboard_text(&self, text: &str) -> Result<(), ProviderError> {
         self.desktop
             .set_clipboard_text(text)
+            .map_err(|error| provider_error(&error))
+    }
+
+    fn clipboard_formats(&self) -> Result<ClipboardFormats, ProviderError> {
+        self.desktop
+            .clipboard_formats()
+            .map_err(|error| provider_error(&error))
+    }
+
+    fn clipboard(
+        &self,
+        formats: Vec<String>,
+        limit: u64,
+    ) -> Result<ClipboardContents, ProviderError> {
+        self.desktop
+            .clipboard(formats, limit)
+            .map_err(|error| provider_error(&error))
+    }
+
+    fn set_clipboard(&self, items: Vec<ClipboardItem>) -> Result<Vec<String>, ProviderError> {
+        self.desktop
+            .set_clipboard(items)
+            .map_err(|error| provider_error(&error))
+    }
+
+    fn sound(&self, wanted: SoundWanted) -> Result<Object<dyn SoundSession>, ProviderError> {
+        self.desktop
+            .sound(wanted)
             .map_err(|error| provider_error(&error))
     }
 }

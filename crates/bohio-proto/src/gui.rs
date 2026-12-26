@@ -22,6 +22,12 @@
 //! | host to client | `0x09` | [`GuiOutput::State`] | CBOR [`State`], whenever it changes |
 //! | host to client | `0x0a` | [`GuiOutput::Cursor`] | CBOR [`CursorFrame`] |
 //! | host to client | `0x0b` | [`GuiOutput::RequestError`] | CBOR [`RequestError`] |
+//! | host to client | `0x0c` | [`GuiOutput::ClipboardHolds`] | CBOR [`ClipboardHolds`] |
+//! | host to client | `0x0d` | [`GuiOutput::ClipboardHeader`] | CBOR [`ClipboardHeader`], then `0x03` frames |
+//! | host to client | `0x0e` | [`GuiOutput::ClipboardTaken`] | CBOR [`ClipboardTaken`] |
+//! | host to client | `0x20` | [`GuiOutput::SoundBegins`] | CBOR [`SoundBegins`] |
+//! | host to client | `0x21` | [`GuiOutput::SoundPiece`] | [`SoundPiece`], raw |
+//! | host to client | `0x22` | [`GuiOutput::SoundOver`] | CBOR [`SoundOver`] |
 //! | client to host | `0x10` | [`GuiInput::Snapshot`] | CBOR [`Snapshot`] |
 //! | client to host | `0x11` | [`GuiInput::Watch`] | CBOR [`Watch`] |
 //! | client to host | `0x12` | [`GuiInput::Unwatch`] | CBOR [`Unwatch`] |
@@ -30,6 +36,15 @@
 //! | client to host | `0x15` | [`GuiInput::Settle`] | CBOR [`Settle`] |
 //! | client to host | `0x16` | [`GuiInput::ClipboardGet`] | CBOR [`ClipboardGet`] |
 //! | client to host | `0x17` | [`GuiInput::ClipboardSet`] | CBOR [`ClipboardSet`] |
+//! | client to host | `0x18` | [`GuiInput::ClipboardAsk`] | CBOR [`ClipboardAsk`] |
+//! | client to host | `0x19` | [`GuiInput::ClipboardFetch`] | CBOR [`ClipboardFetch`] |
+//! | client to host | `0x1a` | [`GuiInput::ClipboardPut`] | CBOR [`ClipboardPut`], then `0x1b` frames |
+//! | client to host | `0x1b` | [`GuiInput::Data`] | the clipboard's bytes, raw |
+//! | client to host | `0x1c` | [`GuiInput::SoundOn`] | CBOR [`SoundOn`] |
+//! | client to host | `0x1d` | [`GuiInput::SoundOff`] | CBOR [`SoundOff`] |
+//!
+//! The frames from `0x0c` and from `0x18` on are only for a host whose [`Ready::serves`] has the word for them: one that does
+//! not know a frame skips it.
 //!
 //! `bohio-gui-approve/1` is served on a node's local endpoint only: [`ApproveOutput`] and [`ApproveInput`] are its
 //! messages, CBOR maps like the other local protocols.
@@ -41,6 +56,10 @@ use serde::{Deserialize, Serialize};
 use crate::codec::{split, tagged};
 use crate::error::{Error, ErrorBody, ErrorCode};
 use crate::{decode, encode};
+
+pub use carried::*;
+
+mod carried;
 
 /// One display of a desktop, named by the host.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -75,8 +94,10 @@ pub enum Want {
     View,
     /// Keyboard, mouse and scroll.
     Input,
-    /// Reading and writing the clipboard's text.
+    /// Reading and writing the clipboard.
     Clipboard,
+    /// Hearing what the desktop plays.
+    Sound,
     /// A value this version does not know: a newer peer sent it.
     #[serde(other)]
     Other,
@@ -89,6 +110,7 @@ impl Want {
             Self::View => "view",
             Self::Input => "input",
             Self::Clipboard => "clipboard",
+            Self::Sound => "sound",
             Self::Other => "other",
         }
     }
@@ -252,6 +274,17 @@ pub struct Ready {
     pub granted: Vec<Want>,
     /// The desktop as it is now.
     pub state: State,
+    /// What the host serves of this session beyond the first version of this protocol: [`CLIPBOARD_FORMATS`], [`SOUND`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub serves: Vec<String>,
+}
+
+impl Ready {
+    /// Whether [`Ready::serves`] has `word`.
+    #[must_use]
+    pub fn serves(&self, word: &str) -> bool {
+        self.serves.iter().any(|each| each == word)
+    }
 }
 
 /// The formats an image is encoded in.
@@ -925,6 +958,12 @@ const CLIPBOARD: u8 = 0x08;
 const STATE: u8 = 0x09;
 const CURSOR: u8 = 0x0a;
 const REQUEST_ERROR: u8 = 0x0b;
+const CLIPBOARD_HOLDS: u8 = 0x0c;
+const CLIPBOARD_HEADER: u8 = 0x0d;
+const CLIPBOARD_TAKEN: u8 = 0x0e;
+const SOUND_BEGINS: u8 = 0x20;
+const SOUND_PIECE: u8 = 0x21;
+const SOUND_OVER: u8 = 0x22;
 const SNAPSHOT: u8 = 0x10;
 const WATCH: u8 = 0x11;
 const UNWATCH: u8 = 0x12;
@@ -933,6 +972,12 @@ const INPUT: u8 = 0x14;
 const SETTLE: u8 = 0x15;
 const CLIPBOARD_GET: u8 = 0x16;
 const CLIPBOARD_SET: u8 = 0x17;
+const CLIPBOARD_ASK: u8 = 0x18;
+const CLIPBOARD_FETCH: u8 = 0x19;
+const CLIPBOARD_PUT: u8 = 0x1a;
+const INPUT_DATA: u8 = 0x1b;
+const SOUND_ON: u8 = 0x1c;
+const SOUND_OFF: u8 = 0x1d;
 
 /// A frame of a GUI stream, from the host.
 #[derive(Debug, Clone, PartialEq)]
@@ -960,6 +1005,18 @@ pub enum GuiOutput {
     State(State),
     /// One request failed.
     RequestError(RequestError),
+    /// Which formats the clipboard holds.
+    ClipboardHolds(ClipboardHolds),
+    /// What the clipboard holds; its bytes follow.
+    ClipboardHeader(ClipboardHeader),
+    /// What the clipboard took.
+    ClipboardTaken(ClipboardTaken),
+    /// How the sound that follows is to be read.
+    SoundBegins(SoundBegins),
+    /// No more sound follows.
+    SoundOver(SoundOver),
+    /// A piece of sound.
+    SoundPiece(SoundPiece),
 }
 
 impl GuiOutput {
@@ -981,6 +1038,12 @@ impl GuiOutput {
             Self::Clipboard(body) => tagged(CLIPBOARD, &encode(body)?),
             Self::State(body) => tagged(STATE, &encode(body)?),
             Self::RequestError(body) => tagged(REQUEST_ERROR, &encode(body)?),
+            Self::ClipboardHolds(body) => tagged(CLIPBOARD_HOLDS, &encode(body)?),
+            Self::ClipboardHeader(body) => tagged(CLIPBOARD_HEADER, &encode(body)?),
+            Self::ClipboardTaken(body) => tagged(CLIPBOARD_TAKEN, &encode(body)?),
+            Self::SoundBegins(body) => tagged(SOUND_BEGINS, &encode(body)?),
+            Self::SoundOver(body) => tagged(SOUND_OVER, &encode(body)?),
+            Self::SoundPiece(piece) => tagged(SOUND_PIECE, &piece.write()),
         })
     }
 
@@ -1004,6 +1067,12 @@ impl GuiOutput {
             CLIPBOARD => decode(body).map(Self::Clipboard),
             STATE => decode(body).map(Self::State),
             REQUEST_ERROR => decode(body).map(Self::RequestError),
+            CLIPBOARD_HOLDS => decode(body).map(Self::ClipboardHolds),
+            CLIPBOARD_HEADER => decode(body).map(Self::ClipboardHeader),
+            CLIPBOARD_TAKEN => decode(body).map(Self::ClipboardTaken),
+            SOUND_BEGINS => decode(body).map(Self::SoundBegins),
+            SOUND_OVER => decode(body).map(Self::SoundOver),
+            SOUND_PIECE => SoundPiece::read(body).map(Self::SoundPiece),
             other => Err(Error::Tag(other)),
         }
     }
@@ -1029,6 +1098,18 @@ pub enum GuiInput {
     ClipboardGet(ClipboardGet),
     /// Write the clipboard.
     ClipboardSet(ClipboardSet),
+    /// Which formats does the clipboard hold.
+    ClipboardAsk(ClipboardAsk),
+    /// Read the clipboard in some formats.
+    ClipboardFetch(ClipboardFetch),
+    /// Replace what the clipboard holds; its bytes follow.
+    ClipboardPut(ClipboardPut),
+    /// Send what the desktop plays.
+    SoundOn(SoundOn),
+    /// Send no more of it.
+    SoundOff(SoundOff),
+    /// A piece of the bytes of a [`ClipboardPut`].
+    Data(Vec<u8>),
 }
 
 impl GuiInput {
@@ -1047,6 +1128,12 @@ impl GuiInput {
             Self::Settle(body) => tagged(SETTLE, &encode(body)?),
             Self::ClipboardGet(body) => tagged(CLIPBOARD_GET, &encode(body)?),
             Self::ClipboardSet(body) => tagged(CLIPBOARD_SET, &encode(body)?),
+            Self::ClipboardAsk(body) => tagged(CLIPBOARD_ASK, &encode(body)?),
+            Self::ClipboardFetch(body) => tagged(CLIPBOARD_FETCH, &encode(body)?),
+            Self::ClipboardPut(body) => tagged(CLIPBOARD_PUT, &encode(body)?),
+            Self::SoundOn(body) => tagged(SOUND_ON, &encode(body)?),
+            Self::SoundOff(body) => tagged(SOUND_OFF, &encode(body)?),
+            Self::Data(body) => tagged(INPUT_DATA, body),
         })
     }
 
@@ -1067,6 +1154,12 @@ impl GuiInput {
             SETTLE => decode(body).map(Self::Settle),
             CLIPBOARD_GET => decode(body).map(Self::ClipboardGet),
             CLIPBOARD_SET => decode(body).map(Self::ClipboardSet),
+            CLIPBOARD_ASK => decode(body).map(Self::ClipboardAsk),
+            CLIPBOARD_FETCH => decode(body).map(Self::ClipboardFetch),
+            CLIPBOARD_PUT => decode(body).map(Self::ClipboardPut),
+            SOUND_ON => decode(body).map(Self::SoundOn),
+            SOUND_OFF => decode(body).map(Self::SoundOff),
+            INPUT_DATA => Ok(Self::Data(body.to_vec())),
             other => Err(Error::Tag(other)),
         }
     }
@@ -1110,6 +1203,10 @@ pub struct GuiInfo {
     pub clipboard: bool,
     /// The host can tell a locked screen.
     pub lock_detection: bool,
+    /// The clipboard can be had in the formats it holds.
+    pub clipboard_formats: bool,
+    /// What the desktop plays can be heard. A host that does not say so refuses an open that wants `sound`.
+    pub sound: bool,
     /// The image formats a snapshot may ask for.
     pub formats: Vec<ImageFormat>,
     /// The desktop sessions; empty unless the peer holds `gui.view` or `gui.input`.
@@ -1260,6 +1357,9 @@ pub struct HelperPolicy {
     pub max_text: u64,
     /// The node's `[gui] clipboard_max_bytes`.
     pub clipboard_max_bytes: u64,
+    /// The node's `[gui] clipboard_max_content`; absent from a node that serves only the clipboard's text.
+    #[serde(default)]
+    pub clipboard_max_content: Option<u64>,
     /// The node's `[gui] max_fps`.
     pub max_fps: u32,
 }
@@ -1330,6 +1430,13 @@ pub enum HelperChange {
     ClipboardRead,
     /// The clipboard was written.
     ClipboardWritten,
+    /// The peer began to hear what the desktop plays.
+    SoundStarted,
+    /// The peer hears it no more.
+    SoundEnded {
+        /// Why.
+        reason: String,
+    },
     /// An open was refused.
     Refused {
         /// Why, with no request content.

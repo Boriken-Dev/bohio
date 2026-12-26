@@ -502,6 +502,208 @@
     },
     {
       "direction": "host_to_client",
+      "hex": "0ca4637365710a687265766973696f6e076770726976617465f567666f726d61747381a266666f726d617469696d6167652f706e676473697a651a40000000",
+      "kind": "frame",
+      "name": "clipboard_holds",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "formats": [
+            {
+              "format": "image/png",
+              "size": 1073741824
+            }
+          ],
+          "private": true,
+          "revision": 7,
+          "seq": 10
+        },
+        "tag": 12
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "0da5637365710b687265766973696f6e076770726976617465f5656974656d7381a266666f726d617469746578742f68746d6c666c656e67746809686c6566745f6f757481a266666f726d617469696d6167652f706e676473697a651a40000000",
+      "kind": "frame",
+      "name": "clipboard_header",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "items": [
+            {
+              "format": "text/html",
+              "length": 9
+            }
+          ],
+          "left_out": [
+            {
+              "format": "image/png",
+              "size": 1073741824
+            }
+          ],
+          "private": true,
+          "revision": 7,
+          "seq": 11
+        },
+        "tag": 13
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "0ea2637365710c67666f726d6174738169746578742f68746d6c",
+      "kind": "frame",
+      "name": "clipboard_taken",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "formats": [
+            "text/html"
+          ],
+          "seq": 12
+        },
+        "tag": 14
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "20a5637365710d65636f646563646f707573647261746519bb80686368616e6e656c73026573636f70656773657373696f6e",
+      "kind": "frame",
+      "name": "sound_begins",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "channels": 2,
+          "codec": "opus",
+          "rate": 48000,
+          "scope": "session",
+          "seq": 13
+        },
+        "tag": 32
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "210000000000004e2000000001000001e00100feff",
+      "kind": "frame",
+      "name": "sound_piece",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "at_us": 20000,
+          "data": "0100feff",
+          "dropped": 480,
+          "frames": 1
+        },
+        "tag": 33
+      }
+    },
+    {
+      "direction": "host_to_client",
+      "hex": "22a2637365710d66726561736f6e717468652073657373696f6e20656e646564",
+      "kind": "frame",
+      "name": "sound_over",
+      "type": "gui.Output",
+      "value": {
+        "message": {
+          "reason": "the session ended",
+          "seq": 13
+        },
+        "tag": 34
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "18a1637365710a",
+      "kind": "frame",
+      "name": "clipboard_ask",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "seq": 10
+        },
+        "tag": 24
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "19a2637365710b67666f726d6174738269746578742f68746d6c69696d6167652f706e67",
+      "kind": "frame",
+      "name": "clipboard_fetch",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "formats": [
+            "text/html",
+            "image/png"
+          ],
+          "seq": 11
+        },
+        "tag": 25
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "1aa2637365710c656974656d7381a266666f726d617469746578742f68746d6c666c656e67746809",
+      "kind": "frame",
+      "name": "clipboard_put",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "items": [
+            {
+              "format": "text/html",
+              "length": 9
+            }
+          ],
+          "seq": 12
+        },
+        "tag": 26
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "1b010203",
+      "kind": "frame",
+      "name": "clipboard_data",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "data": "010203"
+        },
+        "tag": 27
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "1ca2637365710d66636f6465637381646f707573",
+      "kind": "frame",
+      "name": "sound_on",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "codecs": [
+            "opus"
+          ],
+          "seq": 13
+        },
+        "tag": 28
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "1da1637365710e",
+      "kind": "frame",
+      "name": "sound_off",
+      "type": "gui.Input",
+      "value": {
+        "message": {
+          "seq": 14
+        },
+        "tag": 29
+      }
+    },
+    {
+      "direction": "host_to_client",
       "hex": "a264747970656770656e64696e6768726571756573747381a5626964076470656572697368613235363a30306773657373696f6e6764656661756c746477616e748164766965776573696e63651a6553f100",
       "kind": "message",
       "name": "approve_pending",
@@ -563,7 +765,7 @@
     },
     {
       "direction": "host_to_client",
-      "hex": "a56772657175657374a26773657373696f6ef66477616e7482647669657765696e7075746470656572697368613235363a30306773657373696f6e66313030303a31676772616e74656481647669657766706f6c696379a970696e64696361746f725f6e6f74696679f571696e7075745f7768656e5f6c6f636b6564f477696e7075745f7768656e5f6c6f636b5f756e6b6e6f776ef46e6d61785f696e7075745f726174651903e8736d61785f736e617073686f745f706978656c731a02000000706d61785f62617463685f6576656e7473190100686d61785f7465787419100073636c6970626f6172645f6d61785f62797465731a00100000676d61785f6670730f",
+      "hex": "a56772657175657374a26773657373696f6ef66477616e7482647669657765696e7075746470656572697368613235363a30306773657373696f6e66313030303a31676772616e74656481647669657766706f6c696379aa70696e64696361746f725f6e6f74696679f571696e7075745f7768656e5f6c6f636b6564f477696e7075745f7768656e5f6c6f636b5f756e6b6e6f776ef46e6d61785f696e7075745f726174651903e8736d61785f736e617073686f745f706978656c731a02000000706d61785f62617463685f6576656e7473190100686d61785f7465787419100073636c6970626f6172645f6d61785f62797465731a0010000075636c6970626f6172645f6d61785f636f6e74656e741a01000000676d61785f6670730f",
       "kind": "message",
       "name": "helper_open",
       "type": "gui.HelperOpen",
@@ -574,6 +776,7 @@
         "peer": "sha256:00",
         "policy": {
           "clipboard_max_bytes": 1048576,
+          "clipboard_max_content": 16777216,
           "indicator_notify": true,
           "input_when_lock_unknown": false,
           "input_when_locked": false,

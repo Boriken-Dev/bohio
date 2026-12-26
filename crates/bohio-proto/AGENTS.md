@@ -163,10 +163,10 @@ pub struct AcceptRequest { pub token: String, pub id: u64 }                     
 ```rust
 pub const GUI: &str = "bohio-gui/1";   // in `protocol`
 pub struct GuiRequest { pub session: Option<String>, pub want: Option<Vec<Want>> }   // `new(want)`, `wants()` (default [View], sorted), to_metadata / from_metadata
-#[non_exhaustive] pub enum Want { View, Input, Clipboard, Other }   // "view", "input", "clipboard"; a value a newer peer sends decodes as `Other`
+#[non_exhaustive] pub enum Want { View, Input, Clipboard, Sound, Other }   // "view", "input", "clipboard", "sound"; a value a newer peer sends decodes as `Other`
 pub struct DisplayId(pub String);   pub struct Rect { x, y, width, height: u32 }  // `fits(w, h)`, `area()`
 pub struct Display { id, name, primary, x, y: i32, width, height, scale: f64, rotation }   pub struct State { active, locked: Option<bool>, displays }
-pub struct Ready { session, granted: Vec<Want>, state: State }
+pub struct Ready { session, granted: Vec<Want>, state: State, serves: Vec<String> }   // `serves(word)`: CLIPBOARD_FORMATS ("clipboard_formats"), SOUND ("sound"); the frames below that need a word are never answered by a host without it
 #[non_exhaustive] pub enum ImageFormat { Png, Jpeg, Webp, Other }   // ALL (the three), name(), from_name(); an unknown name decodes as `Other`
 pub struct Snapshot { seq, display, region, format, quality, max_width, max_height, cursor: bool, settle: Option<SettleOptions> }   // Default
 pub struct ImageHeader { seq, display, format, width, height, region, scale: f64, cursor: Option<Point>, length: u64, settled: Option<Settled> }
@@ -178,11 +178,14 @@ pub struct Watch { seq, display, region, fps, encoding, quality, max_width, max_
 pub struct Unwatch { seq }   pub struct Ack { frame: u64 }   pub struct UpdateRect { x, y, width, height, encoding: RectEncoding, length: u64 }   // `rect()`
 pub struct UpdateHeader { frame, display, width, height, scale: f64, key: bool, rects: Vec<UpdateRect>, cursor: Option<Point>, level: u32, ack_ms: Option<u64> }   pub struct CursorFrame { display, x, y, visible }
 pub struct ClipboardGet { seq }   pub struct ClipboardSet { seq, text }   pub struct ClipboardText { seq, text }   pub struct RequestError { seq, code, message }   // `new(seq, body)`, `body()`
-#[non_exhaustive] pub enum GuiOutput { Ready, Image, Data(Vec<u8>), Update, Cursor, Error, InputDone, Settled, Clipboard, State, RequestError }   // encode / decode; tags 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08 0x09 0x0a 0x0b
-#[non_exhaustive] pub enum GuiInput { Snapshot, Watch, Unwatch, Ack, Input, Settle, ClipboardGet, ClipboardSet }                                  // tags 0x10 0x11 0x12 0x13 0x14 0x15 0x16 0x17
-pub struct GuiInfo { enabled, available, reason, backend, input, clipboard, lock_detection, formats, sessions: Vec<GuiSession> }   // `info.gui`
+#[non_exhaustive] pub enum GuiOutput { Ready, Image, Data(Vec<u8>), Update, Cursor, Error, InputDone, Settled, Clipboard, State, RequestError, ClipboardHolds, ClipboardHeader, ClipboardTaken, SoundBegins, SoundOver, SoundPiece }   // encode / decode; tags 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08 0x09 0x0a 0x0b 0x0c 0x0d 0x0e 0x20 0x22 0x21
+#[non_exhaustive] pub enum GuiInput { Snapshot, Watch, Unwatch, Ack, Input, Settle, ClipboardGet, ClipboardSet, ClipboardAsk, ClipboardFetch, ClipboardPut, SoundOn, SoundOff, Data(Vec<u8>) }                                  // tags 0x10 0x11 0x12 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1a 0x1c 0x1d 0x1b
+pub struct ClipboardAsk { seq }   pub struct ClipboardFetch { seq, formats }   pub struct ClipboardPut { seq, items: Vec<ClipboardPart> }   pub struct ClipboardPart { format, length: u64 }   pub struct ClipboardFormat { format, size: Option<u64> }
+pub struct ClipboardHolds { seq, revision, private, formats: Vec<ClipboardFormat> }   pub struct ClipboardHeader { seq, revision, private, items: Vec<ClipboardPart>, left_out }   pub struct ClipboardTaken { seq, formats }   // MIME types; the parts' bytes follow the header in `Data`
+pub struct SoundOn { seq, codecs }   pub struct SoundOff { seq }   pub struct SoundBegins { seq, codec, rate: u32, channels: u32, scope }   pub struct SoundPiece { at_us: u64, frames: u32, dropped: u32, data }   pub struct SoundOver { seq, reason }
+pub struct GuiInfo { enabled, available, reason, backend, input, clipboard, lock_detection, clipboard_formats, sound, formats, sessions: Vec<GuiSession> }   // `info.gui`
 #[non_exhaustive] pub enum ApproveOutput { Pending { requests: Vec<PendingRequest> }, Decided { id, found } }   #[non_exhaustive] pub enum ApproveInput { Decide { id, allow } }   // `bohio-gui-approve/1` (`local::GUI_APPROVE`)
-pub struct HelperHello { session, user, state }   pub struct HelperPolicy { indicator_notify, input_when_locked, input_when_lock_unknown, max_input_rate, max_snapshot_pixels, max_batch_events, max_text, clipboard_max_bytes, max_fps }
+pub struct HelperHello { session, user, state }   pub struct HelperPolicy { indicator_notify, input_when_locked, input_when_lock_unknown, max_input_rate, max_snapshot_pixels, max_batch_events, max_text, clipboard_max_bytes, clipboard_max_content: Option<u64>, max_fps }
 pub struct HelperOpen { request: GuiRequest, peer, session, granted: Vec<Want>, policy }   #[non_exhaustive] pub enum HelperMessage { State { state }, Event { peer, change: HelperChange } }   #[non_exhaustive] pub enum HelperChange { Started, Ended, ClipboardRead, ClipboardWritten, Refused }
                                                        // `bohio-gui-helper/1` (`local::GUI_HELPER`): the helper's first stream, and the open metadata of the `bohio-gui/1` streams a node opens on it
 ```

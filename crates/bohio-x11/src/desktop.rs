@@ -1,5 +1,7 @@
 //! The desktop a host serves: what a backend (or an application) implements, and what it hands the engine back.
 
+use bohio_api::guatiao::library::Object;
+use bohio_api::{ClipboardContents, ClipboardFormats, ClipboardItem, SoundSession, SoundWanted};
 use bohio_proto::gui::{Display, DisplayId, InputEvent, Rect, State};
 use bohio_proto::{ErrorBody, ErrorCode};
 
@@ -186,6 +188,10 @@ pub struct Capabilities {
     pub clipboard: bool,
     /// The backend can tell a locked screen.
     pub lock_detection: bool,
+    /// The clipboard can be had in the formats it holds.
+    pub clipboard_formats: bool,
+    /// What the desktop plays can be heard.
+    pub sound: bool,
 }
 
 impl Capabilities {
@@ -202,6 +208,8 @@ impl Capabilities {
             input,
             clipboard,
             lock_detection,
+            clipboard_formats: false,
+            sound: false,
         }
     }
 }
@@ -213,9 +221,13 @@ impl Default for Capabilities {
             input: true,
             clipboard: true,
             lock_detection: false,
+            clipboard_formats: false,
+            sound: false,
         }
     }
 }
+
+const ONLY_TEXT: &str = "this desktop has no clipboard but its text, if any";
 
 /// A desktop session a node serves: an application's own, or a platform backend.
 ///
@@ -262,6 +274,45 @@ pub trait Desktop: Send + Sync {
     ///
     /// As [`Desktop::clipboard_text`].
     fn set_clipboard_text(&self, text: &str) -> Result<(), GuiError>;
+
+    /// Which formats the clipboard holds. Only where [`Capabilities::clipboard_formats`] says so, as the two that follow.
+    ///
+    /// # Errors
+    ///
+    /// `unsupported`, as by default, from a desktop that has only the clipboard's text.
+    fn clipboard_formats(&self) -> Result<ClipboardFormats, GuiError> {
+        Err(GuiError::unsupported(ONLY_TEXT))
+    }
+
+    /// What the clipboard holds in `formats`, no more than `limit` bytes together.
+    ///
+    /// # Errors
+    ///
+    /// As [`Desktop::clipboard_formats`].
+    fn clipboard(&self, formats: Vec<String>, limit: u64) -> Result<ClipboardContents, GuiError> {
+        let _ = (formats, limit);
+        Err(GuiError::unsupported(ONLY_TEXT))
+    }
+
+    /// Replaces everything the clipboard holds by `items`, and answers the formats it took.
+    ///
+    /// # Errors
+    ///
+    /// As [`Desktop::clipboard_formats`].
+    fn set_clipboard(&self, items: Vec<ClipboardItem>) -> Result<Vec<String>, GuiError> {
+        let _ = items;
+        Err(GuiError::unsupported(ONLY_TEXT))
+    }
+
+    /// Listens to what the desktop plays, where [`Capabilities::sound`] says that it can be heard.
+    ///
+    /// # Errors
+    ///
+    /// `unsupported`, as by default, from a desktop without sound.
+    fn sound(&self, wanted: SoundWanted) -> Result<Object<dyn SoundSession>, GuiError> {
+        let _ = wanted;
+        Err(GuiError::unsupported("this desktop has no sound"))
+    }
 
     /// What happened since the last call, without waiting for anything; the first call names every display whole. The engine
     /// then takes only the pictures of what changed. `None`, as by default, from a desktop that does not tell, or that serves

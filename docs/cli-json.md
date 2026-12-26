@@ -80,7 +80,7 @@ remote search/done | event | event,files,matches,skipped,truncated
 remote forward/listening | event | event,kind,address,target
 remote read/done | stderr | done
 remote shell/done | stderr | done
-remote gui info | object | available,backend,reason,enabled,input,clipboard,formats,sessions
+remote gui info | object | available,backend,reason,enabled,input,clipboard,clipboard_formats,sound,formats,sessions
 error | stderr | error
 ```
 

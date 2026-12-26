@@ -22,10 +22,11 @@ use bohio::node::{MemoryGrants, MemoryKeys, Node, PeerLink};
 use bohio::policy::{Grant, Permission};
 use bohio_api::model::{Ending, RectModel};
 use bohio_api::testing::{self, DesktopLink};
-use bohio_api::vocab;
+use bohio_api::{ClipboardItem, vocab};
 use bohio_client::Error;
 use bohio_client::connect::Connection;
-use bohio_client::gui::{Gui, Watch, WatchEvent};
+use bohio_client::control::Control;
+use bohio_client::gui::{Gui, SoundEvent, Watch, WatchEvent};
 use bohio_client::link::{Settings, stream};
 use bohio_proto::ErrorCode;
 use bohio_proto::gui::{
@@ -172,14 +173,18 @@ fn joined(host: &Arc<Peer>, client: &Arc<Peer>, grant: Grant) -> (PeerLink, Wire
 /// A host whose desktop is a provider's, and what a test does to it.
 struct Provided {
     screen: Arc<DesktopLink>,
-    _host: Arc<Peer>,
-    _client: Arc<Peer>,
+    host: Arc<Peer>,
+    client: Arc<Peer>,
     link: PeerLink,
     _wire: Wire,
 }
 
 /// The fake provider's desktop `name`, 320 by 200, which tells what changes or does not.
 fn provided(name: &str, tells: bool) -> Provided {
+    provided_to(name, tells, viewer())
+}
+
+fn provided_to(name: &str, tells: bool, grant: Grant) -> Provided {
     #[derive(serde::Deserialize)]
     struct Whole {
         source: SourceTables,
@@ -203,11 +208,11 @@ fn provided(name: &str, tells: bool) -> Provided {
         .expect("the source is built");
     let host = Peer::with(config(), |node| node.with_sources(sources));
     let client = Peer::new(GuiConfig::default(), None);
-    let (link, wire) = joined(&host, &client, viewer());
+    let (link, wire) = joined(&host, &client, grant);
     Provided {
         screen,
-        _host: host,
-        _client: client,
+        host,
+        client,
         link,
         _wire: wire,
     }
@@ -1233,4 +1238,114 @@ fn an_answer_that_comes_after_its_caller_left_is_nobody_elses() {
         gui.read_screen(|width, height, rgb| (width, height, rgb == copy.rgb)),
         Some((320, 200, true))
     );
+}
+
+fn everything() -> Grant {
+    Grant::allowing([
+        Permission::Info,
+        Permission::GuiView,
+        Permission::GuiClipboard,
+        Permission::GuiSound,
+    ])
+}
+
+#[test]
+fn a_clipboard_goes_both_ways_in_every_format_it_has() {
+    const HTML: &str = vocab::clipboard::HTML;
+    const PNG: &str = vocab::clipboard::PNG;
+    let world = provided_to("stream-clipboard", true, everything());
+    let request = GuiRequest::new([Want::View, Want::Clipboard]);
+    let gui = Gui::open(&world.link, &request).expect("the stream opens");
+    // Larger than a frame, so it comes in pieces.
+    let picture: Vec<u8> = (0..300_000_u32).map(|at| (at % 251) as u8).collect();
+    world.screen.copy_items(
+        vec![
+            ClipboardItem::new(HTML, b"<b>hi</b>".to_vec()),
+            ClipboardItem::new(PNG, picture.clone()),
+        ],
+        true,
+    );
+    let holds = gui.clipboard_formats(Some(WAIT)).unwrap();
+    assert!(holds.private);
+    let sizes: Vec<_> = holds
+        .formats
+        .iter()
+        .map(|held| (held.format.as_str(), held.size))
+        .collect();
+    assert_eq!(sizes, [(HTML, Some(9)), (PNG, Some(300_000))]);
+    let content = gui.clipboard_content(&[PNG, HTML], Some(WAIT)).unwrap();
+    assert_eq!(content.revision, holds.revision);
+    assert_eq!(content.items.len(), 2);
+    let of = |format: &str| {
+        let item = content.items.iter().find(|(name, _)| name == format);
+        item.map(|(_, data)| data.as_slice())
+    };
+    assert_eq!(of(HTML), Some(&b"<b>hi</b>"[..]));
+    assert!(of(PNG) == Some(&picture[..]), "the picture is another");
+
+    let back: Vec<u8> = picture.iter().rev().copied().collect();
+    let taken = gui
+        .put_clipboard(&[(HTML, b""), (PNG, &back)], Some(WAIT))
+        .unwrap();
+    assert_eq!(taken, [HTML, PNG]);
+    let content = gui.clipboard_content(&[PNG], Some(WAIT)).unwrap();
+    assert!(content.items[0].1 == back, "the picture is another");
+
+    // More than the host takes is refused, its bytes are left alone, and the stream goes on.
+    let huge = vec![0; GuiConfig::default().clipboard_max_content + 1];
+    let refused = gui.put_clipboard(&[(PNG, &huge)], Some(WAIT)).unwrap_err();
+    assert!(
+        matches!(&refused, Error::Remote(body) if body.code == ErrorCode::BadRequest),
+        "{refused:?}"
+    );
+    assert_eq!(gui.clipboard_formats(Some(WAIT)).unwrap().formats.len(), 2);
+}
+
+#[test]
+fn what_the_desktop_plays_is_heard_while_it_is_wanted_and_allowed() {
+    let world = provided_to("stream-sound", true, everything());
+    let silent = Gui::open(&world.link, &GuiRequest::new([Want::View])).expect("the stream opens");
+    assert!(silent.listen(&[], Some(WAIT)).is_err());
+    let request = GuiRequest::new([Want::View, Want::Sound]);
+    let gui = Gui::open(&world.link, &request).expect("the stream opens");
+    assert_eq!(world.screen.listeners(), 0);
+    let info = Control::open(&world.link)
+        .unwrap()
+        .info(Some(WAIT))
+        .unwrap();
+    assert!(info.gui.sound && info.gui.clipboard_formats);
+
+    let begins = gui.listen(&[], Some(WAIT)).unwrap();
+    assert_eq!(begins.codec, vocab::sound::PCM_S16LE);
+    assert_eq!((begins.rate, begins.channels), (48_000, 2));
+    assert_eq!(world.screen.listeners(), 1);
+    world.screen.play(&[[1, -2]; 480]);
+    let SoundEvent::Piece(piece) = gui.next_sound(Some(WAIT)).unwrap() else {
+        panic!("no sound");
+    };
+    assert_eq!((piece.frames, piece.dropped), (480, 0));
+    assert_eq!(piece.data[..4], [1, 0, 0xfe, 0xff]);
+    assert_eq!(piece.data.len(), 480 * 4);
+
+    // Requests are answered while it plays.
+    gui.watch(&lossless(15)).unwrap();
+    assert!(update(&gui, WAIT).is_some());
+
+    gui.hush(Some(WAIT)).unwrap();
+    assert_eq!(world.screen.listeners(), 0);
+    world.screen.play(&[[3, 3]; 480]);
+    assert_eq!(
+        gui.next_sound(Some(Duration::from_millis(200))),
+        Err(Error::Timeout)
+    );
+
+    // A grant that no longer allows it ends the stream, and with it the listening.
+    gui.listen(&[], Some(WAIT)).unwrap();
+    world.host.grants.set(world.client.id, viewer());
+    let until = Instant::now() + WAIT;
+    while world.screen.listeners() > 0 {
+        assert!(Instant::now() < until, "somebody still listens");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(Gui::open(&world.link, &request).is_err());
 }

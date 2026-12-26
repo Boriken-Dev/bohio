@@ -6,14 +6,17 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bohio_proto::gui::{
-    Ack, ClipboardGet, ClipboardSet, CursorFrame, GuiInput, GuiOutput, GuiRequest, ImageHeader,
-    Input, InputEvent, Point, Ready, Settle, State, Unwatch, UpdateHeader, Want,
+    Ack, ClipboardGet, ClipboardHeader, ClipboardSet, CursorFrame, GuiInput, GuiOutput, GuiRequest,
+    ImageHeader, Input, InputEvent, Point, Ready, Settle, State, Unwatch, UpdateHeader, Want,
 };
 pub use bohio_proto::gui::{Snapshot, Watch};
 use bohio_proto::protocol;
+pub use carried::{ClipboardContent, SoundEvent};
 use coqui_transport::Channel;
 
 use crate::{Error, Open};
+
+mod carried;
 
 /// What a watch's stream says next.
 #[derive(Debug, Clone, PartialEq)]
@@ -82,15 +85,46 @@ pub struct Gui {
     update_limit: AtomicU64,
     /// The most bytes of one image this side reads.
     image_limit: AtomicU64,
+    /// The most bytes of clipboard content this side reads at once.
+    clipboard_limit: AtomicU64,
+    /// Held while content goes to the host's clipboard.
+    putting: Mutex<()>,
     #[cfg(feature = "screen")]
     screen: Mutex<bohio_transfer::screen::Compositor>,
 }
 
 /// A header that is waiting for its bytes.
 #[derive(Debug)]
-enum Assembly {
-    Image(ImageHeader, Vec<u8>),
-    Update(UpdateHeader, Vec<u8>, u64),
+struct Assembly {
+    header: Header,
+    bytes: Vec<u8>,
+    /// How many bytes it is to have.
+    total: u64,
+}
+
+#[derive(Debug)]
+enum Header {
+    Image(ImageHeader),
+    Update(UpdateHeader),
+    Clipboard(ClipboardHeader),
+}
+
+impl Assembly {
+    const fn new(header: Header, total: u64) -> Self {
+        Self {
+            header,
+            bytes: Vec::new(),
+            total,
+        }
+    }
+
+    fn whole(self) -> Item {
+        match self.header {
+            Header::Image(header) => Item::Image(header, self.bytes),
+            Header::Update(header) => Item::Update(header, self.bytes),
+            Header::Clipboard(header) => Item::Clipboard(header, self.bytes),
+        }
+    }
 }
 
 /// What arrived and is not yet taken. One waiting caller at a time reads the stream, and puts here what is for another.
@@ -105,6 +139,8 @@ struct Inbox {
     answers: Vec<(u64, Result<Item, Error>)>,
     /// For [`Gui::next_event`], oldest first.
     events: VecDeque<Result<WatchEvent, Error>>,
+    /// For [`Gui::next_sound`].
+    sounds: carried::Sounds,
     /// Why the stream is over.
     ended: Option<Error>,
 }
@@ -116,14 +152,16 @@ const MAX_WAITING_EVENTS: usize = 1024;
 /// One complete thing the host sent.
 #[derive(Debug)]
 enum Item {
-    /// An image, by its request, or an update that is larger than this side accepts. Its bytes are skipped.
+    /// An image or a clipboard, by its request, or an update that is larger than this side accepts. Its bytes are skipped.
     TooLarge(Option<u64>, Error),
-    /// A frame that is not an image or an update.
+    /// A frame without bytes after it.
     Frame(GuiOutput),
     /// An image and its bytes.
     Image(ImageHeader, Vec<u8>),
     /// An update and its bytes.
     Update(UpdateHeader, Vec<u8>),
+    /// A clipboard's content and its bytes.
+    Clipboard(ClipboardHeader, Vec<u8>),
 }
 
 impl core::fmt::Debug for Gui {
@@ -176,6 +214,8 @@ impl Gui {
                         updates: AtomicU64::new(0),
                         update_limit: AtomicU64::new(DEFAULT_UPDATE_BYTES),
                         image_limit: AtomicU64::new(DEFAULT_UPDATE_BYTES),
+                        clipboard_limit: AtomicU64::new(DEFAULT_UPDATE_BYTES),
+                        putting: Mutex::new(()),
                         #[cfg(feature = "screen")]
                         screen: Mutex::new(bohio_transfer::screen::Compositor::new(
                             bohio_transfer::screen::Limits::default(),
@@ -213,7 +253,7 @@ impl Gui {
         *next
     }
 
-    /// Reads frames until one complete thing arrived: an image or an update with all its bytes, or any other frame. A
+    /// Reads frames until one complete thing arrived: an image, an update or a clipboard with all its bytes, or any other frame. A
     /// header whose bytes did not all arrive in time stays, and the next read goes on with it.
     fn read(&self, left: Option<Duration>) -> Result<Item, Error> {
         let deadline = left.map(|limit| Instant::now() + limit);
@@ -238,7 +278,8 @@ impl Gui {
                     if header.length == 0 {
                         return Ok(Item::Image(header, Vec::new()));
                     }
-                    *assembling = Some(Assembly::Image(header, Vec::new()));
+                    let total = header.length;
+                    *assembling = Some(Assembly::new(Header::Image(header), total));
                 }
                 Ok(GuiOutput::Update(header)) => {
                     let total = header
@@ -252,31 +293,37 @@ impl Gui {
                     if total == 0 {
                         return Ok(Item::Update(header, Vec::new()));
                     }
-                    *assembling = Some(Assembly::Update(header, Vec::new(), total));
+                    *assembling = Some(Assembly::new(Header::Update(header), total));
                 }
-                Ok(GuiOutput::Data(piece)) => match assembling.take() {
-                    Some(Assembly::Image(header, mut bytes)) => {
-                        bytes.extend_from_slice(&piece);
-                        if bytes.len() as u64 > header.length {
-                            return Err(Error::Protocol(bohio_proto::Error::Decode));
-                        }
-                        if bytes.len() as u64 == header.length {
-                            return Ok(Item::Image(header, bytes));
-                        }
-                        *assembling = Some(Assembly::Image(header, bytes));
+                Ok(GuiOutput::ClipboardHeader(header)) => {
+                    let total = header
+                        .items
+                        .iter()
+                        .fold(0_u64, |sum, part| sum.saturating_add(part.length));
+                    if total > self.clipboard_limit.load(Ordering::Relaxed) {
+                        let error = "the clipboard holds more bytes than this side accepts";
+                        return Ok(Item::TooLarge(
+                            Some(header.seq),
+                            Error::Screen(error.to_owned()),
+                        ));
                     }
-                    Some(Assembly::Update(header, mut bytes, total)) => {
-                        bytes.extend_from_slice(&piece);
-                        if bytes.len() as u64 > total {
-                            return Err(Error::Protocol(bohio_proto::Error::Decode));
-                        }
-                        if bytes.len() as u64 == total {
-                            return Ok(Item::Update(header, bytes));
-                        }
-                        *assembling = Some(Assembly::Update(header, bytes, total));
+                    if total == 0 {
+                        return Ok(Item::Clipboard(header, Vec::new()));
                     }
-                    None => {}
-                },
+                    *assembling = Some(Assembly::new(Header::Clipboard(header), total));
+                }
+                Ok(GuiOutput::Data(piece)) => {
+                    if let Some(mut assembly) = assembling.take() {
+                        assembly.bytes.extend_from_slice(&piece);
+                        match (assembly.bytes.len() as u64).cmp(&assembly.total) {
+                            core::cmp::Ordering::Less => *assembling = Some(assembly),
+                            core::cmp::Ordering::Equal => return Ok(assembly.whole()),
+                            core::cmp::Ordering::Greater => {
+                                return Err(Error::Protocol(bohio_proto::Error::Decode));
+                            }
+                        }
+                    }
+                }
                 Ok(output) => return Ok(Item::Frame(output)),
                 Err(bohio_proto::Error::Tag(_)) => {}
                 Err(error) => return Err(error.into()),
@@ -398,9 +445,35 @@ impl Gui {
                 inbox.ended = Some(Error::Remote(body));
                 return;
             }
+            Ok(Item::Frame(GuiOutput::SoundPiece(piece))) => {
+                return Self::heard(inbox, SoundEvent::Piece(piece));
+            }
+            Ok(Item::Frame(GuiOutput::SoundBegins(begins)))
+                if !inbox.waiting.contains(&begins.seq) =>
+            {
+                if !inbox.abandoned.contains(&begins.seq) {
+                    Self::heard(inbox, SoundEvent::Begins(begins));
+                }
+                return;
+            }
+            Ok(Item::Frame(GuiOutput::SoundOver(over))) if !inbox.waiting.contains(&over.seq) => {
+                return Self::heard(inbox, SoundEvent::Over(over.reason));
+            }
             Ok(item) => {
                 let seq = match &item {
                     Item::Image(header, _) => header.seq,
+                    Item::Clipboard(header, _) => header.seq,
+                    Item::Frame(GuiOutput::ClipboardHolds(holds)) => holds.seq,
+                    Item::Frame(GuiOutput::ClipboardTaken(taken)) => taken.seq,
+                    // What waits is of the sound before.
+                    Item::Frame(GuiOutput::SoundBegins(begins)) => {
+                        inbox.sounds.clear();
+                        begins.seq
+                    }
+                    Item::Frame(GuiOutput::SoundOver(over)) => {
+                        inbox.sounds.clear();
+                        over.seq
+                    }
                     Item::Frame(GuiOutput::InputDone(done)) => done.seq,
                     Item::Frame(GuiOutput::Settled(done)) => done.seq,
                     Item::Frame(GuiOutput::Clipboard(text)) => text.seq,
@@ -422,6 +495,14 @@ impl Gui {
         inbox.events.push_back(event);
     }
 
+    fn heard(inbox: &mut Inbox, event: SoundEvent) {
+        if !inbox.sounds.push(event) {
+            inbox.ended = Some(Error::Screen(
+                "the host began its sound again and again".to_owned(),
+            ));
+        }
+    }
+
     /// Sends a request and waits for its answer, up to `timeout` in all.
     fn ask<T>(
         &self,
@@ -430,16 +511,26 @@ impl Gui {
         timeout: Option<Duration>,
         take: impl FnOnce(Item) -> Option<T>,
     ) -> Result<T, Error> {
+        self.ask_with(seq, std::iter::once(frame.clone()), timeout, take)
+    }
+
+    /// As [`Gui::ask`], for a request of several frames.
+    fn ask_with<T>(
+        &self,
+        seq: u64,
+        mut frames: impl Iterator<Item = GuiInput>,
+        timeout: Option<Duration>,
+        take: impl FnOnce(Item) -> Option<T>,
+    ) -> Result<T, Error> {
         let deadline = timeout.and_then(|limit| Instant::now().checked_add(limit));
-        let frame = frame.encode()?;
+        let left = || deadline.map(|at| at.saturating_duration_since(Instant::now()));
         self.inbox().waiting.push(seq);
-        let answered = self
-            .channel
-            .send_timeout(&frame, timeout)
-            .map_err(Error::from)
+        let answered = frames
+            .try_for_each(|frame| -> Result<(), Error> {
+                Ok(self.channel.send_timeout(&frame.encode()?, left())?)
+            })
             .and_then(|()| {
-                let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
-                self.wait(left, |inbox| {
+                self.wait(left(), |inbox| {
                     let place = inbox.answers.iter().position(|(of, _)| *of == seq)?;
                     Some(inbox.answers.swap_remove(place).1)
                 })

@@ -39,6 +39,7 @@ impl Open for Fake {
             session: "default".to_owned(),
             granted: vec![Want::View],
             state: State::default(),
+            serves: Vec::new(),
         });
         host.send(&ready.encode().expect("ready")).expect("sent");
         *self.host.lock().unwrap() = Some(Box::new(host));

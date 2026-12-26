@@ -152,10 +152,15 @@ pub fn asking_notice(peer: &PeerId, want: &[Want]) -> Notice {
     } else {
         ""
     };
+    let sound = if want.contains(&Want::Sound) {
+        " and to hear what it plays"
+    } else {
+        ""
+    };
     Notice {
         title: "Bohío".to_owned(),
         body: format!(
-            "peer {} asks to {} this screen{clipboard}",
+            "peer {} asks to {} this screen{clipboard}{sound}",
             short_id(peer),
             if controlling { "control" } else { "view" }
         ),

@@ -79,6 +79,9 @@ pub struct GuiConfig {
     pub settle_ignore_tiles: u32,
     /// The most bytes of clipboard text one request reads or writes; more is refused. At least 1. Default `1048576`.
     pub clipboard_max_bytes: usize,
+    /// The most bytes of clipboard content in every format together one request reads or writes; what does not fit is left out
+    /// of a read, and a write is refused. At least 1. Default `16777216`.
+    pub clipboard_max_content: usize,
     /// The most image bytes in one frame, within what the stream carries. At least 1. Default `65536`.
     pub chunk_size: usize,
     /// How often a stream looks at its connection while it waits for a request. Not zero. Default `50ms`.
@@ -222,6 +225,7 @@ impl Default for GuiConfig {
             max_settle_wait: Span(Duration::from_secs(30)),
             settle_ignore_tiles: 1,
             clipboard_max_bytes: 1024 * 1024,
+            clipboard_max_content: 16 * 1024 * 1024,
             chunk_size: 64 * 1024,
             poll_interval: Span(Duration::from_millis(50)),
             state_interval: Span(Duration::from_millis(500)),
@@ -316,6 +320,7 @@ impl GuiConfig {
             ("gui.max_batch_events", self.max_batch_events == 0),
             ("gui.max_text", self.max_text == 0),
             ("gui.clipboard_max_bytes", self.clipboard_max_bytes == 0),
+            ("gui.clipboard_max_content", self.clipboard_max_content == 0),
             ("gui.chunk_size", self.chunk_size == 0),
             ("gui.default_fps", self.default_fps == 0),
             ("gui.max_fps", self.max_fps == 0),
