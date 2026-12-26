@@ -361,9 +361,14 @@ fn desktop_news(
     );
 }
 
+/// Whether the source offers `word` and this session of it does not lack it.
+fn has(info: &SourceInfo, state: &StateModel, word: &str) -> bool {
+    offered(info, word) && !state.lacks.iter().any(|lack| lack == word)
+}
+
 /// The clipboard in its formats, and what a desktop answers that has only the text of it.
-fn desktop_clipboard(session: &Object<dyn DesktopSession>, info: &SourceInfo) {
-    if !offered(info, vocab::desktop::CLIPBOARD_FORMATS) {
+fn desktop_clipboard(session: &Object<dyn DesktopSession>, info: &SourceInfo, state: &StateModel) {
+    if !has(info, state, vocab::desktop::CLIPBOARD_FORMATS) {
         for answer in [
             session.clipboard_formats().map(drop),
             session.clipboard(Vec::new(), 0).map(drop),
@@ -423,10 +428,11 @@ fn desktop_clipboard(session: &Object<dyn DesktopSession>, info: &SourceInfo) {
 fn desktop_sound(
     session: &Object<dyn DesktopSession>,
     info: &SourceInfo,
+    state: &StateModel,
     settings: &ContractSettings,
 ) {
     let answer = session.sound(SoundWanted::default());
-    if !offered(info, vocab::desktop::SOUND) {
+    if !has(info, state, vocab::desktop::SOUND) {
         let status = answer.as_ref().err().map(status_of);
         assert_eq!(
             status,
@@ -520,8 +526,8 @@ pub fn desktop(source: &dyn DesktopSource, settings: &ContractSettings) {
         desktop_pixels(&session, &display.id, header);
     }
     desktop_news(&session, &info, &state, settings);
-    desktop_clipboard(&session, &info);
-    desktop_sound(&session, &info, settings);
+    desktop_clipboard(&session, &info, &state);
+    desktop_sound(&session, &info, &state, settings);
     // A display no desktop has is `not_found`, never a panic.
     let missing = session.frame_size("no-such-display", None);
     assert_eq!(
