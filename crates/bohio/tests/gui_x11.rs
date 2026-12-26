@@ -28,6 +28,8 @@ use bohio::config::{GuiConfig, LinkConfig, NodeConfig, Span};
 use bohio::gui::{Desktop, X11Desktop, X11Settings};
 use bohio::node::{MemoryGrants, MemoryKeys, Node, PeerLink};
 use bohio::policy::{Grant, Permission};
+use bohio_api::ClipboardItem;
+use bohio_api::vocab::clipboard as mime;
 use bohio_client::control::Control;
 use bohio_client::gui::{Gui, Snapshot};
 use bohio_client::link::{Settings, stream};
@@ -834,6 +836,66 @@ fn a_clipboard_text_round_trips_through_a_selection_of_its_own() {
     let small = made(&name, 3);
     let error = small.clipboard_text().unwrap_err();
     assert_eq!(error.code, ErrorCode::BadRequest);
+}
+
+#[test]
+fn a_clipboard_goes_through_a_selection_of_its_own_in_every_format() {
+    let _turn = turn();
+    let Some(server) = server("a_clipboard_goes_through_a_selection_of_its_own_in_every_format")
+    else {
+        return;
+    };
+    let name = format!("BOHIO_TEST_FORMATS_{}", std::process::id());
+    let made = || {
+        X11Desktop::new({
+            let mut s = X11Settings::default();
+            s.display = Some(server.display.clone());
+            s.selection = name.clone();
+            s
+        })
+    };
+    let (owner, reader) = (made(), made());
+    assert!(owner.capabilities().clipboard_formats);
+    assert!(
+        reader
+            .clipboard_formats()
+            .expect("empty")
+            .formats
+            .is_empty()
+    );
+    // More than one request to the server carries, so it goes in pieces.
+    let picture: Vec<u8> = (0..20_000_000_u32).map(|at| (at % 251) as u8).collect();
+    let items = vec![
+        ClipboardItem::new(mime::TEXT, "one é".into()),
+        ClipboardItem::new(mime::HTML, b"<b>one</b>".to_vec()),
+        ClipboardItem::new(mime::RTF, br"{\rtf1 one}".to_vec()),
+        ClipboardItem::new(mime::PNG, picture),
+        ClipboardItem::new("text/x-other", b"?".to_vec()),
+    ];
+    let taken = owner.set_clipboard(items.clone()).expect("taken");
+    assert_eq!(taken, [mime::TEXT, mime::HTML, mime::RTF, mime::PNG]);
+    let held = reader.clipboard_formats().expect("held");
+    let mut formats: Vec<_> = held.formats.iter().map(|held| &held.format).collect();
+    formats.sort();
+    let mut sorted: Vec<_> = taken.iter().collect();
+    sorted.sort();
+    assert_eq!(formats, sorted);
+    assert!(!held.private);
+
+    let there = reader.clipboard(taken.clone(), 1 << 30).expect("content");
+    assert_eq!(there.revision, held.revision);
+    assert!(there.items == items[..4], "it came back as something else");
+    assert_eq!(reader.clipboard_text().expect("text"), "one é");
+    // What does not fit is left out, and the rest still comes.
+    let wanted = vec![mime::PNG.to_owned(), mime::TEXT.to_owned()];
+    let there = reader.clipboard(wanted, 1000).expect("content");
+    assert_eq!(there.items, items[..1]);
+    assert_eq!(there.left_out.len(), 1);
+
+    owner.set_clipboard_text("two").expect("set");
+    let after = reader.clipboard_formats().expect("held");
+    assert_ne!(after.revision, held.revision);
+    assert_eq!(after.formats.len(), 1);
 }
 
 /// The times the clipboard's owner thread has gone to sleep and woken, from the kernel's own count for the thread.

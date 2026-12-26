@@ -56,23 +56,33 @@ const ALLOWED: &[Allowed] = &[
     },
     Allowed {
         file: "crates/bohio/src/platform/gui/windows.rs",
-        reason: "the Windows desktop's input, session and clipboard: SendInput with the virtual \
+        reason: "the Windows desktop's input and session: SendInput with the virtual \
                  desktop flags (so a display left of or above the main one is reachable), the session \
                  and input-desktop queries (ProcessIdToSessionId, WTSQuerySessionInformationW, \
                  OpenInputDesktop and GetUserObjectInformationW, whose name tells the secure desktop \
-                 of the lock screen and an elevation prompt from the person's own), the monitor list \
-                 and DPI awareness, and the clipboard's text (CF_UNICODETEXT in a movable global \
-                 block). The windows crate exposes each as an unsafe function. Ruled out: enigo 0.6.1 \
+                 of the lock screen and an elevation prompt from the person's own), and the monitor list \
+                 and DPI awareness. The windows crate exposes each as an unsafe function. Ruled out: enigo 0.6.1 \
                  maps an absolute move on Windows to the main display only (win_impl.rs, its own \
                  TODO), so a point on another display is unreachable; xcap and \
-                 win-desktop-duplication capture and send no input; arboard's Windows backend is \
-                 clipboard-win, another crate and its dependencies built here for fifty lines of calls whose every pointer \
-                 is a local or the clipboard's own block; no maintained crate answers whether the \
+                 win-desktop-duplication capture and send no input; no maintained crate answers whether the \
                  input desktop is the secure one",
         miri: "not reachable: every unsafe call is a Win32 call, which Miri does not run; the \
-                 translation of events, the session's meaning and the clipboard's encoding are pure \
+                 translation of events and the session's meaning are pure \
                  and tested on every platform (platform/gui/input.rs, session.rs); the calls are \
                  covered by tests/gui_windows.rs against a probe window the test makes",
+    },
+    Allowed {
+        file: "crates/bohio/src/platform/gui/windows_clipboard.rs",
+        reason: "the Windows clipboard: opening it, its formats, and the movable global blocks its \
+                 content is in (GetClipboardData, GlobalLock, SetClipboardData). The windows crate \
+                 exposes each as an unsafe function. Ruled out: arboard's Windows backend is \
+                 clipboard-win, another crate and its dependencies built here for calls whose every \
+                 pointer is a local or the clipboard's own block, and arboard gives no RTF, no list \
+                 of what is held, no mark of a private copy and no size before the content",
+        miri: "not reachable: every unsafe call is a Win32 call, which Miri does not run; what the \
+                 blocks hold is pure and tested on every platform (platform/gui/clipping.rs, \
+                 session.rs); the calls are covered by the file's own test on the clipboard of \
+                 another window station",
     },
     Allowed {
         file: "crates/bohio/src/platform/gui/windows_capture.rs",

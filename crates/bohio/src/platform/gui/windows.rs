@@ -3,29 +3,20 @@
 //! Capture is DXGI Desktop Duplication with GDI where duplication cannot serve (`windows_capture`). Input is
 //! `SendInput` on the virtual screen, so a display left of or above the main one is reachable. The session's state is the
 //! terminal service's connect state and the name of the input desktop, which is how the lock screen and an elevation
-//! prompt show. The clipboard's text is `CF_UNICODETEXT`.
+//! prompt show. The clipboard is `windows_clipboard`'s.
 //!
 //! This module is one of the files that hold `unsafe`.
 
 #![allow(unsafe_code)]
 
 use std::sync::OnceLock;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{HANDLE, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     DEVMODEW, DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW,
     GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
 };
-use windows::Win32::System::DataExchange::{
-    CloseClipboard, CountClipboardFormats, EmptyClipboard, GetClipboardData,
-    IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
-};
-use windows::Win32::System::Memory::{
-    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
-};
-use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::RemoteDesktop::{
     ProcessIdToSessionId, WTS_CURRENT_SERVER_HANDLE, WTSActive, WTSConnectState, WTSFreeMemory,
     WTSQuerySessionInformationW, WTSUserName,
@@ -58,7 +49,10 @@ use bohio_proto::gui::{Display, DisplayId, InputEvent, Rect};
 use super::input::{self, Op, Virtual};
 use super::session::{self, Connection, Facts};
 use super::windows_capture::{self, Duplication, Target, Timing};
+use super::windows_clipboard;
 use crate::knobs::WindowsCapture;
+#[cfg(feature = "gui")]
+use bohio_api::{ClipboardContents, ClipboardFormats, ClipboardItem};
 use bohio_x11::{Capabilities, Desktop, DesktopState, Frame, GuiError};
 
 // The flag and key values `input` writes out are Windows' own.
@@ -325,38 +319,10 @@ impl Desktop for WindowsDesktop {
     }
 
     fn clipboard_text(&self) -> Result<String, GuiError> {
-        let _clipboard = Clipboard::open(self.settings.clipboard_wait)?;
-        // SAFETY: the clipboard is open for the calling thread, as these calls require.
-        unsafe {
-            if CountClipboardFormats() == 0 {
-                return Ok(String::new());
-            }
-            if IsClipboardFormatAvailable(u32::from(CF_UNICODETEXT.0)).is_err() {
-                return Err(GuiError::unavailable("the clipboard holds no text"));
-            }
-            let handle = GetClipboardData(u32::from(CF_UNICODETEXT.0))
-                .map_err(|error| io("reading the clipboard", &error))?;
-            let memory = HGLOBAL(handle.0);
-            let bytes = GlobalSize(memory);
-            let units = bytes / 2;
-            // Every UTF-16 unit is at least one byte of UTF-8: more units than the limit are more bytes than it.
-            if units > self.settings.clipboard_max_bytes.saturating_add(1) {
-                return Err(GuiError::bad_request(
-                    "the clipboard text is longer than this host reads",
-                ));
-            }
-            let pointer = GlobalLock(memory);
-            if pointer.is_null() {
-                return Err(GuiError::io("the clipboard's memory could not be locked"));
-            }
-            // The block is `bytes` long, and the text inside it ends at a NUL or at its end.
-            let text = session::text_of_clipboard(std::slice::from_raw_parts(
-                pointer.cast::<u16>(),
-                units,
-            ));
-            let _ = GlobalUnlock(memory);
-            Ok(text)
-        }
+        windows_clipboard::text(
+            self.settings.clipboard_wait,
+            self.settings.clipboard_max_bytes,
+        )
     }
 
     fn set_clipboard_text(&self, text: &str) -> Result<(), GuiError> {
@@ -365,74 +331,28 @@ impl Desktop for WindowsDesktop {
                 "the clipboard text is longer than this host writes",
             ));
         }
-        let units = session::clipboard_of_text(text)?;
-        let bytes = units.len() * 2;
-        let _clipboard = Clipboard::open(self.settings.clipboard_wait)?;
-        // SAFETY: the clipboard is open for the calling thread. The block is `bytes` long and written inside its length;
-        // it is the clipboard's once `SetClipboardData` succeeds, and freed here when it does not.
-        unsafe {
-            let memory = GlobalAlloc(GMEM_MOVEABLE, bytes)
-                .map_err(|error| io("allocating the clipboard text", &error))?;
-            let pointer = GlobalLock(memory);
-            if pointer.is_null() {
-                let _ = GlobalFree(Some(memory));
-                return Err(GuiError::io("the clipboard's memory could not be locked"));
-            }
-            std::ptr::copy_nonoverlapping(units.as_ptr(), pointer.cast::<u16>(), units.len());
-            let _ = GlobalUnlock(memory);
-            if let Err(error) = EmptyClipboard() {
-                let _ = GlobalFree(Some(memory));
-                return Err(io("emptying the clipboard", &error));
-            }
-            if let Err(error) =
-                SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(memory.0)))
-            {
-                let _ = GlobalFree(Some(memory));
-                return Err(io("writing the clipboard", &error));
-            }
-        }
-        Ok(())
+        windows_clipboard::set_text(text, self.settings.clipboard_wait)
+    }
+
+    #[cfg(feature = "gui")]
+    fn clipboard_formats(&self) -> Result<ClipboardFormats, GuiError> {
+        windows_clipboard::holds(self.settings.clipboard_wait)
+    }
+
+    #[cfg(feature = "gui")]
+    fn clipboard(&self, formats: Vec<String>, limit: u64) -> Result<ClipboardContents, GuiError> {
+        windows_clipboard::contents(&formats, limit, self.settings.clipboard_wait)
+    }
+
+    #[cfg(feature = "gui")]
+    fn set_clipboard(&self, items: Vec<ClipboardItem>) -> Result<Vec<String>, GuiError> {
+        windows_clipboard::replace(&items, self.settings.clipboard_wait)
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities::new("windows", true, true, true)
-    }
-}
-
-fn io(what: &str, error: &windows::core::Error) -> GuiError {
-    GuiError::io(format!("{what}: {error}"))
-}
-
-/// How long the clipboard waits before it is opened again while another program holds it open; `clipboard_wait` bounds the
-/// retries.
-const CLIPBOARD_RETRY: Duration = Duration::from_millis(10);
-
-/// The clipboard, open for the calling thread until dropped.
-struct Clipboard;
-
-impl Clipboard {
-    /// Opens it, trying again for up to `wait` while another program holds it.
-    fn open(wait: Duration) -> Result<Self, GuiError> {
-        let start = Instant::now();
-        loop {
-            // SAFETY: a plain call; no window owns the clipboard while it is open.
-            match unsafe { OpenClipboard(None) } {
-                Ok(()) => return Ok(Self),
-                Err(error) if start.elapsed() >= wait => {
-                    return Err(GuiError::unavailable(format!(
-                        "another program holds the clipboard: {error}"
-                    )));
-                }
-                Err(_) => thread::sleep(CLIPBOARD_RETRY),
-            }
-        }
-    }
-}
-
-impl Drop for Clipboard {
-    fn drop(&mut self) {
-        // SAFETY: the clipboard was opened by `open` on this thread.
-        let _ = unsafe { CloseClipboard() };
+        let mut can = Capabilities::new("windows", true, true, true);
+        can.clipboard_formats = cfg!(feature = "gui");
+        can
     }
 }
 

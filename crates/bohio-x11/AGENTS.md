@@ -27,6 +27,7 @@ Header-file-style reference for `bohio-x11`: the desktop trait, the X11 backend 
 
 ## Gotchas
 
+- The X11 clipboard is text, HTML, RTF and PNG, in pieces (INCR) past 256 KiB; it lives as long as the `X11Desktop` that set it. `clipboard_wait` bounds each answer of the owner, ten seconds a whole content.
 - Without `logind` a desktop never knows whether the screen is locked (`locked: None`, `lock_detection: false`) unless `headless`.
 - Input is not refused at a lock screen here: `[gui] input_when_locked` and `input_when_lock_unknown` in the engine decide.
 - A root window `GetImage` that answers `BadMatch` (XWayland) is composed from the viewable windows over black.

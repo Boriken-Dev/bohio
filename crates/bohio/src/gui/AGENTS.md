@@ -71,7 +71,8 @@ pub struct WindowsSettings { pub capture: WindowsCapture, pub frame_wait: Durati
 GUI helper"). `capture` takes DXGI duplication (one per display, on a thread of its own, kept `windows_capture_idle` after the last capture; a still display is read from the copy of the last frame) and falls back to GDI when
 `windows_capture = "auto"` and DXGI cannot serve; no capture or input while the session is not active or the secure desktop has the screen (`unavailable`, naming it). `input` plans every event before it sends one (a point
 outside its display is `bad_request` and nothing is sent), sends one event's operations in one `SendInput`, and returns how many events were taken (none taken: `unavailable`, "input was blocked"). The pure rules live in
-`platform/gui/input.rs` (virtual-screen normalisation, the virtual-key table, text as strokes) and `session.rs` (what the session's answers mean, the clipboard text's CR LF encoding), tested on every platform.
+`platform/gui/input.rs` (virtual-screen normalisation, the virtual-key table, text as strokes) and `session.rs` (what the session's answers mean, the clipboard text's CR LF encoding), tested on every platform. The clipboard is `windows_clipboard.rs`: text, `HTML Format`,
+`Rich Text Format`, `PNG` and `CF_DIBV5`, with the rules of the last four in `clipping.rs`; its test runs in a process on another window station, whose clipboard is not the desktop's.
 `tests/gui_windows.rs` makes its own window (`tests/support/gui_probe.ps1`) and drives only it, and only with `BOHIO_TEST_GUI_LIVE=1`.
 
 Linux only (`cfg(target_os = "linux")`), `bohio::gui`: the screen of an X display.

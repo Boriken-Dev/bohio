@@ -33,7 +33,8 @@ use xkeysym::{Keysym, key};
 use crate::desktop::{Capabilities, Desktop, DesktopState, Frame, GuiError};
 #[cfg(all(target_os = "linux", feature = "logind"))]
 use crate::logind::Logind;
-use crate::x11_clipboard::Selection;
+use crate::x11_clipboard::{self, Selection};
+use bohio_api::{ClipboardContents, ClipboardFormats, ClipboardItem};
 
 /// What a node says of a Wayland session when it is asked for the X display.
 pub(crate) const WAYLAND_SESSION: &str = "this is a Wayland session: an X11 connection reaches only the X11 windows in it. \
@@ -1266,19 +1267,37 @@ impl Desktop for X11Desktop {
     }
 
     fn clipboard_text(&self) -> Result<String, GuiError> {
-        self.with_link(|link| self.selection.read(&link.display, &self.settings))
+        self.with_link(|link| x11_clipboard::text(&link.display, &self.settings))
     }
 
     fn set_clipboard_text(&self, text: &str) -> Result<(), GuiError> {
-        self.with_link(|link| self.selection.write(&link.display, &self.settings, text))
+        self.with_link(|link| {
+            self.selection
+                .write_text(&link.display, &self.settings, text)
+        })
+    }
+
+    fn clipboard_formats(&self) -> Result<ClipboardFormats, GuiError> {
+        self.with_link(|link| x11_clipboard::formats(&link.display, &self.settings))
+    }
+
+    fn clipboard(&self, formats: Vec<String>, limit: u64) -> Result<ClipboardContents, GuiError> {
+        self.with_link(|link| {
+            x11_clipboard::contents(&link.display, &self.settings, &formats, limit)
+        })
+    }
+
+    fn set_clipboard(&self, items: Vec<ClipboardItem>) -> Result<Vec<String>, GuiError> {
+        self.with_link(|link| self.selection.write(&link.display, &self.settings, items))
     }
 
     fn capabilities(&self) -> Capabilities {
         let input = lock(&self.link).as_ref().is_none_or(|link| link.input);
-        let lock_detection = !self.settings.headless
-            && !self.settings.lock_unknown
-            && self.locked().is_some();
-        Capabilities::new("x11", input, true, lock_detection)
+        let lock_detection =
+            !self.settings.headless && !self.settings.lock_unknown && self.locked().is_some();
+        let mut can = Capabilities::new("x11", input, true, lock_detection);
+        can.clipboard_formats = true;
+        can
     }
 }
 

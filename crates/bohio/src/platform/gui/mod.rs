@@ -1,13 +1,23 @@
 //! Desktop backends: what a node serves of the screen it runs in.
 //!
-//! `input` and `session` hold the rules that need no operating system (the keys and the pointer's coordinates, what a
-//! session's answers mean, the clipboard's text) and are tested on every platform. `windows` and `windows_capture` are
+//! `input`, `session` and `clipping` hold the rules that need no operating system (the keys and the pointer's coordinates,
+//! what a session's answers mean, the clipboard's text, its HTML and its pictures) and are tested on every platform. `windows`,
+//! `windows_capture` and `windows_clipboard` are
 //! the Windows backend and `macos` the macOS one: they are among the files of the crate that hold `unsafe`, each call
 //! that has no safe binding is commented where it is made, and `tests/unsafe_files.rs` lists the files and says why
 //! each needed it. The X11 backend (the `bohio-x11` crate) is the Linux backend over an
 //! X display, in safe Rust; `wayland` (feature `gui-wayland`) is the one over the desktop portals and PipeWire, also
 //! safe. `mac_rules` holds the macOS backend's rules, tested everywhere.
 
+#[cfg(feature = "gui")]
+#[cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        reason = "the rules are the Windows backend's and are tested on every platform"
+    )
+)]
+mod clipping;
 #[cfg_attr(
     not(windows),
     allow(
@@ -42,6 +52,8 @@ mod wayland;
 mod windows;
 #[cfg(windows)]
 mod windows_capture;
+#[cfg(windows)]
+mod windows_clipboard;
 
 #[cfg(target_os = "macos")]
 pub use self::macos::{MacosDesktop, MacosSettings};
