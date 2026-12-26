@@ -10,7 +10,7 @@
 use guatiao::library::{Object, ProviderError};
 
 use crate::ask::Asker;
-use crate::model::{Delivery, SourceInfo, TerminalExit, TerminalOpen};
+use crate::model::{Delivery, Notice, SourceInfo, TerminalExit, TerminalOpen};
 
 /// A source of terminals.
 #[guatiao::kind(name = "bohio_terminal")]
@@ -113,5 +113,16 @@ pub trait Terminal: Send + Sync {
         Err(ProviderError::unsupported(
             "this terminal has no program to signal",
         ))
+    }
+
+    /// What a person should be told since this was last asked. It is asked after a read, whatever the read answered. A
+    /// node does not carry it to a peer yet.
+    ///
+    /// # Errors
+    ///
+    /// Never, by default.
+    #[guatiao(since = 1)]
+    fn notices(&self) -> Result<Vec<Notice>, ProviderError> {
+        Ok(Vec::new())
     }
 }

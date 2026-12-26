@@ -66,6 +66,7 @@ pub struct TerminalLink {
     ended: AtomicBool,
     opened: Mutex<u32>,
     killed: Mutex<u32>,
+    notices: Mutex<Vec<Notice>>,
 }
 
 impl LinkKind for TerminalLink {
@@ -83,11 +84,17 @@ impl LinkKind for TerminalLink {
             ended: AtomicBool::new(false),
             opened: Mutex::new(0),
             killed: Mutex::new(0),
+            notices: Mutex::new(Vec::new()),
         }
     }
 }
 
 impl TerminalLink {
+    /// The source has something to tell the person whose terminal is open.
+    pub fn say(&self, notice: Notice) {
+        lock(&self.notices).push(notice);
+    }
+
     /// The device writes `bytes`: the terminal's reader gets them.
     pub fn device_writes(&self, bytes: &[u8]) {
         lock(&self.output).extend(bytes.iter().copied());
@@ -323,6 +330,10 @@ impl Terminal for FakeSession {
             ended: false,
             message: None,
         })
+    }
+
+    fn notices(&self) -> Result<Vec<Notice>, ProviderError> {
+        Ok(std::mem::take(&mut *lock(&self.link.notices)))
     }
 }
 

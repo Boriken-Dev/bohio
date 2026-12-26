@@ -65,6 +65,9 @@
     {
       "name": "bohio_terminal_session",
       "floor_hash": 1879845119,
+      "generations": [
+        2655871301
+      ],
       "object": true,
       "doc": "One open terminal. Every method takes `&self`: the host reads on one thread and writes on another.",
       "slots": [
@@ -162,6 +165,17 @@
             "type": "value"
           },
           "doc": "Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).\n\n# Errors\n\n`UNSUPPORTED` when the source has no program to signal (it lacks `signals`)."
+        },
+        {
+          "name": "notices",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What a person should be told since this was last asked. It is asked after a read, whatever the read answered. A\nnode does not carry it to a peer yet.\n\n# Errors\n\nNever, by default."
         }
       ]
     },

@@ -34,6 +34,7 @@ pub trait Terminal: Send + Sync {
     fn pid(&self) -> Result<Option<u64>, _> { Ok(None) }
     fn resize(&self, cols: u16, rows: u16) -> Result<(), _> { unsupported }
     fn signal(&self, name: &str) -> Result<Delivery, _> { unsupported }
+    #[guatiao(since = 1)] fn notices(&self) -> Result<Vec<Notice>, _> { Ok(vec![]) }   // for a person, since last asked
 }
 #[guatiao::kind(name = "bohio_desktop")]           pub trait DesktopSource: Send + Sync { fn describe(..); fn open(&self) -> Result<Object<dyn DesktopSession>, _>;
     #[guatiao(since = 1)] fn open_with(&self, DesktopOpen, Object<dyn Asker>) -> Result<Object<dyn DesktopSession>, _> { self.open() } }

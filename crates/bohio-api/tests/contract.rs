@@ -9,8 +9,8 @@ use bohio_api::contract::{self, ContractSettings};
 use bohio_api::guatiao::library::{Object, ProviderError, Registry};
 use bohio_api::guatiao::{FromValue, Map, Provider, Schema, Status, ToValue};
 use bohio_api::model::{
-    DisplayModel, Ending, FrameHeader, InputModel, PointerModel, RectModel, SourceInfo, StateModel,
-    TerminalOpen,
+    DisplayModel, Ending, FrameHeader, InputModel, Notice, PointerModel, RectModel, SourceInfo,
+    StateModel, TerminalOpen,
 };
 use bohio_api::terminal::{Terminal, TerminalSource};
 use bohio_api::testing::{
@@ -56,6 +56,30 @@ fn a_console_terminal_passes_the_suite() {
         TerminalOpen::default(),
         &ContractSettings::default(),
     );
+}
+
+#[test]
+fn a_terminal_tells_a_notice_once() {
+    let registry = registry();
+    let link = "contract-notice";
+    let source = built::<dyn TerminalSource>(
+        &registry,
+        "fake_terminal",
+        &FakeTerminalConfig {
+            link: link.to_owned(),
+            console: true,
+        },
+    );
+    let terminal = source.open(TerminalOpen::default()).unwrap();
+    assert_eq!(terminal.notices().unwrap(), []);
+    let notice = Notice {
+        severity: "warning".to_owned(),
+        code: "line_settings".to_owned(),
+        text: "the line is slower".to_owned(),
+    };
+    testing::terminal_link(link).say(notice.clone());
+    assert_eq!(terminal.notices().unwrap(), [notice]);
+    assert_eq!(terminal.notices().unwrap(), []);
 }
 
 #[test]
