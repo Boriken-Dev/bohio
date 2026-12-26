@@ -15,7 +15,7 @@ use bohio_proto::info::{
     ExecInfo, FilesystemInfo, HashLimits, Info, Limits, PROTOCOL_VERSION, Service, ShellInfo,
     TransferInfo,
 };
-use bohio_proto::shell::ShellKind;
+use bohio_proto::shell::{Ended, ShellKind};
 use bohio_proto::{Error, ErrorBody, ErrorCode, decode, decode_with_depth, encode};
 use proptest::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};
@@ -767,6 +767,10 @@ fn every_shell_message_round_trips() {
             signal: Some(9),
             timed_out: true,
             killed: true,
+            ended: Some(Ended {
+                why: "stopped".to_owned(),
+                text: None,
+            }),
         }),
         Output::Error(ErrorBody::new(ErrorCode::Busy, "full")),
         Output::Question(Question {
