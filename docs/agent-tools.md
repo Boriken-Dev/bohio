@@ -153,7 +153,8 @@ snapshot a call and needs `gui.view`: an input-only key types and the answer car
 | `wait` | `{ quiet_ms?, timeout_ms?, display? }`: the host waits for the screen to stop changing, in one round trip; `settled: false` when it kept changing |
 | `displays` | the layout: id, name, position, size, scale, which is primary, `active`, `locked`, and the size the last screenshot of each was taken at |
 | `cursor_position` | the pointer's display and pixels, and the same point in the last screenshot; it costs a one-pixel snapshot |
-| `clipboard_read`, `clipboard_write` | the desktop's clipboard text; `denied` without `gui.clipboard` |
+| `clipboard_read` | `{ format? }`: the desktop's clipboard text and the `formats` it holds; with `format` (`text/html`, `text/rtf`, `image/png`) that content, a picture as an image; `denied` without `gui.clipboard` |
+| `clipboard_write` | `{ text, html? }`: replaces what the clipboard holds, `html` being the same content for programs that paste formatted text |
 | `gui_watch` | `{ duration_ms?, ... }`: watches for a time and reports how much changed (updates, rectangles, bytes) |
 
 A call the grant does not allow is a result with `isError: true` and code `denied`, naming the permission.

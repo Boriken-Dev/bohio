@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bohio_proto::gui::{
-    Button, ButtonAction, Display, DisplayId, GuiRequest, ImageFormat, InputEvent, Point, Rect,
-    Settle as SettleRequest, SettleOptions, Want,
+    Button, ButtonAction, CLIPBOARD_FORMATS, Display, DisplayId, GuiRequest, ImageFormat,
+    InputEvent, Point, Rect, Settle as SettleRequest, SettleOptions, Want,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -20,6 +20,11 @@ use serde_json::{Value, json};
 use super::{Cancel, Image, Output, ToolError, Tools, lock, parse};
 use crate::Error;
 use crate::gui::{Gui, Snapshot, Watch, WatchEvent};
+
+/// Plain text on a clipboard.
+const TEXT: &str = "text/plain;charset=utf-8";
+/// Text as a web page has it.
+const HTML: &str = "text/html";
 
 /// The desktop stream kept between calls.
 pub(crate) struct Held {
@@ -780,14 +785,76 @@ impl Tools {
     ///
     /// `denied` without `gui.clipboard`, and as [`Tools::screenshot`].
     pub fn clipboard_read(&self) -> Result<String, ToolError> {
+        self.with_clipboard(|gui, wait| gui.clipboard(wait))
+    }
+
+    /// The formats the desktop's clipboard holds, as MIME types, the best first; `None` from a host that serves only text.
+    ///
+    /// # Errors
+    ///
+    /// As [`Tools::clipboard_read`].
+    pub fn clipboard_formats(&self) -> Result<Option<Vec<String>>, ToolError> {
+        self.with_clipboard(|gui, wait| {
+            if !gui.serves(CLIPBOARD_FORMATS) {
+                return Ok(None);
+            }
+            let holds = gui.clipboard_formats(wait)?;
+            Ok(Some(
+                holds.formats.into_iter().map(|held| held.format).collect(),
+            ))
+        })
+    }
+
+    /// What the desktop's clipboard holds in `format`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Tools::clipboard_read`]; `not_found` when it holds none, `too_large` for more than the host or
+    /// `Settings::gui_max_image` allows, `unsupported` from a host that serves only text.
+    pub fn clipboard_content(&self, format: &str) -> Result<Vec<u8>, ToolError> {
+        let content = self.with_clipboard(|gui, wait| gui.clipboard_content(&[format], wait))?;
+        let limit = self.settings.gui_max_image;
+        let too_large = |size: Option<u64>| {
+            let size = size.map_or_else(String::new, |size| format!(" ({size} bytes)"));
+            ToolError::new(
+                "too_large",
+                format!("the {format} on the clipboard{size} is more than a call returns"),
+            )
+        };
+        if let Some(left) = content.left_out.first() {
+            return Err(too_large(left.size));
+        }
+        match content.items.into_iter().next() {
+            Some((_, data)) if data.len() as u64 > limit => Err(too_large(Some(data.len() as u64))),
+            Some((_, data)) => Ok(data),
+            None => Err(ToolError::new(
+                "not_found",
+                format!("the clipboard holds no {format}"),
+            )),
+        }
+    }
+
+    /// Replaces everything the desktop's clipboard holds by one content in several MIME types, and answers those it took.
+    ///
+    /// # Errors
+    ///
+    /// As [`Tools::clipboard_read`]; `unsupported` from a host that serves only text. A write that is lost is not sent
+    /// again.
+    pub fn clipboard_put(&self, items: &[(&str, &[u8])]) -> Result<Vec<String>, ToolError> {
+        self.with_clipboard(|gui, wait| gui.put_clipboard(items, wait))
+    }
+
+    fn with_clipboard<T>(
+        &self,
+        ask: impl FnOnce(&Gui, Option<Duration>) -> Result<T, Error>,
+    ) -> Result<T, ToolError> {
         let gui = self.clipboard_desktop()?;
-        gui.clipboard(Some(self.settings.gui_timeout))
-            .map_err(|error| {
-                if lost(&error) {
-                    self.forget_desktop();
-                }
-                error.into()
-            })
+        ask(&gui, Some(self.settings.gui_timeout)).map_err(|error| {
+            if lost(&error) {
+                self.forget_desktop();
+            }
+            error.into()
+        })
     }
 
     /// Replaces the desktop's clipboard text.
@@ -796,14 +863,7 @@ impl Tools {
     ///
     /// As [`Tools::clipboard_read`]. A write that is lost is not sent again.
     pub fn clipboard_write(&self, text: &str) -> Result<(), ToolError> {
-        let gui = self.clipboard_desktop()?;
-        gui.set_clipboard(text, Some(self.settings.gui_timeout))
-            .map_err(|error| {
-                if lost(&error) {
-                    self.forget_desktop();
-                }
-                error.into()
-            })
+        self.with_clipboard(|gui, wait| gui.set_clipboard(text, wait))
     }
 }
 
@@ -899,6 +959,19 @@ struct WaitArgs {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EmptyArgs {}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClipboardReadArgs {
+    format: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClipboardWriteArgs {
+    text: String,
+    html: Option<String>,
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1105,9 +1178,37 @@ pub(super) fn clipboard_read(
     arguments: Value,
     _cancel: &Cancel,
 ) -> Result<Output, ToolError> {
-    let EmptyArgs {} = parse(arguments)?;
-    let text = tools.clipboard_read()?;
-    Output::json(&json!({"text": text}))
+    let args: ClipboardReadArgs = parse(arguments)?;
+    let Some(format) = args.format else {
+        let formats = tools.clipboard_formats()?;
+        let has_text = |formats: &Vec<String>| formats.iter().any(|format| format == TEXT);
+        // A clipboard with only a picture has no text to ask for, and says so by its formats.
+        let text = match &formats {
+            Some(formats) if !has_text(formats) => String::new(),
+            _ => tools.clipboard_read()?,
+        };
+        let mut value = json!({"text": text});
+        if let Some(formats) = formats {
+            value["formats"] = json!(formats);
+        }
+        return Output::json(&value);
+    };
+    let picture = format.starts_with("image/");
+    if !picture && !format.starts_with("text/") {
+        return Err(ToolError::new(
+            "bad_request",
+            "`format` is a text or an image type, such as text/html or image/png",
+        ));
+    }
+    let data = tools.clipboard_content(&format)?;
+    let value = json!({"format": format, "bytes": data.len()});
+    if picture {
+        let images = vec![Image { mime: format, data }];
+        return Ok(Output { value, images });
+    }
+    let mut value = value;
+    value["text"] = json!(String::from_utf8_lossy(&data));
+    Output::json(&value)
 }
 
 pub(super) fn clipboard_write(
@@ -1115,7 +1216,12 @@ pub(super) fn clipboard_write(
     arguments: Value,
     _cancel: &Cancel,
 ) -> Result<Output, ToolError> {
-    let args: TextArgs = parse(arguments)?;
+    let args: ClipboardWriteArgs = parse(arguments)?;
+    if let Some(html) = &args.html {
+        let items = [(HTML, html.as_bytes()), (TEXT, args.text.as_bytes())];
+        let taken = tools.clipboard_put(&items)?;
+        return Output::json(&json!({"written": args.text.len() + html.len(), "formats": taken}));
+    }
     tools.clipboard_write(&args.text)?;
     Output::json(&json!({"written": args.text.len()}))
 }

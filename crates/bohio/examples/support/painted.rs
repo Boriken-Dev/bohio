@@ -5,6 +5,7 @@
 use std::sync::Mutex;
 
 use bohio::gui::{Capabilities, Desktop, DesktopState, Frame, GuiError};
+use bohio_api::{ClipboardContents, ClipboardFormat, ClipboardFormats, ClipboardItem};
 use bohio_proto::gui::{Button, ButtonAction, Display, DisplayId, InputEvent, KeyAction, Rect};
 
 /// The side of the square a click paints.
@@ -26,6 +27,8 @@ struct Inner {
     locked: Option<bool>,
     log: Vec<String>,
     clipboard: String,
+    /// What it holds beside the text, once it takes formats.
+    formats: Option<Vec<ClipboardItem>>,
     calls: u32,
     cursor_calls: u32,
 }
@@ -71,6 +74,7 @@ impl Painted {
                 locked: Some(false),
                 log: Vec::new(),
                 clipboard: String::new(),
+                formats: None,
                 calls: 0,
                 cursor_calls: 0,
             }),
@@ -129,6 +133,16 @@ impl Painted {
 
     pub fn clipboard(&self) -> String {
         self.lock().clipboard.clone()
+    }
+
+    /// Lets the clipboard hold `items` and take any format, from the next session on.
+    pub fn hold_formats(&self, items: Vec<ClipboardItem>) {
+        self.lock().formats = Some(items);
+    }
+
+    fn formats(&self) -> Result<Vec<ClipboardItem>, GuiError> {
+        let held = self.lock().formats.clone();
+        held.ok_or_else(|| GuiError::unsupported("this clipboard holds only text"))
     }
 
     /// How many calls reached the desktop (state, capture, input, clipboard).
@@ -275,7 +289,29 @@ impl Desktop for Painted {
         Ok(())
     }
 
+    fn clipboard_formats(&self) -> Result<ClipboardFormats, GuiError> {
+        let held = self.formats()?;
+        let sized = |item: &ClipboardItem| {
+            ClipboardFormat::new(&item.format, Some(item.data.0.len() as u64))
+        };
+        Ok(ClipboardFormats::new(1, held.iter().map(sized).collect()))
+    }
+
+    fn clipboard(&self, formats: Vec<String>, limit: u64) -> Result<ClipboardContents, GuiError> {
+        let held = self.formats()?;
+        Ok(ClipboardContents::within(1, &held, &formats, limit))
+    }
+
+    fn set_clipboard(&self, items: Vec<ClipboardItem>) -> Result<Vec<String>, GuiError> {
+        self.formats()?;
+        let taken = items.iter().map(|item| item.format.clone()).collect();
+        self.lock().formats = Some(items);
+        Ok(taken)
+    }
+
     fn capabilities(&self) -> Capabilities {
-        Capabilities::new("painted", true, true, true)
+        let mut can = Capabilities::new("painted", true, true, true);
+        can.clipboard_formats = self.lock().formats.is_some();
+        can
     }
 }

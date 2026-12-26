@@ -30,6 +30,8 @@ impl Tools {
     pub fn scroll(&self, at: Option<&Pointer>, dx: i32, dy: i32) -> Result<Done, ToolError>;   pub fn type_text(&self, &str) -> Result<Done, ToolError>;   pub fn key(&self, combo: &str) -> Result<Done, ToolError>;
     pub fn wait_settled(&self, Option<&DisplayId>, SettleOptions) -> Result<Waited, ToolError>;   pub fn cursor(&self) -> Result<CursorPosition, ToolError>;   // a 1x1 snapshot
     pub fn clipboard_read(&self) -> Result<String, ToolError>;   pub fn clipboard_write(&self, &str) -> Result<(), ToolError>;
+    pub fn clipboard_formats(&self) -> Result<Option<Vec<String>>, ToolError>;   // None: a host that serves only text
+    pub fn clipboard_content(&self, format: &str) -> Result<Vec<u8>, ToolError>;   pub fn clipboard_put(&self, &[(&str, &[u8])]) -> Result<Vec<String>, ToolError>;   // MIME types; put answers those taken
 }   // errors besides the host's: `out_of_bounds` (message and detail name the bounds), `no_screenshot`, `stale_screenshot` (the display changed size), `too_large`
 pub struct Cancel;   impl Cancel { pub fn new() -> Self; pub fn cancel(&self); pub fn is_cancelled(&self) -> bool }   // Clone: a running exec is killed, a read or watch stops
 pub struct Settings { reply_timeout /*30 s*/, transfer_timeout /*5 min*/, output: Bound /*64 KiB, ceiling 4 MiB*/, lines /*2000, 100 000*/, list /*200, 10 000*/, walk /*1000, 100 000*/, follow /*5000 ms, 300 000*/, bundle /*1 MiB, 16 MiB*/,

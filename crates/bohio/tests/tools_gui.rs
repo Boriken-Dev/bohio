@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use bohio::config::{GuiConfig, LinkConfig, NodeConfig, Span};
 use bohio::node::{MemoryGrants, MemoryKeys, Node, PeerLink};
 use bohio::policy::{Grant, Permission};
+use bohio_api::ClipboardItem;
 use bohio_client::link::{Settings, stream};
 use bohio_client::tools::{
     Availability, Cancel, Output, Settings as ToolSettings, ToolError, Tools,
@@ -435,6 +436,51 @@ fn the_clipboard_needs_its_own_grant() {
     );
     call(&driver, "clipboard_write", json!({"text": "typed"})).expect("a write beside input");
     assert_eq!(driver.desktop.clipboard(), "typed");
+}
+
+#[test]
+fn the_clipboard_is_read_and_written_in_its_formats() {
+    let grant = Grant::allowing([
+        Permission::Info,
+        Permission::GuiView,
+        Permission::GuiClipboard,
+    ]);
+    let world = world(on(), grant.clone());
+    let refused =
+        call(&world, "clipboard_read", json!({"format": "text/html"})).expect_err("only text");
+    assert_eq!(refused.code, "unsupported", "{refused}");
+    let plain = call(&world, "clipboard_read", json!({})).expect("a read");
+    assert_eq!(plain.value, json!({"text": ""}));
+
+    let world = self::world(on(), grant);
+    world
+        .desktop
+        .hold_formats(vec![ClipboardItem::new("image/png", b"a picture".to_vec())]);
+    let read = call(&world, "clipboard_read", json!({})).expect("a read");
+    assert_eq!(read.value, json!({"text": "", "formats": ["image/png"]}));
+    let picture =
+        call(&world, "clipboard_read", json!({"format": "image/png"})).expect("a picture");
+    assert_eq!(picture.images[0].mime, "image/png");
+    assert_eq!(picture.images[0].data, b"a picture");
+    for (format, code) in [
+        ("text/rtf", "not_found"),
+        ("application/pdf", "bad_request"),
+    ] {
+        let error = call(&world, "clipboard_read", json!({"format": format})).expect_err(format);
+        assert_eq!(error.code, code, "{error}");
+    }
+
+    let both = json!({"text": "hi", "html": "<b>hi</b>"});
+    let written = call(&world, "clipboard_write", both).expect("a write");
+    assert_eq!(
+        written.value["formats"],
+        json!(["text/html", "text/plain;charset=utf-8"])
+    );
+    let html = call(&world, "clipboard_read", json!({"format": "text/html"})).expect("html");
+    assert_eq!(
+        html.value,
+        json!({"format": "text/html", "bytes": 9, "text": "<b>hi</b>"})
+    );
 }
 
 #[test]

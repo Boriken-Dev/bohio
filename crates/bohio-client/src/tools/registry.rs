@@ -495,8 +495,18 @@ fn no_arguments() -> Value {
 
 fn clipboard_write_schema() -> Value {
     object(
-        json!({"text": text("replaces the desktop's clipboard text")}),
+        json!({
+            "text": text("replaces what the desktop's clipboard holds"),
+            "html": text("the same content as HTML, for programs that paste formatted text"),
+        }),
         &["text"],
+    )
+}
+
+fn clipboard_read_schema() -> Value {
+    object(
+        json!({"format": text("one of the `formats` a read without it lists: text/html, text/rtf, image/png")}),
+        &[],
     )
 }
 
@@ -919,15 +929,15 @@ pub static REGISTRY: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "clipboard_read",
-        description: "The desktop's clipboard text. It can hold what a password manager copied.",
-        schema: no_arguments,
+        description: "The desktop's clipboard: its text and the formats it holds, or with `format` what it holds in one of them. It can hold what a password manager copied.",
+        schema: clipboard_read_schema,
         needs: &[Need::GuiClipboard],
         effect: Effect::ReadOnly,
         run: screen::clipboard_read,
     },
     ToolSpec {
         name: "clipboard_write",
-        description: "Replace the desktop's clipboard text.",
+        description: "Replace what the desktop's clipboard holds by a text.",
         schema: clipboard_write_schema,
         needs: &[Need::GuiClipboard],
         effect: Effect::Changes,

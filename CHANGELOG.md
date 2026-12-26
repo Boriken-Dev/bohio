@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The agent tools read the clipboard in each of its formats (`clipboard_read` with `format`), a picture as an image, and write HTML beside the text.
 - On Windows a file with an entry for OWNER RIGHTS is no longer refused as one that another account may change.
 - The Windows and X11 desktops give and take the clipboard as HTML, RTF and PNG beside text, and tell what a password manager put there (`private`). On Windows a picture other programs put there as a bitmap is given as PNG, and a PNG is put there as both. On X11 a content too large for one request goes in pieces (the incremental protocol), text included, which was refused before. macOS and Wayland have text only.
 - A peer gets a desktop's clipboard in every format it holds, and hears what it plays. `bohio remote ... gui clipboard` lists the formats (`--formats`), gives one (`--read MIME`) and replaces them (`--write MIME=FILE`). `bohio-gui/1` gains frames for both, which a host names in `ready.serves`; `Gui` gains `clipboard_formats`, `clipboard_content`, `put_clipboard`, `listen`, `next_sound` and `hush`; `info.gui` says `clipboard_formats` and `sound`. Sound needs the new permission `gui.sound`, is sent only while the peer asks for it, and is told to the owner when it begins and ends. `[gui] clipboard_max_content` (16 MiB) bounds a clipboard's content. Older peers are not affected.
