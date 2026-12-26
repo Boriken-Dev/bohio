@@ -909,8 +909,14 @@ mod tests {
             let heard = Arc::clone(&heard);
             let renewed: Renewed =
                 Arc::new(move |hash: &str| heard.lock().unwrap().push(hash.to_owned()));
-            MadeCertificate::kept(&path, Duration::from_secs(4), Duration::ZERO, Some(renewed))
-                .unwrap()
+            // Certificates count in whole seconds, so a short validity loses much of its half to that.
+            MadeCertificate::kept(
+                &path,
+                Duration::from_secs(12),
+                Duration::ZERO,
+                Some(renewed),
+            )
+            .unwrap()
         };
         let first = kept();
         let hash = first.hash();
@@ -926,7 +932,7 @@ mod tests {
         assert_eq!(again.hash(), hash);
         assert!(heard.lock().unwrap().is_empty());
         // Half spent: the next connection gets a new one, and the event fires.
-        thread::sleep(Duration::from_millis(2300));
+        thread::sleep(Duration::from_millis(6300));
         let _ = again.config();
         assert_ne!(again.hash(), hash);
         assert_eq!(heard.lock().unwrap().as_slice(), [again.hash()]);
