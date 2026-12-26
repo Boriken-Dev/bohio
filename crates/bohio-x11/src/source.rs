@@ -7,10 +7,15 @@
 #![forbid(unsafe_code)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use bohio_api::guatiao::Status;
 use bohio_api::guatiao::library::{Object, ProviderError};
-use bohio_api::model::{DisplayModel, FrameHeader, InputModel, RectModel, SourceInfo, StateModel};
+use bohio_api::model::{
+    ChangedArea, DesktopNews, DisplayModel, Ending, FrameHeader, InputModel, PointerModel,
+    RectModel, SourceInfo, StateModel,
+};
 use bohio_api::{
     ClipboardContents, ClipboardFormats, ClipboardItem, DesktopSession, DesktopSource,
     SoundSession, SoundWanted, vocab,
@@ -32,6 +37,7 @@ pub fn code_of(status: Status) -> ErrorCode {
         Status::GUATIAO_ERR_NOT_FOUND => ErrorCode::NotFound,
         Status::GUATIAO_ERR_BAD_VALUE | Status::GUATIAO_ERR_WRONG_KIND => ErrorCode::BadRequest,
         Status::GUATIAO_ERR_BUSY => ErrorCode::Busy,
+        Status::GUATIAO_ERR_REFUSED => ErrorCode::Denied,
         Status::GUATIAO_ERR_GONE | Status::GUATIAO_ERR_NULL => ErrorCode::Unavailable,
         _ => ErrorCode::Io,
     }
@@ -44,6 +50,7 @@ fn status_of(code: ErrorCode) -> Status {
         ErrorCode::NotFound => Status::GUATIAO_ERR_NOT_FOUND,
         ErrorCode::BadRequest => Status::GUATIAO_ERR_BAD_VALUE,
         ErrorCode::Busy => Status::GUATIAO_ERR_BUSY,
+        ErrorCode::Denied => Status::GUATIAO_ERR_REFUSED,
         ErrorCode::Unavailable => Status::GUATIAO_ERR_GONE,
         _ => Status::GUATIAO_ERR_INTERNAL,
     }
@@ -307,6 +314,10 @@ impl DesktopSource for DesktopOf {
                 capabilities.clipboard_formats,
             ),
             (vocab::desktop::SOUND, capabilities.sound),
+            (vocab::desktop::NEWS, capabilities.news),
+            (vocab::desktop::POINTER_PICTURE, capabilities.news),
+            (vocab::desktop::REFRESH, capabilities.news),
+            (vocab::desktop::RESIZE, capabilities.resize),
         ] {
             if has {
                 offers.push(word);
@@ -332,6 +343,7 @@ impl DesktopSource for DesktopOf {
             .map_err(|error| provider_error(&error))?;
         Ok(SessionOf {
             desktop: Arc::clone(&self.desktop),
+            shown: AtomicBool::new(false),
         }
         .into_object())
     }
@@ -339,7 +351,12 @@ impl DesktopSource for DesktopOf {
 
 struct SessionOf {
     desktop: Arc<dyn Desktop>,
+    /// Its news named every display whole.
+    shown: AtomicBool,
 }
+
+/// How long news are waited for before the desktop is asked again.
+const LOOK: Duration = Duration::from_millis(10);
 
 impl SessionOf {
     /// The region asked, as the desktop takes it.
@@ -364,6 +381,45 @@ impl SessionOf {
             .display(Some(&id))
             .map_err(|error| provider_error(&error))?;
         Ok((u64::from(shown.width), u64::from(shown.height)))
+    }
+
+    /// What happened since the last call; every display whole when they were not named yet.
+    fn news_now(&self) -> Result<DesktopNews, ProviderError> {
+        let Some(changes) = self.desktop.changes() else {
+            return Err(ProviderError::unsupported(
+                "this desktop does not tell what changes",
+            ));
+        };
+        let mut news = DesktopNews::default();
+        news.changed = changes
+            .areas
+            .into_iter()
+            .map(|(display, area)| ChangedArea {
+                display: display.0,
+                area: rect_model(area),
+            })
+            .collect();
+        news.state = changes.state;
+        news.pointer = changes.pointer;
+        news.clipboard = changes.clipboard;
+        news.bell = changes.bell;
+        news.notices = changes.notices;
+        news.ended = changes.ended.map(|text| Ending {
+            why: vocab::ending::LOST.to_owned(),
+            text: Some(text),
+        });
+        if !self.shown.swap(true, Ordering::Relaxed) {
+            let state = self.desktop.state().map_err(|error| {
+                self.shown.store(false, Ordering::Relaxed);
+                provider_error(&error)
+            })?;
+            let whole = |display: &Display| ChangedArea {
+                display: display.id.0.clone(),
+                area: rect_model(Rect::new(0, 0, display.width, display.height)),
+            };
+            news.changed = state.displays.iter().map(whole).collect();
+        }
+        Ok(news)
     }
 }
 
@@ -427,6 +483,68 @@ impl DesktopSession for SessionOf {
             .input(&events)
             .map(u64::from)
             .map_err(|error| provider_error(&error))
+    }
+
+    fn news(&self, wait_ms: u64) -> Result<DesktopNews, ProviderError> {
+        let wait = Duration::from_millis(wait_ms);
+        let start = Instant::now();
+        loop {
+            let news = self.news_now()?;
+            let left = wait.saturating_sub(start.elapsed());
+            if !news.is_empty() || left.is_zero() {
+                return Ok(news);
+            }
+            std::thread::sleep(LOOK.min(left));
+        }
+    }
+
+    fn pointer_picture(&self, dst: &mut [u8]) -> Result<Option<PointerModel>, ProviderError> {
+        let Some(pointer) = self
+            .desktop
+            .pointer_picture()
+            .map_err(|error| provider_error(&error))?
+        else {
+            return Ok(None);
+        };
+        if let Some(room) = dst.get_mut(..pointer.rgba.len()) {
+            room.copy_from_slice(&pointer.rgba);
+        }
+        Ok(Some(PointerModel {
+            width: pointer.width.into(),
+            height: pointer.height.into(),
+            hot_x: pointer.hot.0.into(),
+            hot_y: pointer.hot.1.into(),
+        }))
+    }
+
+    fn resize(&self, display: &str, width: u64, height: u64) -> Result<String, ProviderError> {
+        let side = |length: u64| {
+            u32::try_from(length).map_err(|_| ProviderError::bad_value("the size is out of range"))
+        };
+        let id = DisplayId(display.to_owned());
+        let done = self
+            .desktop
+            .resize(&id, side(width)?, side(height)?)
+            .map_err(|error| provider_error(&error))?;
+        let word = if done {
+            vocab::desktop::DONE
+        } else {
+            vocab::desktop::LATER
+        };
+        Ok(word.to_owned())
+    }
+
+    fn refresh(&self) -> Result<(), ProviderError> {
+        if !self.desktop.capabilities().news {
+            return Err(ProviderError::unsupported(
+                "this desktop always shows what is there now",
+            ));
+        }
+        self.desktop
+            .refresh()
+            .map_err(|error| provider_error(&error))?;
+        self.shown.store(false, Ordering::Relaxed);
+        Ok(())
     }
 
     fn cursor(&self) -> Result<Option<InputModel>, ProviderError> {

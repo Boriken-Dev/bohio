@@ -13,8 +13,31 @@ mod painted;
 use std::sync::Arc;
 
 use bohio::access::DesktopOf;
+use bohio::gui::Changes;
 use bohio_api::contract::{ContractSettings, desktop};
+use bohio_api::{DesktopSource as _, vocab};
 use painted::Painted;
+
+#[test]
+fn one_that_tells_what_happens_passes_it_too() {
+    let painted = Arc::new(Painted::new());
+    painted.tell(Changes::default());
+    let source = DesktopOf::new(Arc::clone(&painted) as Arc<dyn bohio::gui::Desktop>);
+    desktop(&source, &ContractSettings::default());
+
+    let session = source.open().expect("it opens");
+    session.news(0).expect("every display whole");
+    assert!(session.news(20).expect("nothing").is_empty());
+    let mut rung = Changes::default();
+    rung.bell = true;
+    painted.tell(rung);
+    let news = session.news(1000).expect("news");
+    assert!(news.bell && news.changed.is_empty());
+    let refused = session.resize("0", 10, 10).unwrap_err();
+    assert!(refused.message().contains("cannot be changed"));
+    let info = source.describe().expect("described");
+    assert!(info.lacks(vocab::desktop::RESIZE) && !info.lacks(vocab::desktop::NEWS));
+}
 
 #[test]
 fn the_painted_desktop_passes_the_contract_suite() {

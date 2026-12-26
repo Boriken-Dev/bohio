@@ -4,7 +4,7 @@
 
 use std::sync::Mutex;
 
-use bohio::gui::{Capabilities, Desktop, DesktopState, Frame, GuiError};
+use bohio::gui::{Capabilities, Changes, Desktop, DesktopState, Frame, GuiError, Pointer};
 use bohio_api::{ClipboardContents, ClipboardFormat, ClipboardFormats, ClipboardItem};
 use bohio_proto::gui::{Button, ButtonAction, Display, DisplayId, InputEvent, KeyAction, Rect};
 
@@ -29,6 +29,8 @@ struct Inner {
     clipboard: String,
     /// What it holds beside the text, once it takes formats.
     formats: Option<Vec<ClipboardItem>>,
+    /// What happened since it was last asked, once it tells.
+    news: Option<Changes>,
     calls: u32,
     cursor_calls: u32,
 }
@@ -75,6 +77,7 @@ impl Painted {
                 log: Vec::new(),
                 clipboard: String::new(),
                 formats: None,
+                news: None,
                 calls: 0,
                 cursor_calls: 0,
             }),
@@ -85,6 +88,11 @@ impl Painted {
         self.inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// From now on it tells what happens.
+    pub fn tell(&self, news: Changes) {
+        self.lock().news = Some(news);
     }
 
     pub fn set_locked(&self, locked: Option<bool>) {
@@ -309,8 +317,22 @@ impl Desktop for Painted {
         Ok(taken)
     }
 
+    fn changes(&self) -> Option<Changes> {
+        self.lock().news.as_mut().map(std::mem::take)
+    }
+
+    fn pointer_picture(&self) -> Result<Option<Pointer>, GuiError> {
+        Ok(self.lock().news.is_some().then(|| Pointer {
+            width: 2,
+            height: 1,
+            hot: (1, 0),
+            rgba: vec![255, 0, 0, 255, 0, 0, 0, 0],
+        }))
+    }
+
     fn capabilities(&self) -> Capabilities {
         let mut can = Capabilities::new("painted", true, true, true);
+        can.news = self.lock().news.is_some();
         can.clipboard_formats = self.lock().formats.is_some();
         can
     }
