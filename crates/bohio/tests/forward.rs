@@ -589,6 +589,10 @@ fn forward_binds_to_loopback_by_default_and_says_when_another_address_is_named()
     let line = forward.line("local ");
     assert!(line.starts_with("127.0.0.1:"), "{line}");
 
+    // Windows asks the person at its screen about a program that listens on every address.
+    if cfg!(windows) {
+        return;
+    }
     let wide = format!("0.0.0.0:0={target}");
     let mut args = remote_args(&node, &config, &server);
     args.extend(["forward", "-L", wide.as_str()]);
@@ -1106,11 +1110,14 @@ mod socks {
         assert_eq!(ask(proxy, 1, &ipv4(), by_ip ^ 1).0, reply::NOT_ALLOWED);
 
         // A bind beyond loopback is said, as for -L; a zero timeout is not a timeout.
-        let mut args = remote_args(&node, &config, &server);
-        args.extend(["forward", "-D", "0.0.0.0:0"]);
-        let wide = Spawned::start(bohio(&args));
-        assert_eq!(wide.line("non-default: bind "), "0.0.0.0");
-        wide.line("socks5 ");
+        // Windows asks the person at its screen about a program that listens on every address.
+        if cfg!(not(windows)) {
+            let mut args = remote_args(&node, &config, &server);
+            args.extend(["forward", "-D", "0.0.0.0:0"]);
+            let wide = Spawned::start(bohio(&args));
+            assert_eq!(wide.line("non-default: bind "), "0.0.0.0");
+            wide.line("socks5 ");
+        }
         let mut args = remote_args(&node, &config, &server);
         args.extend(["forward", "-D", "0", "--socks-timeout", "0"]);
         let mut zero = Spawned::start(bohio(&args));

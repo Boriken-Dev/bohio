@@ -1108,6 +1108,11 @@ fn a_fallback_on_another_host_is_dialled_when_the_operator_names_it() {
 
 #[test]
 fn a_plain_fallback_beyond_loopback_is_dialled_when_the_operator_names_it() {
+    // Windows asks the person at its screen about a program that listens on every address.
+    if cfg!(windows) {
+        println!("skipped: it listens on every address");
+        return;
+    }
     let Some(address) = routed_address() else {
         println!("skipped: this host has no routed address");
         return;

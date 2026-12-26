@@ -944,17 +944,20 @@ fn a_bind_no_rule_covers_is_refused_before_anything_listens() {
     );
 
     // A wildcard bind works only with its rule.
-    let (link, _) = node.link(listen_grant(&["0.0.0.0:0"]));
     let wide = Bind::Tcp {
         host: "0.0.0.0".to_owned(),
         port: 0,
     };
-    let listener = listen(&link, &wide, None, &settings).expect("the wildcard rule allows it");
-    assert!(
-        listener.address().starts_with("0.0.0.0:"),
-        "{}",
-        listener.address()
-    );
+    // Windows asks the person at its screen about a program that listens on every address.
+    if cfg!(not(windows)) {
+        let (link, _) = node.link(listen_grant(&["0.0.0.0:0"]));
+        let listener = listen(&link, &wide, None, &settings).expect("the wildcard rule allows it");
+        assert!(
+            listener.address().starts_with("0.0.0.0:"),
+            "{}",
+            listener.address()
+        );
+    }
     let (loopback_only, _) = node.link(listen_grant(&["127.0.0.1:0"]));
     assert!(is_denied(
         &listen(&loopback_only, &wide, None, &settings).expect_err("loopback rule only")
