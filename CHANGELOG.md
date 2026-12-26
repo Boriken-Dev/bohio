@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The Windows, Linux and macOS desktops let a peer hear what the computer plays: on Windows the default output device, on Linux the monitor of the default output, over PulseAudio's protocol, which PipeWire serves too, and on macOS through ScreenCaptureKit, under the same Screen Recording permission as the pictures. Never a microphone; it follows the sound to another device. `bohio_x11::Speaker` is how a program gives an X11 desktop its sound.
 - The agent tools read the clipboard in each of its formats (`clipboard_read` with `format`), a picture as an image, and write HTML beside the text.
 - On Windows a file with an entry for OWNER RIGHTS is no longer refused as one that another account may change.
 - The Windows and X11 desktops give and take the clipboard as HTML, RTF and PNG beside text, and tell what a password manager put there (`private`). On Windows a picture other programs put there as a bitmap is given as PNG, and a PNG is put there as both. On X11 a content too large for one request goes in pieces (the incremental protocol), text included, which was refused before. macOS and Wayland have text only.

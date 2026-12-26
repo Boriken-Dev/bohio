@@ -19,5 +19,6 @@ mod x11_clipboard;
 
 pub use desktop::{Capabilities, Changes, Desktop, DesktopState, Frame, GuiError};
 pub use x11::{
-    Connector, Wire, WireStream, X11Desktop, X11Settings, display_id, keysym_of, one_primary,
+    Connector, Speaker, Wire, WireStream, X11Desktop, X11Settings, display_id, keysym_of,
+    one_primary,
 };

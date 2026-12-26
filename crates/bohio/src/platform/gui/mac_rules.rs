@@ -542,9 +542,78 @@ pub(crate) fn rgb_of_packed(
     Ok(rgb)
 }
 
+/// How the floats of a piece of sound lie: one channel after the other when `planar`, else frame by frame.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Floats {
+    pub(crate) channels: usize,
+    pub(crate) planar: bool,
+}
+
+/// The frames of a piece of 32-bit floats, and the piece as stereo `pcm_s16le`: the first two channels, or the one there is
+/// on both sides. `None` for a piece that is not whole.
+pub(crate) fn samples_of(bytes: &[u8], floats: Floats) -> Option<(u64, Vec<u8>)> {
+    let Floats { channels, planar } = floats;
+    let frame = channels.checked_mul(4).filter(|frame| *frame > 0)?;
+    if !bytes.len().is_multiple_of(frame) {
+        return None;
+    }
+    let frames = bytes.len() / frame;
+    let mut out = Vec::with_capacity(frames * 4);
+    for at in 0..frames {
+        for side in [0, 1.min(channels - 1)] {
+            let index = if planar {
+                side * frames + at
+            } else {
+                at * channels + side
+            };
+            let float = f32::from_ne_bytes(bytes[index * 4..index * 4 + 4].try_into().ok()?);
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "a float becomes the nearest value of the range"
+            )]
+            let sample = (float * 32_768.0).round() as i16;
+            out.extend(sample.to_le_bytes());
+        }
+    }
+    Some((frames as u64, out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floats_become_stereo_samples_however_they_lie() {
+        let piece = |floats: &[f32]| {
+            floats
+                .iter()
+                .flat_map(|float| float.to_ne_bytes())
+                .collect::<Vec<_>>()
+        };
+        let samples = |floats: &[f32], channels, planar| {
+            samples_of(&piece(floats), Floats { channels, planar }).map(|(frames, data)| {
+                let samples = data
+                    .as_chunks()
+                    .0
+                    .iter()
+                    .map(|two| i16::from_le_bytes(*two));
+                (frames, samples.collect::<Vec<_>>())
+            })
+        };
+        let expected = Some((2, vec![16_384, -32_768, 0, 32_767]));
+        assert_eq!(samples(&[0.5, 0.0, -1.0, 1.0], 2, true), expected);
+        assert_eq!(samples(&[0.5, -1.0, 0.0, 1.0], 2, false), expected);
+        assert_eq!(
+            samples(&[0.5, -7.0, 9.0], 3, false),
+            Some((1, vec![16_384, -32_768]))
+        );
+        assert_eq!(
+            samples(&[0.5, f32::NAN], 1, true),
+            Some((2, vec![16_384, 16_384, 0, 0]))
+        );
+        assert_eq!(samples(&[0.5], 2, true), None);
+        assert_eq!(samples(&[], 0, true), None);
+    }
 
     fn raw(
         id: u32,

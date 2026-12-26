@@ -60,7 +60,7 @@ libc = "0.2"
 win32job = "2.0.3"
 windows-sys = { version = "0.61", default-features = false, features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Threading"] }
 # The desktop backend (`platform/gui`): DXGI Desktop Duplication and GDI capture, `SendInput`, the session and input-desktop queries and the clipboard. Its COM bindings and `Result` returns are what windows-sys lacks; win32job already brings this crate, so the lock gains no package.
-windows = { version = "0.62", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_RemoteDesktop", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_RemoteDesktop", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # Ctrl-C of the local terminal as an event a command can answer, for `bohio remote exec` and `shell` (an interrupt to the program).
 ctrlc = { version = "3.5", default-features = false }
 # Raw mode and the size of the local terminal, for `bohio remote shell`.
@@ -105,6 +105,8 @@ notify-rust = { version = "4.19", default-features = false, features = ["z"] }
 x11rb = { version = "0.13", default-features = false, features = ["randr", "xtest"] }
 # Keysyms of characters, for typing text on an X11 display.
 xkeysym = "0.2"
+# What a Linux desktop plays: PulseAudio's protocol in Rust (no libpulse, no ALSA, so the static musl archive keeps it); PipeWire serves it too.
+pulseaudio = { version = "0.3", default-features = false }
 # The system bus for logind's `LockedHint` (`crates/bohio-x11`, feature `logind`), driven with `zbus::block_on` on the backend's own thread.
 zbus = { version = "6", default-features = false, features = ["proxy", "default-rt"] }
 # The Wayland desktop (`platform/gui/wayland.rs`, feature `gui-wayland`): the ScreenCast and RemoteDesktop portals over D-Bus on the async-io runtime (no Tokio), driven with `pollster`, and the PipeWire stream that carries the frames (it links the system libpipewire, so glibc builds only).
@@ -117,7 +119,11 @@ block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSString", "NSObject"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFDictionary", "CFNumber", "CFString", "CFData"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "libc", "CGDirectDisplay", "CGDisplayConfiguration", "CGError", "CGEvent", "CGImage", "CGDataProvider", "CGSession", "CGWindow"] }
-objc2-screen-capture-kit = { version = "0.3", default-features = false, features = ["std", "block2", "SCScreenshotManager", "SCShareableContent", "SCStream", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
+objc2-screen-capture-kit = { version = "0.3", default-features = false, features = ["std", "block2", "SCScreenshotManager", "SCShareableContent", "SCStream", "dispatch2", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
+# What a Mac plays (`platform/gui/macos_sound.rs`): the pieces of sound ScreenCaptureKit hands over, and the queue it calls on.
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "objc2-core-audio-types"] }
+objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
 enigo = { version = "0.6", default-features = false }
 arboard = { version = "3.7", default-features = false }
 # The SSH client of the `ssh` provider: pure Rust over ring (no C toolchain), the agent and key-file logins, known_hosts.

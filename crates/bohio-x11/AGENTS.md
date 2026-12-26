@@ -14,10 +14,11 @@ Header-file-style reference for `bohio-x11`: the desktop trait, the X11 backend 
 - `X11Desktop::new(X11Settings)`: connects at the first call and again after a call that failed on the wire. `X11Settings` fields:
   `display` (a name for messages when `connector` is set), `wayland`/`in_wayland`, `session`/`system_bus`/`bus_wait` (logind, only
   with the feature), `key_wait`, `clipboard_wait`, `clipboard_max_bytes`, `selection`, `headless` (never locked, never asks logind), `lock_unknown` (another machine's display: `locked` is `None`, logind is not asked),
-  `refused`, `hint`, `max_repeat`, `connector`. `Default` is the node's own display settings with no display.
+  `refused`, `hint`, `max_repeat`, `connector`, `speaker`. `Default` is the node's own display settings with no display.
 - `Connector` (trait, `Debug + Send + Sync`): `connect() -> io::Result<Wire>`, a new connection per call (the screen holds one and each
   clipboard question makes one). `Wire { stream: WireStream, auth_name, auth_data }` (`WireStream::Tcp(TcpStream)`, or on Unix `WireStream::Unix(UnixStream)`): a stream to the X server, already open, and the
   authorization the server wants (empty for none).
+- `Speaker` (trait, `Debug + Send + Sync`): `is_there() -> bool`, `listen(SoundWanted) -> Object<dyn SoundSession>`: the sound of the session the display belongs to; without one an `X11Desktop` has no sound.
 - `display_id(name, index, taken) -> String` (the id a monitor of that name gets), `one_primary(&mut [Display])` (exactly one display is primary) and
   `keysym_of(&str) -> Option<u32>` (the keysym of a key name or one character): the layout and key rules the other backends share.
 - `logind::{Logind, Hints}` (Linux, feature `logind`): `Logind::new(bus, session, timeout).hints() -> Option<Hints { locked }>`, the session's `LockedHint`; it keeps its

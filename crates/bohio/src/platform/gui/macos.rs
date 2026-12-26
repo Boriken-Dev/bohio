@@ -3,7 +3,7 @@
 //! Capture is ScreenCaptureKit's `SCScreenshotManager` (macOS 14 and later), asked for one display at its backing pixels
 //! and cut to the region in Rust. The displays and the login session's state come from Core Graphics, which needs no
 //! permission. Input is `enigo` (CGEvents posted to the HID tap). The clipboard is the general pasteboard through
-//! `arboard`. Screen Recording and Accessibility are granted to a program by a person in System Settings; the node asks
+//! `arboard`; the sound is `macos_sound`. Screen Recording and Accessibility are granted to a program by a person in System Settings; the node asks
 //! without prompting (`CGPreflightScreenCaptureAccess`, enigo's trust check) and reports a missing one as `unavailable`
 //! with the pane and the program's path.
 //!
@@ -45,7 +45,10 @@ use super::mac_rules::{
     Key, Named, RawDisplay, SessionFacts, Step, accessibility_denied, displays_of, judge,
     packed_of, pixel_of, plan, readable_pixels, rgb_of_packed, screen_recording_denied,
 };
+use super::macos_sound;
+use bohio_api::{SoundSession, SoundWanted};
 use bohio_x11::{Capabilities, Desktop, DesktopState, Frame, GuiError};
+use guatiao::library::Object;
 
 /// What the user declined, as ScreenCaptureKit numbers it (`SCStreamErrorUserDeclined`).
 const USER_DECLINED: isize = -3801;
@@ -178,12 +181,12 @@ fn declined(error: *mut NSError) -> bool {
     unsafe { error.as_ref() }.is_some_and(|error| error.code() == USER_DECLINED)
 }
 
-fn failure(error: *mut NSError) -> GuiError {
+pub(super) fn failure(error: *mut NSError) -> GuiError {
     if declined(error) {
         GuiError::unavailable(screen_recording_denied(&binary()))
     } else {
         GuiError::unavailable(format!(
-            "the screen could not be captured: {}",
+            "the screen or its sound could not be captured: {}",
             description(error)
         ))
     }
@@ -590,10 +593,17 @@ impl Desktop for MacosDesktop {
         clipboard.set_text(text).map_err(clipboard_failed)
     }
 
+    fn sound(&self, _: SoundWanted) -> Result<Object<dyn SoundSession>, GuiError> {
+        // Every listener plays plain samples, whatever else it named.
+        macos_sound::listen(self.settings.capture_wait)
+    }
+
     fn capabilities(&self) -> Capabilities {
         let made = lock(&self.enigo).is_some();
         let input = made || self.with_enigo(|_| Ok(())).is_ok();
-        Capabilities::new("macos", input, true, true)
+        let mut can = Capabilities::new("macos", input, true, true);
+        can.sound = macos_sound::is_there();
+        can
     }
 }
 

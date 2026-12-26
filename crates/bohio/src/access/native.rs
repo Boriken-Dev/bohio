@@ -292,6 +292,7 @@ impl NativeSettings {
     #[cfg(target_os = "linux")]
     fn x11(&self) -> bohio_x11::X11Settings {
         let mut settings = self.x11_plain();
+        settings.speaker = Some(Arc::new(crate::platform::gui::Pulse));
         let Some((kind, checked)) = self.own() else {
             return settings;
         };

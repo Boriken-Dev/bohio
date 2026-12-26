@@ -85,6 +85,16 @@ const ALLOWED: &[Allowed] = &[
                  another window station",
     },
     Allowed {
+        file: "crates/bohio/src/platform/gui/windows_sound.rs",
+        reason: "what a Windows computer plays, captured from the default output device (WASAPI loopback). \
+                 The windows crate exposes each call as an unsafe function, and a piece of sound is a \
+                 pointer into the device's buffer. Ruled out: cpal and wasapi are crates of their own \
+                 with their own unsafe code for the dozen calls made here, and cpal brings ALSA's C \
+                 library to Linux",
+        miri: "not reachable: every unsafe call is a COM call, which Miri does not run; what is kept and \
+                 dropped of the sound is pure and tested on every platform (platform/gui/heard.rs)",
+    },
+    Allowed {
         file: "crates/bohio/src/platform/gui/windows_capture.rs",
         reason: "capturing the Windows screen: DXGI Desktop Duplication (an output's duplication, its \
                  frames copied through a Direct3D 11 staging texture and mapped to read) and GDI \
@@ -117,6 +127,18 @@ const ALLOWED: &[Allowed] = &[
                not run; the display list, the key table, the session's meaning, the pixel layout and \
                the point arithmetic are pure and tested on every platform (platform/gui/mac_rules.rs), \
                and the calls are covered by tests/gui_macos.rs on macOS",
+    },
+    Allowed {
+        file: "crates/bohio/src/platform/gui/macos_sound.rs",
+        reason: "what a Mac plays, captured by ScreenCaptureKit (SCStream): Objective-C methods that \
+                 objc2-screen-capture-kit declares as unsafe functions, a class of our own that takes \
+                 the pieces, and the bytes of each copied out of a CMBlockBuffer into a buffer of its \
+                 length. Ruled out: cpal captures a Mac's output only through an aggregate device with \
+                 a permission of its own",
+        miri: "not reachable: every unsafe call is an Objective-C or Core Media call, which Miri does \
+               not run; the samples (platform/gui/mac_rules.rs) and what is kept of them \
+               (platform/gui/heard.rs) are pure and tested on every platform, and the calls are \
+               covered by tests/gui_macos.rs on macOS",
     },
     Allowed {
         file: "crates/bohio/src/platform/winfs.rs",

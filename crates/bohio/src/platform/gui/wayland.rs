@@ -35,9 +35,13 @@ use spa::param::video::{VideoFormat, VideoInfoRaw};
 use spa::pod::Pod;
 use xkeysym::{Keysym, key};
 
+use bohio_api::{SoundSession, SoundWanted};
 use bohio_x11::logind::Logind;
-use bohio_x11::{Capabilities, Desktop, DesktopState, Frame, GuiError};
+use bohio_x11::{Capabilities, Desktop, DesktopState, Frame, GuiError, Speaker};
 use bohio_x11::{display_id, keysym_of, one_primary};
+use guatiao::library::Object;
+
+use super::pulse::Pulse;
 
 /// What a node says when the portal has no RemoteDesktop interface.
 const NO_INPUT: &str = "the desktop portal has no RemoteDesktop interface, so this session can be viewed and not controlled";
@@ -1463,6 +1467,10 @@ impl Desktop for WaylandDesktop {
         ))
     }
 
+    fn sound(&self, wanted: SoundWanted) -> Result<Object<dyn SoundSession>, GuiError> {
+        Pulse.listen(wanted)
+    }
+
     fn capabilities(&self) -> Capabilities {
         let live_input = match &*lock(&self.inner.phase) {
             Phase::Live(live) => Some(live.portal.remote.is_some()),
@@ -1482,12 +1490,14 @@ impl Desktop for WaylandDesktop {
                 })
             })
         });
-        Capabilities::new(
+        let mut can = Capabilities::new(
             "wayland",
             input,
             false,
             !self.inner.settings.headless && self.inner.logind.hints().is_some(),
-        )
+        );
+        can.sound = Pulse.is_there();
+        can
     }
 }
 

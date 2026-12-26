@@ -73,6 +73,7 @@ GUI helper"). `capture` takes DXGI duplication (one per display, on a thread of 
 outside its display is `bad_request` and nothing is sent), sends one event's operations in one `SendInput`, and returns how many events were taken (none taken: `unavailable`, "input was blocked"). The pure rules live in
 `platform/gui/input.rs` (virtual-screen normalisation, the virtual-key table, text as strokes) and `session.rs` (what the session's answers mean, the clipboard text's CR LF encoding), tested on every platform. The clipboard is `windows_clipboard.rs`: text, `HTML Format`,
 `Rich Text Format`, `PNG` and `CF_DIBV5`, with the rules of the last four in `clipping.rs`; its test runs in a process on another window station, whose clipboard is not the desktop's.
+`heard.rs` keeps a second of sound for its listener, always 48 kHz stereo `pcm_s16le`; `windows_sound.rs` (WASAPI loopback) and `pulse.rs` (Linux, the default output's monitor) fill it and look once a second whether the sound goes elsewhere; `macos_sound.rs` (ScreenCaptureKit) leaves that to the system and leaves out what the process plays itself.
 `tests/gui_windows.rs` makes its own window (`tests/support/gui_probe.ps1`) and drives only it, and only with `BOHIO_TEST_GUI_LIVE=1`.
 
 Linux only (`cfg(target_os = "linux")`), `bohio::gui`: the screen of an X display.

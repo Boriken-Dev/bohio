@@ -112,6 +112,26 @@ fn without_screen_recording_a_capture_is_unavailable_and_names_the_pane_and_the_
 }
 
 #[test]
+fn without_screen_recording_the_sound_is_unavailable_and_names_the_pane_and_the_program() {
+    let desktop = desktop();
+    assert!(desktop.capabilities().sound);
+    match desktop.sound(bohio_api::SoundWanted::default()) {
+        Ok(session) => {
+            // Silence comes as samples too, so this needs nothing to be played.
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let heard = session.read(0).expect("read");
+            let frames: u64 = heard.packets.iter().map(|packet| packet.frames).sum();
+            println!("GRANTED: {frames} frames of sound came in a second");
+            assert!(frames > 4_800 && heard.ended.is_none(), "{:?}", heard.ended);
+        }
+        Err(error) => {
+            assert_eq!(error.code, ErrorCode::Unavailable, "{error}");
+            println!("REFUSED: {error}");
+        }
+    }
+}
+
+#[test]
 fn without_accessibility_input_is_unavailable_and_names_the_pane_and_the_program() {
     let desktop = desktop();
     if desktop.capabilities().input {

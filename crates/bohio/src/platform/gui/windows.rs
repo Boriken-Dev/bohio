@@ -50,10 +50,13 @@ use super::input::{self, Op, Virtual};
 use super::session::{self, Connection, Facts};
 use super::windows_capture::{self, Duplication, Target, Timing};
 use super::windows_clipboard;
+use super::windows_sound;
 use crate::knobs::WindowsCapture;
 #[cfg(feature = "gui")]
 use bohio_api::{ClipboardContents, ClipboardFormats, ClipboardItem};
+use bohio_api::{SoundSession, SoundWanted};
 use bohio_x11::{Capabilities, Desktop, DesktopState, Frame, GuiError};
+use guatiao::library::Object;
 
 // The flag and key values `input` writes out are Windows' own.
 const _: () = {
@@ -349,9 +352,15 @@ impl Desktop for WindowsDesktop {
         windows_clipboard::replace(&items, self.settings.clipboard_wait)
     }
 
+    fn sound(&self, _: SoundWanted) -> Result<Object<dyn SoundSession>, GuiError> {
+        // Every listener plays plain samples, whatever else it named.
+        Ok(windows_sound::listen()?.into_object())
+    }
+
     fn capabilities(&self) -> Capabilities {
         let mut can = Capabilities::new("windows", true, true, true);
         can.clipboard_formats = cfg!(feature = "gui");
+        can.sound = windows_sound::is_there();
         can
     }
 }

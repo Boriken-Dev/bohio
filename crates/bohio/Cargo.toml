@@ -123,6 +123,7 @@ libc.workspace = true
 x11rb.workspace = true
 xkeysym.workspace = true
 zbus.workspace = true
+pulseaudio.workspace = true
 ashpd = { workspace = true, optional = true }
 pipewire = { workspace = true, optional = true }
 pollster = { workspace = true, optional = true }
@@ -134,6 +135,9 @@ objc2-foundation.workspace = true
 objc2-core-foundation.workspace = true
 objc2-core-graphics.workspace = true
 objc2-screen-capture-kit.workspace = true
+objc2-core-media.workspace = true
+objc2-core-audio-types.workspace = true
+dispatch2.workspace = true
 enigo.workspace = true
 arboard.workspace = true
 
