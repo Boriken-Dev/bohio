@@ -17,10 +17,12 @@ use guatiao::Status;
 use guatiao::library::{Object, ProviderError};
 
 pub use self::exec::exec;
+use crate::clipboard::ClipboardItem;
 use crate::desktop::{DesktopSession, DesktopSource};
 use crate::media::MediaSource;
 use crate::model::{FrameHeader, InputModel, ProgramSpec, SourceInfo, StateModel, TerminalOpen};
 use crate::power::PowerSource;
+use crate::sound::SoundWanted;
 use crate::terminal::TerminalSource;
 use crate::vocab;
 
@@ -359,6 +361,113 @@ fn desktop_news(
     );
 }
 
+/// The clipboard in its formats, and what a desktop answers that has only the text of it.
+fn desktop_clipboard(session: &Object<dyn DesktopSession>, info: &SourceInfo) {
+    if !offered(info, vocab::desktop::CLIPBOARD_FORMATS) {
+        for answer in [
+            session.clipboard_formats().map(drop),
+            session.clipboard(Vec::new(), 0).map(drop),
+            session.set_clipboard(Vec::new()).map(drop),
+        ] {
+            assert_eq!(
+                answer.as_ref().err().map(status_of),
+                Some(Status::GUATIAO_ERR_UNSUPPORTED),
+                "desktop: does not offer `clipboard_formats` and does not answer unsupported: {answer:?}"
+            );
+        }
+        return;
+    }
+    let held = session
+        .clipboard_formats()
+        .unwrap_or_else(|error| panic!("desktop: clipboard_formats failed: {error:?}"));
+    let names: Vec<_> = held
+        .formats
+        .iter()
+        .map(|format| format.format.clone())
+        .collect();
+    let none = session
+        .clipboard(vec!["application/x-bohio-contract".to_owned()], 1 << 20)
+        .unwrap_or_else(|error| panic!("desktop: clipboard failed: {error:?}"));
+    assert!(
+        none.items.is_empty() && none.left_out.is_empty(),
+        "desktop: clipboard gave a format nobody has: {none:?}"
+    );
+    let limit = 1 << 20;
+    let given = session
+        .clipboard(names.clone(), limit)
+        .unwrap_or_else(|error| panic!("desktop: clipboard failed: {error:?}"));
+    let size: u64 = given
+        .items
+        .iter()
+        .map(|item| item.data.0.len() as u64)
+        .sum();
+    assert!(
+        size <= limit,
+        "desktop: clipboard gave {size} bytes where {limit} were allowed"
+    );
+    assert!(
+        given.items.iter().all(|item| names.contains(&item.format)),
+        "desktop: clipboard gave a format that was not asked for"
+    );
+    let taken = session.set_clipboard(vec![ClipboardItem::new(
+        "application/x-bohio-contract",
+        vec![0],
+    )]);
+    assert!(
+        taken.as_ref().map_or(true, Vec::is_empty),
+        "desktop: took a format nobody knows: {taken:?}"
+    );
+}
+
+/// Listening, which ends when the listener is let go of.
+fn desktop_sound(
+    session: &Object<dyn DesktopSession>,
+    info: &SourceInfo,
+    settings: &ContractSettings,
+) {
+    let answer = session.sound(SoundWanted::default());
+    if !offered(info, vocab::desktop::SOUND) {
+        let status = answer.as_ref().err().map(status_of);
+        assert_eq!(
+            status,
+            Some(Status::GUATIAO_ERR_UNSUPPORTED),
+            "desktop: does not offer `sound` and does not answer unsupported"
+        );
+        return;
+    }
+    let heard = answer.unwrap_or_else(|error| panic!("desktop: sound failed: {error:?}"));
+    let format = heard
+        .format()
+        .unwrap_or_else(|error| panic!("desktop: the format of the sound failed: {error:?}"));
+    assert_eq!(
+        format.codec,
+        vocab::sound::PCM_S16LE,
+        "desktop: sound was wanted in no codec and is not plain samples"
+    );
+    assert!(
+        format.rate > 0 && format.channels > 0,
+        "desktop: sound without a rate or without channels: {format:?}"
+    );
+    let started = Instant::now();
+    let read = heard
+        .read(0)
+        .unwrap_or_else(|error| panic!("desktop: reading sound failed: {error:?}"));
+    assert!(
+        started.elapsed() <= settings.slack,
+        "desktop: sound that was not to be waited for took {:?}",
+        started.elapsed()
+    );
+    for packet in &read.packets {
+        let size = packet.frames * format.channels * 2;
+        let given = packet.data.0.len() as u64;
+        assert!(
+            given == size || given == 0,
+            "desktop: {} frames of sound are {given} bytes and not {size}",
+            packet.frames
+        );
+    }
+}
+
 /// The suite of the desktop kind.
 ///
 /// # Panics
@@ -411,6 +520,8 @@ pub fn desktop(source: &dyn DesktopSource, settings: &ContractSettings) {
         desktop_pixels(&session, &display.id, header);
     }
     desktop_news(&session, &info, &state, settings);
+    desktop_clipboard(&session, &info);
+    desktop_sound(&session, &info, settings);
     // A display no desktop has is `not_found`, never a panic.
     let missing = session.frame_size("no-such-display", None);
     assert_eq!(

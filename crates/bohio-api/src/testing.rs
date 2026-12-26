@@ -9,6 +9,8 @@
 //! device a console is wired to, the screen, the BMC). [`library`] registers all four with
 //! `Registry::register_local`.
 
+mod carried;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -17,7 +19,9 @@ use std::time::{Duration, Instant};
 use guatiao::library::{Object, ProviderError};
 use guatiao::{FromValue, Map, Provider, Schema, Status, ToValue};
 
+use self::carried::{Copied, Listener, Speaker};
 use crate::ask::{Asked, Asker, Question};
+use crate::clipboard::{ClipboardContents, ClipboardFormats, ClipboardItem};
 use crate::desktop::{DesktopSession, DesktopSource};
 use crate::media::{BlockReader, MediaSource};
 use crate::model::{
@@ -26,6 +30,7 @@ use crate::model::{
     TerminalOpen,
 };
 use crate::power::PowerSource;
+use crate::sound::{SoundSession, SoundWanted};
 use crate::terminal::{Terminal, TerminalSource};
 use crate::vocab;
 
@@ -381,6 +386,10 @@ impl Shown {
     }
 }
 
+fn text_item(text: &str) -> ClipboardItem {
+    ClipboardItem::new(vocab::clipboard::TEXT, text.as_bytes().to_vec())
+}
+
 fn changed(area: RectModel) -> ChangedArea {
     ChangedArea {
         display: DISPLAY.to_owned(),
@@ -405,7 +414,8 @@ pub struct DesktopLink {
     shown: Mutex<Shown>,
     happened: Condvar,
     input: Mutex<Vec<InputModel>>,
-    clipboard: Mutex<String>,
+    clipboard: Mutex<Copied>,
+    speakers: Mutex<Vec<Arc<Speaker>>>,
     opened: Mutex<Vec<DesktopOpen>>,
     available: AtomicBool,
     tells: AtomicBool,
@@ -432,7 +442,8 @@ impl LinkKind for DesktopLink {
             }),
             happened: Condvar::new(),
             input: Mutex::new(Vec::new()),
-            clipboard: Mutex::new(String::new()),
+            clipboard: Mutex::new(Copied::default()),
+            speakers: Mutex::new(Vec::new()),
             opened: Mutex::new(Vec::new()),
             available: AtomicBool::new(true),
             tells: AtomicBool::new(true),
@@ -499,8 +510,27 @@ impl DesktopLink {
 
     /// Puts text on the clipboard, as somebody at the desktop does.
     pub fn copy(&self, text: &str) {
-        *lock(&self.clipboard) = text.to_owned();
+        self.copy_items(vec![text_item(text)], false);
+    }
+
+    /// Puts the same content on the clipboard in several formats; `private` is what a password manager says of its own.
+    pub fn copy_items(&self, items: Vec<ClipboardItem>, private: bool) {
+        lock(&self.clipboard).put(items, private);
         self.change(|shown| shown.tell(|news| news.clipboard = true));
+    }
+
+    /// Plays `frames` to everybody who listens, a sample of the left and one of the right in each, 48000 a second.
+    pub fn play(&self, frames: &[[i16; 2]]) {
+        for speaker in lock(&self.speakers).iter() {
+            speaker.play(frames);
+        }
+    }
+
+    /// How many listen, or did until they went without a word.
+    pub fn listeners(&self) -> usize {
+        let mut speakers = lock(&self.speakers);
+        speakers.retain(|speaker| Arc::strong_count(speaker) > 1);
+        speakers.len()
     }
 
     /// Rings the bell.
@@ -515,6 +545,9 @@ impl DesktopLink {
 
     /// Ends every session.
     pub fn end(&self, ending: Ending) {
+        for speaker in lock(&self.speakers).iter() {
+            speaker.end(ending.clone());
+        }
         self.change(|shown| shown.ended = Some(ending));
     }
 
@@ -587,6 +620,8 @@ impl DesktopSource for FakeDesktop {
             vocab::desktop::CAPTURE,
             vocab::desktop::INPUT,
             vocab::desktop::CLIPBOARD,
+            vocab::desktop::CLIPBOARD_FORMATS,
+            vocab::desktop::SOUND,
             vocab::desktop::POINTER_PICTURE,
             vocab::desktop::RESIZE,
         ];
@@ -753,12 +788,45 @@ impl DesktopSession for FakeScreen {
     }
 
     fn clipboard_text(&self) -> Result<String, ProviderError> {
-        Ok(lock(&self.link.clipboard).clone())
+        Ok(lock(&self.link.clipboard).text())
     }
 
     fn set_clipboard_text(&self, text: &str) -> Result<(), ProviderError> {
-        *lock(&self.link.clipboard) = text.to_owned();
+        lock(&self.link.clipboard).put(vec![text_item(text)], false);
         Ok(())
+    }
+
+    fn clipboard_formats(&self) -> Result<ClipboardFormats, ProviderError> {
+        Ok(lock(&self.link.clipboard).formats())
+    }
+
+    fn clipboard(
+        &self,
+        formats: Vec<String>,
+        limit: u64,
+    ) -> Result<ClipboardContents, ProviderError> {
+        let copied = lock(&self.link.clipboard);
+        let mut answer = ClipboardContents::within(copied.revision, &copied.items, &formats, limit);
+        answer.private = copied.private;
+        Ok(answer)
+    }
+
+    fn set_clipboard(&self, items: Vec<ClipboardItem>) -> Result<Vec<String>, ProviderError> {
+        use vocab::clipboard::{HTML, PNG, RTF, TEXT};
+        let mut items = items;
+        items.retain(|item| [TEXT, HTML, RTF, PNG].contains(&&*item.format));
+        if items.is_empty() {
+            return Err(ProviderError::unsupported("none of these formats is known"));
+        }
+        let taken = items.iter().map(|item| item.format.clone()).collect();
+        lock(&self.link.clipboard).put(items, false);
+        Ok(taken)
+    }
+
+    fn sound(&self, _wanted: SoundWanted) -> Result<Object<dyn SoundSession>, ProviderError> {
+        let speaker = Arc::new(Speaker::default());
+        lock(&self.link.speakers).push(Arc::clone(&speaker));
+        Ok(Listener(speaker).into_object())
     }
 
     fn news(&self, wait_ms: u64) -> Result<DesktopNews, ProviderError> {

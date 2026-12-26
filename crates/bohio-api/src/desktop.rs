@@ -8,11 +8,13 @@ use guatiao::Status;
 use guatiao::library::{Object, ProviderError};
 
 use crate::ask::Asker;
+use crate::clipboard::{ClipboardContents, ClipboardFormats, ClipboardItem};
 use crate::model::{
     DesktopNews, DesktopOpen, FrameHeader, InputModel, PointerModel, RectModel, SourceInfo,
     StateModel,
 };
 use crate::pixels;
+use crate::sound::{SoundSession, SoundWanted};
 
 /// A source of desktop sessions.
 #[guatiao::kind(name = "bohio_desktop")]
@@ -210,4 +212,58 @@ pub trait DesktopSession: Send + Sync {
             "this desktop always shows what is there now",
         ))
     }
+
+    /// Which formats the clipboard holds. `news` tells when it holds something else.
+    ///
+    /// # Errors
+    ///
+    /// `UNSUPPORTED` when the source has only the clipboard's text, or no clipboard.
+    #[guatiao(since = 2)]
+    fn clipboard_formats(&self) -> Result<ClipboardFormats, ProviderError> {
+        Err(only_text())
+    }
+
+    /// What the clipboard holds in `formats`, no more than `limit` bytes together: a format that does not fit is named with
+    /// its size and left out, and the others are given. One it does not hold is not mentioned.
+    ///
+    /// # Errors
+    ///
+    /// As `clipboard_formats`.
+    #[guatiao(since = 2)]
+    fn clipboard(
+        &self,
+        formats: Vec<String>,
+        limit: u64,
+    ) -> Result<ClipboardContents, ProviderError> {
+        let _ = (formats, limit);
+        Err(only_text())
+    }
+
+    /// Replaces everything the clipboard holds by `items`, the same content in several formats. Answers the formats that
+    /// were taken.
+    ///
+    /// # Errors
+    ///
+    /// As `clipboard_formats`, and `UNSUPPORTED` when none of the formats can be taken: the clipboard is then as it was.
+    #[guatiao(since = 2)]
+    fn set_clipboard(&self, items: Vec<ClipboardItem>) -> Result<Vec<String>, ProviderError> {
+        let _ = items;
+        Err(only_text())
+    }
+
+    /// Listens to what the desktop plays. Where the source can, the person at the desktop sees that somebody does.
+    ///
+    /// # Errors
+    ///
+    /// `UNSUPPORTED` when the source has no sound, `REFUSED` when it does not allow it, `GONE` when there is no output
+    /// device to listen to.
+    #[guatiao(since = 2)]
+    fn sound(&self, wanted: SoundWanted) -> Result<Object<dyn SoundSession>, ProviderError> {
+        let _ = wanted;
+        Err(ProviderError::unsupported("this desktop has no sound"))
+    }
+}
+
+fn only_text() -> ProviderError {
+    ProviderError::unsupported("this desktop has no clipboard but its text, if any")
 }

@@ -12,9 +12,9 @@ MSRV Rust 1.89. Depends on `guatiao` (a git revision, feature `provider`), re-ex
 `#![forbid(unsafe_code)]`: guatiao's macros generate the C shims safely. Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds the six source traits (`TerminalSource`, `DesktopSource`, `PowerSource`, `MediaSource`, `ExecSource`,
-`FilesSource`), the object kinds (`Terminal`, `DesktopSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `unavailable(msg)` (the
+`FilesSource`), the object kinds (`Terminal`, `DesktopSession`, `SoundSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `unavailable(msg)` (the
 `ProviderError` a provider answers when its source cannot be used now; `ProviderError::unsupported`, `::not_found` and the rest are guatiao's), and `Interval(pub Duration)`, the type of a provider setting that is a length of time: a number of
-seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `power`, `media`, `exec`, `files`, `interval`, `model`, `pixels`, `vocab`, `contract`,
+seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `clipboard`, `sound`, `power`, `media`, `exec`, `files`, `interval`, `model`, `pixels`, `vocab`, `contract`,
 `testing` (feature).
 
 ## Kinds
@@ -53,7 +53,14 @@ pub trait DesktopSession: Send + Sync {
     fn pointer_picture(&self, dst: &mut [u8]) -> Result<Option<PointerModel>, _> { Ok(None) }   // rgba8; too small a `dst` is left as it is, the size answered
     fn resize(&self, display: &str, width: u64, height: u64) -> Result<String, _> { unsupported }   // `done`, or `later`: `news` tells
     fn refresh(&self) -> Result<(), _> { unsupported }                          // `news` names every display whole again
+    // since = 2, all of them:
+    fn clipboard_formats(&self) -> Result<ClipboardFormats, _> { unsupported }
+    fn clipboard(&self, formats: Vec<String>, limit: u64) -> Result<ClipboardContents, _> { unsupported }   // at most `limit` bytes together
+    fn set_clipboard(&self, items: Vec<ClipboardItem>) -> Result<Vec<String>, _> { unsupported }   // replaces it all; the formats taken
+    fn sound(&self, wanted: SoundWanted) -> Result<Object<dyn SoundSession>, _> { unsupported }
 }
+#[guatiao::kind(object, name = "bohio_sound_session")]
+pub trait SoundSession: Send + Sync { fn format(&self) -> Result<SoundFormat, _>; fn read(&self, wait_ms: u64) -> Result<SoundHeard, _>; }
 #[guatiao::kind(name = "bohio_power")]             pub trait PowerSource: Send + Sync { fn describe(..); fn state(&self) -> Result<PowerState, _>; fn act(&self, action: &str) -> Result<PowerState, _>; }
 #[guatiao::kind(name = "bohio_media")]
 pub trait MediaSource: Send + Sync {
@@ -162,8 +169,20 @@ pub struct Nobody;                                // an Asker whose every questi
 - `StateModel::lacks` is what this one session cannot do although its source offers it (`input` where the far side lets it watch).
 - `pixels::{bytes_per_pixel, layout, write_rgb}`: the sizes of the formats of `vocab::pixels` (`rgb8`, `rgba8`, `bgra8`, in the order
   of their bytes), the check of a buffer and its row distance, and writing a captured RGB picture in one of them.
-- `vocab::desktop` has the offers `news`, `pointer_picture`, `resize`, `refresh`, `asks`; `vocab::ending` why a session is over;
+- `vocab::desktop` has the offers `news`, `pointer_picture`, `resize`, `refresh`, `asks`, `clipboard_formats`, `sound`; `vocab::ending` why a session is over;
   `vocab::severity` how much a `Notice` matters.
+
+## Clipboard formats and sound (`bohio_api::clipboard`, `bohio_api::sound`)
+
+- `#[non_exhaustive] ClipboardFormats { revision, private, formats: Vec<ClipboardFormat { format, size }> }` (`new(revision, formats)`,
+  `.private()`); `#[non_exhaustive] ClipboardContents { revision, private, items: Vec<ClipboardItem { format, data: Bytes }>, left_out }`
+  (`ClipboardContents::within(revision, items, formats, limit)` picks what fits). Formats are MIME types, `vocab::clipboard` (`TEXT`,
+  `HTML`, `RTF`, `PNG`). `private` is what a password manager asks for: a host does not hand such content out by itself. HTML and RTF
+  are another machine's: treat them as untrusted.
+- `#[non_exhaustive] SoundWanted { codecs }` (`SoundWanted::of(&[..])`); `SoundFormat { codec, rate, channels, scope }`; `SoundPacket { at_us, frames, data }`
+  (empty `data` is silence); `#[non_exhaustive] SoundHeard { packets, dropped, format, ended }`. No packets means that nothing came within the
+  wait. `vocab::sound`: `PCM_S16LE`, which every source has, `OPUS`; scopes `COMPUTER` and `SESSION`.
+- A node carries neither to a peer yet; both are for whoever loads the provider itself.
 
 ## Models (`bohio_api::model`)
 
@@ -196,5 +215,5 @@ in-memory fakes take every one). A desktop run takes real input and sets the cli
 
 `library` (register with `Registry::register_local("bohio-api-testing", testing::library)`) holds providers `fake_terminal`, `fake_desktop`,
 `fake_power` and `fake_media`, each configured with the name of an in-memory link a test reaches with `terminal_link(name)`, `desktop_link`,
-`power_link` and `media_link` to play the far end. `DesktopLink` paints (`paint`, `paint_area`), changes (`resize`, `set_name`, `set_pointer`, `copy`, `ring`, `say`, `end`), can be one that tells nothing (`set_tells(false)`) and counts the pixels read (`pixels_read`). `FakeAsker::answering(who, |question| FakeAnswer)` is an `Asker` that answers as a test
+`power_link` and `media_link` to play the far end. `DesktopLink` paints (`paint`, `paint_area`), changes (`resize`, `set_name`, `set_pointer`, `copy`, `copy_items`, `ring`, `say`, `end`), plays sound (`play`, `listeners`), can be one that tells nothing (`set_tells(false)`) and counts the pixels read (`pixels_read`). `FakeAsker::answering(who, |question| FakeAnswer)` is an `Asker` that answers as a test
 says (`Fills`, `Trusts`, `Ends(outcome)`, `Stands`) and the `Questions` it was asked.

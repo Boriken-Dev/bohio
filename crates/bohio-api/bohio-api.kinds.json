@@ -239,7 +239,8 @@
       "name": "bohio_desktop_session",
       "floor_hash": 27463504,
       "generations": [
-        2976534216
+        2976534216,
+        3343863912
       ],
       "object": true,
       "doc": "One session on a desktop. The host calls it one call at a time, after its own checks of the grant, the display,\nthe region and the rates. [`DesktopSession::news`] alone may wait on a thread of its own while other calls go on.",
@@ -442,6 +443,73 @@
           "since": 1,
           "args": [],
           "doc": "Fetches everything again: `news` then names every display whole, once its picture came anew.\n\n# Errors\n\n`UNSUPPORTED` when the source always shows what is there now."
+        },
+        {
+          "name": "clipboard_formats",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Which formats the clipboard holds. `news` tells when it holds something else.\n\n# Errors\n\n`UNSUPPORTED` when the source has only the clipboard's text, or no clipboard."
+        },
+        {
+          "name": "clipboard",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [
+            {
+              "name": "formats",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "limit",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What the clipboard holds in `formats`, no more than `limit` bytes together: a format that does not fit is named with\nits size and left out, and the others are given. One it does not hold is not mentioned.\n\n# Errors\n\nAs `clipboard_formats`."
+        },
+        {
+          "name": "set_clipboard",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [
+            {
+              "name": "items",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Replaces everything the clipboard holds by `items`, the same content in several formats. Answers the formats that\nwere taken.\n\n# Errors\n\nAs `clipboard_formats`, and `UNSUPPORTED` when none of the formats can be taken: the clipboard is then as it was."
+        },
+        {
+          "name": "sound",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [
+            {
+              "name": "wanted",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "bohio_sound_session"
+          },
+          "doc": "Listens to what the desktop plays. Where the source can, the person at the desktop sees that somebody does.\n\n# Errors\n\n`UNSUPPORTED` when the source has no sound, `REFUSED` when it does not allow it, `GONE` when there is no output\ndevice to listen to."
         }
       ]
     },
@@ -1288,6 +1356,39 @@
           },
           "sensitive": true,
           "doc": "What was filled in, by the names the question's schema gives its fields; empty unless the outcome is `answered`.\nA provider takes it once: a host may forget the answer then.\n\n# Errors\n\nAnything that keeps the host from telling."
+        }
+      ]
+    },
+    {
+      "name": "bohio_sound_session",
+      "floor_hash": 3619929097,
+      "object": true,
+      "doc": "Somebody listening to a desktop. It is apart from the desktop's session, so that waiting for sound holds up no picture;\nit is over when that session is.",
+      "slots": [
+        {
+          "name": "format",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "How the first packets are to be read.\n\n# Errors\n\n`GONE` when it is over."
+        },
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What was heard since the last call, waiting up to `wait_ms` for something. A source keeps no more than a second for\none that is slow to ask, and says how much it dropped. Once it is over every call says so at once.\n\n# Errors\n\n`INTERNAL`."
         }
       ]
     }
@@ -2988,6 +3089,353 @@
         "width",
         "height"
       ]
+    },
+    "ClipboardFormat": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "description": "Its MIME type."
+        },
+        "size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "How many bytes it is, when the source knows before it is asked for."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "format"
+      ]
+    },
+    "ClipboardFormats": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "Another number whenever the clipboard holds something else."
+        },
+        "private": {
+          "type": "boolean",
+          "description": "Whoever copied it asked that it is not kept, as password managers do. A host does not hand it out by itself.",
+          "default": false
+        },
+        "formats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": "string",
+                "description": "Its MIME type."
+              },
+              "size": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "How many bytes it is, when the source knows before it is asked for."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "format"
+            ]
+          },
+          "description": "The formats, the source's best first. None when it is empty.",
+          "default": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "revision"
+      ]
+    },
+    "ClipboardItem": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "description": "Its MIME type."
+        },
+        "data": {
+          "type": "bytes",
+          "description": "The content."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "data"
+      ]
+    },
+    "ClipboardContents": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "The number [`ClipboardFormats::revision`] had at that moment."
+        },
+        "private": {
+          "type": "boolean",
+          "description": "As [`ClipboardFormats::private`].",
+          "default": false
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": "string",
+                "description": "Its MIME type."
+              },
+              "data": {
+                "type": "bytes",
+                "description": "The content."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "format",
+              "data"
+            ]
+          },
+          "description": "The formats asked for that it holds.",
+          "default": []
+        },
+        "left_out": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": "string",
+                "description": "Its MIME type."
+              },
+              "size": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "How many bytes it is, when the source knows before it is asked for."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "format"
+            ]
+          },
+          "description": "Those that did not fit the limit.",
+          "default": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "revision"
+      ]
+    },
+    "SoundWanted": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "codecs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The codecs whoever listens can play ([`crate::vocab::sound`]), the best first. With none, or none the source has, it gives [`crate::vocab::sound::PCM_S16LE`].",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "SoundFormat": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "codec": {
+          "type": "string",
+          "description": "The codec ([`crate::vocab::sound`])."
+        },
+        "rate": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "Frames a second."
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "How many channels a frame has, interleaved."
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Whose sound it is ([`crate::vocab::sound`]): this session's alone, or the whole computer's, programs that are not on the screen included. Absent when the source cannot tell."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "codec",
+        "rate",
+        "channels"
+      ]
+    },
+    "SoundPacket": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "at_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "When it begins, in microseconds since the session was opened."
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "How many frames it holds."
+        },
+        "data": {
+          "type": "bytes",
+          "description": "The sound in the session's codec. Empty for frames of silence."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "at_us",
+        "frames",
+        "data"
+      ]
+    },
+    "SoundHeard": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "packets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "at_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "When it begins, in microseconds since the session was opened."
+              },
+              "frames": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "How many frames it holds."
+              },
+              "data": {
+                "type": "bytes",
+                "description": "The sound in the session's codec. Empty for frames of silence."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "at_us",
+              "frames",
+              "data"
+            ]
+          },
+          "description": "The packets, in order. None when nothing came in time, which is not silence.",
+          "default": []
+        },
+        "dropped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "How many frames were lost before these packets because nobody read in time.",
+          "default": 0
+        },
+        "format": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "codec": {
+              "type": "string",
+              "description": "The codec ([`crate::vocab::sound`])."
+            },
+            "rate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "Frames a second."
+            },
+            "channels": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "How many channels a frame has, interleaved."
+            },
+            "scope": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Whose sound it is ([`crate::vocab::sound`]): this session's alone, or the whole computer's, programs that are not on the screen included. Absent when the source cannot tell."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "codec",
+            "rate",
+            "channels"
+          ],
+          "description": "The packets are of another format from here on: the output device is another."
+        },
+        "ended": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "why": {
+              "type": "string",
+              "description": "One of [`crate::vocab::ending`]; a host takes a word it does not know as `lost`."
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "More of it, for a person."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "why"
+          ],
+          "description": "The sound is over, and why."
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

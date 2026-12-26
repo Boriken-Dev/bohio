@@ -64,6 +64,10 @@ pub mod desktop {
     pub const INPUT: &str = "input";
     /// The clipboard's text.
     pub const CLIPBOARD: &str = "clipboard";
+    /// The clipboard in the formats it holds (`DesktopSession::clipboard_formats`).
+    pub const CLIPBOARD_FORMATS: &str = "clipboard_formats";
+    /// What the desktop plays can be heard (`DesktopSession::sound`).
+    pub const SOUND: &str = "sound";
     /// The screen's lock can be told.
     pub const LOCK_DETECTION: &str = "lock_detection";
     /// More than one display.
@@ -83,6 +87,31 @@ pub mod desktop {
     pub const DONE: &str = "done";
     /// The answer to a resize: it was asked for, and `news` tells when the size changed, if it does.
     pub const LATER: &str = "later";
+}
+
+/// The formats of a clipboard ([`crate::clipboard`]).
+pub mod clipboard {
+    /// Text.
+    pub const TEXT: &str = "text/plain;charset=utf-8";
+    /// Text as a web page has it, a fragment of one, in UTF-8.
+    pub const HTML: &str = "text/html";
+    /// Formatted text.
+    pub const RTF: &str = "text/rtf";
+    /// A picture.
+    pub const PNG: &str = "image/png";
+}
+
+/// How sound is written, and whose it is ([`crate::sound`]).
+pub mod sound {
+    /// Samples of 16 bits, signed, the low byte first. Every source has it.
+    pub const PCM_S16LE: &str = "pcm_s16le";
+    /// Opus, a packet of it in each packet.
+    pub const OPUS: &str = "opus";
+
+    /// What the whole computer plays.
+    pub const COMPUTER: &str = "computer";
+    /// What this session plays, and nothing else.
+    pub const SESSION: &str = "session";
 }
 
 /// How the pixels of a picture lie in memory, in the order of their bytes.

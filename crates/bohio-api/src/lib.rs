@@ -26,6 +26,7 @@
 pub use guatiao;
 
 pub mod ask;
+pub mod clipboard;
 pub mod contract;
 pub mod desktop;
 pub mod exec;
@@ -35,6 +36,7 @@ pub mod media;
 pub mod model;
 pub mod pixels;
 pub mod power;
+pub mod sound;
 pub mod terminal;
 #[cfg(feature = "testing")]
 #[cfg_attr(docsrs, doc(cfg(feature = "testing")))]
@@ -42,6 +44,7 @@ pub mod testing;
 pub mod vocab;
 
 pub use ask::{Asked, Asker, Identity, Question};
+pub use clipboard::{ClipboardContents, ClipboardFormat, ClipboardFormats, ClipboardItem};
 pub use desktop::{DesktopSession, DesktopSource};
 pub use exec::{ExecSource, Process};
 pub use files::{DirReader, Directory, File, FilesSource};
@@ -54,6 +57,7 @@ pub use model::{
     TerminalOpen, TimeModel, VfsStat,
 };
 pub use power::PowerSource;
+pub use sound::{SoundFormat, SoundHeard, SoundPacket, SoundSession, SoundWanted};
 pub use terminal::{Terminal, TerminalSource};
 
 use guatiao::Status;

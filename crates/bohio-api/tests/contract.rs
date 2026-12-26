@@ -1021,3 +1021,85 @@ fn the_pointers_picture_is_asked_again_when_there_was_no_room() {
     session.pointer_picture(&mut rgba).unwrap();
     assert_eq!(rgba, [1, 2, 3, 4, 5, 6, 7, 8]);
 }
+
+#[test]
+fn the_clipboard_is_given_in_the_formats_asked_for_that_fit() {
+    use bohio_api::ClipboardItem;
+    use vocab::clipboard::{HTML, PNG, TEXT};
+
+    let (session, link) = screen("clipboard-formats");
+    session.news(0).unwrap();
+    link.copy_items(
+        vec![
+            ClipboardItem::new(TEXT, b"hut".to_vec()),
+            ClipboardItem::new(PNG, vec![0, 255, 7]),
+        ],
+        true,
+    );
+    assert!(session.news(0).unwrap().clipboard);
+    let held = session.clipboard_formats().unwrap();
+    assert!(held.private);
+    assert_eq!(held.formats[1].size, Some(3));
+
+    let given = session
+        .clipboard(vec![PNG.to_owned(), TEXT.to_owned()], 5)
+        .unwrap();
+    assert_eq!((given.revision, given.private), (held.revision, true));
+    assert_eq!(given.items, [ClipboardItem::new(PNG, vec![0, 255, 7])]);
+    assert_eq!(given.left_out[0].format, TEXT);
+
+    let taken = session
+        .set_clipboard(vec![
+            ClipboardItem::new(HTML, b"<b>hut</b>".to_vec()),
+            ClipboardItem::new("application/x-other", vec![1]),
+        ])
+        .unwrap();
+    assert_eq!(taken, [HTML]);
+    let held = session.clipboard_formats().unwrap();
+    assert!(!held.private && held.revision != given.revision);
+    assert_eq!(session.clipboard_text().unwrap(), "");
+}
+
+#[test]
+fn sound_comes_until_the_desktop_ends_and_a_listener_can_leave() {
+    let (session, link) = screen("sound");
+    let heard = session.sound(bohio_api::SoundWanted::default()).unwrap();
+    assert_eq!(link.listeners(), 1);
+    link.play(&[[1, 2], [3, 4]]);
+    let sound = heard.read(1000).unwrap();
+    assert_eq!(sound.packets[0].frames, 2);
+    assert_eq!(sound.packets[0].data.0, [1, 0, 2, 0, 3, 0, 4, 0]);
+
+    let another = session.sound(bohio_api::SoundWanted::default()).unwrap();
+    assert_eq!(link.listeners(), 2);
+    drop(another);
+    assert_eq!(link.listeners(), 1);
+
+    link.end(Ending::default());
+    assert!(heard.read(1000).unwrap().ended.is_some());
+    assert!(heard.read(1000).unwrap().ended.is_some());
+}
+
+#[test]
+#[should_panic(expected = "clipboard_formats failed")]
+fn a_desktop_that_offers_formats_and_has_none_fails_the_suite() {
+    contract::desktop(
+        &Screen {
+            offers: &[vocab::desktop::CLIPBOARD_FORMATS],
+            ..Screen::FULL
+        },
+        &ContractSettings::default(),
+    );
+}
+
+#[test]
+#[should_panic(expected = "sound failed")]
+fn a_desktop_that_offers_sound_and_has_none_fails_the_suite() {
+    contract::desktop(
+        &Screen {
+            offers: &[vocab::desktop::SOUND],
+            ..Screen::FULL
+        },
+        &ContractSettings::default(),
+    );
+}

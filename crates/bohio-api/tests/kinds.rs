@@ -14,6 +14,7 @@
 use std::path::PathBuf;
 
 use bohio_api::ask::{AskedVtable, AskerVtable, Identity, Question};
+use bohio_api::clipboard::{ClipboardContents, ClipboardFormat, ClipboardFormats, ClipboardItem};
 use bohio_api::desktop::{DesktopSessionVtable, DesktopSourceVtable};
 use bohio_api::exec::{ExecSourceVtable, ProcessVtable};
 use bohio_api::files::{DirReaderVtable, DirectoryVtable, FileVtable, FilesSourceVtable};
@@ -26,12 +27,13 @@ use bohio_api::model::{
     TerminalOpen, TimeModel, VfsStat,
 };
 use bohio_api::power::PowerSourceVtable;
+use bohio_api::sound::{SoundFormat, SoundHeard, SoundPacket, SoundSessionVtable, SoundWanted};
 use bohio_api::terminal::{TerminalSourceVtable, TerminalVtable};
 use guatiao_serde::Presentation;
 use guatiao_serde::text::json;
 
 /// The floor hash of each kind: FNV-1a over every slot's signature.
-const HASHES: [(&str, u32); 15] = [
+const HASHES: [(&str, u32); 16] = [
     ("terminal", 4_168_119_332),
     ("terminal_session", 1_879_845_119),
     ("desktop", 1_612_473_616),
@@ -47,9 +49,10 @@ const HASHES: [(&str, u32); 15] = [
     ("file", 316669372),
     ("asker", 1_507_931_759),
     ("asked", 3_331_450_061),
+    ("sound_session", 3_619_929_097),
 ];
 
-fn actual() -> [(&'static str, u32); 15] {
+fn actual() -> [(&'static str, u32); 16] {
     [
         ("terminal", TerminalSourceVtable::FLOOR_HASH),
         ("terminal_session", TerminalVtable::FLOOR_HASH),
@@ -66,6 +69,7 @@ fn actual() -> [(&'static str, u32); 15] {
         ("file", FileVtable::FLOOR_HASH),
         ("asker", AskerVtable::FLOOR_HASH),
         ("asked", AskedVtable::FLOOR_HASH),
+        ("sound_session", SoundSessionVtable::FLOOR_HASH),
     ]
 }
 
@@ -104,6 +108,14 @@ fn models() -> String {
         one::<Notice>("Notice"),
         one::<Ending>("Ending"),
         one::<PointerModel>("PointerModel"),
+        one::<ClipboardFormat>("ClipboardFormat"),
+        one::<ClipboardFormats>("ClipboardFormats"),
+        one::<ClipboardItem>("ClipboardItem"),
+        one::<ClipboardContents>("ClipboardContents"),
+        one::<SoundWanted>("SoundWanted"),
+        one::<SoundFormat>("SoundFormat"),
+        one::<SoundPacket>("SoundPacket"),
+        one::<SoundHeard>("SoundHeard"),
     ]
     .join(",")
 }
@@ -125,6 +137,7 @@ fn rendered() -> String {
         FileVtable::description(),
         AskerVtable::description(),
         AskedVtable::description(),
+        SoundSessionVtable::description(),
     ];
     let document = format!(
         "{{\"kinds\":[{}],\"models\":{{{}}}}}",
