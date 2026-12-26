@@ -577,7 +577,12 @@ fn removing_gui_input_from_the_peer_ends_the_relayed_stream_and_refuses_the_next
     let late = gui
         .input(&[InputEvent::Text { text: "b".into() }], Some(WAIT))
         .expect_err("input after the revoke");
-    assert_eq!(remote(&late).code, ErrorCode::Denied);
+    // The refusal, or the stream that the revoke ended before it: whichever comes first.
+    assert!(
+        matches!(&late, Error::Remote(body) if body.code == ErrorCode::Denied)
+            || matches!(late, Error::Transport(Failure::Permission)),
+        "{late:?}"
+    );
     assert_eq!(
         world.desktop.log(),
         ["text:a"],
@@ -1007,7 +1012,7 @@ fn a_deny_on_the_helpers_own_channel_keeps_the_stream_out() {
 fn a_request_nobody_answers_is_denied_when_its_wait_ends_and_leaves_the_list() {
     let mut world = World::new(&[me()], all(), false);
     let channel = endpoint(&world._dir, "approve");
-    let (stop, helper) = world.helper(&me(), approver(&channel, Duration::from_millis(800)));
+    let (stop, helper) = world.helper(&me(), approver(&channel, Duration::from_secs(3)));
     world.listed();
     let started = Instant::now();
     let refused = thread::scope(|scope| {
@@ -1020,7 +1025,7 @@ fn a_request_nobody_answers_is_denied_when_its_wait_ends_and_leaves_the_list() {
         .expect_err("an unanswered stream opened");
     assert_eq!(remote(&error).code, ErrorCode::Denied, "{error:?}");
     assert!(
-        started.elapsed() >= Duration::from_millis(700),
+        started.elapsed() >= Duration::from_millis(2_900),
         "denied before its wait ended"
     );
     assert!(

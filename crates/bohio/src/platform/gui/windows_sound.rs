@@ -4,9 +4,8 @@
 
 #![allow(unsafe_code)]
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, OnceLock, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -18,8 +17,7 @@ use windows::Win32::Media::Audio::{
     WAVEFORMATEX, eConsole, eRender,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize,
+    CLSCTX_ALL, CoCreateInstance, CoIncrementMTAUsage, CoTaskMemFree,
 };
 use windows::core::Result;
 
@@ -32,32 +30,26 @@ const LOOK: Duration = Duration::from_secs(1);
 /// What the device keeps for a fetch that comes late, in units of 100 ns: a fifth of a second.
 const KEPT: i64 = 2_000_000;
 
-/// COM, on the calling thread until dropped.
-struct Com {
-    ours: bool,
-}
+/// COM is there, on every thread that has not chosen a mode of its own.
+struct Com;
 
 impl Com {
-    fn begin() -> Self {
-        // SAFETY: a plain call, balanced by `drop` when it succeeds. It fails on a thread that has COM in its other mode,
-        // where the calls below work as well.
-        let ours = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-        Self { ours }
-    }
-}
-
-impl Drop for Com {
-    fn drop(&mut self) {
-        if self.ours {
-            // SAFETY: balances the call that succeeded in `begin`, on the same thread.
-            unsafe { CoUninitialize() };
-        }
+    /// Starts COM once and keeps it while the process runs. A node asks from many threads, and one that started and ended COM
+    /// around each question died of an access violation inside COM, on a thread of COM's own.
+    fn begin() -> Result<Self> {
+        static KEPT: OnceLock<Result<()>> = OnceLock::new();
+        KEPT.get_or_init(|| {
+            // SAFETY: a plain call; what it counts up is never counted down.
+            unsafe { CoIncrementMTAUsage() }.map(drop)
+        })
+        .clone()
+        .map(|()| Self)
     }
 }
 
 /// The device programs play to when they name none.
 fn output(_: &Com) -> Result<IMMDevice> {
-    // SAFETY: plain calls, with COM on this thread as the argument shows.
+    // SAFETY: plain calls, with COM there as the argument shows.
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         devices.GetDefaultAudioEndpoint(eRender, eConsole)
@@ -93,7 +85,7 @@ impl Tap {
             wBitsPerSample: 16,
             cbSize: 0,
         };
-        // SAFETY: plain calls, with COM on this thread as the argument shows; `format` outlives the call that reads it.
+        // SAFETY: plain calls, with COM there as the argument shows; `format` outlives the call that reads it.
         unsafe {
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
             client.Initialize(
@@ -189,7 +181,7 @@ impl Drop for Capture {
 
 /// There is a device whose sound can be heard.
 pub(super) fn is_there() -> bool {
-    output(&Com::begin()).is_ok()
+    Com::begin().and_then(|com| output(&com)).is_ok()
 }
 
 /// Listens to what the computer plays from now on.
@@ -204,16 +196,13 @@ pub(super) fn listen() -> std::result::Result<Listener<Capture>, GuiError> {
         .name("bohio-sound".to_owned())
         .spawn({
             let (heard, stop) = (Arc::clone(&heard), Arc::clone(&stop));
-            move || {
-                let com = Com::begin();
-                match Tap::open(&com) {
-                    Ok(tap) => {
-                        let _ = say.send(Ok(()));
-                        run(&com, tap, &heard, &stop);
-                    }
-                    Err(error) => {
-                        let _ = say.send(Err(error));
-                    }
+            move || match Com::begin().and_then(|com| Ok((Tap::open(&com)?, com))) {
+                Ok((tap, com)) => {
+                    let _ = say.send(Ok(()));
+                    run(&com, tap, &heard, &stop);
+                }
+                Err(error) => {
+                    let _ = say.send(Err(error));
                 }
             }
         })
@@ -247,10 +236,10 @@ mod tests {
             println!("SKIPPED: it needs BOHIO_TEST_GUI_LIVE=1 and an output device");
             return;
         }
-        let com = Com::begin();
+        let com = Com::begin().expect("COM");
         assert!(is_there());
         let listener = listen().expect("it listens");
-        // SAFETY: plain calls with COM on this thread; the buffer is released as silence and never written.
+        // SAFETY: plain calls with COM there; the buffer is released as silence and never written.
         unsafe {
             let device = output(&com).expect("a device");
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None).expect("a client");
