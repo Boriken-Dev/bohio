@@ -1,0 +1,118 @@
+# coqui-syshttp/. at 339418ed04bb6eb3dc40ec787cdef173a077bb9d, with what it inherits written out.
+[package]
+name = "coqui-syshttp"
+version = "0.1.0"
+description = "HTTP that follows the system: the system proxy, proxy login, the OS certificate verifier and keystore client certificates, one call for a ureq agent"
+readme = "README.md"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Boriken-Dev/coqui-syshttp"
+keywords = ["proxy", "pac", "tls", "client-certificate", "system"]
+categories = ["network-programming", "web-programming::http-client"]
+exclude = [".*", "*.local.*", "/tools/", "/packaging/"]
+[package.metadata]
+[package.metadata.docs]
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+[features]
+default = []
+pac = ["coqui-proxy/pac"]
+negotiate = ["coqui-proxy/negotiate"]
+tls = ["dep:coqui-sslcontext", "coqui-sslcontext/system", "coqui-proxy/tls"]
+pkcs11 = ["tls", "coqui-sslcontext/pkcs11"]
+ureq = ["tls", "dep:ureq", "dep:rustls"]
+stream = ["tls", "coqui-proxy/tokio", "dep:rustls", "dep:tokio", "tokio/time", "dep:tokio-rustls"]
+hyper = ["stream", "coqui-proxy/hyper", "dep:hyper", "dep:hyper-util", "dep:tower-service"]
+reqwest = ["tls", "coqui-proxy/relay", "dep:reqwest", "dep:rustls", "dep:tracing", "dep:tokio"]
+reqwest-blocking = ["reqwest", "reqwest/blocking", "coqui-proxy/relay-blocking"]
+session = ["ureq", "psl", "dep:url", "dep:regex", "dep:flate2", "dep:percent-encoding", "dep:encoding_rs"]
+psl = ["dep:psl"]
+json = ["session", "dep:serde", "dep:serde_json"]
+session-reqwest = ["session", "reqwest", "reqwest/cookies"]
+[dependencies]
+thiserror = "2"
+[dependencies.coqui-proxy]
+git = "https://github.com/Boriken-Dev/coqui-proxy"
+rev = "3fc56a4da42636f7de285ed480aa34bbfee1c7ee"
+[dependencies.coqui-sslcontext]
+git = "https://github.com/Boriken-Dev/coqui-sslcontext"
+rev = "459c3b8ae42af1e7cc9d174410b6d5e9ce9afe56"
+optional = true
+[dependencies.tracing]
+version = "0.1"
+default-features = false
+features = ["std"]
+optional = true
+[dependencies.ureq]
+version = "3.5"
+default-features = false
+optional = true
+[dependencies.rustls]
+version = "0.23.46"
+default-features = false
+features = ["ring", "std", "tls12"]
+optional = true
+[dependencies.hyper]
+version = "1"
+default-features = false
+optional = true
+[dependencies.hyper-util]
+version = "0.1"
+default-features = false
+features = ["client-legacy", "http1", "http2", "tokio"]
+optional = true
+[dependencies.tokio]
+version = "1"
+default-features = false
+features = ["rt"]
+optional = true
+[dependencies.tokio-rustls]
+version = "0.26"
+default-features = false
+features = ["ring", "tls12"]
+optional = true
+[dependencies.tower-service]
+version = "0.3"
+optional = true
+[dependencies.reqwest]
+version = "0.13"
+default-features = false
+features = ["rustls-no-provider", "http2", "socks"]
+optional = true
+[dependencies.url]
+version = "2"
+optional = true
+[dependencies.regex]
+version = "1"
+optional = true
+[dependencies.flate2]
+version = "1"
+optional = true
+[dependencies.percent-encoding]
+version = "2"
+optional = true
+[dependencies.encoding_rs]
+version = "0.8"
+optional = true
+[dependencies.psl]
+version = "2"
+optional = true
+[dependencies.serde]
+version = "1"
+optional = true
+[dependencies.serde_json]
+version = "1"
+optional = true
+[dev-dependencies]
+rcgen = "0.14"
+tempfile = "3"
+http = "1"
+base64 = "0.22"
+http-body-util = "0.1"
+bytes = "1"
+proptest = "1"
+[dev-dependencies.tokio]
+version = "1"
+features = ["rt-multi-thread", "macros", "net", "io-util", "time"]

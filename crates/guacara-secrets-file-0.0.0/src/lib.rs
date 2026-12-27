@@ -1,0 +1,435 @@
+#![doc = include_str!("../README.md")]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use core::fmt;
+use core::time::Duration;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use guacara_api::error::{bad_value, internal};
+use guacara_api::guatiao::library::ProviderError;
+use guacara_api::guatiao::{Provider, Value};
+use guacara_api::{
+    Acted, Acting, Answer, Caller, Host, Listed, Listing, Lock, Locking, Looked, Looking, Outcome,
+    Placed, Placing, ProviderInfo, Read, Reading, Removing, SecretProvider, Stating, Unlocked,
+    Unlocking, Writing, Written,
+};
+use guacara_sealed::{DEFAULT_LOCK_TIMEOUT, Error as SealedError, Sealed};
+use zeroize::Zeroizing;
+
+mod book;
+mod own;
+mod settings;
+
+pub use own::{ADD_PASSWORD, CHANGE_PASSWORD, PASSPHRASE, REMOVE_PASSWORD, SET_UP};
+pub use settings::FileSettings;
+
+use book::{Book, Changed};
+
+/// How many times a write reads the file again after another writer changed it, before it gives up.
+const RETRIES: usize = 32;
+
+/// A provider that keeps its items in a sealed file: one master key encrypts them, and each password or key slot of
+/// the file wraps that key.
+///
+/// Built from [`FileSettings`]. The items are read from the file on every call, so an instance sees what another
+/// instance or process wrote; a write over another writer's change reads the file again and tries again.
+#[derive(Provider)]
+#[provider(
+    SecretProvider,
+    config = FileSettings,
+    id = "file",
+    name = "File",
+    crate = ::guacara_api::guatiao
+)]
+pub struct FileStore {
+    path: PathBuf,
+    create: bool,
+    locks_after: Option<Duration>,
+    key: Option<Zeroizing<[u8; 32]>>,
+    state: Mutex<State>,
+}
+
+/// What an instance holds: the file while it is open, and whether it was locked by hand.
+#[derive(Default)]
+struct State {
+    open: Option<Opened>,
+    locked_by_hand: bool,
+}
+
+struct Opened {
+    sealed: Sealed,
+    until: Option<Instant>,
+}
+
+/// Why the instance cannot answer from the file now.
+#[derive(Clone, Copy)]
+enum Closed {
+    /// The file's directory is not there.
+    NoDirectory,
+    /// The file is not there, and the instance does not make it.
+    NoFile,
+    /// The file is not there, and `set_up` makes it.
+    NotMade,
+    /// The file is there and not open.
+    Locked,
+}
+
+impl Closed {
+    fn outcome(self) -> Outcome {
+        match self {
+            Self::NoDirectory | Self::NoFile => Outcome::Unavailable,
+            Self::NotMade | Self::Locked => Outcome::Locked,
+        }
+    }
+
+    fn why(self) -> &'static str {
+        match self {
+            Self::NoDirectory => "the directory of the file named by `path` is not there",
+            Self::NoFile => "the file named by `path` is not there",
+            Self::NotMade => "the file is not made yet: the action set_up makes it",
+            Self::Locked => "locked: its password opens it",
+        }
+    }
+}
+
+impl fmt::Debug for FileStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileStore")
+            .field("path", &self.path)
+            .field("create", &self.create)
+            .field("locks_after", &self.locks_after)
+            .field("key", &self.key.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl TryFrom<FileSettings> for FileStore {
+    type Error = ProviderError;
+
+    fn try_from(settings: FileSettings) -> Result<Self, ProviderError> {
+        if settings.path.as_os_str().is_empty() {
+            return Err(bad_value("path names the file"));
+        }
+        if settings.locks_after_secs == Some(0) {
+            return Err(bad_value("locks_after_secs must be at least 1"));
+        }
+        let key = settings
+            .key
+            .as_ref()
+            .map(|key| decode_key(key.expose()))
+            .transpose()?;
+        Ok(Self {
+            path: settings.path,
+            create: settings.create,
+            locks_after: settings.locks_after_secs.map(Duration::from_secs),
+            key,
+            state: Mutex::new(State::default()),
+        })
+    }
+}
+
+/// The 32 bytes `text` holds in base64, in memory that is wiped when dropped.
+fn decode_key(text: &str) -> Result<Zeroizing<[u8; 32]>, ProviderError> {
+    let refused = || bad_value("key must be 32 bytes in base64");
+    let mut buffer = Zeroizing::new([0u8; 64]);
+    let len = STANDARD
+        .decode_slice(text.trim().as_bytes(), buffer.as_mut_slice())
+        .map_err(|_| refused())?;
+    if len != 32 {
+        return Err(refused());
+    }
+    let mut key = Zeroizing::new([0u8; 32]);
+    key.copy_from_slice(&buffer[..32]);
+    Ok(key)
+}
+
+/// The fault for a sealed file that could not be used; it names the setting, never a value.
+fn fault(error: &SealedError) -> ProviderError {
+    match error {
+        SealedError::Io(_) => internal("the file named by `path` could not be read or written"),
+        SealedError::Damaged => {
+            internal("the file named by `path` does not verify: it was altered")
+        }
+        SealedError::Busy => internal(
+            "the file named by `path` is locked by another writer that did not let it go in time",
+        ),
+        SealedError::RolledBack => internal(
+            "an older copy of the file named by `path` was put in its place: lock the instance and unlock it again to take what is there",
+        ),
+        SealedError::NotSealed
+        | SealedError::Unsupported
+        | SealedError::Malformed { .. }
+        | SealedError::Cost => {
+            bad_value("the file named by `path` is not a sealed file this provider opens")
+        }
+        other => internal(other.to_string()),
+    }
+}
+
+/// How long a change waits for another writer's lock: the time `caller` gives it, else the library's default.
+fn lock_limit(caller: &Caller) -> Duration {
+    caller
+        .deadline_ms
+        .map_or(DEFAULT_LOCK_TIMEOUT, Duration::from_millis)
+}
+
+/// Whole seconds from now to `end`, rounded up.
+fn seconds_until(end: Instant) -> u64 {
+    let left = end.saturating_duration_since(Instant::now());
+    left.as_secs() + u64::from(left.subsec_nanos() > 0)
+}
+
+impl FileStore {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Why the file is not open, when it is not there to open.
+    fn absent(&self) -> Option<Closed> {
+        if self.path.exists() {
+            return None;
+        }
+        let directory = match self.path.parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+            _ => PathBuf::from("."),
+        };
+        Some(if !directory.is_dir() {
+            Closed::NoDirectory
+        } else if self.create {
+            Closed::NotMade
+        } else {
+            Closed::NoFile
+        })
+    }
+
+    /// The file open, opening it with the key when the instance has one and was not locked by hand; or why not.
+    fn opened<'a>(
+        &self,
+        state: &'a mut State,
+    ) -> Result<Result<&'a mut Opened, Closed>, ProviderError> {
+        if state
+            .open
+            .as_ref()
+            .is_some_and(|open| open.until.is_some_and(|until| Instant::now() >= until))
+        {
+            state.open = None;
+        }
+        if state.open.is_none() {
+            if let Some(closed) = self.absent() {
+                return Ok(Err(closed));
+            }
+            let Some(key) = self.key.as_ref().filter(|_| !state.locked_by_hand) else {
+                return Ok(Err(Closed::Locked));
+            };
+            match guacara_sealed::open(&self.path).and_then(|locked| locked.unlock_key(key)) {
+                Ok(sealed) => state.open = Some(self.opening(sealed)),
+                Err(SealedError::Refused) => return Ok(Err(Closed::Locked)),
+                Err(error) => return Err(fault(&error)),
+            }
+        }
+        Ok(state.open.as_mut().ok_or(Closed::Locked))
+    }
+
+    fn opening(&self, sealed: Sealed) -> Opened {
+        Opened {
+            sealed,
+            until: self.locks_after.map(|after| Instant::now() + after),
+        }
+    }
+
+    /// The items as the file holds them now, or why they cannot be had.
+    fn load(&self, state: &mut State) -> Result<Result<Book, Closed>, ProviderError> {
+        let opened = match self.opened(state)? {
+            Ok(opened) => opened,
+            Err(closed) => return Ok(Err(closed)),
+        };
+        match opened.sealed.read() {
+            Ok(plain) => Book::decode(&plain).map(Ok),
+            Err(SealedError::Replaced) => {
+                state.open = None;
+                Ok(Err(Closed::Locked))
+            }
+            Err(error) => Err(fault(&error)),
+        }
+    }
+
+    /// Applies `apply` to the items and writes them back when they changed, reading again and applying again when
+    /// another writer wrote in between.
+    fn change<T>(
+        &self,
+        state: &mut State,
+        caller: &Caller,
+        mut apply: impl FnMut(&mut Book) -> Result<Changed<T>, ProviderError>,
+    ) -> Result<Result<T, Closed>, ProviderError> {
+        for _ in 0..RETRIES {
+            let mut book = match self.load(state)? {
+                Ok(book) => book,
+                Err(closed) => return Ok(Err(closed)),
+            };
+            let Changed { answer, changed } = apply(&mut book)?;
+            if !changed {
+                return Ok(Ok(answer));
+            }
+            let bytes = book.encode()?;
+            let Some(opened) = state.open.as_mut() else {
+                return Ok(Err(Closed::Locked));
+            };
+            opened.sealed.set_lock_timeout(lock_limit(caller));
+            match opened.sealed.write(&bytes) {
+                Ok(()) => return Ok(Ok(answer)),
+                Err(SealedError::Changed) => {}
+                Err(SealedError::Replaced) => {
+                    state.open = None;
+                    return Ok(Err(Closed::Locked));
+                }
+                Err(error) => return Err(fault(&error)),
+            }
+        }
+        Err(internal("the file kept changing under other writers"))
+    }
+
+    /// How the instance stands, with its own actions.
+    fn standing(&self, state: &mut State) -> Result<Lock, ProviderError> {
+        Ok(match self.opened(state)? {
+            Ok(opened) => {
+                let mut lock = Lock::unlocked().with_actions(own::open_actions());
+                lock.locks_in = opened.until.map(seconds_until);
+                lock
+            }
+            Err(Closed::NotMade) => {
+                Lock::locked(Closed::NotMade.why(), false).with_actions(own::closed_actions())
+            }
+            Err(Closed::Locked) => Lock::locked(Closed::Locked.why(), true),
+            Err(closed) => Lock::unavailable(closed.why()),
+        })
+    }
+}
+
+impl SecretProvider for FileStore {
+    fn describe(&self) -> Result<ProviderInfo, ProviderError> {
+        let mut info = ProviderInfo::new("File");
+        info.description = Some("Items kept in an encrypted file".to_owned());
+        info.can_list = true;
+        info.can_look = true;
+        info.can_write = true;
+        info.can_lock = true;
+        info.can_act = true;
+        info.can_place = true;
+        info.can_write_places = true;
+        Ok(info)
+    }
+
+    fn read(&self, request: Reading, _host: &dyn Host) -> Result<Value, ProviderError> {
+        let mut state = self.state();
+        match self.load(&mut state)? {
+            Ok(book) => book.read(&request),
+            Err(closed) => Read::not(closed.outcome(), closed.why()),
+        }
+        .to_answer()
+    }
+
+    fn state(&self, _request: Stating, _host: &dyn Host) -> Result<Lock, ProviderError> {
+        self.standing(&mut self.state())
+    }
+
+    fn unlock(&self, request: Unlocking, _host: &dyn Host) -> Result<Value, ProviderError> {
+        let mut state = self.state();
+        if let Some(closed) = self.absent() {
+            return Unlocked::not(closed.outcome(), closed.why()).to_answer();
+        }
+        let Some(password) = request.secret.as_ref() else {
+            return Unlocked::not(Outcome::Refused, "a password opens it").to_answer();
+        };
+        let opened = guacara_sealed::open(&self.path)
+            .and_then(|locked| locked.unlock_password(password.expose().as_bytes()));
+        match opened {
+            Ok(sealed) => {
+                state.open = Some(self.opening(sealed));
+                state.locked_by_hand = false;
+                Unlocked::done(self.standing(&mut state)?).to_answer()
+            }
+            Err(SealedError::Refused) => {
+                Unlocked::not(Outcome::Refused, "the password does not open the file").to_answer()
+            }
+            Err(error) => Err(fault(&error)),
+        }
+    }
+
+    fn lock(&self, _request: Locking, _host: &dyn Host) -> Result<Lock, ProviderError> {
+        let mut state = self.state();
+        state.open = None;
+        state.locked_by_hand = true;
+        self.standing(&mut state)
+    }
+
+    fn list(&self, request: Listing, _host: &dyn Host) -> Result<Listed, ProviderError> {
+        let mut state = self.state();
+        Ok(match self.load(&mut state)? {
+            Ok(book) => book.list(&request),
+            Err(closed) => Listed::not(closed.outcome(), closed.why()),
+        })
+    }
+
+    fn look(&self, request: Looking, _host: &dyn Host) -> Result<Looked, ProviderError> {
+        let mut state = self.state();
+        Ok(match self.load(&mut state)? {
+            Ok(book) => book.look(&request.item),
+            Err(closed) => Looked::not(closed.outcome(), closed.why()),
+        })
+    }
+
+    fn places(&self, request: Placing, _host: &dyn Host) -> Result<Placed, ProviderError> {
+        let mut state = self.state();
+        Ok(match self.load(&mut state)? {
+            Ok(book) => book.places(&request),
+            Err(closed) => Placed::not(closed.outcome(), closed.why()),
+        })
+    }
+
+    fn write(&self, request: Writing, _host: &dyn Host) -> Result<Value, ProviderError> {
+        let mut state = self.state();
+        match self.change(&mut state, &request.caller, |book| book.write(&request))? {
+            Ok(written) => written,
+            Err(closed) => Written::not(closed.outcome(), closed.why(), None),
+        }
+        .to_answer()
+    }
+
+    fn remove(&self, request: Removing, _host: &dyn Host) -> Result<Written, ProviderError> {
+        let mut state = self.state();
+        Ok(
+            match self.change(
+                &mut state,
+                &request.caller,
+                |book| Ok(book.remove(&request)),
+            )? {
+                Ok(written) => written,
+                Err(closed) => Written::not(closed.outcome(), closed.why(), None),
+            },
+        )
+    }
+
+    fn act(&self, request: Acting, _host: &dyn Host) -> Result<Value, ProviderError> {
+        let mut state = self.state();
+        let acted = match (request.item.as_ref(), self.opened(&mut state)?) {
+            (None, Err(Closed::NotMade)) if request.action == SET_UP => {
+                self.set_up(&mut state, &request)?
+            }
+            (None, Err(Closed::Locked)) if request.action == SET_UP => {
+                Acted::not(Outcome::Conflict, "the file is already there", None)
+            }
+            (_, Err(closed)) => Acted::not(closed.outcome(), closed.why(), None),
+            (Some(_), Ok(_)) => {
+                return Err(bad_value("the items of this provider have no actions"));
+            }
+            (None, Ok(opened)) => own::act(&self.path, opened, &request)?,
+        };
+        acted.to_answer()
+    }
+}

@@ -1,0 +1,48 @@
+# guacara/crates/guacara-providers at 261ea78fa2e4f5a81241520de259bd703d32bd2e, with what it inherits written out.
+[package]
+name = "guacara-providers"
+description = "The providers that ship built into Guácara's own programs, one feature each"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+repository = "https://github.com/Boriken-Dev/guacara"
+license = "MPL-2.0"
+publish = false
+readme = "README.md"
+exclude = [".*", "*.local.*"]
+[features]
+default = []
+file = ["dep:guacara-secrets-file"]
+system = ["dep:guacara-secrets-system"]
+bitwarden = ["dep:guacara-secrets-bitwarden"]
+remote = ["dep:guacara-secrets-remote"]
+memory = ["dep:guacara-secrets-memory"]
+[dependencies]
+[dependencies.guacara-api]
+path = "crates/guacara-api"
+[dependencies.guacara-secrets-file]
+path = "providers/secrets/file"
+optional = true
+[dependencies.guacara-secrets-system]
+path = "providers/secrets/system"
+optional = true
+[dependencies.guacara-secrets-bitwarden]
+path = "providers/secrets/bitwarden"
+optional = true
+[dependencies.guacara-secrets-remote]
+path = "providers/secrets/remote"
+optional = true
+[dependencies.guacara-secrets-memory]
+path = "providers/secrets/memory"
+optional = true
+[dev-dependencies]
+[dev-dependencies.guacara]
+path = "crates/guacara"
+[lints]
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+[lints.clippy]
+std_instead_of_core = "warn"
+std_instead_of_alloc = "warn"

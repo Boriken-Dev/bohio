@@ -1,0 +1,3029 @@
+{
+  "Outcome": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "examples": [
+      "done",
+      "missing",
+      "locked",
+      "unavailable",
+      "unreachable",
+      "waiting",
+      "refused",
+      "conflict",
+      "needs_input",
+      "ambiguous"
+    ],
+    "x-enum-labels": {
+      "done": "It was done: the fields were read, the item was kept, the action took effect.",
+      "missing": "No such item.",
+      "locked": "The provider holds it and will answer once it is unlocked.",
+      "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+      "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+      "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+      "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+      "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+      "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+      "ambiguous": "Several items answer the name given: the ids are in `matches`."
+    },
+    "properties": {}
+  },
+  "LockState": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "examples": [
+      "unlocked",
+      "locked",
+      "unavailable"
+    ],
+    "x-enum-labels": {
+      "unlocked": "It answers.",
+      "locked": "It holds secrets and will answer once it is unlocked.",
+      "unavailable": "It cannot answer on this host, and unlocking would not change that: no store is there, a program it needs is missing, nobody is logged in to it."
+    },
+    "properties": {}
+  },
+  "Caller": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "who": {
+        "type": "string",
+        "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+        "default": ""
+      },
+      "on_behalf": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The person or the job the program acts for, apart from the program in `who`."
+      },
+      "purpose": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What it is for, in the host's words."
+      },
+      "seconds": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many seconds the caller means to use what it gets."
+      },
+      "deadline_ms": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+      },
+      "attended": {
+        "type": "boolean",
+        "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+        "default": false
+      }
+    },
+    "additionalProperties": false
+  },
+  "ProviderInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "description": "Its name for people.",
+        "default": ""
+      },
+      "description": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "One line on what it is."
+      },
+      "can_list": {
+        "type": "boolean",
+        "description": "Whether `list` answers.",
+        "default": false
+      },
+      "can_look": {
+        "type": "boolean",
+        "description": "Whether `look` answers.",
+        "default": false
+      },
+      "can_write": {
+        "type": "boolean",
+        "description": "Whether `write` and `remove` work.",
+        "default": false
+      },
+      "can_lock": {
+        "type": "boolean",
+        "description": "Whether it can be locked, so a host shows its state and an unlock.",
+        "default": false
+      },
+      "can_act": {
+        "type": "boolean",
+        "description": "Whether `act` answers: its items offer actions, or the provider itself does.",
+        "default": false
+      },
+      "write_options": {
+        "description": "The schema of [`Writing::options`], for a provider that takes options when it makes an item."
+      },
+      "can_place": {
+        "type": "boolean",
+        "description": "Whether its items sit in places (folders, collections) and `places` answers.",
+        "default": false
+      },
+      "can_write_places": {
+        "type": "boolean",
+        "description": "Whether a write may say where an item sits ([`Writing::places`]).",
+        "default": false
+      },
+      "can_sign": {
+        "type": "boolean",
+        "description": "Whether `sign` answers: its key items sign where they are kept. Such an item says its public key in a public field called [`PUBLIC_KEY`].",
+        "default": false
+      },
+      "relays": {
+        "type": "boolean",
+        "description": "Whether what it answers is another machine's, asked for in the name of this one. A host that serves other machines never passes such a provider's items on.",
+        "default": false
+      }
+    },
+    "additionalProperties": false
+  },
+  "Lock": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "examples": [
+          "unlocked",
+          "locked",
+          "unavailable"
+        ],
+        "x-enum-labels": {
+          "unlocked": "It answers.",
+          "locked": "It holds secrets and will answer once it is unlocked.",
+          "unavailable": "It cannot answer on this host, and unlocking would not change that: no store is there, a program it needs is missing, nobody is logged in to it."
+        },
+        "description": "Whether it answers."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it does not, in words that hold no value."
+      },
+      "takes_secret": {
+        "type": "boolean",
+        "description": "Whether `unlock` takes a secret (a password) from the host. A locked provider that takes none is opened outside the host (a daemon's own window), which the host can only wait for.",
+        "default": false
+      },
+      "locks_in": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many seconds from now it locks itself again, when it does."
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name, what `act` takes: `check_out`, `check_in`, `request`, or a word of the provider's.",
+              "default": ""
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Its name for people."
+            },
+            "form": {
+              "description": "The schema of what it takes (a reason, a ticket, how long); absent when it takes nothing."
+            },
+            "needs_approval": {
+              "type": "boolean",
+              "description": "Whether somebody else must act before it takes effect, so its answer is waiting.",
+              "default": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": "What can be done to the provider itself now (set it up, change its passphrase), by `act` with no item.",
+        "default": []
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "state"
+    ]
+  },
+  "Stating": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "Locking": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "Unlocking": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "secret": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "What unlocks it (a password); absent for a provider that takes none."
+      },
+      "input": {
+        "description": "What a form an earlier answer gave asked for (a second factor, a choice of account).",
+        "x-sensitive": true,
+        "writeOnly": true
+      },
+      "token": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The token of an answer that needed input, to go on from there."
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "Unlocked": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+        },
+        "description": "How the call ended: done once it is open, refused for a secret that is not the right one, needs input when it asks for more."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "lock": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "examples": [
+              "unlocked",
+              "locked",
+              "unavailable"
+            ],
+            "x-enum-labels": {
+              "unlocked": "It answers.",
+              "locked": "It holds secrets and will answer once it is unlocked.",
+              "unavailable": "It cannot answer on this host, and unlocking would not change that: no store is there, a program it needs is missing, nobody is logged in to it."
+            },
+            "description": "Whether it answers."
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it does not, in words that hold no value."
+          },
+          "takes_secret": {
+            "type": "boolean",
+            "description": "Whether `unlock` takes a secret (a password) from the host. A locked provider that takes none is opened outside the host (a daemon's own window), which the host can only wait for.",
+            "default": false
+          },
+          "locks_in": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds from now it locks itself again, when it does."
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Its name, what `act` takes: `check_out`, `check_in`, `request`, or a word of the provider's.",
+                  "default": ""
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Its name for people."
+                },
+                "form": {
+                  "description": "The schema of what it takes (a reason, a ticket, how long); absent when it takes nothing."
+                },
+                "needs_approval": {
+                  "type": "boolean",
+                  "description": "Whether somebody else must act before it takes effect, so its answer is waiting.",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "What can be done to the provider itself now (set it up, change its passphrase), by `act` with no item.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "state"
+        ],
+        "description": "How it stands after, when it answers."
+      },
+      "form": {
+        "description": "When it needs input: the schema of what to give."
+      },
+      "token": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "When it needs input: what to pass back with it."
+      },
+      "needs_person": {
+        "type": "boolean",
+        "description": "Whether only a person can do this: nothing the host could give would do. A locked provider that takes a secret (`Lock::takes_secret`) does not set it, because the host can supply the secret.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "Field": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Its name within the item (`password`, `username`, `totp`, a custom name)."
+      },
+      "value": {
+        "type": "string",
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "Its value, as text; bytes travel encoded, and `encoding` says how."
+      },
+      "kind": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What it holds, as an open word (see [`FieldInfo::kind`]); absent leaves it to the provider."
+      },
+      "public": {
+        "type": "boolean",
+        "description": "Whether the value is not a secret (a user name, an address): a host may show it. A field is secret unless it says so.",
+        "default": false
+      },
+      "encoding": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "How the value is spelled when it is not text: `base64` for bytes; absent is text."
+      },
+      "expires_in": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many seconds from now this value stops being good (a code's end); apart from the whole read's."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "value"
+    ]
+  },
+  "FieldInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Its name within the item.",
+        "default": ""
+      },
+      "kind": {
+        "type": "string",
+        "description": "What it holds, as an open word.",
+        "default": ""
+      },
+      "public": {
+        "type": "boolean",
+        "description": "Whether its value is not a secret. A user name or an address is public; a host may show those. A field that does not say is secret.",
+        "default": false
+      },
+      "main": {
+        "type": "boolean",
+        "description": "Whether a read that names no field reads this one: the one field a reference without a field means. Never a seed or a private key.",
+        "default": false
+      },
+      "encoding": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "How its value is spelled when it is not text: `base64` for bytes; absent is text."
+      }
+    },
+    "additionalProperties": false
+  },
+  "ActionInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Its name, what `act` takes: `check_out`, `check_in`, `request`, or a word of the provider's.",
+        "default": ""
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Its name for people."
+      },
+      "form": {
+        "description": "The schema of what it takes (a reason, a ticket, how long); absent when it takes nothing."
+      },
+      "needs_approval": {
+        "type": "boolean",
+        "description": "Whether somebody else must act before it takes effect, so its answer is waiting.",
+        "default": false
+      }
+    },
+    "additionalProperties": false
+  },
+  "ItemInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "What the provider calls it: what a reference and every request name. Strictly an id, never a title. Stable for as long as the item is.",
+        "default": ""
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Its name for people."
+      },
+      "kind": {
+        "type": "string",
+        "description": "What it is, as an open word.",
+        "default": ""
+      },
+      "fields": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name within the item.",
+              "default": ""
+            },
+            "kind": {
+              "type": "string",
+              "description": "What it holds, as an open word.",
+              "default": ""
+            },
+            "public": {
+              "type": "boolean",
+              "description": "Whether its value is not a secret. A user name or an address is public; a host may show those. A field that does not say is secret.",
+              "default": false
+            },
+            "main": {
+              "type": "boolean",
+              "description": "Whether a read that names no field reads this one: the one field a reference without a field means. Never a seed or a private key.",
+              "default": false
+            },
+            "encoding": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "How its value is spelled when it is not text: `base64` for bytes; absent is text."
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": "Its fields.",
+        "default": []
+      },
+      "hosts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The hosts or addresses it is for, as the provider holds them.",
+        "default": []
+      },
+      "revision": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The provider's revision of it, when it keeps one: what a write's `expect` names. Never a digest of its value."
+      },
+      "status": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "How it stands, in the provider's own word (`checked_out`, `requested`, `expired`); absent when it only is."
+      },
+      "status_ends_in": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many seconds from now that standing ends (a check out that runs out)."
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name, what `act` takes: `check_out`, `check_in`, `request`, or a word of the provider's.",
+              "default": ""
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Its name for people."
+            },
+            "form": {
+              "description": "The schema of what it takes (a reason, a ticket, how long); absent when it takes nothing."
+            },
+            "needs_approval": {
+              "type": "boolean",
+              "description": "Whether somebody else must act before it takes effect, so its answer is waiting.",
+              "default": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": "What can be done to it now.",
+        "default": []
+      },
+      "foreign": {
+        "type": "boolean",
+        "description": "Whether another program made it: an entry of a store this provider shares.",
+        "default": false
+      },
+      "places": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "segments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The names from the top, as the provider shows them; never an empty one.",
+              "default": []
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": "Where it sits: none is the top, the first is its main place, and several mean it sits in each (as an item shared with several collections does).",
+        "default": []
+      },
+      "username": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The user name it signs in as, for telling items apart: the value of a public field of it, and absent when the provider holds the user name as a secret or not at all."
+      }
+    },
+    "additionalProperties": false
+  },
+  "Listing": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Text an item's id, title, host or public user name should hold, loosely matched; absent for every item."
+      },
+      "host": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A host name: only items one of whose `hosts` equals it, compared as host names without regard to case. Never a substring match; apart from `query`."
+      },
+      "after": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Where the page before ended, from [`Listed::next`]."
+      },
+      "limit": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The most items wanted; absent leaves it to the provider. A provider may answer everything on one page."
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      },
+      "under": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names from the top, as the provider shows them; never an empty one.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "description": "Only the items in this place, matched by whole segments; absent for items wherever they sit."
+      },
+      "deep": {
+        "type": "boolean",
+        "description": "With `under`: the items anywhere beneath it too, not only those directly in it.",
+        "default": false
+      }
+    },
+    "additionalProperties": false
+  },
+  "Listed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+        },
+        "description": "How the call ended: done, locked, unavailable, unreachable or refused."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "What the provider calls it: what a reference and every request name. Strictly an id, never a title. Stable for as long as the item is.",
+              "default": ""
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Its name for people."
+            },
+            "kind": {
+              "type": "string",
+              "description": "What it is, as an open word.",
+              "default": ""
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Its name within the item.",
+                    "default": ""
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "What it holds, as an open word.",
+                    "default": ""
+                  },
+                  "public": {
+                    "type": "boolean",
+                    "description": "Whether its value is not a secret. A user name or an address is public; a host may show those. A field that does not say is secret.",
+                    "default": false
+                  },
+                  "main": {
+                    "type": "boolean",
+                    "description": "Whether a read that names no field reads this one: the one field a reference without a field means. Never a seed or a private key.",
+                    "default": false
+                  },
+                  "encoding": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "How its value is spelled when it is not text: `base64` for bytes; absent is text."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "description": "Its fields.",
+              "default": []
+            },
+            "hosts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The hosts or addresses it is for, as the provider holds them.",
+              "default": []
+            },
+            "revision": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The provider's revision of it, when it keeps one: what a write's `expect` names. Never a digest of its value."
+            },
+            "status": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "How it stands, in the provider's own word (`checked_out`, `requested`, `expired`); absent when it only is."
+            },
+            "status_ends_in": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "How many seconds from now that standing ends (a check out that runs out)."
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Its name, what `act` takes: `check_out`, `check_in`, `request`, or a word of the provider's.",
+                    "default": ""
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Its name for people."
+                  },
+                  "form": {
+                    "description": "The schema of what it takes (a reason, a ticket, how long); absent when it takes nothing."
+                  },
+                  "needs_approval": {
+                    "type": "boolean",
+                    "description": "Whether somebody else must act before it takes effect, so its answer is waiting.",
+                    "default": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "description": "What can be done to it now.",
+              "default": []
+            },
+            "foreign": {
+              "type": "boolean",
+              "description": "Whether another program made it: an entry of a store this provider shares.",
+              "default": false
+            },
+            "places": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "segments": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The names from the top, as the provider shows them; never an empty one.",
+                    "default": []
+                  }
+                },
+                "additionalProperties": false
+              },
+              "description": "Where it sits: none is the top, the first is its main place, and several mean it sits in each (as an item shared with several collections does).",
+              "default": []
+            },
+            "username": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The user name it signs in as, for telling items apart: the value of a public field of it, and absent when the provider holds the user name as a secret or not at all."
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": "The items.",
+        "default": []
+      },
+      "next": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What to pass as `after` for the next page; absent at the end."
+      },
+      "needs_person": {
+        "type": "boolean",
+        "description": "Whether only a person can do this: nothing the host could give would do. A locked provider that takes a secret (`Lock::takes_secret`) does not set it, because the host can supply the secret.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "Looking": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": "string",
+        "description": "The item, by its id.",
+        "default": ""
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "Looked": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+        },
+        "description": "How the call ended: done, missing, ambiguous, locked, unavailable, unreachable or refused."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "item": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What the provider calls it: what a reference and every request name. Strictly an id, never a title. Stable for as long as the item is.",
+            "default": ""
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name for people."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What it is, as an open word.",
+            "default": ""
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Its name within the item.",
+                  "default": ""
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "What it holds, as an open word.",
+                  "default": ""
+                },
+                "public": {
+                  "type": "boolean",
+                  "description": "Whether its value is not a secret. A user name or an address is public; a host may show those. A field that does not say is secret.",
+                  "default": false
+                },
+                "main": {
+                  "type": "boolean",
+                  "description": "Whether a read that names no field reads this one: the one field a reference without a field means. Never a seed or a private key.",
+                  "default": false
+                },
+                "encoding": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "How its value is spelled when it is not text: `base64` for bytes; absent is text."
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "Its fields.",
+            "default": []
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The hosts or addresses it is for, as the provider holds them.",
+            "default": []
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider's revision of it, when it keeps one: what a write's `expect` names. Never a digest of its value."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How it stands, in the provider's own word (`checked_out`, `requested`, `expired`); absent when it only is."
+          },
+          "status_ends_in": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds from now that standing ends (a check out that runs out)."
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Its name, what `act` takes: `check_out`, `check_in`, `request`, or a word of the provider's.",
+                  "default": ""
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Its name for people."
+                },
+                "form": {
+                  "description": "The schema of what it takes (a reason, a ticket, how long); absent when it takes nothing."
+                },
+                "needs_approval": {
+                  "type": "boolean",
+                  "description": "Whether somebody else must act before it takes effect, so its answer is waiting.",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "What can be done to it now.",
+            "default": []
+          },
+          "foreign": {
+            "type": "boolean",
+            "description": "Whether another program made it: an entry of a store this provider shares.",
+            "default": false
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "segments": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The names from the top, as the provider shows them; never an empty one.",
+                  "default": []
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "Where it sits: none is the top, the first is its main place, and several mean it sits in each (as an item shared with several collections does).",
+            "default": []
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user name it signs in as, for telling items apart: the value of a public field of it, and absent when the provider holds the user name as a secret or not at all."
+          }
+        },
+        "additionalProperties": false,
+        "description": "The item, when done."
+      },
+      "matches": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "When ambiguous: the ids of the items that answer the name.",
+        "default": []
+      },
+      "needs_person": {
+        "type": "boolean",
+        "description": "Whether only a person can do this: nothing the host could give would do. A locked provider that takes a secret (`Lock::takes_secret`) does not set it, because the host can supply the secret.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "Reading": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": "string",
+        "description": "The item, by its id.",
+        "default": ""
+      },
+      "fields": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The fields wanted; none asks for the item's main field.",
+        "default": []
+      },
+      "lease": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The lease an earlier check out answered, to read under it."
+      },
+      "unless_revision": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A revision the caller already holds: when the item is still at it, the answer is `unchanged` and holds no fields."
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "Read": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+        },
+        "description": "How the call ended. Fields are present only when it is done."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "fields": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name within the item (`password`, `username`, `totp`, a custom name)."
+            },
+            "value": {
+              "type": "string",
+              "writeOnly": true,
+              "x-sensitive": true,
+              "description": "Its value, as text; bytes travel encoded, and `encoding` says how."
+            },
+            "kind": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What it holds, as an open word (see [`FieldInfo::kind`]); absent leaves it to the provider."
+            },
+            "public": {
+              "type": "boolean",
+              "description": "Whether the value is not a secret (a user name, an address): a host may show it. A field is secret unless it says so.",
+              "default": false
+            },
+            "encoding": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "How the value is spelled when it is not text: `base64` for bytes; absent is text."
+            },
+            "expires_in": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "How many seconds from now this value stops being good (a code's end); apart from the whole read's."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "The fields, in the order asked.",
+        "default": []
+      },
+      "revision": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The provider's revision of the item, when it keeps one."
+      },
+      "lease": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The lease the read was made under, when it was."
+      },
+      "unchanged": {
+        "type": "boolean",
+        "description": "Done, with no fields: the item is still at the revision the caller named in `unless_revision`.",
+        "default": false
+      },
+      "expires_in": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many seconds from now the values stop being good (a token's end, a check out's): a host keeps them no longer."
+      },
+      "ask_again_in": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many seconds from now it is worth asking again, as a hint: the values may have changed by then."
+      },
+      "needs_person": {
+        "type": "boolean",
+        "description": "Whether only a person can do this: nothing the host could give would do. A locked provider that takes a secret (`Lock::takes_secret`) does not set it, because the host can supply the secret.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "Writing": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The item, by its id; absent makes a new one, which the provider names."
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Its name for people, when it is made or changed."
+      },
+      "kind": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What it is, when it is made or changed (`login`, `note`)."
+      },
+      "hosts": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "string"
+        },
+        "description": "The hosts it is for: absent leaves the ones it has, a list replaces them, and an empty list clears them."
+      },
+      "options": {
+        "description": "What the provider takes beyond this, under the schema `describe` gives in `write_options`.",
+        "x-sensitive": true,
+        "writeOnly": true
+      },
+      "fields": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name within the item (`password`, `username`, `totp`, a custom name)."
+            },
+            "value": {
+              "type": "string",
+              "writeOnly": true,
+              "x-sensitive": true,
+              "description": "Its value, as text; bytes travel encoded, and `encoding` says how."
+            },
+            "kind": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What it holds, as an open word (see [`FieldInfo::kind`]); absent leaves it to the provider."
+            },
+            "public": {
+              "type": "boolean",
+              "description": "Whether the value is not a secret (a user name, an address): a host may show it. A field is secret unless it says so.",
+              "default": false
+            },
+            "encoding": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "How the value is spelled when it is not text: `base64` for bytes; absent is text."
+            },
+            "expires_in": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "How many seconds from now this value stops being good (a code's end); apart from the whole read's."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "The fields to keep. A field of the item that is not named stays as it is.",
+        "default": []
+      },
+      "drop": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The names of fields to take away.",
+        "default": []
+      },
+      "create_only": {
+        "type": "boolean",
+        "description": "Whether the item must not be there already: when it is, the answer is conflict.",
+        "default": false
+      },
+      "expect": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The revision this replaces, as a read answered it: a provider holding another answers conflict, so an older value never replaces a newer one. Absent writes without a check. The check and the write are one step that holds a lock between processes sharing the store."
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      },
+      "places": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "object",
+          "properties": {
+            "segments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The names from the top, as the provider shows them; never an empty one.",
+              "default": []
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": "Where the item sits: absent leaves its places, a list moves it there (the first its main place), and an empty list moves it to the top. Taken by a provider whose `describe` says `can_write_places`."
+      }
+    },
+    "additionalProperties": false
+  },
+  "Removing": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": "string",
+        "description": "The item, by its id.",
+        "default": ""
+      },
+      "expect": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The revision to remove, checked as a write's is."
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "Written": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+        },
+        "description": "How the call ended."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "revision": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The revision the provider now holds, when it keeps one. Never a digest of the value."
+      },
+      "item": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The id of the item written; always present when a write is done."
+      },
+      "needs_person": {
+        "type": "boolean",
+        "description": "Whether only a person can do this: nothing the host could give would do. A locked provider that takes a secret (`Lock::takes_secret`) does not set it, because the host can supply the secret.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "Acting": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The item, by its id; absent is an action of the provider itself."
+      },
+      "action": {
+        "type": "string",
+        "description": "The action, by the name its listing gave.",
+        "default": ""
+      },
+      "input": {
+        "description": "What the action's form asked for.",
+        "x-sensitive": true,
+        "writeOnly": true
+      },
+      "token": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The token of an answer that needed input, to go on with."
+      },
+      "lease": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The lease an earlier answer gave: checking in names it, and one already gone is done."
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "Acted": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+        },
+        "description": "How the call ended: waiting when somebody else must act first."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "item": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What the provider calls it: what a reference and every request name. Strictly an id, never a title. Stable for as long as the item is.",
+            "default": ""
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name for people."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What it is, as an open word.",
+            "default": ""
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Its name within the item.",
+                  "default": ""
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "What it holds, as an open word.",
+                  "default": ""
+                },
+                "public": {
+                  "type": "boolean",
+                  "description": "Whether its value is not a secret. A user name or an address is public; a host may show those. A field that does not say is secret.",
+                  "default": false
+                },
+                "main": {
+                  "type": "boolean",
+                  "description": "Whether a read that names no field reads this one: the one field a reference without a field means. Never a seed or a private key.",
+                  "default": false
+                },
+                "encoding": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "How its value is spelled when it is not text: `base64` for bytes; absent is text."
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "Its fields.",
+            "default": []
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The hosts or addresses it is for, as the provider holds them.",
+            "default": []
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider's revision of it, when it keeps one: what a write's `expect` names. Never a digest of its value."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How it stands, in the provider's own word (`checked_out`, `requested`, `expired`); absent when it only is."
+          },
+          "status_ends_in": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds from now that standing ends (a check out that runs out)."
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Its name, what `act` takes: `check_out`, `check_in`, `request`, or a word of the provider's.",
+                  "default": ""
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Its name for people."
+                },
+                "form": {
+                  "description": "The schema of what it takes (a reason, a ticket, how long); absent when it takes nothing."
+                },
+                "needs_approval": {
+                  "type": "boolean",
+                  "description": "Whether somebody else must act before it takes effect, so its answer is waiting.",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "What can be done to it now.",
+            "default": []
+          },
+          "foreign": {
+            "type": "boolean",
+            "description": "Whether another program made it: an entry of a store this provider shares.",
+            "default": false
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "segments": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The names from the top, as the provider shows them; never an empty one.",
+                  "default": []
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "Where it sits: none is the top, the first is its main place, and several mean it sits in each (as an item shared with several collections does).",
+            "default": []
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user name it signs in as, for telling items apart: the value of a public field of it, and absent when the provider holds the user name as a secret or not at all."
+          }
+        },
+        "additionalProperties": false,
+        "description": "The item as it stands after, with the actions open on it now."
+      },
+      "form": {
+        "description": "When it needs input: the schema of what to give."
+      },
+      "token": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "When it needs input: what to pass back with it."
+      },
+      "lease": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The lease a check out made: what to read under and to check in with."
+      },
+      "lease_ends_in": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many seconds from now the lease ends by itself."
+      },
+      "needs_person": {
+        "type": "boolean",
+        "description": "Whether only a person can do this: nothing the host could give would do. A locked provider that takes a secret (`Lock::takes_secret`) does not set it, because the host can supply the secret.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "EnvVar": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Its name."
+      },
+      "value": {
+        "type": "string",
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "Its value, which may be a secret (a session's key)."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "value"
+    ]
+  },
+  "Run": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "program": {
+        "type": "string",
+        "description": "The program: a name the host looks for, or a path.",
+        "default": ""
+      },
+      "args": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Its arguments, as words. Never a secret: every local user can read a command line.",
+        "default": []
+      },
+      "env": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name."
+            },
+            "value": {
+              "type": "string",
+              "writeOnly": true,
+              "x-sensitive": true,
+              "description": "Its value, which may be a secret (a session's key)."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "Variables the program is given: all it may rely on.",
+        "default": []
+      },
+      "remove_env": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Names of variables that must not be there, whatever the host's base environment holds.",
+        "default": []
+      },
+      "input": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "What it reads on its standard input."
+      },
+      "timeout_ms": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The longest it may run, in milliseconds; absent leaves it to the host."
+      },
+      "output_limit": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The most bytes of output it may write, each stream counted apart; absent leaves it to the host."
+      }
+    },
+    "additionalProperties": false
+  },
+  "Ran": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": -2147483648,
+        "maximum": 2147483647,
+        "description": "Its exit status; absent when it was stopped (a signal, the time limit)."
+      },
+      "output": {
+        "type": "string",
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "What it wrote on its standard output, which may hold secrets.",
+        "default": ""
+      },
+      "error": {
+        "type": "string",
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "What it wrote on its standard error, which may hold secrets too. No `why` of any answer quotes it.",
+        "default": ""
+      }
+    },
+    "additionalProperties": false
+  },
+  "Header": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Its name, as sent; compared without regard to case."
+      },
+      "value": {
+        "type": "string",
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "Its value."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "value"
+    ]
+  },
+  "Fetch": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "method": {
+        "type": "string",
+        "description": "The method, such as `GET` or `POST`.",
+        "default": ""
+      },
+      "url": {
+        "type": "string",
+        "description": "The address, with its query.",
+        "default": ""
+      },
+      "headers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name, as sent; compared without regard to case."
+            },
+            "value": {
+              "type": "string",
+              "writeOnly": true,
+              "x-sensitive": true,
+              "description": "Its value."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "The request's headers.",
+        "default": []
+      },
+      "body": {
+        "type": [
+          "bytes",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The request's body; absent sends none."
+      },
+      "timeout_ms": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The longest the whole exchange may take, in milliseconds; absent leaves it to the host."
+      },
+      "max_response_bytes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The most bytes the answer's body may hold; absent leaves it to the host."
+      },
+      "allow_http": {
+        "type": "boolean",
+        "description": "Whether the provider's settings allow `http` for this server. The host may still refuse it.",
+        "default": false
+      }
+    },
+    "additionalProperties": false
+  },
+  "Fetched": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65535,
+        "description": "The status code."
+      },
+      "headers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name, as sent; compared without regard to case."
+            },
+            "value": {
+              "type": "string",
+              "writeOnly": true,
+              "x-sensitive": true,
+              "description": "Its value."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "The answer's headers.",
+        "default": []
+      },
+      "body": {
+        "type": "bytes",
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The answer's body, which may hold secrets. No `why` of any answer quotes it.",
+        "default": "data:;base64,"
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "status"
+    ]
+  },
+  "Place": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "segments": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The names from the top, as the provider shows them; never an empty one.",
+        "default": []
+      }
+    },
+    "additionalProperties": false
+  },
+  "PlaceInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "place": {
+        "type": "object",
+        "properties": {
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names from the top, as the provider shows them; never an empty one.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "description": "Where it is.",
+        "default": {
+          "segments": []
+        }
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Its name for people, when it is not the last segment."
+      },
+      "kind": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What it is, as an open word: `folder`, `organisation`, `collection`, or the provider's own."
+      },
+      "writable": {
+        "type": "boolean",
+        "description": "Whether an item may be written into it.",
+        "default": false
+      },
+      "items": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many items sit directly in it, when that is cheap to say."
+      }
+    },
+    "additionalProperties": false
+  },
+  "Placing": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "under": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names from the top, as the provider shows them; never an empty one.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "description": "The place whose places are wanted; absent is the top."
+      },
+      "deep": {
+        "type": "boolean",
+        "description": "Every place beneath it, not only those directly in it.",
+        "default": false
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "Placed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+        },
+        "description": "How the call ended: done, locked, unavailable, unreachable or refused."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "places": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "place": {
+              "type": "object",
+              "properties": {
+                "segments": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The names from the top, as the provider shows them; never an empty one.",
+                  "default": []
+                }
+              },
+              "additionalProperties": false,
+              "description": "Where it is.",
+              "default": {
+                "segments": []
+              }
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Its name for people, when it is not the last segment."
+            },
+            "kind": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What it is, as an open word: `folder`, `organisation`, `collection`, or the provider's own."
+            },
+            "writable": {
+              "type": "boolean",
+              "description": "Whether an item may be written into it.",
+              "default": false
+            },
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "How many items sit directly in it, when that is cheap to say."
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": "The places, each once, parents before what they hold.",
+        "default": []
+      },
+      "needs_person": {
+        "type": "boolean",
+        "description": "Whether only a person can do this: nothing the host could give would do. A locked provider that takes a secret (`Lock::takes_secret`) does not set it, because the host can supply the secret.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "Signing": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": "string",
+        "description": "The item that holds the key, by its id.",
+        "default": ""
+      },
+      "data": {
+        "type": "bytes",
+        "description": "What to sign, whole: the signer hashes it.",
+        "default": "data:;base64,"
+      },
+      "algorithm": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The signature algorithm, by its SSH name (`ssh-ed25519`, `ecdsa-sha2-nistp256`, `rsa-sha2-256`, `rsa-sha2-512`). Absent is the key's own, which for RSA is `rsa-sha2-512`."
+      },
+      "lease": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The lease an earlier check out answered, to sign under it."
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "Signed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+        },
+        "description": "How the call ended: refused for an algorithm the key does not have or one that uses SHA-1."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "algorithm": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When done: the algorithm it was signed with, by its SSH name."
+      },
+      "signature": {
+        "type": [
+          "bytes",
+          "null"
+        ],
+        "description": "When done: the signature, as SSH encodes that algorithm's (the second part of an SSH signature, after the algorithm's name)."
+      },
+      "needs_person": {
+        "type": "boolean",
+        "description": "Whether only a person can do this: nothing the host could give would do. A locked provider that takes a secret (`Lock::takes_secret`) does not set it, because the host can supply the secret.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  }
+}

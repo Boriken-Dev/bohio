@@ -1,0 +1,164 @@
+//! What the file holds once it is open: the items, as one Guatiao value in its wire encoding, and the rules that act
+//! on them, as plain Rust with no kind in sight.
+
+use alloc::collections::BTreeMap;
+use core::convert::Infallible;
+use core::ops::Bound;
+
+use guacara_api::error::internal;
+use guacara_api::guatiao::library::ProviderError;
+use guacara_api::guatiao::value::wire;
+use guacara_api::guatiao::{Alloc, FromValue, ToValue};
+use guacara_api::kept::{KeptItem, check_write, remove_conflict, write_conflict};
+use guacara_api::{
+    Listed, Listing, Looked, Outcome, Placed, Placing, Read, Reading, Removing, Writing, Written,
+};
+use zeroize::Zeroizing;
+
+/// Everything the file holds.
+#[derive(ToValue, FromValue, Clone, Default)]
+#[map(default, crate = ::guacara_api::guatiao)]
+pub(crate) struct Book {
+    /// The last revision handed out: one counter for the whole file, so a removed item that is written again never
+    /// repeats a revision, and a revision says nothing of the value.
+    revisions: u64,
+    /// How many ids were made, so no two are alike.
+    made: u64,
+    /// The items by id.
+    items: BTreeMap<String, KeptItem>,
+}
+
+/// What a change to the book answers, and whether the book changed.
+pub(crate) struct Changed<T> {
+    pub answer: T,
+    pub changed: bool,
+}
+
+impl Book {
+    /// The book `bytes` hold: an empty payload is an empty book.
+    ///
+    /// # Errors
+    ///
+    /// A fault when the bytes are not a book.
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, ProviderError> {
+        if bytes.is_empty() {
+            return Ok(Self::default());
+        }
+        let value = wire::decode_in(Alloc::wiping(), bytes)
+            .map_err(|_| internal("the file holds no items this provider reads"))?;
+        Self::from_value(&value)
+            .map_err(|_| internal("the file holds no items this provider reads"))
+    }
+
+    /// The book in Guatiao's wire encoding, built in wiped memory into a buffer sized once, so no earlier block of it
+    /// is left behind.
+    ///
+    /// # Errors
+    ///
+    /// A fault when it cannot be encoded.
+    pub(crate) fn encode(&self) -> Result<Zeroizing<Vec<u8>>, ProviderError> {
+        let value = self
+            .to_value_in(Alloc::wiping())
+            .map_err(|_| internal("the items could not be encoded"))?;
+        wire::to_bytes_exact(&value)
+            .map(Zeroizing::new)
+            .map_err(|_| internal("the items could not be encoded"))
+    }
+
+    /// What `request` asks for, or why it cannot be had.
+    pub(crate) fn read(&self, request: &Reading) -> Read {
+        let Some(item) = self.items.get(&request.item) else {
+            return Read::not(Outcome::Missing, "no such item");
+        };
+        if request.lease.is_some() {
+            return Read::not(Outcome::Refused, "this provider lends nothing");
+        }
+        item.read(request)
+    }
+
+    /// A page of what it holds.
+    pub(crate) fn list(&self, request: &Listing) -> Listed {
+        let start = match &request.after {
+            Some(after) => Bound::Excluded(after.as_str()),
+            None => Bound::Unbounded,
+        };
+        let items = self.items.range::<str, _>((start, Bound::Unbounded));
+        let Ok(page) =
+            Listed::page::<Infallible>(request, items.map(|(id, item)| Ok(item.info(id))));
+        page
+    }
+
+    /// The folders its items sit in, beneath the one asked, each writable.
+    pub(crate) fn places(&self, request: &Placing) -> Placed {
+        let items = self.items.values().map(|item| item.places.as_slice());
+        Placed::gathered(request, items, [], true)
+    }
+
+    /// One item as it stands.
+    pub(crate) fn look(&self, id: &str) -> Looked {
+        match self.items.get(id) {
+            Some(item) => Looked::of(item.info(id)),
+            None => Looked::not(Outcome::Missing, "no such item"),
+        }
+    }
+
+    /// Keeps what `request` names.
+    ///
+    /// # Errors
+    ///
+    /// A bad value for an empty item id, a field with no name, or options, which it does not take.
+    pub(crate) fn write(&mut self, request: &Writing) -> Result<Changed<Written>, ProviderError> {
+        check_write(request)?;
+        let id = match &request.item {
+            Some(id) => id.clone(),
+            None => self.fresh_id(),
+        };
+        let current = self.items.get(&id).map(|item| item.revision);
+        if let Some(conflict) = write_conflict(request, current) {
+            return Ok(unchanged(conflict));
+        }
+        self.revisions += 1;
+        let revision = self.revisions;
+        self.items
+            .entry(id.clone())
+            .or_insert_with(|| KeptItem::new(revision))
+            .apply(request, revision);
+        Ok(Changed {
+            answer: Written::done(Some(id), Some(revision.to_string())),
+            changed: true,
+        })
+    }
+
+    /// Removes the item `request` names.
+    pub(crate) fn remove(&mut self, request: &Removing) -> Changed<Written> {
+        let Some(item) = self.items.get(&request.item) else {
+            return unchanged(Written::not(Outcome::Missing, "no such item", None));
+        };
+        if let Some(conflict) = remove_conflict(request, item.revision) {
+            return unchanged(conflict);
+        }
+        self.items.remove(&request.item);
+        Changed {
+            answer: Written::done(Some(request.item.clone()), None),
+            changed: true,
+        }
+    }
+
+    /// An id no item has.
+    fn fresh_id(&mut self) -> String {
+        loop {
+            self.made += 1;
+            let id = format!("item-{}", self.made);
+            if !self.items.contains_key(&id) {
+                return id;
+            }
+        }
+    }
+}
+
+fn unchanged<T>(answer: T) -> Changed<T> {
+    Changed {
+        answer,
+        changed: false,
+    }
+}

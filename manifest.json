@@ -1,7 +1,7 @@
 {
-  "cargoLockSha256": "d24167947b7bbb6592e904a56909a1fd25a6ae2bc41242b83e170a290355d289",
-  "crates": 512,
+  "cargoLockSha256": "39753ff9b129ffb992b7594cd2c2c3d9dff634c9340df157196686d0d21ca483",
+  "crates": 535,
   "format": 1,
-  "gitSources": 13,
-  "sourceCommit": "71168a2e8265db4b86dd4d5e046cb88024554f01"
+  "gitSources": 17,
+  "sourceCommit": "88f8a9c1b4deaa98e495c5264c71b7b69c1919f3"
 }
