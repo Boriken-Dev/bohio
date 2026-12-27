@@ -1,9 +1,10 @@
-//! The `bohio` command's way of reading the secret references of `bohio.cfg`: `file:PATH` and `credential:NAME`.
+//! The `bohio` command's way of reading the secret references of `bohio.cfg`: `file:PATH`, `credential:NAME`
+//! and `secret:INSTANCE/ITEM#FIELD`.
 //!
 //! A file is refused unless only its owner (and the administrators) may read it, the check the configuration layers get
 //! made on what they hold. `credential:NAME` is a file of the directory the service manager passes in
-//! (`$CREDENTIALS_DIRECTORY`, systemd's `LoadCredential`), whose name may not leave it. Neither names the secret in an
-//! error or a log.
+//! (`$CREDENTIALS_DIRECTORY`, systemd's `LoadCredential`), whose name may not leave it. `secret:INSTANCE/ITEM#FIELD` is read
+//! from a vault (`vaults`, feature `guacara`). None names the secret in an error or a log.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,9 @@ pub(super) struct CommandSecrets {
     check_access: bool,
     /// `[secrets] group_readable`.
     group_readable: bool,
+    /// What reads `secret:` references, once the settings are known.
+    #[cfg(feature = "guacara")]
+    vaults: Option<std::sync::Arc<super::vaults::Vaults>>,
 }
 
 impl Default for CommandSecrets {
@@ -34,11 +38,23 @@ impl CommandSecrets {
             credentials,
             check_access: true,
             group_readable: false,
+            #[cfg(feature = "guacara")]
+            vaults: None,
         }
     }
 
-    /// Reads `file:` references as `[secrets]` says, logging each setting off its default.
-    pub(super) fn with_settings(mut self, settings: &crate::config::SecretsConfig) -> Self {
+    /// Reads references as `config`'s `[secrets]` says, logging each setting off its default. `trust` names accounts, beside
+    /// `[service] trusted_owners`, whose ownership counts as the operator's.
+    pub(super) fn with_settings(mut self, config: &crate::Config, trust: &[String]) -> Self {
+        let settings = &config.secrets;
+        #[cfg(feature = "guacara")]
+        {
+            let trusted = [trust, &config.service.trusted_owners].concat();
+            let vaults = super::vaults::Vaults::new(settings, &config.providers, trusted);
+            self.vaults = Some(std::sync::Arc::new(vaults));
+        }
+        #[cfg(not(feature = "guacara"))]
+        let _ = trust;
         self.check_access = settings.check_access;
         self.group_readable = settings.group_readable;
         if !self.check_access {
@@ -175,6 +191,16 @@ impl SecretResolver for CommandSecrets {
                     "the credential",
                 )
             }
+            #[cfg(feature = "guacara")]
+            Some(("secret", _)) => self
+                .vaults
+                .as_ref()
+                .ok_or_else(|| SecretError::new("no vaults were named to this command"))?
+                .read(reference, max_bytes),
+            #[cfg(not(feature = "guacara"))]
+            Some(("secret", _)) => Err(SecretError::new(
+                "this build reads no `secret:` reference: it was built without the feature `guacara`",
+            )),
             _ => Err(SecretError::new("that is not a reference to a secret")),
         }
     }

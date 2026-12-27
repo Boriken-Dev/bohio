@@ -108,7 +108,13 @@ const LOWEST_ONLY: [(&str, &[&str]); 5] = [
     ),
     (
         "secrets",
-        &["check_access", "group_readable", "allow_literal"],
+        &[
+            "check_access",
+            "group_readable",
+            "allow_literal",
+            "guacara",
+            "guacara_libraries",
+        ],
     ),
     (
         "gui",

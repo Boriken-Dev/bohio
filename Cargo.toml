@@ -25,6 +25,7 @@ thiserror = "2"
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "env"] }
 # Diagnostics; the subscriber is the binary's.
 tracing = { version = "0.1", default-features = false, features = ["std"] }
+# Never with `tracing-log`: the HTTP client a vault is read with writes what it sends to the `log` crate at its lowest level.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter", "ansi"] }
 # The channel contract every operation is served over, and the in-process transport the tests use. Alpha, by revision, as the family pins it.
 coqui-transport = { git = "https://github.com/Boriken-Dev/coqui-transport", rev = "518f6b692f6e89fa2a22a6960c10b20984081a1f", default-features = false, features = ["process"] }
@@ -141,6 +142,9 @@ guatiao = { git = "https://github.com/Boriken-Dev/guatiao", rev = "60dded531dc11
 guatiao-serde = { git = "https://github.com/Boriken-Dev/guatiao", rev = "60dded531dc11a90329eb705c0d4b59d0886dda8", default-features = false }
 # Providers as programs: a child's standard input and output carry guatiao's remote protocol; no transport feature (no TLS, no sockets).
 guatiao-source-remote = { git = "https://github.com/Boriken-Dev/guatiao", rev = "60dded531dc11a90329eb705c0d4b59d0886dda8", default-features = false }
+# The vaults a `secret:` reference is read from (feature `guacara` of `bohio`), at a revision that names the same guatiao.
+guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "261ea78fa2e4f5a81241520de259bd703d32bd2e", features = ["config-file", "http"] }
+guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "261ea78fa2e4f5a81241520de259bd703d32bd2e", features = ["file", "system", "bitwarden"] }
 bohio-api = { path = "crates/bohio-api" }
 bohio-provider-serial = { path = "providers/terminal/serial" }
 bohio-provider-serial-plugin = { path = "providers/terminal/serial/plugin" }

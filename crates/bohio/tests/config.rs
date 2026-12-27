@@ -651,6 +651,8 @@ fn a_governing_key_set_above_the_lowest_layer_is_ignored_unless_the_lowest_layer
         ("secrets", "check_access = false"),
         ("secrets", "group_readable = true"),
         ("secrets", "allow_literal = true"),
+        ("secrets", "guacara = \"/srv/guacara.cfg\""),
+        ("secrets", "guacara_libraries = true"),
         ("providers", "check_access = false"),
         ("gui", "node_account = \"someone\""),
     ];

@@ -315,6 +315,15 @@ fn candidates(path: &Path, report: &mut Report) -> Vec<PathBuf> {
         report.libraries.push(library);
         Vec::new()
     };
+    library_files(path).unwrap_or_else(|why| failed(report, why))
+}
+
+/// The library files `path` names: itself, or the files of a directory that look like libraries, by name.
+///
+/// # Errors
+///
+/// Why `path` names none: it is neither a file nor a directory, or cannot be listed.
+pub(crate) fn library_files(path: &Path) -> Result<Vec<PathBuf>, String> {
     if path.is_dir() {
         match std::fs::read_dir(path) {
             Ok(entries) => {
@@ -324,14 +333,14 @@ fn candidates(path: &Path, report: &mut Report) -> Vec<PathBuf> {
                     .filter(|file| file.is_file() && has_library_extension(file))
                     .collect();
                 files.sort();
-                files
+                Ok(files)
             }
-            Err(error) => failed(report, format!("the directory cannot be listed: {error}")),
+            Err(error) => Err(format!("the directory cannot be listed: {error}")),
         }
     } else if path.is_file() {
-        vec![path.to_owned()]
+        Ok(vec![path.to_owned()])
     } else {
-        failed(report, "names no file or directory".to_owned())
+        Err("names no file or directory".to_owned())
     }
 }
 

@@ -397,6 +397,43 @@ fn served(layers: &[&Path]) -> (Result<(), String>, String) {
     }
 }
 
+/// A source whose password a vault keeps is read through the file `[secrets] guacara` names, by a command built to; what is not
+/// there stops the start, naming the setting and the reference.
+#[cfg(feature = "ssh")]
+#[test]
+fn serve_reads_a_secret_reference_through_the_file_the_configuration_names() {
+    let directory = scratch("vault");
+    let vaults = directory.join("vaults.toml");
+    let config = directory.join("host.cfg");
+    std::fs::write(&vaults, "").unwrap();
+    std::fs::write(
+        &config,
+        format!(
+            "[service]\ndata_dir = '{}'\n[secrets]\nguacara = '{}'\n[source.far]\nprovider = \"ssh\"\n\
+             host = \"far.invalid\"\npassword = \"secret:lab/far#password\"\n",
+            directory.join("data").display(),
+            vaults.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for (path, mode) in [(&config, 0o600), (&vaults, 0o600), (&directory, 0o700)] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+    }
+    let refused = serves(&[&config]).expect_err("there is no such vault");
+    assert!(refused.contains("source.far.password"), "{refused}");
+    let why = if cfg!(feature = "guacara") {
+        "secret:lab/far#password was not read: no instance named \"lab\""
+    } else {
+        "without the feature `guacara`"
+    };
+    assert!(refused.contains(why), "{refused}");
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
 /// A host started with link and forward settings off their default says so on standard error, one `non-default:` line for each.
 #[test]
 fn serve_logs_each_link_or_forward_setting_off_its_default() {

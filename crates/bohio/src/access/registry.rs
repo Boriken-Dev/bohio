@@ -19,6 +19,8 @@ pub(in crate::access) mod value;
 
 use super::{NATIVE_ID, native};
 
+#[cfg(feature = "guacara")]
+pub(crate) use plugins::library_files;
 pub use plugins::{Library, LibraryState, Report as ProvidersReport};
 use programs::Programs;
 pub use programs::{Program, ProgramState};
@@ -1107,7 +1109,7 @@ fn settings_of<K: ?Sized + bohio_api::guatiao::library::Kind>(
             // Never quote what was written: it may be the secret itself.
             return Err((
                 at,
-                "is a secret and must name where it is kept (`file:PATH` or `credential:NAME`), never hold it (`[secrets] allow_literal = true` allows a literal)".to_owned(),
+                "is a secret and must name where it is kept (`file:PATH`, `credential:NAME` or `secret:INSTANCE/ITEM#FIELD`), never hold it (`[secrets] allow_literal = true` allows a literal)".to_owned(),
             ));
         };
         let resolved = match mode {

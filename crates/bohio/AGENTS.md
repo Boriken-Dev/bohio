@@ -15,6 +15,7 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 | `zstd` | `bohio-transfer/zstd`, `bohio-client/zstd`: Zstandard through the C library (compiles C with `cc`); without it `zstd` is not offered and `lz4` and `deflate` remain | compression with zstd | on |
 | `zstdmt` | `zstd` and `bohio-transfer/zstdmt`: zstd worker threads | `[compression] workers` above 0 | off |
 | `notify` | `gui::DesktopNotifier` (`notify-rust`) | the desktop notice of the presence indicator | on with `cli` |
+| `guacara` | `cli`, and `secret:INSTANCE/ITEM#FIELD` references read from Guácara vaults (`guacara`, `guacara-providers`: a sealed file, the system's store, a Bitwarden server; an HTTP client with them); without it the command refuses such a reference | a source's password kept in a vault | off |
 
 MSRV Rust 1.89. Without `node` (`default-features = false`) the library is `access::{Native, NativeSettings, NATIVE_ID, DesktopOf, code_of, gui_error}` and nothing else public; it depends on `bohio-api`, `bohio-proto`, `bohio-x11`, `guatiao`, `cap-std`, `cap-fs-ext`, `rustix` or `win32job`, `serde`, `thiserror` and `tracing` (about 70 crates on Linux; the node build is about 290). `src/knobs.rs` holds the settings types it shares with `config` (`HostDeath`, `Span`, `WindowsCapture`) and `src/hostfs.rs` the confined file calls. With `node`, a library-only build depends on `bohio-proto`, `bohio-client` (the link and its relay),
 `coqui-transport`, `cabuya` (with `sealed`), `coqui-peer`, `coqui-transport-pipe` and `coqui-transport-web` (each a git revision; one copy of each builds), `serde`, `toml`,
@@ -68,7 +69,7 @@ Exit status: 0 success, 1 the operation failed (one line on standard error), 2 t
 | `SESSIONNAME` (Windows), `USERNAME`, `USER` | the session and the account `gui-helper` reports to the node |
 | `SystemRoot` (Windows) | where the system's own programs are looked for |
 | `CREDENTIALS_DIRECTORY` | the directory a `credential:NAME` secret is a file of (set by systemd's `LoadCredential`) |
-| `APPDATA`, `LOCALAPPDATA`, `ProgramData` (Windows); `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `HOME` (Unix) | where the user's and the system's configuration files and the data directory are looked for |
+| `APPDATA`, `LOCALAPPDATA`, `ProgramData` (Windows); `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `HOME` (Unix) | where the user's and the system's configuration files and the data directory are looked for, and the `guacara.cfg` of `secret:` references (feature `guacara`) |
 
 ## Gotchas
 

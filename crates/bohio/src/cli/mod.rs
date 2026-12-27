@@ -15,6 +15,8 @@ pub(crate) mod output;
 mod remote;
 mod secret;
 mod service;
+#[cfg(feature = "guacara")]
+mod vaults;
 mod vscode;
 
 use std::ffi::OsString;
@@ -43,7 +45,8 @@ use crate::config::Environment;
         SystemRoot     where the system's own programs are looked for (Windows)\n  \
         CREDENTIALS_DIRECTORY  where a `credential:` secret is read from (set by systemd)\n  \
         APPDATA, LOCALAPPDATA, ProgramData (Windows) and XDG_CONFIG_HOME, XDG_DATA_HOME, HOME (Unix)\n                 \
-        where the system and user configuration files and the data directory are looked for\n\n\
+        where the system and user configuration files and the data directory are looked for, and the\n                 \
+        `guacara.cfg` a `secret:` reference is read through (a build with the feature `guacara`)\n\n\
         Exit status: 0 success, 1 the operation failed, 2 the invocation was wrong.
 \n        `remote search` finding nothing is 0; an item it could not read is 1."
 )]

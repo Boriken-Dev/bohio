@@ -3,7 +3,7 @@
 //! A setting a provider's schema marks sensitive never holds the secret: it holds a **reference**, and the node asks a
 //! [`SecretResolver`] for the value when it builds the source. The library reads no file and no environment variable, so
 //! the resolver is the embedder's (`Node::with_secrets`); the `bohio` command's reads `file:` and `credential:`
-//! references. A [`Secret`] prints as `[redacted]`, and nothing here logs, quotes or returns the text of one in an error.
+//! references, and `secret:` ones when it is built with the feature `guacara`. A [`Secret`] prints as `[redacted]`, and nothing here logs, quotes or returns the text of one in an error.
 
 #![forbid(unsafe_code)]
 
@@ -52,7 +52,7 @@ impl SecretError {
     }
 }
 
-/// Turns a reference (`file:PATH` or `credential:NAME`) into its secret.
+/// Turns a reference (`file:PATH`, `credential:NAME` or `secret:INSTANCE/ITEM#FIELD`) into its secret.
 pub trait SecretResolver: Send + Sync {
     /// The secret `reference` names, of at most `max_bytes` bytes (`[secrets] max_bytes`).
     ///
@@ -76,7 +76,7 @@ impl SecretResolver for NoSecrets {
 }
 
 /// The kinds of reference, as `kind:rest`.
-pub const KINDS: [&str; 2] = ["file", "credential"];
+pub const KINDS: [&str; 3] = ["file", "credential", "secret"];
 
 /// Splits a reference into its kind and the rest, `None` when the text is not one (a secret written out is not).
 #[must_use]
@@ -100,6 +100,11 @@ mod tests {
     fn only_a_kind_and_something_after_it_is_a_reference() {
         assert_eq!(split("file:/etc/x"), Some(("file", "/etc/x")));
         assert_eq!(split("credential:bmc"), Some(("credential", "bmc")));
+        assert_eq!(
+            split("secret:lab/bmc#password"),
+            Some(("secret", "lab/bmc#password"))
+        );
+        assert_eq!(split("secret:"), None);
         assert_eq!(split("hunter2"), None);
         assert_eq!(split("file:"), None);
         assert_eq!(split("other:thing"), None);
