@@ -65,6 +65,27 @@ const fn char_size(bits: DataBits) -> serial2::CharSize {
     }
 }
 
+/// The speed, the framing of characters and the flow control.
+fn characters(port: &mut serial2::Settings, settings: SerialSettings) -> io::Result<()> {
+    port.set_baud_rate(settings.baud_rate)?;
+    port.set_char_size(char_size(settings.data_bits));
+    port.set_parity(match settings.parity {
+        Parity::Odd => serial2::Parity::Odd,
+        Parity::Even => serial2::Parity::Even,
+        _ => serial2::Parity::None,
+    });
+    port.set_stop_bits(match settings.stop_bits {
+        StopBits::Two => serial2::StopBits::Two,
+        _ => serial2::StopBits::One,
+    });
+    port.set_flow_control(match settings.flow_control {
+        FlowControl::Software => serial2::FlowControl::XonXoff,
+        FlowControl::Hardware => serial2::FlowControl::RtsCts,
+        _ => serial2::FlowControl::None,
+    });
+    Ok(())
+}
+
 impl Serial {
     /// Opens the port at `path` with the default settings: 115200 baud, 8 data bits, no parity, one
     /// stop bit, no flow control.
@@ -79,22 +100,7 @@ impl Serial {
     fn open_with(path: &Path, settings: SerialSettings) -> io::Result<Self> {
         let mut port = serial2::SerialPort::open(path, |mut port: serial2::Settings| {
             port.set_raw();
-            port.set_baud_rate(settings.baud_rate)?;
-            port.set_char_size(char_size(settings.data_bits));
-            port.set_parity(match settings.parity {
-                Parity::Odd => serial2::Parity::Odd,
-                Parity::Even => serial2::Parity::Even,
-                _ => serial2::Parity::None,
-            });
-            port.set_stop_bits(match settings.stop_bits {
-                StopBits::Two => serial2::StopBits::Two,
-                _ => serial2::StopBits::One,
-            });
-            port.set_flow_control(match settings.flow_control {
-                FlowControl::Software => serial2::FlowControl::XonXoff,
-                FlowControl::Hardware => serial2::FlowControl::RtsCts,
-                _ => serial2::FlowControl::None,
-            });
+            characters(&mut port, settings)?;
             Ok(port)
         })?;
         Self::prepare(&mut port, settings)?;
@@ -141,7 +147,7 @@ impl Serial {
         Ok((Self::around(a), Self::around(b)))
     }
 
-    /// The modem control lines of this port, which stay usable after it is split.
+    /// The lines beside the data and the port's settings, which stay usable after it is split.
     #[must_use]
     pub fn lines(&self) -> Lines {
         Lines {
@@ -183,7 +189,7 @@ fn transceiver(port: &mut serial2::SerialPort, mode: Transceiver) -> io::Result<
     }
 }
 
-/// The modem control lines of a [`Serial`]: outputs to set, inputs to read. Clones share the port.
+/// The modem control lines of a [`Serial`], its Break and its settings while it is open. Clones share the port.
 #[derive(Clone, Debug)]
 pub struct Lines {
     port: Arc<serial2::SerialPort>,
@@ -206,6 +212,30 @@ impl Lines {
     /// The driver refused, or the port has no such line.
     pub fn set_rts(&self, on: bool) -> io::Result<()> {
         self.port.set_rts(on)
+    }
+
+    /// Holds the transmit line in the Break condition, or lets it go. Nothing written meanwhile arrives whole. The far end
+    /// sees a Break after one character's time; some want 250 ms. A pseudo-terminal has none, and Linux says so nowhere:
+    /// the call succeeds and nothing arrives.
+    ///
+    /// # Errors
+    ///
+    /// The driver refused, or the port has no such line.
+    pub fn set_break(&self, on: bool) -> io::Result<()> {
+        self.port.set_break(on)
+    }
+
+    /// Changes the speed, data bits, parity, stop bits and flow control of the open port to those of `settings`; its other
+    /// settings are for opening and are not looked at. What is still in the driver's buffers may go out or come in at
+    /// either speed.
+    ///
+    /// # Errors
+    ///
+    /// The driver refused the combination; the port may then have part of it.
+    pub fn configure(&self, settings: SerialSettings) -> io::Result<()> {
+        let mut now = self.port.get_configuration()?;
+        characters(&mut now, settings)?;
+        self.port.set_configuration(&now)
     }
 
     /// CTS (clear to send), driven by the peer.

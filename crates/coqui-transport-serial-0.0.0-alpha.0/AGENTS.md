@@ -47,7 +47,8 @@ impl SerialBuilder {
 // none|odd|even, stop_bits "1"|"2", flow_control none|software|hardware, transceiver default|rs422|rs485|rs485-full-duplex,
 // dtr and rts true|false|unchanged.
 pub struct Lines;                                // Clone, Debug; shares the port, usable after Serial is split
-impl Lines { pub fn set_dtr(&self, bool) / set_rts(&self, bool) -> io::Result<()>;
+impl Lines { pub fn set_dtr(&self, bool) / set_rts(&self, bool) / set_break(&self, bool) -> io::Result<()>;
+             pub fn configure(&self, SerialSettings) -> io::Result<()>;   // speed, characters and flow control of the open port
              pub fn read_cts / read_dsr / read_ri / read_cd(&self) -> io::Result<bool>; }
 pub struct Connector;                            // Clone, Debug, must_use
 impl Connector { pub fn new(path: impl Into<PathBuf>) -> Self; pub const fn settings(self, SerialSettings) -> Self; pub fn path(&self) -> &Path; }

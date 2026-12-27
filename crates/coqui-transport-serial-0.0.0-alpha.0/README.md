@@ -89,7 +89,7 @@ assert_eq!((counters.delivered(), counters.corrupt()), (2, 1));
 | --- | --- |
 | `Serial`, `SerialBuilder`, `SerialSettings` | open a port and set it up; `Serial` is a `coqui_transport::Split` |
 | `Connector` | opens a port per `connect`, with a real timeout |
-| `Lines` | RTS and DTR out, CTS, DSR, RI and CD in, usable after the split |
+| `Lines` | RTS, DTR and Break out, CTS, DSR, RI and CD in, another speed; usable after the split |
 | `Cobs`, `CobsDecoder`, `Counters` | the framing, and what it dropped |
 | `DataBits`, `Parity`, `StopBits`, `FlowControl`, `Transceiver` | the settings' choices |
 
