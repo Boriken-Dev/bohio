@@ -41,6 +41,9 @@ nothing of peers, trust or applications. Documentation:
   stream a channel runs on: standard error drained apart into a bounded tail, never into the protocol stream; the child and everything it
   started ended together on `kill`, on `end` after a grace period and when the last handle drops (a job object on Windows, a process group
   on Unix); the exit status kept.
+- **A program run to its end, within limits.** `Process::run` gives a program its input and answers with its output, the tail of its
+  standard error and how it ended, within a time limit and a bound on the output kept; a limit reached ends the whole tree and is
+  part of the answer, not a lost output.
 - **No dependency beyond `std`** in the default build, and no `unsafe`.
 
 ## Installation
@@ -52,7 +55,7 @@ cargo add coqui-transport
 | Feature | Adds | Needed for | Default |
 | --- | --- | --- | --- |
 | `tokio` | `asynch::{AsyncChannel, AsyncConnector, AsyncListener, StreamChannel}`, `Duplex` as `AsyncRead`/`AsyncWrite`, async TCP, on `tokio` (`io-util`, `net`, `sync`, `time`) | async transports | off |
-| `process` | module `process`; `rustix` on Unix and `win32job` on Windows | spawned child processes | off |
+| `process` | module `process`; `zeroize`, `rustix` on Unix and `win32job` on Windows | spawned child processes | off |
 
 ## Quick start
 
@@ -128,7 +131,7 @@ assert_eq!(channel.receive(Some(Duration::from_secs(5)))?, None);
 | `memory` | an in-memory stream pair with bounded buffers |
 | `stdio` | this process's standard input and output as one stream |
 | `tcp` | TCP streams, a connector, and `TcpListener` as a listener |
-| `process` | a child process with piped standard streams: `Launch`, `Process`, `Control`, `Connector`, `Diagnostics` (feature `process`) |
+| `process` | a child process with piped standard streams: `Launch`, `Process`, `Control`, `Connector`, `Diagnostics`; `Process::run`, `RunSettings`, `Output` (feature `process`) |
 | `asynch` | the async traits and the async `StreamChannel` (feature `tokio`) |
 
 ## Streams, channels and datagrams

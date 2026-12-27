@@ -283,13 +283,14 @@ Methods for the `Decoder` struct.
 ## Limits (crate root, with a driver feature)
 
 ```rust
-#[non_exhaustive] pub struct Limits { pub max_message: usize, pub pending: usize, pub handshake: Duration, pub queued_bytes: usize, pub send: Duration, pub idle: Duration, pub pending_datagrams: usize, pub websocket_datagram: usize }
+#[non_exhaustive] pub struct Limits { pub max_message: usize, pub pending: usize, pub pending_bytes: usize, pub handshake: Duration, pub queued_bytes: usize, pub send: Duration, pub idle: Duration, pub pending_datagrams: usize, pub websocket_datagram: usize }
 // A coqui_builder::Describe type: every key optional, unknown keys refused, a duration is a number with an optional unit (`30`, `250ms`, `1.5h`); read a file's text as `Partial<Limits>` (coqui-builder's `serde` feature) and `build()`.
 ```
 
-`#[non_exhaustive]`. Defaults: 1 MiB, 64 messages, 10 s in total for a handshake, 64 MiB queued to send, 30 s for a WebSocket peer to take nothing while there is something to send, which ends the channel with `Failure::NoProgress`, a ping after 60 s of silence and `Failure::NoProgress` after 120 s. A message over `max_message` ends the channel with `Failure::Protocol`. When `pending`
-messages wait for a slow reader, the driver stops reading from the peer, which holds the peer's sends back; `pending` is where each
-channel starts, `Channel::set_pending` changes it for one, and 0 is 1. A WebSocket that has
+`#[non_exhaustive]`. Defaults: 1 MiB, 64 messages, 64 MiB of them, 10 s in total for a handshake, 64 MiB queued to send, 30 s for a WebSocket peer to take nothing while there is something to send, which ends the channel with `Failure::NoProgress`, a ping after 60 s of silence and `Failure::NoProgress` after 120 s. A message over `max_message` ends the channel with `Failure::Protocol`. When `pending`
+messages or `pending_bytes` bytes of them wait for a slow reader, the driver stops reading from the peer, which holds the peer's sends back; `pending` is where each
+channel starts, `Channel::set_pending` changes it for one, and 0 is 1. The message that reaches `pending_bytes` is still read whole, so a
+channel holds under that and one message more. A WebSocket that has
 stopped reading does not count the peer's silence, which it cannot hear, and pings the peer every `idle`, so neither end takes a
 stalled reader for gone. The sending end still ends the channel with `Failure::NoProgress` once the peer has taken nothing for `send`.
 
@@ -365,6 +366,12 @@ pub fn Pending::canceller(&self) -> Cancel                                   // 
 pub fn Pending::handshake(self) -> Result<Channel, Failure>
 pub fn Pending::handshake_until(self, deadline: Instant) -> Result<Channel, Failure>   // as handshake, and no later than deadline: Failure::Timeout
 pub fn Listener::accept(&self, timeout: Option<Duration>) -> Result<Channel, Failure>
+// on the port of an HTTP server: it answers the request, then gives up the connection
+pub fn Answer::to<'a>(key: &[u8], protocols: impl IntoIterator<Item = &'a str>) -> Answer   // Sec-WebSocket-Key; the Sec-WebSocket-Protocol values
+pub fn Answer::accept(&self) -> &str                                         // Sec-WebSocket-Accept
+pub const fn Answer::protocol(&self) -> Option<&'static str>                 // Sec-WebSocket-Protocol, left out when None
+pub fn Answer::channel(&self, taken: Taken, limits: Limits, frames: Frames) -> Result<Channel, Failure>   // after the 101
+pub struct Taken { pub tcp: std::net::TcpStream, pub tls: Option<rustls::ServerConnection>, pub read: Vec<u8> }
 pub fn Channel::send_completed_until(&self, message: &[u8], deadline: Instant) -> Result<(), Failure>  // Ok once the socket has taken the message whole
 pub fn Channel::abort_without_drain(&self)                                    // ends the channel now: nothing more is sent, no close frame, no waiting
 pub fn Channel::next_signal(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure>  // feature webrtc, Signaling::ByCaller
@@ -372,6 +379,19 @@ pub fn Channel::deliver_signal(&self, signal: &[u8]) -> Result<(), Failure>     
 ```
 
 `ServerTls::Plain` on a non-loopback address is `BuildError::Failed(Failure::Permission)` at `build`, unless `plain_beyond_loopback(true)` makes the deliberate choice. A dialer refuses `ws://` beyond loopback with `Failure::Permission` before connecting, unless `plain_beyond_loopback(true)`. A listener or dialer that allows it says so in `plain_beyond_loopback()` and in its `Debug`, for the host to show; neither prints. `Endpoints` takes `ws://` on any host when `allow_plain_websocket(true)`. `accept` runs one handshake, bounded in total by `Limits::handshake`. `Listener::next` returns a `Pending` before its handshake, for a server that runs `Pending::handshake` on threads of its own so one slow peer cannot hold up others. `send` answers `Failure::NoProgress` at once while `Limits::queued_bytes`, or 256 messages, wait to be sent; `send_timeout` waits for room instead, woken by the worker only while a sender waits, and answers why the worker ended once it has: `Failure::Protocol` when either end refused what the other sent, otherwise `Failure::PathLost`. A message over the bound a reader set, or one that breaks the wire, ends the channel with a close code saying so (1009, 1002, 1003 or 1007): the reading end reports `Failure::Protocol`, and so does the sending end once the close arrives, to its reader and its senders. The reading end then reads and discards what the peer still sends until the peer closes, for up to 500 ms, so the close is not lost to a reset. `close` returns once what was queued has gone, or the peer has taken nothing for `Limits::send`. Each channel has a worker thread that sleeps on its socket and on its callers, so an idle channel takes no CPU and a message goes as soon as it is sent; the wait holds up to two file handles beside the socket. `Failure::Certificate` means a certificate was rejected, by this side or the peer's; any other TLS error is `Failure::Protocol`, since one forged record can cause it.
+
+**On an HTTP server's port.** The server judges the request (who may ask, the `Origin`, `GET`, `Upgrade: websocket`, version 13),
+answers `101` with `Answer`'s headers, and gives up the connection whole: the socket out of its runtime, the TLS session, and what it
+read past the request. `Answer::channel` runs a listener's own driver on it; it does not wait for the peer. No web framework is a
+dependency. With axum: `hyper::upgrade::on(request)`, then `hyper_util::server::conn::auto::upgrade::downcast::<TokioIo<Io>>`, where
+`Io` is what its listener serves (`TcpStream`, or `tokio_rustls`'s `TlsStream<TcpStream>`, whose `into_inner` gives both halves); hyper's
+own `downcast` answers no there. `tests/http_server.rs` is that server. HTTP/2 has no connection to give, and the data-channel climb is a
+listener's alone.
+
+`Answer::channel` starts a thread at once. **A server open to peers that have proved nothing waits for a peer's first bytes before it**, on its
+own runtime and with a limit: not at all when hyper's `read_buf` holds something, or the TLS session has decrypted something
+(`process_new_packets()?.plaintext_bytes_to_read()`), else `timeout(within, tcp.peek(&mut [0]))`, dropping the connection unless that is
+`Ok(Ok(1))`. A silent peer then costs no thread. One that sends a byte costs one, so the first `receive` keeps a timeout.
 
 `send_completed_until` queues as `send_timeout` does, then waits until the socket (and TLS) has taken every byte of that message and of what was queued before it, or `deadline`: `send` answers once a message is queued, this once it has gone. It does not say the peer read it. `Failure::Timeout` means the deadline passed, and the message may still be queued and go out, so a caller that gives up ends the channel; `Failure::Protocol` and `Failure::NoProgress` are `send`'s (a message over `Limits::queued_bytes` never finds room); once the channel ended it is why it ended (`Failure::Cancelled` after `abort_without_drain`). Datagrams are not counted. `abort_without_drain` drops what is queued, sends no close frame and does not wait for the peer, where `close` sends it all first and may wait up to `Limits::send` on a peer that reads nothing: the peer sees the connection drop. A sender waiting meets `Failure::Cancelled`, as does any send after; a repeat call, or `close` after it, does nothing. `handshake_until` bounds one handshake by a caller's deadline as well as `Limits::handshake`; `accept(timeout)` and `Dialer::dial(.., timeout)` already took a wait.
 
@@ -475,7 +495,7 @@ A WebSocket whose dialer sets `webrtc` asks for `coqui-web-ladder.1` and `coqui-
   none of its family, fails the dial with `Failure::Unsupported` before anything is sent (`Failure::Permission` when the address
   is taken or not allowed). A second loopback address such as `127.0.0.2` works only where the system binds it and routes it to
   loopback; where it cannot be bound, the dial is that `Failure::Unsupported`.
-- A WebSocket or WebTransport channel reads ahead of its reader, up to `pending` messages or what `set_pending` set, and judges
+- A WebSocket or WebTransport channel reads ahead of its reader, up to `pending` messages (or what `set_pending` set) and `pending_bytes`, and judges
   each by the receive bound in force when it reads it. A bound raised just before `receive` does not
   reach a message already being read: raise it before the peer can send larger, or that message ends the channel with
   `Failure::Protocol` at both ends. To read the next message under a small bound and the rest under a larger one, as with a peer

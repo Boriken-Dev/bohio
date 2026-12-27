@@ -52,7 +52,8 @@
 //!   without named fields; `skip` beside `rename` or `default`; `as_text` beside `with`; `with`
 //!   on an `Option`; `default` given twice, or on an `Option` without `none`; `none` beside
 //!   `with` or `as_text`, on a field that is not an `Option`, without `default = <expr>`, or
-//!   empty; `multiple_of` that is not above zero; `rank` other than `"ascending"` or
+//!   empty; `multiple_of` that is not above zero; a `destination` value other than
+//!   `"origin"`; `rank` other than `"ascending"` or
 //!   `"descending"`; an empty `setter`; a setter that is a name every builder has; `input` and
 //!   `each`, which are for a parts struct.
 //! - `#[builder(setters_on = ..)]`: no type, a value that is not a type, an enum, a tuple struct,

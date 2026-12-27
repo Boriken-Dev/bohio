@@ -265,6 +265,8 @@ pub fn coqui_transport::mux::MuxChannel::set_max_receive(&self, usize)
 pub fn coqui_transport::mux::MuxChannel::set_max_receive_after(&self, usize, usize) -> core::result::Result<(), coqui_transport::Failure>
 pub fn coqui_transport::mux::MuxChannel::set_max_send(&self, usize)
 pub fn coqui_transport::mux::MuxChannel::set_pending(&self, usize) -> core::result::Result<(), coqui_transport::Failure>
+pub fn coqui_transport::mux::MuxChannel::unwake(&self)
+pub fn coqui_transport::mux::MuxChannel::wake(&self)
 impl core::fmt::Debug for coqui_transport::mux::MuxChannel
 pub fn coqui_transport::mux::MuxChannel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::ops::drop::Drop for coqui_transport::mux::MuxChannel
@@ -319,6 +321,9 @@ pub mod coqui_transport::process
 pub coqui_transport::process::ErrorOutput::Capture
 pub coqui_transport::process::ErrorOutput::Discard
 pub coqui_transport::process::ErrorOutput::Inherit
+#[non_exhaustive] pub enum coqui_transport::process::Limit
+pub coqui_transport::process::Limit::Stdout
+pub coqui_transport::process::Limit::Time
 pub struct coqui_transport::process::Connector
 impl coqui_transport::process::Connector
 pub const fn coqui_transport::process::Connector::launch(&self) -> &coqui_transport::process::Launch
@@ -365,7 +370,22 @@ impl core::fmt::Debug for coqui_transport::process::Launch
 pub fn coqui_transport::process::Launch::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for coqui_transport::process::Launch
 pub fn coqui_transport::process::Launch::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct coqui_transport::process::Output
+pub coqui_transport::process::Output::exit: coqui_transport::process::Exit
+pub coqui_transport::process::Output::stderr: zeroize::Zeroizing<alloc::vec::Vec<u8>>
+pub coqui_transport::process::Output::stderr_dropped: u64
+pub coqui_transport::process::Output::stdout: zeroize::Zeroizing<alloc::vec::Vec<u8>>
+pub coqui_transport::process::Output::stopped: core::option::Option<coqui_transport::process::Limit>
+impl coqui_transport::process::Output
+pub const fn coqui_transport::process::Output::success(&self) -> bool
+impl core::fmt::Debug for coqui_transport::process::Output
+pub fn coqui_transport::process::Output::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct coqui_transport::process::Process
+impl coqui_transport::process::Process
+pub const coqui_transport::process::Process::DEFAULT_MAX_STDOUT: usize
+pub const coqui_transport::process::Process::DEFAULT_RUN_LINGER: core::time::Duration
+pub const coqui_transport::process::Process::DEFAULT_TIME_LIMIT: core::time::Duration
+pub fn coqui_transport::process::Process::run(coqui_transport::process::Launch, impl core::convert::Into<alloc::vec::Vec<u8>>, coqui_transport::process::RunSettings) -> core::io::error::Result<coqui_transport::process::Output>
 impl coqui_transport::process::Process
 pub const coqui_transport::process::Process::DEFAULT_STDERR_TAIL: usize
 impl coqui_transport::process::Process
@@ -402,10 +422,25 @@ pub const fn coqui_transport::process::ProcessSettings::new() -> Self
 pub fn coqui_transport::process::ProcessSettings::non_defaults(&self) -> alloc::vec::Vec<coqui_builder::non_default::NonDefault>
 impl core::default::Default for coqui_transport::process::ProcessSettings
 pub fn coqui_transport::process::ProcessSettings::default() -> Self
+#[non_exhaustive] pub struct coqui_transport::process::RunSettings
+pub coqui_transport::process::RunSettings::linger: core::time::Duration
+pub coqui_transport::process::RunSettings::max_stdout: usize
+pub coqui_transport::process::RunSettings::stderr_tail: usize
+pub coqui_transport::process::RunSettings::time_limit: core::time::Duration
+impl coqui_transport::process::RunSettings
+pub const fn coqui_transport::process::RunSettings::new() -> Self
+pub fn coqui_transport::process::RunSettings::non_defaults(&self) -> alloc::vec::Vec<coqui_builder::non_default::NonDefault>
+impl core::default::Default for coqui_transport::process::RunSettings
+pub fn coqui_transport::process::RunSettings::default() -> Self
 pub trait coqui_transport::process::ProcessSettingsSetters: coqui_builder::builder::Holds<coqui_transport::process::ProcessSettings> + core::marker::Sized
 pub fn coqui_transport::process::ProcessSettingsSetters::console(self, bool) -> Self
 pub fn coqui_transport::process::ProcessSettingsSetters::stderr(self, impl core::convert::Into<coqui_transport::process::ErrorOutput>) -> Self
 pub fn coqui_transport::process::ProcessSettingsSetters::stderr_tail(self, usize) -> Self
+pub trait coqui_transport::process::RunSettingsSetters: coqui_builder::builder::Holds<coqui_transport::process::RunSettings> + core::marker::Sized
+pub fn coqui_transport::process::RunSettingsSetters::linger(self, impl core::convert::Into<core::time::Duration>) -> Self
+pub fn coqui_transport::process::RunSettingsSetters::max_stdout(self, usize) -> Self
+pub fn coqui_transport::process::RunSettingsSetters::stderr_tail(self, usize) -> Self
+pub fn coqui_transport::process::RunSettingsSetters::time_limit(self, impl core::convert::Into<core::time::Duration>) -> Self
 pub mod coqui_transport::stdio
 pub fn coqui_transport::stdio::current() -> coqui_transport::Duplex<std::io::stdio::Stdin, std::io::stdio::Stdout>
 pub mod coqui_transport::tcp
@@ -536,6 +571,8 @@ pub fn coqui_transport::StreamChannel::set_max_receive(&self, usize)
 pub fn coqui_transport::StreamChannel::set_max_receive_after(&self, usize, usize) -> core::result::Result<(), coqui_transport::Failure>
 pub fn coqui_transport::StreamChannel::set_max_send(&self, usize)
 pub fn coqui_transport::StreamChannel::set_pending(&self, usize) -> core::result::Result<(), coqui_transport::Failure>
+pub fn coqui_transport::StreamChannel::unwake(&self)
+pub fn coqui_transport::StreamChannel::wake(&self)
 impl core::fmt::Debug for coqui_transport::StreamChannel
 pub fn coqui_transport::StreamChannel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::ops::drop::Drop for coqui_transport::StreamChannel
@@ -583,6 +620,8 @@ pub fn coqui_transport::Channel::set_max_receive(&self, usize)
 pub fn coqui_transport::Channel::set_max_receive_after(&self, usize, usize) -> core::result::Result<(), coqui_transport::Failure>
 pub fn coqui_transport::Channel::set_max_send(&self, usize)
 pub fn coqui_transport::Channel::set_pending(&self, usize) -> core::result::Result<(), coqui_transport::Failure>
+pub fn coqui_transport::Channel::unwake(&self)
+pub fn coqui_transport::Channel::wake(&self)
 impl coqui_transport::Channel for alloc::boxed::Box<dyn coqui_transport::Channel>
 pub fn alloc::boxed::Box<dyn coqui_transport::Channel>::capabilities(&self) -> coqui_transport::Capabilities
 pub fn alloc::boxed::Box<dyn coqui_transport::Channel>::close(&self)
@@ -597,6 +636,8 @@ pub fn alloc::boxed::Box<dyn coqui_transport::Channel>::set_max_receive(&self, u
 pub fn alloc::boxed::Box<dyn coqui_transport::Channel>::set_max_receive_after(&self, usize, usize) -> core::result::Result<(), coqui_transport::Failure>
 pub fn alloc::boxed::Box<dyn coqui_transport::Channel>::set_max_send(&self, usize)
 pub fn alloc::boxed::Box<dyn coqui_transport::Channel>::set_pending(&self, usize) -> core::result::Result<(), coqui_transport::Failure>
+pub fn alloc::boxed::Box<dyn coqui_transport::Channel>::unwake(&self)
+pub fn alloc::boxed::Box<dyn coqui_transport::Channel>::wake(&self)
 impl coqui_transport::Channel for coqui_transport::StreamChannel
 pub fn coqui_transport::StreamChannel::capabilities(&self) -> coqui_transport::Capabilities
 pub fn coqui_transport::StreamChannel::close(&self)
@@ -611,6 +652,8 @@ pub fn coqui_transport::StreamChannel::set_max_receive(&self, usize)
 pub fn coqui_transport::StreamChannel::set_max_receive_after(&self, usize, usize) -> core::result::Result<(), coqui_transport::Failure>
 pub fn coqui_transport::StreamChannel::set_max_send(&self, usize)
 pub fn coqui_transport::StreamChannel::set_pending(&self, usize) -> core::result::Result<(), coqui_transport::Failure>
+pub fn coqui_transport::StreamChannel::unwake(&self)
+pub fn coqui_transport::StreamChannel::wake(&self)
 impl coqui_transport::Channel for coqui_transport::mux::MuxChannel
 pub fn coqui_transport::mux::MuxChannel::capabilities(&self) -> coqui_transport::Capabilities
 pub fn coqui_transport::mux::MuxChannel::close(&self)
@@ -625,6 +668,8 @@ pub fn coqui_transport::mux::MuxChannel::set_max_receive(&self, usize)
 pub fn coqui_transport::mux::MuxChannel::set_max_receive_after(&self, usize, usize) -> core::result::Result<(), coqui_transport::Failure>
 pub fn coqui_transport::mux::MuxChannel::set_max_send(&self, usize)
 pub fn coqui_transport::mux::MuxChannel::set_pending(&self, usize) -> core::result::Result<(), coqui_transport::Failure>
+pub fn coqui_transport::mux::MuxChannel::unwake(&self)
+pub fn coqui_transport::mux::MuxChannel::wake(&self)
 pub trait coqui_transport::Connector
 pub type coqui_transport::Connector::Connection
 pub type coqui_transport::Connector::Error: core::error::Error

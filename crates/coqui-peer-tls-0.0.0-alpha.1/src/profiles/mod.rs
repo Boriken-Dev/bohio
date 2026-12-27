@@ -297,7 +297,7 @@ impl Pool {
         }
         match policy.crypto {
             Crypto::Ring => Ok(Self {
-                provider: rustls::crypto::ring::default_provider(),
+                provider: crate::config::ring_provider(),
                 suites: rustls::crypto::ring::ALL_CIPHER_SUITES,
                 groups: rustls::crypto::ring::ALL_KX_GROUPS,
                 backend: Crypto::Ring,

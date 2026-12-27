@@ -10,7 +10,7 @@ use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{Field, Ident, Type};
 
-use crate::attrs::{DefaultKind, FieldAttrs, option_inner, vec_inner};
+use crate::attrs::{DefaultKind, DestinationAttr, FieldAttrs, option_inner, vec_inner};
 use crate::rename::RenameRule;
 
 /// How the field becomes text and back.
@@ -386,6 +386,21 @@ impl FieldPlan {
         }
         if s.sensitive {
             out.extend(quote!(__n.sensitive = true;));
+        }
+        if let Some(destination) = &s.destination {
+            let variant = match destination {
+                DestinationAttr::Any => quote!(Any),
+                DestinationAttr::Origin => quote!(Origin),
+            };
+            out.extend(quote! {
+                __n.destination = ::core::option::Option::Some(__cb::describe::Destination::#variant);
+            });
+        }
+        if s.identity {
+            out.extend(quote!(__n.identity = true;));
+        }
+        if s.secret_name {
+            out.extend(quote!(__n.secret_name = true;));
         }
         if s.read_only {
             out.extend(quote!(__n.read_only = true;));

@@ -30,6 +30,17 @@ pub enum Rank {
     Descending,
 }
 
+/// How a form or settings store compares a setting that decides who receives a secret.
+/// This is carried as metadata for consumers of the description.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Destination {
+    /// Any change of the value can change who receives the secret.
+    Any,
+    /// For a URI, compare the scheme, user, host and port. Its path, query and fragment may change.
+    Origin,
+}
+
 /// What a description says about a setting beyond its shape.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
@@ -40,6 +51,12 @@ pub struct Notes {
     pub description: Option<String>,
     /// The value is a secret: no report, form or log shows it.
     pub sensitive: bool,
+    /// The value decides who receives the entry's secrets.
+    pub destination: Option<Destination>,
+    /// The value identifies its list element across edits.
+    pub identity: bool,
+    /// The value is a visible name for a secret stored elsewhere.
+    pub secret_name: bool,
     /// The value cannot be changed by the person filling the settings.
     pub read_only: bool,
     /// The setting is going away.

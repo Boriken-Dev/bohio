@@ -1,4 +1,4 @@
-# cabuya/. at 67235bae9239a43b0170c2379e26681a36a9ad5e, with what it inherits written out.
+# cabuya/. at 0596853f416c178d3c600ae243554953e91d9f27, with what it inherits written out.
 bin = [{ name = "cabuya", path = "src/bin/cabuya/main.rs", required-features = ["cli"] }]
 test = [{ name = "cli", required-features = ["cli"] }, { name = "pairing", required-features = ["sealed"] }, { name = "interop", required-features = ["sealed", "forward"] }, { name = "asked", required-features = ["sealed"] }, { name = "shared", required-features = ["sealed"] }]
 [package]
@@ -29,24 +29,24 @@ cli = ["sealed", "forward", "dep:clap"]
 serde_json = "1"
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "c4b765e7b0d25729781a3318bfe607b160d3d697"
+rev = "518f6b692f6e89fa2a22a6960c10b20984081a1f"
 default-features = false
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "77490317988a2e90b72f3a877e321f16a7f6271b"
+rev = "0af42bb803bf8f8f3e1c3fa96be05e44f8436429"
 optional = true
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
+rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 optional = true
 [dependencies.coqui-peer-webcrypto]
 git = "https://github.com/Boriken-Dev/coqui-peer-webcrypto"
-rev = "aeddc23835da3946f52d6ffbbe243a6352bfac55"
+rev = "7c6b7456637f0f2963657a59bdc38a3d36997b6a"
 features = ["pin"]
 optional = true
 [dependencies.coqui-peer-noise]
 git = "https://github.com/Boriken-Dev/coqui-peer-noise"
-rev = "e28e723e9d31e3c7fd659c88511bf0211eb6e3b2"
+rev = "56463706136373f8c05f91d165559f160dea037e"
 features = ["pin"]
 optional = true
 [dependencies.socket2]
@@ -54,7 +54,7 @@ version = "0.6"
 optional = true
 [dependencies.coqui-net-acl]
 git = "https://github.com/Boriken-Dev/coqui-net-acl"
-rev = "7c0698359da28a177a159d0f25e25ed0ae5eae7c"
+rev = "c8e7f7c1c566ba050df36277711c369c40f64514"
 optional = true
 [dependencies.clap]
 version = "4"

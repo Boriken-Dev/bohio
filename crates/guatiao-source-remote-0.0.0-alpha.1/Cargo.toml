@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-source-remote at cf1b1c9d0fdae98c35702299f3cff150fe985478, with what it inherits written out.
+# guatiao/crates/guatiao-source-remote at 60dded531dc11a90329eb705c0d4b59d0886dda8, with what it inherits written out.
 bin = [{ name = "guatiao-remote-server", path = "src/bin/guatiao-remote-server.rs" }]
 example = [{ name = "datagram_echo", required-features = ["webtransport"] }]
 [package]
@@ -54,7 +54,7 @@ git = "https://github.com/jose-pr/anycfg-rs"
 rev = "bf71f7097a550037972a0651e8bd35747b8dcd11"
 [dependencies.coqui-peer-psk]
 git = "https://github.com/Boriken-Dev/coqui-peer-psk"
-rev = "98c0ea291d7351bf71b777186b6307d7aa3b52d8"
+rev = "c1de0dfcaa14955e9fc92cb9ebade417963914bb"
 optional = true
 [dependencies.sha2]
 version = "0.10"

@@ -30,6 +30,7 @@
 use core::cmp::Ordering;
 
 use crate::value::convert::TryAsRef;
+use crate::value::convert::bracketed;
 
 use super::read::{
     FieldRef, Kind, SchemaRef, is_nullable, member_text, members, peel, prefix_items,
@@ -992,7 +993,7 @@ fn value_against(
                 // is reached by its key, and a key is data.
                 value_against(
                     element,
-                    &format!("{key}[{}]", entry.key()),
+                    &format!("{key}{}", bracketed(entry.key())),
                     entry.value(),
                     depth + 1,
                 )?;
@@ -1128,7 +1129,7 @@ fn names_against(owner: &Value, key: &str, map: &Map, depth: u32) -> Result<(), 
         return Ok(());
     };
     for entry in map {
-        let at = format!("{key}[{}]", entry.key());
+        let at = format!("{key}{}", bracketed(entry.key()));
         against(names, &at, entry.key(), depth + 1, Alloc::rust()).map_err(|_| {
             refused(
                 at.clone(),
@@ -1177,12 +1178,12 @@ fn first_repeat(elements: &[Value]) -> Option<usize> {
 }
 
 /// `key[i]`, for an element an error reports.
-fn at_index(key: &str, i: usize) -> String {
+pub(super) fn at_index(key: &str, i: usize) -> String {
     format!("{key}[{i}]")
 }
 
 /// `key.name`, or `name` alone at the root, for the key an error reports.
-fn nested(key: &str, name: &str) -> String {
+pub(super) fn nested(key: &str, name: &str) -> String {
     if key.is_empty() {
         name.to_string()
     } else {

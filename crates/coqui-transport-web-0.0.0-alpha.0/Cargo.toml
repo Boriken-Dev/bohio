@@ -1,4 +1,4 @@
-# coqui-transport-web/. at bee641c908375c06af8d57fbbf000cf081011565, with what it inherits written out.
+# coqui-transport-web/. at e5d22ca62ff894c3285eb77e388709ac0ca32ab6, with what it inherits written out.
 example = [{ name = "echo", required-features = ["websocket", "webtransport"] }, { name = "ladder", required-features = ["webrtc"] }]
 test = [{ name = "ladder", required-features = ["webrtc"] }, { name = "ladder_idle", required-features = ["webrtc"] }, { name = "ladder_peers", required-features = ["webrtc"] }]
 [package]
@@ -29,11 +29,11 @@ webrtc = ["websocket", "webtransport", "dep:str0m"]
 url = "2.5"
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
+rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 features = ["derive"]
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "c4b765e7b0d25729781a3318bfe607b160d3d697"
+rev = "518f6b692f6e89fa2a22a6960c10b20984081a1f"
 default-features = false
 [dependencies.tungstenite]
 version = "0.30"
@@ -79,7 +79,7 @@ sha1 = "0.10"
 bytes = "1"
 [dev-dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
+rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 features = ["derive", "serde"]
 [dev-dependencies.proptest]
 version = "1"
@@ -104,7 +104,23 @@ features = ["bloom"]
 [dev-dependencies.tokio]
 version = "1"
 default-features = false
-features = ["rt", "time"]
+features = ["rt-multi-thread", "time", "net", "sync"]
+[dev-dependencies.axum]
+version = "0.8"
+default-features = false
+features = ["http1", "tokio"]
+[dev-dependencies.hyper]
+version = "1"
+default-features = false
+features = ["server", "http1"]
+[dev-dependencies.hyper-util]
+version = "0.1"
+default-features = false
+features = ["tokio", "server", "server-auto", "http1"]
+[dev-dependencies.tokio-rustls]
+version = "0.26"
+default-features = false
+features = ["ring", "tls12"]
 [lints]
 [lints.rust]
 missing_docs = "warn"

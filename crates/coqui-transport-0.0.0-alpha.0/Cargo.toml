@@ -1,4 +1,4 @@
-# coqui-transport/. at c4b765e7b0d25729781a3318bfe607b160d3d697, with what it inherits written out.
+# coqui-transport/. at 518f6b692f6e89fa2a22a6960c10b20984081a1f, with what it inherits written out.
 test = [{ name = "asynch", required-features = ["tokio"] }, { name = "stdio", harness = false }, { name = "process", harness = false, required-features = ["process"] }, { name = "process_settings", required-features = ["process"] }]
 example = [{ name = "async_tcp", required-features = ["tokio"] }]
 [package]
@@ -23,16 +23,21 @@ rustdoc-args = ["--cfg", "docsrs"]
 [features]
 default = []
 tokio = ["dep:tokio"]
-process = ["dep:rustix", "dep:win32job"]
+process = ["dep:rustix", "dep:win32job", "dep:zeroize"]
 [dependencies]
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
+rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 features = ["derive"]
 [dependencies.tokio]
 version = "1"
 default-features = false
 features = ["io-util", "net", "sync", "time"]
+optional = true
+[dependencies.zeroize]
+version = "1"
+default-features = false
+features = ["alloc"]
 optional = true
 [target]
 [target."cfg(unix)"]
@@ -40,7 +45,7 @@ optional = true
 [target."cfg(unix)".dependencies.rustix]
 version = "1"
 default-features = false
-features = ["std", "process"]
+features = ["std", "process", "event"]
 optional = true
 [target."cfg(windows)"]
 [target."cfg(windows)".dependencies]
@@ -52,7 +57,7 @@ serde_json = "1"
 toml = "=1.1.8"
 [dev-dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
+rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 features = ["derive", "serde"]
 [dev-dependencies.proptest]
 version = "1"

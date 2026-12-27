@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `coqui-peer` and `coqui-builder` are at revisions 7749031 and 8b640c3.
+- `coqui-peer` and `coqui-builder` are at revisions 0af42bb and c51fa94.
 - On ARM64 Windows, AES-GCM is Windows' own (CNG, `bcrypt.dll`), which uses the processor's AES instructions that
   RustCrypto's `aes` cannot detect there: a session seals and opens about 10 times faster at 100-byte messages, and 15
   to 30 times at 64 KiB, on that target. Its key object is zeroed when dropped, as RustCrypto's key is. The wire is

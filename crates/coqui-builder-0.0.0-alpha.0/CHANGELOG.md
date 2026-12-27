@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `Describe` carries `#[schema(destination)]`, `#[schema(destination = "origin")]`,
+  `#[schema(identity)]` and `#[schema(secret_name)]` in a field's notes for forms
+  and settings stores.
+
 - Generated builders implement `Clone` when their input types and settings fill do.
   `Partial<T>` implements `Clone` when `T::Fill` does.
 - `#[builder(input, each = name)]` on a collection input (`Default + Extend<Item>`: `Vec`, a set, a map) writes

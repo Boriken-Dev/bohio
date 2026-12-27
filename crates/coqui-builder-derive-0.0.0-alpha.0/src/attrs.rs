@@ -38,6 +38,9 @@ pub(crate) const SCHEMA_FIELD_KEYS: &[&str] = &[
     "order",
     "advanced",
     "sensitive",
+    "destination",
+    "identity",
+    "secret_name",
     "default",
     "min_length",
     "max_length",
@@ -92,6 +95,11 @@ pub(crate) enum DefaultKind {
     Container,
 }
 
+pub(crate) enum DestinationAttr {
+    Any,
+    Origin,
+}
+
 /// What `#[schema(..)]` says about a field.
 #[derive(Default)]
 pub(crate) struct SchemaAttrs {
@@ -101,6 +109,9 @@ pub(crate) struct SchemaAttrs {
     pub(crate) order: Option<i64>,
     pub(crate) advanced: bool,
     pub(crate) sensitive: bool,
+    pub(crate) destination: Option<DestinationAttr>,
+    pub(crate) identity: bool,
+    pub(crate) secret_name: bool,
     pub(crate) min_length: Option<u64>,
     pub(crate) max_length: Option<u64>,
     pub(crate) pattern: Option<String>,
@@ -248,6 +259,25 @@ impl SchemaAttrs {
                 self.advanced = true;
             } else if path.is_ident("sensitive") {
                 self.sensitive = true;
+            } else if path.is_ident("destination") {
+                self.destination = Some(if meta.input.peek(syn::Token![=]) {
+                    let what = meta.value()?.parse::<LitStr>()?;
+                    if what.value() != "origin" {
+                        return Err(syn::Error::new_spanned(
+                            what,
+                            "`destination` alone counts any change of the value; \
+                             `destination = \"origin\"` a change of a URL's scheme, user, \
+                             host or port. There is no other.",
+                        ));
+                    }
+                    DestinationAttr::Origin
+                } else {
+                    DestinationAttr::Any
+                });
+            } else if path.is_ident("identity") {
+                self.identity = true;
+            } else if path.is_ident("secret_name") {
+                self.secret_name = true;
             } else if path.is_ident("default") {
                 self.default = Some(meta.value()?.parse()?);
             } else if path.is_ident("min_length") {

@@ -134,7 +134,7 @@ impl Identity {
                         .is_ok()
                 })
         };
-        let loaded = matches(rustls::crypto::ring::default_provider());
+        let loaded = matches(crate::config::ring_provider());
         #[cfg(feature = "aws-lc")]
         let loaded = loaded || matches(rustls::crypto::aws_lc_rs::default_provider());
         if !loaded {

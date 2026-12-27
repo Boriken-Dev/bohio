@@ -103,10 +103,12 @@ pub struct LeafInfo;   // ty(), choices(), labels(), label(&str), is_ordered(), 
                        // eq(&str, &str), order(&str, &str); of::<T>(), of_codec::<T, C>()
 pub struct Field { key, required, optional, default: Option<String>,
                    default_items: Option<Vec<String>>, none: Option<String>, description }
-pub struct Notes { title, description, sensitive, read_only, deprecated, examples, section, order,
+pub struct Notes { title, description, sensitive, destination: Option<Destination>, identity,
+                   secret_name, read_only, deprecated, examples, section, order,
                    advanced, rank: Option<Rank>, min_length, max_length, pattern, format,
                    multiple_of, min_items, max_items }                       // non_exhaustive
 pub enum Rank { Ascending, Descending }   // non_exhaustive: which way the setting's values are ranked
+pub enum Destination { Any, Origin }    // non_exhaustive: which changes can redirect a secret
 ```
 
 A `Union` is an untagged enum with a text side (the unit names and the single-value arms, one
@@ -515,6 +517,8 @@ names the type a datum shows, `#[leaf(ordered)]` takes the order from `PartialOr
 | `#[map(with = path)]` | field | a module with `TYPE`, `to_text(&T)`, `from_text(&str)`; the field is a leaf |
 | `#[map(none = "text")]` | `Option` field | the text that writes `None`; needs `default = expr`; the inner type must not read that text |
 | `#[schema(title, description, section, order, advanced, sensitive, read_only, deprecated, examples(..))]` | field | notes; a doc comment is the description |
+| `#[schema(destination)]`, `#[schema(destination = "origin")]` | field | the value decides who receives the entry's secrets; compare the whole value or the scheme, user, host and port of a URI (`format = "uri"`) |
+| `#[schema(identity)]`, `#[schema(secret_name)]` | field | identifies a list element across edits or names a secret stored elsewhere |
 | `#[schema(min_length, max_length, pattern, format, multiple_of, min_items, max_items)]` | field | bounds |
 | `#[schema(title, description)]`, `#[schema(label)]` | arm, unit variant | as named; a unit variant's `label` (else its doc comment) is in `LeafInfo::labels`, also on an untagged enum's unit variants |
 | `#[builder(rank = "ascending" \| "descending")]`, `#[builder(setter = "name")]` | field | the rank direction; the setter's method name |
@@ -544,6 +548,8 @@ Only `Env::new(prefix)` reads any: the variables of this process that start with
   description is built; a direct self-reference is refused by the derive.
 - `pattern` and `format` are carried in the description for forms and schemas and are never
   enforced here.
+- `destination`, `identity` and `secret_name` are metadata for consumers that show or store
+  settings.
 - Bounds are checked when a key is set, not when a value is built; a list's `min_items` is
   not seen by setting its items one at a time, only by `set_items`.
 - The derive sees the item after `cfg` stripping; a field behind a false `cfg` is no key.

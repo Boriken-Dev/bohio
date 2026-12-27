@@ -81,6 +81,9 @@ pub coqui_builder::describe::Bound::TooManyItems
 pub coqui_builder::describe::Bound::TooShort
 impl core::fmt::Display for coqui_builder::describe::Bound
 pub fn coqui_builder::describe::Bound::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum coqui_builder::describe::Destination
+pub coqui_builder::describe::Destination::Any
+pub coqui_builder::describe::Destination::Origin
 #[non_exhaustive] pub enum coqui_builder::describe::Kind
 pub coqui_builder::describe::Kind::Group(coqui_builder::describe::Group)
 pub coqui_builder::describe::Kind::Leaf(coqui_builder::describe::LeafInfo)
@@ -187,8 +190,10 @@ pub fn coqui_builder::describe::Native::to_text(&T) -> alloc::string::String
 pub coqui_builder::describe::Notes::advanced: bool
 pub coqui_builder::describe::Notes::deprecated: bool
 pub coqui_builder::describe::Notes::description: core::option::Option<alloc::string::String>
+pub coqui_builder::describe::Notes::destination: core::option::Option<coqui_builder::describe::Destination>
 pub coqui_builder::describe::Notes::examples: alloc::vec::Vec<alloc::string::String>
 pub coqui_builder::describe::Notes::format: core::option::Option<alloc::string::String>
+pub coqui_builder::describe::Notes::identity: bool
 pub coqui_builder::describe::Notes::max_items: core::option::Option<u64>
 pub coqui_builder::describe::Notes::max_length: core::option::Option<u64>
 pub coqui_builder::describe::Notes::min_items: core::option::Option<u64>
@@ -198,6 +203,7 @@ pub coqui_builder::describe::Notes::order: core::option::Option<i64>
 pub coqui_builder::describe::Notes::pattern: core::option::Option<alloc::string::String>
 pub coqui_builder::describe::Notes::rank: core::option::Option<coqui_builder::describe::Rank>
 pub coqui_builder::describe::Notes::read_only: bool
+pub coqui_builder::describe::Notes::secret_name: bool
 pub coqui_builder::describe::Notes::section: core::option::Option<alloc::string::String>
 pub coqui_builder::describe::Notes::sensitive: bool
 pub coqui_builder::describe::Notes::title: core::option::Option<alloc::string::String>

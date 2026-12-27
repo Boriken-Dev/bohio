@@ -25,7 +25,14 @@ use coqui_builder::{Builder, Configured};
 /// [`Policy`] selects ([`Policy::crypto_provider`]); nothing in this crate installs a
 /// process-wide default.
 pub fn crypto_provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(ring_provider())
+}
+
+/// ring's provider. rustls marks it deprecated because ring has no post-quantum algorithms; a
+/// policy asks for those with `Crypto::AwsLc` (feature `aws-lc`), and ring stays the default.
+#[allow(deprecated)]
+pub(crate) fn ring_provider() -> CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 /// A built configuration and the [`Policy`] it was built under, so a host can surface the

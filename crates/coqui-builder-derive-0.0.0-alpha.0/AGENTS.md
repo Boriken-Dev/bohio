@@ -86,10 +86,17 @@ canonical text, as `Leaf::same` states.
 `with = path`, `as_text`, `none = ".."`. On a variant: `rename = ".."`, `other`.
 
 `#[schema(..)]` on a field: `title`, `description`, `section`, `order`, `advanced`,
-`sensitive`, `default = <expr>`, `min_length`, `max_length`, `pattern`, `format`,
+`sensitive`, `destination`, `destination = "origin"`, `identity`, `secret_name`,
+`default = <expr>`, `min_length`, `max_length`, `pattern`, `format`,
 `multiple_of`, `min_items`, `max_items`, `read_only`, `deprecated`, `examples(..)`. A doc
 comment is the description unless one is given. On a tagged variant: `title`, `description`;
 on a unit variant: `label`.
+
+`destination` marks a value that decides who receives the entry's secrets.
+`destination = "origin"` compares only the scheme, user, host and port on a field
+with `format = "uri"`. `identity` identifies a list element across edits, and
+`secret_name` names a secret stored elsewhere. The description carries these
+marks for consumers that show or store settings.
 
 `#[builder(..)]` on a field: `rank = "ascending" | "descending"`, `setter = "name"`; on a field of a
 parts struct, also `input` and `each = name` (see `#[derive(Builder)]`; a settings type refuses both). On a type:
