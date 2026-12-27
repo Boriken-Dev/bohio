@@ -290,7 +290,10 @@ fn by_name_a_file_that_takes_the_name_is_followed_from_its_start_and_by_handle_i
             .unwrap()
             .is_some()
     );
-    std::fs::write(&log, "fresh 1\nfresh 2\n").unwrap();
+    // The new file comes with all it holds: one written under the name is empty at first, and the host may look just then.
+    let fresh = f.root.join("app.log.new");
+    std::fs::write(&fresh, "fresh 1\nfresh 2\n").unwrap();
+    std::fs::rename(&fresh, &log).unwrap();
     let mut events = Vec::new();
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while !matches!(events.last(), Some(FollowEvent::Data(bytes)) if bytes.ends_with(b"fresh 2\n"))
