@@ -29,9 +29,11 @@ pub(crate) enum HostKeyCheck {
 #[map(crate = ::bohio_api::guatiao)]
 pub struct SshSettings {
     /// The host's name or address.
+    #[schema(destination)]
     pub host: String,
     /// The port. 1 to 65535. Default `22`.
     #[map(default = 22)]
+    #[schema(destination)]
     pub port: u64,
     /// The account to log in as. Default the node's own account name (`USER`, `USERNAME`).
     pub user: Option<String>,
@@ -52,12 +54,15 @@ pub struct SshSettings {
     pub passphrase: Option<String>,
     /// The host's key as `sha256:HEX` of its public key blob. A pinned key is the only one accepted whatever
     /// `host_key_check` says, except `off`.
+    #[schema(destination)]
     pub host_key: Option<String>,
     /// The `known_hosts` file `strict` and `tofu` read. Default `~/.ssh/known_hosts`.
+    #[schema(destination)]
     pub known_hosts: Option<String>,
     /// `strict` (the key is pinned or in `known_hosts`), `tofu` (a host with no entry is trusted at first contact) or
     /// `off` (any key). Default `strict`.
     #[map(default = String::from("strict"))]
+    #[schema(destination)]
     pub host_key_check: String,
     /// How long connecting and logging in may take (`15s`, `500ms`; a bare number is seconds). Not zero. Default `15s`.
     #[map(default = Interval::from_secs(15))]
@@ -712,6 +717,47 @@ impl SshSettings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_kept_password_does_not_follow_to_whoever_else_would_get_it() {
+        use bohio_api::guatiao::schema::{SchemaRef, destinations_changed};
+        use bohio_api::guatiao::{Schema, ToValue};
+
+        type Edit = fn(&mut super::SshSettings);
+        let document = super::SshSettings::schema().unwrap();
+        let mut stored = super::SshSettings::new("host.invalid");
+        stored.password = Some("credential:host".to_owned());
+        let changed_by = |edit: Edit| -> Vec<Option<String>> {
+            let mut submitted = stored.clone();
+            submitted.password = Some("***".to_owned());
+            edit(&mut submitted);
+            destinations_changed(
+                SchemaRef::new(&document).unwrap(),
+                &submitted.to_value().unwrap(),
+                &stored.to_value().unwrap(),
+                "***",
+            )
+            .unwrap()
+            .into_iter()
+            .map(|bound| bound.by)
+            .collect()
+        };
+        let decides: [(&str, Edit); 5] = [
+            ("host", |s| s.host = "other.invalid".to_owned()),
+            ("port", |s| s.port = 2222),
+            ("host_key", |s| s.host_key = Some("sha256:00".to_owned())),
+            ("known_hosts", |s| s.known_hosts = Some("/tmp/k".to_owned())),
+            ("host_key_check", |s| s.host_key_check = "off".to_owned()),
+        ];
+        for (key, edit) in decides {
+            assert_eq!(changed_by(edit), [Some(key.to_owned())], "{key}");
+        }
+        let elsewhere: Edit = |s| {
+            s.max_channels = 4;
+            s.reconnect = false;
+        };
+        assert!(changed_by(elsewhere).is_empty());
+    }
+
     #[test]
     fn a_source_that_logs_in_as_root_says_so() {
         let mut settings = super::SshSettings::new("host.invalid");
