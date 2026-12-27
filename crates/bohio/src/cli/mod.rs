@@ -23,16 +23,28 @@ use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::LazyLock;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::config::Environment;
 
+static VERSION: LazyLock<String> = LazyLock::new(|| version_of(option_env!("BOHIO_REVISION")));
+
+/// The package's version, with the revision it was built from when the build named one.
+fn version_of(revision: Option<&str>) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match revision {
+        Some(revision) if !revision.is_empty() => format!("{version} ({revision})"),
+        _ => version.to_owned(),
+    }
+}
+
 /// Bohío: a remote host runtime.
 #[derive(Debug, Parser)]
 #[command(
     name = "bohio",
-    version,
+    version = VERSION.as_str(),
     about = "Bohío: a remote host runtime serving files, processes and shells to proven peers",
     after_help = "Environment variables:\n  \
         BOHIO_CONFIG   the configuration file (the only layer), when --config is not given\n  \
@@ -1457,4 +1469,20 @@ pub(crate) enum AfterAction {
     Screenshot,
     /// Nothing more.
     None,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_version_names_the_revision_a_build_was_given() {
+        let version = env!("CARGO_PKG_VERSION");
+        assert_eq!(version_of(None), version);
+        assert_eq!(version_of(Some("")), version);
+        assert_eq!(
+            version_of(Some("0a1b2c3d")),
+            format!("{version} (0a1b2c3d)")
+        );
+    }
 }

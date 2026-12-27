@@ -10,6 +10,9 @@ The file is a copy of the release overlay's `tools/build.py` in
 from, `python tools/build.py self check` fails when it differs from that commit, and a change to it is made in the overlay and
 copied here with `self update`, never edited in this repository.
 
+A build that has `BOHIO_REVISION` in its environment, such as `BOHIO_REVISION=$(git rev-parse --short=8 HEAD)`, says it in
+`bohio --version` behind the version. Without it the version stands alone.
+
 ## The whole workspace
 
 On Linux `--all-features` includes `gui-wayland`, which links the system libpipewire-0.3 (`pipewire-devel` or `libpipewire-0.3-dev`) and needs
