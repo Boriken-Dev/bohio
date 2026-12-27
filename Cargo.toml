@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/bohio/tests/plugin_other", "crates/bohio/tests/plugin_exec", "crates/bohio/tests/plugin_echo", "crates/bohio-api", "crates/bohio-x11", "providers/terminal/serial", "providers/terminal/serial/plugin", "providers/ssh", "providers/ssh/plugin", "crates/bohio-proto", "crates/bohio-transfer", "crates/bohio-client", "crates/bohio", "crates/bohio-bench"]
+members = ["crates/bohio/tests/plugin_other", "crates/bohio/tests/plugin_exec", "crates/bohio/tests/plugin_echo", "crates/bohio-api", "crates/bohio-x11", "providers/terminal/serial", "providers/terminal/serial/plugin", "providers/mdns", "providers/ssh", "providers/ssh/plugin", "crates/bohio-proto", "crates/bohio-transfer", "crates/bohio-client", "crates/bohio", "crates/bohio-bench"]
 
 [workspace.package]
 version = "0.0.0-alpha.0"
@@ -128,6 +128,8 @@ enigo = { version = "0.6", default-features = false }
 arboard = { version = "3.7", default-features = false }
 # The SSH client of the `ssh` provider: pure Rust over ring (no C toolchain), the agent and key-file logins, known_hosts.
 russh = { version = "0.65", default-features = false, features = ["ring", "rsa"] }
+# mDNS and DNS-SD in Rust, for the `mdns` provider: what announces itself on the local network. No async runtime and no log of its own.
+mdns-sd = { version = "0.23", default-features = false }
 # The runtime the `ssh` provider drives russh with, one small pool for each source; the rest of the node is threads.
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "io-util", "sync", "time"] }
 # The SFTP client of the `ssh` provider's files: the raw session, so each request is the provider's own.

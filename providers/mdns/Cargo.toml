@@ -1,0 +1,24 @@
+[package]
+name = "bohio-provider-mdns"
+description = "A Bohío discovery provider for the machines that announce themselves on the local network (mDNS, DNS-SD, Bonjour)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "mdns", "bonjour", "discovery", "provider"]
+categories = ["network-programming"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api.workspace = true
+mdns-sd.workspace = true
+
+[dev-dependencies]
+bohio-api = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

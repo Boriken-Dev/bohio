@@ -10,6 +10,7 @@ thing a source gives is one of six **capabilities**, each a [guatiao](https://gi
 | desktop | `bohio_desktop` (`DesktopSource`) | a screen with input: the node's own, a VNC or RDP server, a BMC's KVM |
 | power | `bohio_power` (`PowerSource`) | the system's power: a BMC, a hypervisor, a smart switch |
 | media | `bohio_media` (`MediaSource`) | virtual media: an image the system boots or installs from |
+| discovery | `bohio_discovery` (`DiscoverySource`) | what can be reached: the machines that announce themselves on a network (`providers/mdns/`), phones on a cable; for a program that searches in its own process, a node does not carry it yet |
 | exec | `bohio_exec` (`ExecSource`) | processes: the node's own operating system, or a machine reached over SSH |
 | fs | `bohio_files` (`FilesSource`) | a directory tree: the node's own file system, or one reached over a protocol |
 
