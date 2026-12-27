@@ -13,7 +13,7 @@ copied here with `self update`, never edited in this repository.
 ## The whole workspace
 
 On Linux `--all-features` includes `gui-wayland`, which links the system libpipewire-0.3 (`pipewire-devel` or `libpipewire-0.3-dev`) and needs
-libclang. A machine without them runs the same commands with `--features cli,serial,gui,notify,zstd,zstdmt` in place of `--all-features`
+libclang. A machine without them runs the same commands with `--features cli,serial,gui,notify,zstd,zstdmt,guacara` in place of `--all-features`
 (`-p bohio` for the clippy and test lines: the feature names are the `bohio` crate's).
 
 `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace --all-features` and
