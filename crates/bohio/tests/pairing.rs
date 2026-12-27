@@ -82,6 +82,32 @@ impl NodeEvents for Events {
 }
 
 impl Events {
+    /// The attempts and the reason of every refusal, once there are `count`: a joiner has its answer a moment before the
+    /// node tells of it.
+    fn refused(&self, count: usize) -> Vec<(u32, String)> {
+        let until = Instant::now() + LIMIT;
+        loop {
+            let refused: Vec<_> = self
+                .all()
+                .into_iter()
+                .filter_map(|event| match event {
+                    NodeEvent::PairingRefused {
+                        attempts, reason, ..
+                    } => Some((attempts, reason)),
+                    _ => None,
+                })
+                .collect();
+            if refused.len() >= count {
+                return refused;
+            }
+            assert!(
+                Instant::now() < until,
+                "{count} refusals within the limit: {refused:?}"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     fn all(&self) -> Vec<NodeEvent> {
         self.0
             .lock()
@@ -310,13 +336,8 @@ fn an_unarmed_node_refuses_a_joiner_at_once_and_says_so_as_an_event() {
             listener.scheme
         );
     }
-    let refused = host
-        .events
-        .all()
-        .iter()
-        .filter(|event| matches!(event, NodeEvent::PairingRefused { .. }))
-        .count();
-    assert_eq!(refused, host.listeners.len());
+    let refused = host.events.refused(host.listeners.len());
+    assert_eq!(refused.len(), host.listeners.len(), "{refused:?}");
     assert!(host.keys.is_accepted(&host.known.peer_id()));
 }
 
@@ -352,8 +373,9 @@ fn a_wrong_pin_does_not_use_the_pin_up_until_the_last_allowed_attempt_does() {
     let listener = &host.listeners[0];
     let armed = host.node.arm_pairing(None).expect("a PIN is armed");
     let wrong = wrong_of(armed.pin());
-    for _ in 0..2 {
+    for taken in 1..=2 {
         assert!(host.join(listener, wrong).is_err(), "a wrong PIN paired");
+        host.events.refused(taken);
         assert_eq!(
             armed.wait(Duration::from_millis(200)),
             None,
@@ -362,20 +384,13 @@ fn a_wrong_pin_does_not_use_the_pin_up_until_the_last_allowed_attempt_does() {
     }
     assert!(host.join(listener, wrong).is_err());
     assert_eq!(armed.wait(LIMIT), Some(PairEnd::UsedUp));
+    let refused = host.events.refused(3);
+    let counts: Vec<u32> = refused.iter().map(|(attempts, _)| *attempts).collect();
+    assert_eq!(counts, [1, 2, 3], "{refused:?}");
     assert!(
         host.join(listener, armed.pin()).is_err(),
         "the right PIN paired after the last allowed guess"
     );
-    let counts: Vec<u32> = host
-        .events
-        .all()
-        .iter()
-        .filter_map(|event| match event {
-            NodeEvent::PairingRefused { attempts, .. } => Some(*attempts),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(&counts[..3], [1, 2, 3], "{counts:?}");
 }
 
 #[test]
@@ -403,41 +418,56 @@ fn no_limit_keeps_the_pin_until_its_lifetime() {
         .expect("the right PIN pairs");
 }
 
-/// Whether the most recent refusal the host reported was "too soon": the source was still within its wait, nothing was tried.
-fn last_refusal_was_too_soon(host: &Host) -> bool {
-    host.events
-        .all()
-        .iter()
-        .rev()
-        .find_map(|event| match event {
-            NodeEvent::PairingRefused { reason, .. } => Some(reason.starts_with("too soon")),
-            _ => None,
-        })
-        .unwrap_or(false)
-}
-
 /// Guesses wrong until the host takes the guess (a refusal that is not "too soon" is the host having tried it), asking again
-/// every `poll`; a guess made within the source's wait is refused untried and counts for nothing. Returns when the host took it.
-fn guess_when_allowed(host: &Host, listener: &Where, wrong: &str, poll: Duration) -> Instant {
+/// every `poll`; a guess made within the source's wait is refused untried and counts for nothing. Returns when the guess
+/// it took began and when it had ended.
+fn guess_when_allowed(
+    host: &Host,
+    listener: &Where,
+    wrong: &str,
+    poll: Duration,
+) -> (Instant, Instant) {
     loop {
-        let before = host.events.all().len();
+        let before = host.events.refused(0).len();
+        let began = Instant::now();
         assert!(host.join(listener, wrong).is_err());
         let ended = Instant::now();
-        if host.events.all().len() > before && !last_refusal_was_too_soon(host) {
-            return ended;
+        let refused = host.events.refused(before + 1);
+        if !refused[before].1.starts_with("too soon") {
+            return (began, ended);
         }
         thread::sleep(poll);
     }
 }
 
 #[test]
+fn a_guess_made_too_soon_is_refused_untried_and_does_not_count() {
+    let settings = PairingConfig {
+        attempt_delay: Span(Duration::from_secs(60)),
+        attempt_delay_max: Span(Duration::from_secs(60)),
+        ..PairingConfig::default()
+    };
+    let host = Host::start_with(true, settings);
+    let listener = &host.listeners[0];
+    let armed = host.node.arm_pairing(None).expect("a PIN is armed");
+    assert!(host.join(listener, wrong_of(armed.pin())).is_err());
+    host.events.refused(1);
+    assert!(
+        host.join(listener, armed.pin()).is_err(),
+        "the right PIN paired within the wait"
+    );
+    let refused = host.events.refused(2);
+    assert_eq!(refused[0].0, 1, "{refused:?}");
+    assert_eq!(refused[1].0, 0, "{refused:?}");
+    assert!(refused[1].1.starts_with("too soon"), "{refused:?}");
+}
+
+#[test]
 fn a_source_that_guessed_wrong_waits_and_the_wait_grows() {
-    // The waits are measured, never slept against: each is the time from one taken guess to the next, which can only be
-    // longer than the host's wait (a late machine makes it longer, not shorter). The slack for the host's clock starting a
-    // moment after the joiner saw its refusal is a quarter of the configured delay.
+    // The waits are measured, never slept against. The host starts one somewhere within the guess that earned it, so each is
+    // measured from before that guess to after the next one taken: a late machine makes that longer, never shorter.
     let delay = Duration::from_millis(600);
     let max = Duration::from_millis(1200);
-    let slack = delay / 4;
     let settings = PairingConfig {
         attempt_delay: Span(delay),
         attempt_delay_max: Span(max),
@@ -447,39 +477,21 @@ fn a_source_that_guessed_wrong_waits_and_the_wait_grows() {
     let listener = &host.listeners[0];
     let armed = host.node.arm_pairing(None).expect("a PIN is armed");
     let wrong = wrong_of(armed.pin());
-    assert!(host.join(listener, wrong).is_err());
     let first = Instant::now();
-    // Too soon: refused without a try, and it does not count as a guess.
     assert!(host.join(listener, wrong).is_err());
-    assert!(
-        first.elapsed() < delay - slack,
-        "the machine stalled for most of a wait: the test cannot tell too soon from late"
-    );
-    let reasons: Vec<String> = host
-        .events
-        .all()
-        .iter()
-        .filter_map(|event| match event {
-            NodeEvent::PairingRefused {
-                reason, attempts, ..
-            } => Some(format!("{attempts} {reason}")),
-            _ => None,
-        })
-        .collect();
-    assert!(reasons[1].starts_with("0 too soon"), "{reasons:?}");
-
+    host.events.refused(1);
     let poll = delay / 12;
-    let second = guess_when_allowed(&host, listener, wrong, poll);
+    let (second, taken) = guess_when_allowed(&host, listener, wrong, poll);
     assert!(
-        second.duration_since(first) >= delay - slack,
+        taken.duration_since(first) >= delay,
         "the first wait was {:?}, not {delay:?}",
-        second.duration_since(first)
+        taken.duration_since(first)
     );
-    let third = guess_when_allowed(&host, listener, wrong, poll);
+    let (third, taken) = guess_when_allowed(&host, listener, wrong, poll);
     assert!(
-        third.duration_since(second) >= delay * 2 - slack,
+        taken.duration_since(second) >= delay * 2,
         "the wait did not grow: {:?} after the second guess",
-        third.duration_since(second)
+        taken.duration_since(second)
     );
     // The right PIN pairs once the wait is over, and is refused untried before it.
     let paired = (0..200).find_map(|_| match host.join(listener, armed.pin()) {
@@ -494,7 +506,7 @@ fn a_source_that_guessed_wrong_waits_and_the_wait_grows() {
         "the right PIN never paired after the wait"
     );
     assert!(
-        third.elapsed() >= max - slack,
+        third.elapsed() >= max,
         "it paired {:?} after the third guess, inside the wait capped at {max:?}",
         third.elapsed()
     );
