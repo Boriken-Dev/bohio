@@ -79,6 +79,8 @@ pub struct Options {
     pub fail_writes_from: Option<u64>,
     /// Answer every command request with a failure, as a server that will not run the command does.
     pub refuse_commands: bool,
+    /// Start no program for a command: its channel is held, and says nothing, until it is signalled or closed.
+    pub hold_commands: bool,
     /// Never answer a request to open a session channel, as a server that is too slow to does.
     pub stall_opens: bool,
 }
@@ -96,6 +98,7 @@ impl Default for Options {
             fish: false,
             fail_writes_from: None,
             refuse_commands: false,
+            hold_commands: false,
             stall_opens: false,
         }
     }
@@ -517,6 +520,19 @@ impl russh::server::Handler for Connection {
         self.seen.lock().unwrap().commands.push(command.clone());
         if self.options.refuse_commands {
             return session.channel_failure(channel);
+        }
+        if self.options.hold_commands {
+            session.channel_success(channel)?;
+            let (kill, killed) = oneshot::channel::<()>();
+            self.kill.insert(channel, kill);
+            let handle = session.handle();
+            tokio::spawn(async move {
+                let _ = killed.await;
+                let _ = handle.exit_status_request(channel, 255).await;
+                let _ = handle.eof(channel).await;
+                let _ = handle.close(channel).await;
+            });
+            return Ok(());
         }
         self.run(channel, command, session)
     }

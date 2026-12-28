@@ -634,11 +634,15 @@ fn a_program_a_signal_without_a_name_ended_still_has_a_signal() {
 
 #[test]
 fn channels_past_max_channels_wait_and_then_are_busy_naming_the_setting() {
-    need_shell!();
-    let server = FakeSsh::start();
+    // No program is started, since that alone can take a loaded Windows machine seconds.
+    let server = FakeSsh::start_with(Options {
+        hold_commands: true,
+        ..Options::default()
+    });
     let mut settings = server.settings();
+    settings.login_shell_check = false;
     settings.max_channels = 2;
-    settings.operation_timeout = Interval::from_secs(5);
+    settings.operation_timeout = Interval::from_secs(2);
     let source = ssh(settings);
     let a = source.start(argv(&["sleep", LONG])).unwrap();
     let b = source.start(argv(&["sleep", LONG])).unwrap();
@@ -651,7 +655,7 @@ fn channels_past_max_channels_wait_and_then_are_busy_naming_the_setting() {
         "{}",
         error.message()
     );
-    assert!(started.elapsed() >= Duration::from_millis(4_900));
+    assert!(started.elapsed() >= Duration::from_millis(1_900));
     // A channel let go frees its slot.
     let _ = a.kill();
     let deadline = Instant::now() + Duration::from_secs(30);
