@@ -4,24 +4,25 @@
 //! end to end: with this side's own key, to the node behind the machine.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use bohio_proto::gateway::{
-    Complete, Left, ListRequest, MAX_ROWS, Machine, News, OpenRequest, Opened,
-};
+use bohio_proto::gateway::{Complete, Left, ListRequest, Machine, News, OpenRequest, Opened};
 use bohio_proto::protocol;
 use cabuya::auth::{Identity, Proof, Trust};
 use cabuya::mux::LinkStream;
 use coqui_peer::PeerId;
-use coqui_transport::{Capabilities, Channel, Failure};
 
 use crate::connect::Connection;
 use crate::link::Settings;
+use crate::relay::Under;
 use crate::{Error, Open};
 
-/// The most machines [`list`] keeps of one gateway, and a [`Watch`] lets it tell before it is ended.
+/// The most machines a gateway may tell before its first list is whole; past it the list is [`Error::Protocol`].
 pub const MAX_MACHINES: usize = 65_536;
+
+/// The most bytes that first list may have on the wire.
+pub const MAX_LIST_BYTES: usize = 16 * 1024 * 1024;
 
 /// What a gateway leads to, once.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -59,9 +60,6 @@ pub fn list(link: &dyn Open, timeout: Option<Duration>) -> Result<Listing, Error
                 });
             }
         }
-        if machines.len() > MAX_MACHINES {
-            return Err(Error::Protocol(bohio_proto::Error::Decode));
-        }
     }
 }
 
@@ -73,7 +71,7 @@ pub enum Change {
     Machine(Box<Machine>),
     /// A machine that is told no more, and why.
     Left(Left),
-    /// Every machine was told once; what follows are changes.
+    /// Every machine was told once; what follows are changes. It comes again when `untold` changes.
     Complete {
         /// How many more there are that the gateway did not tell.
         untold: u64,
@@ -83,7 +81,14 @@ pub enum Change {
 /// The machines of a gateway and each change to them, until it is dropped.
 pub struct Watch {
     stream: Box<dyn LinkStream>,
-    waiting: std::sync::Mutex<std::collections::VecDeque<Change>>,
+    heard: std::sync::Mutex<Heard>,
+}
+
+#[derive(Default)]
+struct Heard {
+    waiting: std::collections::VecDeque<Change>,
+    /// The rows and bytes of the first list so far; `None` once it is whole.
+    first: Option<(usize, usize)>,
 }
 
 impl core::fmt::Debug for Watch {
@@ -106,7 +111,10 @@ impl Watch {
         let stream = link.open(protocol::MACHINES, &ListRequest { watch }.to_metadata()?)?;
         Ok(Self {
             stream,
-            waiting: std::sync::Mutex::default(),
+            heard: std::sync::Mutex::new(Heard {
+                first: Some((0, 0)),
+                ..Heard::default()
+            }),
         })
     }
 
@@ -117,28 +125,38 @@ impl Watch {
     /// [`Error::Timeout`] when nothing changed in that time (call again), [`Error::Remote`] when the node refused, else
     /// why the stream failed.
     pub fn next(&self, timeout: Option<Duration>) -> Result<Option<Change>, Error> {
-        let mut waiting = self
-            .waiting
+        let mut heard = self
+            .heard
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
-            if let Some(change) = waiting.pop_front() {
+            if let Some(change) = heard.waiting.pop_front() {
                 return Ok(Some(change));
             }
             let Some(frame) = self.stream.receive(timeout)? else {
                 return Ok(None);
             };
-            match News::decode(&frame)? {
-                News::Machines(rows) if rows.len() <= MAX_ROWS => waiting.extend(
+            let news = News::decode(&frame)?;
+            if let Some((rows, bytes)) = &mut heard.first {
+                *bytes += frame.len();
+                if let News::Machines(told) = &news {
+                    *rows += told.len();
+                }
+                if *rows > MAX_MACHINES || *bytes > MAX_LIST_BYTES {
+                    self.stream.close();
+                    return Err(Error::Protocol(bohio_proto::Error::Decode));
+                }
+            }
+            match news {
+                News::Machines(rows) => heard.waiting.extend(
                     rows.into_iter()
                         .filter(Machine::is_named)
                         .map(|row| Change::Machine(Box::new(row.bounded()))),
                 ),
-                News::Left(rows) if rows.len() <= MAX_ROWS => {
-                    waiting.extend(rows.into_iter().map(Change::Left));
-                }
+                News::Left(rows) => heard.waiting.extend(rows.into_iter().map(Change::Left)),
                 News::Complete(Complete { untold }) => {
-                    waiting.push_back(Change::Complete { untold });
+                    heard.first = None;
+                    heard.waiting.push_back(Change::Complete { untold });
                 }
                 News::Error(body) => return Err(Error::Remote(body)),
                 _ => return Err(Error::Protocol(bohio_proto::Error::Decode)),
@@ -163,8 +181,8 @@ pub struct Reached {
     pub made: bool,
 }
 
-/// Links to the machine `id` that `link` leads to, as `identity`, waiting at most `timeout` for the way and as long again
-/// for the node's first answer.
+/// Links to the machine `id` that `link` leads to, as `identity`, waiting at most `timeout` ([`Settings::proof_timeout`] without
+/// one) for the way and as long again for the node's first answer.
 ///
 /// `known` is the id the machine's node proved before. The node must then prove that one; without it, it must prove the one
 /// the gateway names, which is as much worth as the gateway's word.
@@ -174,7 +192,8 @@ pub struct Reached {
 /// # Errors
 ///
 /// [`Error::Remote`] when the gateway does not lead there: `not_found`, `denied` for a machine withdrawn from this side,
-/// `unreachable` for one that is away. [`Error::OtherKey`] when the machine's node is not `known`. [`Error::Transport`] or
+/// `unreachable` for one that is away. [`Error::OtherKey`] when the machine's node is not `known`, or another one proved itself
+/// than the gateway named. [`Error::Transport`] or
 /// [`Error::Link`] when the node behind it refused this side's key or did not prove itself. [`Error::Timeout`].
 pub fn open(
     link: Arc<dyn Open>,
@@ -187,8 +206,9 @@ pub fn open(
     let request = OpenRequest {
         machine: id.to_owned(),
     };
-    let stream = Carried(link.open(protocol::MACHINE, &request.to_metadata()?)?);
-    let frame = stream.receive(timeout)?.ok_or(Error::Closed)?;
+    let wait = timeout.unwrap_or(settings.proof_timeout);
+    let stream = link.open(protocol::MACHINE, &request.to_metadata()?)?;
+    let frame = stream.receive(Some(wait))?.ok_or(Error::Closed)?;
     let ready = match Opened::decode(&frame)? {
         Opened::Ready(ready) => ready,
         Opened::Error(body) => return Err(Error::Remote(body)),
@@ -204,48 +224,55 @@ pub fn open(
             found: node.to_string(),
         });
     }
+    let only = Only::new(node);
     let proof = Proof::builder(identity.clone())
-        .responders(Trust::pinned([node]))
+        .responders(only.trust())
         .build()
         .map_err(|error| Error::Link(error.to_string()))?;
-    let connection = Connection::over(stream, &proof, settings)?.carried_by(link);
+    let connection = Connection::over(Under(stream), &proof, settings)
+        .map_err(|error| only.told(error))?
+        .carried_by(link);
     // This side has proven itself before the node said whether it accepts the key: its first answer says so.
-    connection
-        .opener()
-        .capabilities(timeout.unwrap_or(settings.proof_timeout))?;
+    connection.opener().capabilities(wait)?;
     Ok(Reached {
         link: connection,
         made: ready.made,
     })
 }
 
-/// A stream of a link as the channel of another link.
-struct Carried(Box<dyn LinkStream>);
-
-impl Channel for Carried {
-    fn send(&self, message: &[u8]) -> Result<(), Failure> {
-        self.0.send(message)
-    }
-
-    fn send_timeout(&self, message: &[u8], timeout: Option<Duration>) -> Result<(), Failure> {
-        self.0.send_timeout(message, timeout)
-    }
-
-    fn receive(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure> {
-        self.0.receive(timeout)
-    }
-
-    fn close(&self) {
-        self.0.close();
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        self.0.capabilities()
-    }
+/// Trust in one node, which remembers the other one that proved itself instead.
+pub(crate) struct Only {
+    node: PeerId,
+    other: Arc<OnceLock<PeerId>>,
 }
 
-impl Drop for Carried {
-    fn drop(&mut self) {
-        self.0.close();
+impl Only {
+    pub(crate) fn new(node: PeerId) -> Self {
+        Self {
+            node,
+            other: Arc::default(),
+        }
+    }
+
+    pub(crate) fn trust(&self) -> Trust {
+        let (node, other) = (self.node, Arc::clone(&self.other));
+        Trust::asked(move |key, _, _| {
+            let found = key.id();
+            if found != node {
+                let _ = other.set(found);
+            }
+            found == node
+        })
+    }
+
+    /// What a link that was not made ended with: [`Error::OtherKey`] when another node proved itself, else `error`.
+    pub(crate) fn told(&self, error: Error) -> Error {
+        match self.other.get() {
+            Some(found) => Error::OtherKey {
+                known: self.node.to_string(),
+                found: found.to_string(),
+            },
+            None => error,
+        }
     }
 }

@@ -215,7 +215,8 @@ pub trait Gateway: Send + Sync {
     fn way(&self, peer: &PeerId, id: &str) -> Result<Way, NoWay>;        // may take the time reaching it takes
     fn changed(&self, seen: u64, limit: Duration) -> u64;                // waits for news past the state `seen`; the default only waits
 }
-#[non_exhaustive] pub enum Way { Far { endpoint: Endpoint, node: PeerId }, Here(Arc<Node>) }
+#[non_exhaustive] pub enum Way { Far { endpoint: Box<Endpoint>, node: PeerId }, Here(Arc<Node>) }   // `Way::far(endpoint, node)`
+pub struct Configured;   // a `Gateway` over `config::Machines` (`[machine.<id>]`): `new(&Machines) -> Result<Self, (String, String)>`; an endpoint's name is looked up at each open
 #[non_exhaustive] pub enum NoWay { Unknown, Gone, Withdrawn, Away(String) }
 pub struct MadeFor { pub by: PeerId, pub kind: Option<String>, pub os: Option<String>, pub arch: Option<String> }   // NodeConfig::made_for
 pub use bohio_proto::gateway::{Machine, Reach, Why};
@@ -223,8 +224,8 @@ impl Node { pub fn with_gateway(self, gateway: Arc<dyn Gateway>) -> Self; }
 ```
 
 A peer holding `machines` lists what `machines` answers for it and opens one. `Far` is dialed within `[gateway] dial_timeout` and its messages are carried unread;
-`Here` serves the peer in this process. `Unknown` and `Gone` are the same answer to an open. `offers` answering `Withdrawn`, `Gone` or `Unknown` ends a running link,
-`Away` does not. Without a gateway both protocols are `unsupported`.
+`Here` serves the peer in this process, and no other key. `Unknown` and `Gone` are the same answer to an open. `offers` answering `Withdrawn`, `Gone` or `Unknown` ends a running link,
+`Away` does not. A panic in these is that request's `internal`, and ends a link it was asked about. Without a gateway both protocols are `unsupported`.
 
 ### Grant roles (`bohio::gateway::rights`)
 
@@ -232,10 +233,11 @@ A peer holding `machines` lists what `machines` answers for it and opens one. `F
 #[non_exhaustive] pub enum Role { Viewer, Operator, Admin, Owner }   // Ord, ALL, name() "viewer" "operator" "admin" "owner", from_name; each holds what the one before it does
 pub struct Roles;     // Default; least(self, act: Permission, role: Option<Role>) -> Self; rights(&self) -> &RightsSchema; allowed(&self, acl: &Acl, person: &Person) -> Result<Allowed, AclError>
 pub struct Allowed;   // Default (nothing); holds(&str) -> bool, allows(Permission) -> bool, acts() -> Vec<String> (for Machine::acts), grant(&self, limits: &Grant) -> Grant (for a made node)
-pub fn list() -> Acl; // Windows' order, nobody on it.  Re-exported from `coqui-access-acl`: Acl, AclError, Effect, Entry, Inherit, Mode, Principal
+pub fn list() -> Acl; // Windows' order, nobody on it.  Re-exported from `coqui-access-acl`: Acl, AclError, Child, Effect, Entry, Inherit, Mode, Principal, and `Subject`
+pub fn inherited(outer: &Acl, child: Child, own: &Acl, creator: Option<&Subject>) -> Acl;   // for groups in groups; use it, not `Acl::inherited_by`, which can put an allow before a deny
 pub const SEE: &str = "machine.see";  CHANGE_MACHINE = "machine.change";  CHANGE_MACHINES = "machines.change";  CHANGE_ACCESS = "access.change";
 ```
 
 An entry allows or denies a person or a group some rights: a role, a permission by its name (a node's own `admin` is `node.admin`), or one of the four constants. By default a
 viewer has `info`, `gui.view`, `gui.sound` and `machine.see`; an operator every permission but `node.admin`, which no role has; an admin also `machine.change`; an owner also `machines.change` and
-`access.change`. `Roles::least` says which role is the least that holds a permission, where an application wants it otherwise (a viewer that reads files). A deny wins wherever it stands. What no entry names is not allowed.
+`access.change`. `Roles::least` says which role is the least that holds a permission, where an application wants it otherwise (a viewer that reads files). A deny wins over an allow of the same list wherever it stands, and an entry of the machine's own over an inherited one. What no entry names is not allowed. `grant` never holds a permission `limits` does not.

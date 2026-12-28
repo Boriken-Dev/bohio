@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use cabuya::auth::{Identity, Proof, Trust};
+use cabuya::auth::{Identity, Proof};
 use coqui_peer::PeerId;
 use coqui_route::{Ask, Failed, Standing, Table, attempt};
 pub use coqui_route::{Keeper, Memory, SharedMemory, Strategies, Strategy, UnknownStrategy};
@@ -286,11 +286,13 @@ fn go(
                 });
             }
             let wait = timeout.unwrap_or(settings.proof_timeout);
+            let only = gateway::Only::new(*node);
             let proof = Proof::builder(identity.clone())
-                .responders(Trust::pinned([*node]))
+                .responders(only.trust())
                 .build()
                 .map_err(|error| Error::Link(error.to_string()))?;
-            let link = Connection::connect(endpoint, wait, &proof, settings)?;
+            let link = Connection::connect(endpoint, wait, &proof, settings)
+                .map_err(|error| only.told(error))?;
             // Its first answer says that it accepts this side's key.
             link.opener().capabilities(wait)?;
             Ok((link, false))

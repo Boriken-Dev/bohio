@@ -55,6 +55,10 @@ pair/pairing | event | event,endpoint
 pair/host | event | event,id
 pair/pin | event | event,pin
 remote info | object | protocol,service,host_id,os,arch,shells,filesystem,exec,shell,sessions,limits,transfer,forward,gui
+remote machines | object | machines,untold
+remote machines/machine | event | event,id,name,reach
+remote machines/left | event | event,id,why
+remote machines/complete | event | event,untold
 remote stats | object | hostname,uptime_s,cpus,load,memory,swap,disks
 remote which | object | found
 remote write | object | written,hashes
@@ -123,6 +127,10 @@ bytes go to standard output and the exit is `{"done": {"exit": {...}}}` on stand
 
 - `info`, `stats` (`bohio_proto::control::Stats`), `which` (`found`: each name asked with its path or null), `sessions` (`sessions`
   as the host lists them, with `peer` for an `admin`) and `end` (`ended`: the id).
+- `machines`: `machines`, each a row as `bohio_proto::gateway::Machine` serializes it (`id`, `name`, `reach` `up`, `away` or
+  `unknown`, and `group`, `reason`, `seen`, `kind`, `os`, `arch`, `acts`, `node`, `made`, `through` when known), and `untold`, how
+  many more there are. `--watch` streams `machine` (a row, new or changed), `left` (`id`, `why` `gone` or `withdrawn`) and
+  `complete` (`untold`) once the first list was told. A command with `--machine ID` prints what it prints for any host.
 - `write`: `written` bytes and `hashes`, the digests the host answered. `put` and `get`: what travelled, as the text line says
   it (`wire_bytes` of `size`, `copied_bytes` taken from the old copy, `literal_bytes` sent, whether a `delta` was used or the
   file was `skipped` as unchanged). `sync`: the counts of the text line and, with `--dry-run`, the `actions` it would take

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - A node can lead to other machines. An application says which machines each peer has (`bohio::gateway::Gateway`, `Node::with_gateway`), and a peer that holds the new permission `machines` lists them with their news (`bohio-machines/1`) and gets a link of its own to one (`bohio-machine/1`): to a node elsewhere, sealed end to end, or to one the application made for a machine that runs no Bohío. `bohio_client::gateway` has `list`, `Watch` and `open`, `[gateway]` the bounds, and `info` says who `vouched` for a made node.
+- `bohio remote HOST machines [--watch]` lists the machines a host leads to and `--machine ID` uses one, with every action `remote` has; `[machine.<id>]` names the machines a `bohio serve` leads to.
 - `bohio::gateway::rights`: the grant roles viewer, operator, admin and owner over an access list of people and groups, with single acts allowed or denied beside them; an application can change what a role allows.
 - `bohio_client::routes`: several routes to one machine (gateways and its own address) by priority, turns, headroom or last use, going on to the next when one gives no link.
 - The settings of the ssh, serial and mDNS providers have titles for a form, and those that tune rather than set up are marked as advanced. No setting changed its name, meaning or default.

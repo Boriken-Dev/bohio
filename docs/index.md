@@ -120,6 +120,23 @@ bohio remote --command "bohio serve --stdio" --server <inner id> --jump tcp://gw
 bohio remote tcp://inner.example:7620 --server <inner id> --jump tcp://gw.example:7620 --jump-server <gateway id> forward -D 1080
 ```
 
+A gateway can also name the machines behind it, so that a peer needs neither their addresses nor a rule for each. Its `bohio.cfg` has a table for each one:
+
+```toml
+[machine.lab]
+endpoint = "tcp://10.0.0.5:7620"
+server = "sha256:<the machine's id>"
+name = "The lab machine"
+```
+
+A peer with the permission `machines` there lists them and uses one like any host, over a link of its own that the gateway carries unread. What it may do is what that machine's own node grants it:
+
+```bash
+bohio peer approve <id> --allow machines
+bohio remote tcp://gw.example:7620 machines --watch
+bohio remote tcp://gw.example:7620 --machine lab exec -- hostname
+```
+
 `--jump` repeats for a chain, in order. A refusal names the hop: `jump 1 (tcp://gw.example:7620) would not carry the link to the host (...)`. [Security](security.md#what-a-socks-listener-and-a-jump-give) says what each gives.
 
 ## A host's desktop

@@ -401,14 +401,20 @@ gave the node its machines decides which ones each peer has.
 - **A machine never offered cannot be told from one that is not there**: both are `not_found` in the same words. One withdrawn is
   `denied`, since the peer knew it.
 - **A node elsewhere stays sealed.** The gateway carries messages it cannot read, and sees when, how much and to which machine. It can
-  refuse or cut them. It cannot stand in for a node whose id the peer knows; on first use the peer takes the gateway's word for that id.
+  refuse or cut them. It cannot stand in for a node whose id the peer knows; on first use the peer takes the gateway's word for that id,
+  and for whether the node is one it made (`made`, `vouched`).
 - **A node the gateway made is the gateway.** It holds the machine's credentials and sees every byte. `info` says so in `vouched`, and
-  the rows in `made`.
+  the rows in `made`. It serves only the peer its machine was opened for, whichever other keys it accepts.
 - **What a role allows is the application's word.** `gateway::rights` has viewer, operator, admin and owner with defaults: a viewer
   watches and reads no file, and only an owner says who may do what. An application can give a role more or less, so go by the
   `acts` of a row, not by a role's name.
 - **It is reach.** A peer uses the gateway's place in the network to get to a machine, without `forward.connect` and only to the
   machines offered. `[gateway]` bounds the links, the lists and the rows.
+- **A node behind a gateway sees one source.** Every peer of the gateway comes from the gateway's address, so they share that node's
+  `[link] max_unproven_per_source`: raise it there when many use it, and keep `[gateway] max_links_per_machine` below it, which is
+  what one peer can take of it. Its log names the gateway's address too, never the peer's.
+- **The application's code decides, so its failure decides nothing.** When it panics the request it was asked for ends with `internal`,
+  and a link whose machine it can no longer vouch for is closed.
 
 ## Ending a program's tree
 

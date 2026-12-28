@@ -518,6 +518,55 @@ impl LinkStream for Relay {
     }
 }
 
+/// A stream of one link as the channel of another.
+///
+/// A sealed link holds its sealer while it sends, and its receiving needs that too. A send that waited for room would then stop
+/// both directions once both are full, so this one never waits: without room it answers [`Failure::NoProgress`], and the link
+/// keeps the message and offers it again.
+#[derive(Debug)]
+pub struct Under<S>(pub S);
+
+impl<S> Channel for Under<S>
+where
+    S: Deref + Send + Sync,
+    S::Target: Channel,
+{
+    fn send(&self, message: &[u8]) -> Result<(), Failure> {
+        match self.0.send_timeout(message, Some(Duration::ZERO)) {
+            Err(Failure::Timeout) => Err(Failure::NoProgress),
+            sent => sent,
+        }
+    }
+
+    fn send_timeout(&self, message: &[u8], timeout: Option<Duration>) -> Result<(), Failure> {
+        self.0.send_timeout(message, timeout)
+    }
+
+    fn receive(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure> {
+        self.0.receive(timeout)
+    }
+
+    fn close(&self) {
+        self.0.close();
+    }
+
+    fn wake(&self) {
+        self.0.wake();
+    }
+
+    fn unwake(&self) {
+        self.0.unwake();
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        self.0.capabilities()
+    }
+
+    fn is_closed(&self) -> bool {
+        self.0.is_closed()
+    }
+}
+
 /// A [`Channel`] with no half-close as a [`LinkStream`], for an [`Open`](crate::Open) that is not a link: a test's pair of
 /// memory channels, or a stream another protocol carries. It is open until the channel is closed, cannot finish, and closes
 /// the channel whatever the reason.

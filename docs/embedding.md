@@ -70,6 +70,11 @@ application makes for a machine that runs no Bohío). Give a made node:
 - `Keys` and `Grants` that answer for the gateway's peers, who prove their own keys to it;
 - `NodeConfig::made_for`, so that its `info` says who vouches for it, and names the machine's system instead of this host's.
 
+`gateway::Configured` is a `Gateway` over the `[machine.<id>]` tables of a configuration, as `bohio serve` uses it.
+
+A node made for its own application is no stranger's: raise its `[link] max_opens_per_minute` (600), which many short commands or
+small reads in a row reach, and end the node when nobody uses it, since each one keeps threads of its own.
+
 A peer needs `machines` on the gateway's node. Override `Gateway::changed` to tell news at once: by default the list is compared about
 every second.
 

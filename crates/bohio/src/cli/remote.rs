@@ -2,7 +2,7 @@
 
 use std::io::{IsTerminal, Read, Write};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
 
@@ -12,6 +12,7 @@ use bohio_client::dial::{ServerTrust, split_command};
 use bohio_client::exec::{Event, Exec};
 use bohio_client::forward::ForwardSettings;
 use bohio_client::fs::{PutOptions, ReadOptions, Reader, put, resolve_auto};
+use bohio_client::gateway::{self, Change, Listing, Watch};
 use bohio_client::hash::hash_many;
 use bohio_client::keep::{Backoff, Kept, Links, Reconnecting, Relink};
 use bohio_client::link::Settings;
@@ -24,11 +25,12 @@ use bohio_proto::compress::{Codec, Compression};
 use bohio_proto::exec::{Request, Stdin};
 use bohio_proto::forward::{Bind, Target};
 use bohio_proto::fs::{WriteMode, WriteRequest};
+use bohio_proto::gateway::{Machine, Reach as Answers, Why};
 use bohio_proto::hash::{Algorithm, HashItem};
 use bohio_proto::session::{OnFull, SessionRequest};
 use bohio_proto::shell::{Request as ShellRequest, ShellKind};
 use bohio_proto::signal::Signal;
-use cabuya::auth::{Proof, Trust};
+use cabuya::auth::{Identity, Proof, Trust};
 use coqui_peer::PeerId;
 
 use super::commands::{print_info, source};
@@ -36,9 +38,9 @@ use super::output;
 use super::{
     KeepArgs, OnFullArg, ParallelArgs, RemoteAction, RemoteArgs, RemoteAttachArgs,
     RemoteConnectArgs, RemoteConsoleArgs, RemoteEndArgs, RemoteExecArgs, RemoteForwardArgs,
-    RemoteGlobArgs, RemoteHashArgs, RemoteListenArgs, RemoteReadArgs, RemoteSearchArgs,
-    RemoteShellArgs, RemoteSyncArgs, RemoteWalkArgs, RemoteWhichArgs, RemoteWriteArgs, SessionArgs,
-    SyncDirection,
+    RemoteGlobArgs, RemoteHashArgs, RemoteListenArgs, RemoteMachinesArgs, RemoteReadArgs,
+    RemoteSearchArgs, RemoteShellArgs, RemoteSyncArgs, RemoteWalkArgs, RemoteWhichArgs,
+    RemoteWriteArgs, SessionArgs, SyncDirection,
 };
 use crate::config::{DialConfig, Environment, Found, Layers};
 use crate::forward::{BadSpec, LocalSpec, RemoteKeep, RemoteSpec, SocksSpec, keep_remote};
@@ -125,6 +127,7 @@ fn code_of(error: &Error) -> String {
         Error::Protocol(_) => "protocol".to_owned(),
         Error::Compression(_) => "compression".to_owned(),
         Error::Local(_) => "local".to_owned(),
+        Error::OtherKey { .. } => "other_key".to_owned(),
         _ => "failed".to_owned(),
     }
 }
@@ -214,6 +217,51 @@ pub(super) fn target(args: &RemoteArgs, config: &crate::config::Config) -> Resul
         },
         fallback: args.fallback.clone().or_else(|| host.fallback.clone()),
         jumps,
+    })
+}
+
+/// How `args` reaches its host, through the machines it names.
+fn plan(args: &RemoteArgs, found: &Found, data: &Data) -> Result<Plan, String> {
+    let to_host = match &args.via {
+        Some(id) => via_plan(id, found, data)?,
+        None => direct_plan(args, found, data)?,
+    };
+    if args.machine_server.len() > args.machine.len() {
+        return Err("--machine-server names more nodes than --machine does".to_owned());
+    }
+    if args.machine.is_empty() {
+        return Ok(to_host);
+    }
+    let machines = args
+        .machine
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            let known = OnceLock::new();
+            if let Some(server) = args.machine_server.get(index) {
+                let server = server
+                    .parse::<PeerId>()
+                    .map_err(|_| format!("--machine-server for `{id}`: that is not a peer id"))?;
+                let _ = known.set(server);
+            }
+            Ok(Behind {
+                id: id.clone(),
+                known,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let joined = Layers::peers(&found.watch)
+        .map_err(|error| error.to_string())?
+        .ids()
+        .filter_map(|name| name.parse::<PeerId>().ok())
+        .collect();
+    Ok(Plan::Machine {
+        gateway: Box::new(to_host),
+        machines,
+        joined,
+        identity: Box::new(data.identity().map_err(|error| error.to_string())?),
+        settings: found.config().link.settings(),
+        wait: Client::new(found.config(), args).reply,
     })
 }
 
@@ -355,10 +403,7 @@ pub(super) fn certificate_refused(endpoint: &Endpoint, trust: &ServerTrust) -> S
 pub(super) fn run(args: &RemoteArgs, environment: &Environment) -> Result<ExitCode, String> {
     // The layers are read once: every step below sees the same configuration.
     let (found, data) = source(&args.config, environment)?;
-    let plan = match &args.via {
-        Some(id) => via_plan(id, &found, &data)?,
-        None => direct_plan(args, &found, &data)?,
-    };
+    let plan = plan(args, &found, &data)?;
     // A command that stays up makes the link again when it ends, unless `--once`. Its waits are checked before the
     // host is dialled: a wrong invocation is status 2, whatever the link would have said.
     let persist = match &args.action {
@@ -482,6 +527,7 @@ pub(super) fn run(args: &RemoteArgs, environment: &Environment) -> Result<ExitCo
         RemoteAction::Hash(hash) => hash_command(&*link, hash),
         RemoteAction::Walk(walk) => walk_command(&*link, walk, &client),
         RemoteAction::Glob(glob) => glob_command(&*link, glob, &client),
+        RemoteAction::Machines(machines) => machines_command(&*link, machines, &client),
         RemoteAction::Stats => stats_command(&*link, &client),
         RemoteAction::Which(which) => which_command(&*link, which, &client),
         RemoteAction::Search(search) => search_command(&*link, search, &client),
@@ -618,7 +664,7 @@ impl Spread {
         if self.links <= 1 {
             return Ok(Vec::new());
         }
-        if matches!(plan, Plan::Via { .. }) {
+        if plan.is_via() {
             output::note(
                 "--links has no effect through --via: the node keeps one link to the peer",
             );
@@ -683,6 +729,40 @@ enum Plan {
         /// How long the node is given to list its links (`[client] links_wait`).
         wait: Duration,
     },
+    /// A machine behind a host that leads to it, perhaps through more of them.
+    Machine {
+        gateway: Box<Plan>,
+        /// The machines to go through, in order: the last is the one that is used.
+        machines: Vec<Behind>,
+        /// The hosts this side joined: one of them is not told of as taken on the gateway's word.
+        joined: Vec<PeerId>,
+        identity: Box<Identity>,
+        settings: Settings,
+        /// How long the gateway, and then the machine's node, may take to answer.
+        wait: Duration,
+    },
+}
+
+/// One machine a link goes to, and the id its node must prove: the one that was named, else the one it proved the first time.
+struct Behind {
+    id: String,
+    known: OnceLock<PeerId>,
+}
+
+/// What a person is told when a machine behind a host is not reached.
+fn machine_failure(id: &str, error: &Error) -> String {
+    output::code(&code_of(error));
+    match error {
+        Error::Remote(body) => format!("the gateway did not open `{id}`: {}", body.message),
+        Error::OtherKey { .. } => {
+            format!("`{id}`: {error}; if it was set up anew, name its new id with --machine-server")
+        }
+        Error::Transport(_) | Error::Link(_) | Error::Closed => format!(
+            "the node of `{id}` ended the link before it answered: it may not trust this side's key yet (it waits there for \
+             `bohio peer approve`)"
+        ),
+        other => format!("`{id}`: {other}"),
+    }
 }
 
 /// One host a link goes through: where it is and whom it must prove to be.
@@ -772,6 +852,15 @@ fn dial_through(
 }
 
 impl Plan {
+    /// Whether the way begins with the one link a running node holds.
+    fn is_via(&self) -> bool {
+        match self {
+            Self::Via { .. } => true,
+            Self::Machine { gateway, .. } => gateway.is_via(),
+            Self::Direct { .. } => false,
+        }
+    }
+
     fn dial(&self) -> Result<Arc<dyn Open>, String> {
         match self {
             Self::Direct {
@@ -813,6 +902,31 @@ impl Plan {
                     ));
                 }
                 Ok(Arc::new(via))
+            }
+            Self::Machine {
+                gateway,
+                machines,
+                joined,
+                identity,
+                settings,
+                wait,
+            } => {
+                let mut link = gateway.dial()?;
+                for Behind { id, known } in machines {
+                    let reached =
+                        gateway::open(link, id, known.get(), identity, settings, Some(*wait))
+                            .map_err(|error| machine_failure(id, &error))?;
+                    let node = reached.link.host();
+                    // Set only once: a link made again must reach the same node.
+                    if known.set(node).is_ok() && !joined.contains(&node) {
+                        output::note(&format!(
+                            "`{id}` is {} on the gateway's word (--machine-server ID requires one)",
+                            node
+                        ));
+                    }
+                    link = Arc::new(reached.link);
+                }
+                Ok(link)
             }
         }
     }
@@ -2894,6 +3008,103 @@ fn via_plan(id: &str, found: &Found, data: &Data) -> Result<Plan, String> {
     })
 }
 
+/// `bohio remote ... machines`.
+fn machines_command(
+    link: &dyn Open,
+    args: &RemoteMachinesArgs,
+    client: &Client,
+) -> Result<ExitCode, String> {
+    if args.watch {
+        return watch_machines(link, client);
+    }
+    let Listing {
+        machines, untold, ..
+    } = gateway::list(link, Some(client.reply)).map_err(|error| explain(&error))?;
+    if output::json() {
+        output::object(&serde_json::json!({ "machines": machines, "untold": untold }));
+        return Ok(ExitCode::SUCCESS);
+    }
+    if machines.is_empty() {
+        println!("no machines");
+    }
+    for machine in &machines {
+        println!("{}", machine_line(machine));
+    }
+    if untold > 0 {
+        output::note(&format!("{untold} more that the host did not tell"));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn watch_machines(link: &dyn Open, client: &Client) -> Result<ExitCode, String> {
+    let watch = Watch::start(link).map_err(|error| explain(&error))?;
+    // The first answer comes at once; after the whole list there is nothing to tell until something changes.
+    let mut wait = Some(client.reply);
+    while let Some(change) = watch.next(wait).map_err(|error| explain(&error))? {
+        match change {
+            Change::Machine(machine) if output::json() => {
+                output::event(
+                    "machine",
+                    serde_json::to_value(&*machine)
+                        .map_err(|_| "the machine cannot be written".to_owned())?,
+                );
+            }
+            Change::Machine(machine) => println!("{}", machine_line(&machine)),
+            Change::Left(left) if output::json() => {
+                output::event(
+                    "left",
+                    serde_json::json!({ "id": left.id, "why": left.why }),
+                );
+            }
+            Change::Left(left) => {
+                let why = match left.why {
+                    Why::Gone => "gone",
+                    _ => "withdrawn",
+                };
+                println!("{}  {why}", output::shown(&left.id));
+            }
+            Change::Complete { untold } => {
+                wait = None;
+                if output::json() {
+                    output::event("complete", serde_json::json!({ "untold": untold }));
+                } else if untold > 0 {
+                    output::note(&format!("{untold} more that the host did not tell"));
+                }
+            }
+            _ => {}
+        }
+        let _ = std::io::stdout().flush();
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// One machine for a person: `ID  STATE  NAME`, then what else its row says as `key=value`.
+fn machine_line(machine: &Machine) -> String {
+    let state = match machine.reach {
+        Answers::Up => "up",
+        Answers::Away => "away",
+        _ => "unknown",
+    };
+    let mut line = format!("{}  {state}  {}", machine.id, machine.name);
+    let mut add = |key: &str, value: &str| {
+        if !value.is_empty() {
+            line.push_str(&format!("  {key}={value}"));
+        }
+    };
+    add("group", &machine.group.join("/"));
+    add("kind", machine.kind.as_deref().unwrap_or_default());
+    add("os", machine.os.as_deref().unwrap_or_default());
+    add("arch", machine.arch.as_deref().unwrap_or_default());
+    add("allow", &machine.acts.join(","));
+    add("node", machine.node.as_deref().unwrap_or_default());
+    add("through", &machine.through.join(","));
+    add("reason", machine.reason.as_deref().unwrap_or_default());
+    if machine.made {
+        add("vouched", "by the gateway");
+    }
+    output::shown(&line).into_owned()
+}
+
 /// `bohio links`.
 pub(super) fn links(args: &super::LinksArgs, environment: &Environment) -> Result<(), String> {
     let (found, data) = source(&args.config, environment)?;
@@ -2996,10 +3207,7 @@ pub(super) fn dialer(
     environment: &Environment,
 ) -> Result<(Dialer, bohio_client::tools::Settings), String> {
     let (found, data) = source(&args.config, environment)?;
-    let plan = match &args.via {
-        Some(id) => via_plan(id, &found, &data)?,
-        None => direct_plan(args, &found, &data)?,
-    };
+    let plan = plan(args, &found, &data)?;
     let client = Client::new(found.config(), args);
     let mut settings = bohio_client::tools::Settings::default();
     settings.reply_timeout = client.reply;

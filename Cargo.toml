@@ -149,7 +149,7 @@ guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "89e
 coqui-access = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "5a990335556c14789ce373c327361c2c21cd0fdf" }
 coqui-access-acl = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "5a990335556c14789ce373c327361c2c21cd0fdf" }
 # Which of several routes to a machine is taken.
-coqui-route = { git = "https://github.com/Boriken-Dev/coqui-route", rev = "ae25cc8d8b7eb5914bf61c85b4bb366021f95d4d" }
+coqui-route = { git = "https://github.com/Boriken-Dev/coqui-route", rev = "e89da61dd915d4cf1e19215d98806c8ae0705a4a" }
 bohio-api = { path = "crates/bohio-api" }
 bohio-provider-serial = { path = "providers/terminal/serial" }
 bohio-provider-serial-plugin = { path = "providers/terminal/serial/plugin" }

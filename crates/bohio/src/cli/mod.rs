@@ -541,6 +541,14 @@ pub(crate) struct RemoteArgs {
     /// as the host does without `--server`.
     #[arg(long, value_name = "ID", requires = "jump")]
     pub jump_server: Vec<String>,
+    /// Use the machine with this id that the host leads to (`machines` lists them), over a link of its own that the host only
+    /// carries (repeat to go through several gateways, in order). `--server` then names the gateway.
+    #[arg(long, value_name = "ID")]
+    pub machine: Vec<String>,
+    /// The id the node of each `--machine` must prove, in the same order (repeat). Without one, the id the gateway names is
+    /// taken on its word, and told on standard error when this side has not joined that node.
+    #[arg(long, value_name = "ID", requires = "machine")]
+    pub machine_server: Vec<String>,
     /// For `wss://` and `webtransport://`: trust the certificates in this PEM file instead of the system's roots, for a host
     /// whose certificate no public authority issued. May be repeated. The link's proof, not TLS, says
     /// who the host is.
@@ -582,11 +590,21 @@ pub(crate) struct RemoteArgs {
     pub action: RemoteAction,
 }
 
+/// `bohio remote ... machines`.
+#[derive(Debug, Args)]
+pub(crate) struct RemoteMachinesArgs {
+    /// Go on after the list and tell each change, until the link ends or this is interrupted.
+    #[arg(long)]
+    pub watch: bool,
+}
+
 /// The `bohio remote` actions.
 #[derive(Debug, Subcommand)]
 pub(crate) enum RemoteAction {
     /// Print the host's capabilities.
     Info,
+    /// List the machines the host leads this side to: `ID  STATE  NAME` and what else is known. `--machine ID` uses one.
+    Machines(RemoteMachinesArgs),
     /// Run a program on the host and exit with its status.
     Exec(RemoteExecArgs),
     /// Write a file of the host to standard output.

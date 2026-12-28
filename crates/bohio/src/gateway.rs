@@ -10,17 +10,19 @@
 
 #![forbid(unsafe_code)]
 
+mod configured;
 pub mod rights;
 
 use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bohio_client::dial::Endpoint;
 use bohio_client::link::Settings;
-use bohio_client::relay::Relay;
+use bohio_client::relay::{Relay, Under};
 use bohio_proto::gateway::{
     Complete, Left, ListRequest, MAX_ROWS, News, OpenRequest, Opened, Ready, is_id,
 };
@@ -33,6 +35,7 @@ use coqui_transport::{Channel, Failure};
 use crate::config::GatewayConfig;
 use crate::limit::Slots;
 use crate::node::Node;
+pub use configured::Configured;
 
 /// Which machines a node leads to, for each peer.
 ///
@@ -78,13 +81,25 @@ pub enum Way {
     /// what the peer may do is what that node grants the peer's key.
     Far {
         /// Where it listens.
-        endpoint: Endpoint,
+        endpoint: Box<Endpoint>,
         /// Who it is.
         node: PeerId,
     },
     /// A node the application made for a machine without Bohío, with that machine's sources, an identity kept for it, and
     /// keys and grants that answer for the gateway's peers.
+    ///
+    /// It serves the peer the machine was opened for and no other key.
     Here(Arc<Node>),
+}
+
+impl Way {
+    /// To the node `node`, which listens at `endpoint`.
+    pub fn far(endpoint: Endpoint, node: PeerId) -> Self {
+        Self::Far {
+            endpoint: Box::new(endpoint),
+            node,
+        }
+    }
 }
 
 /// The machine a made node is for ([`NodeConfig::made_for`](crate::config::NodeConfig::made_for)): its `info` names the
@@ -135,6 +150,8 @@ pub(crate) struct Gate {
     gateway: RwLock<Option<Arc<dyn Gateway>>>,
     lists: Slots,
     links: Slots,
+    /// The links of one peer to one machine.
+    on_machine: Slots,
 }
 
 impl Gate {
@@ -143,6 +160,7 @@ impl Gate {
             gateway: RwLock::default(),
             lists: Slots::with_share(config.max_lists, config.max_lists_per_peer),
             links: Slots::with_share(config.max_links, config.max_links_per_peer),
+            on_machine: Slots::with_share(config.max_links, config.max_links_per_machine),
         }
     }
 
@@ -176,8 +194,23 @@ fn busy(what: &str) -> ErrorBody {
     )
 }
 
+/// What the application answers. A panic in its code is this request's error and nobody else's: what holds a place or watches
+/// over a link goes on to its end.
+fn asked<T>(ask: impl FnOnce() -> T) -> Result<T, ErrorBody> {
+    catch_unwind(AssertUnwindSafe(ask)).map_err(|_| {
+        tracing::error!("the application's code panicked while it answered for a peer");
+        ErrorBody::new(ErrorCode::Internal, "the gateway failed")
+    })
+}
+
 /// The longest a list waits before it looks whether its peer is still there.
 const LOOK: Duration = Duration::from_secs(1);
+
+/// The least time between two looks of a list at the machines, however often they change.
+const PAUSE: Duration = Duration::from_millis(50);
+
+/// The most bytes of rows in one message, when the link takes that many.
+const PACK: usize = 256 * 1024;
 
 /// Serves one `bohio-machines/1` stream.
 pub(crate) fn serve_list(relay: &Relay, metadata: &[u8], context: &Context<'_>) {
@@ -200,22 +233,30 @@ fn tell(relay: &Relay, metadata: &[u8], context: &Context<'_>) -> Result<(), Err
         .acquire_for(&peer)
         .ok_or_else(|| busy("lists of machines"))?;
     let mut told: BTreeMap<String, Machine> = BTreeMap::new();
-    let (mut seen, mut is_first) = (0, true);
+    let most = relay
+        .capabilities()
+        .max_send
+        .map_or(PACK, |most| most.min(PACK));
+    let (mut seen, mut last_untold) = (0, None);
     loop {
         // The state is asked before the rows, so a change between the two is looked at again.
-        seen = gateway.changed(seen, Duration::ZERO);
-        let (now, untold) = current(gateway.as_ref(), context)?;
-        let left: Vec<Left> = told
+        seen = asked(|| gateway.changed(seen, Duration::ZERO))?;
+        let looked = Instant::now();
+        let (now, untold) = current(gateway.as_ref(), context, &told)?;
+        let left = told
             .keys()
             .filter(|id| !now.contains_key(*id))
-            .map(|id| Left {
-                id: id.clone(),
-                why: match gateway.offers(&context.peer, id) {
+            .map(|id| {
+                let why = match asked(|| gateway.offers(&context.peer, id))? {
                     Err(NoWay::Gone) => Why::Gone,
                     _ => Why::Withdrawn,
-                },
+                };
+                Ok(Left {
+                    id: id.clone(),
+                    why,
+                })
             })
-            .collect();
+            .collect::<Result<Vec<Left>, ErrorBody>>()?;
         let changed: Vec<Machine> = now
             .iter()
             .filter(|(id, row)| told.get(*id) != Some(row))
@@ -225,55 +266,93 @@ fn tell(relay: &Relay, metadata: &[u8], context: &Context<'_>) -> Result<(), Err
             .chunks(MAX_ROWS)
             .map(|rows| News::Left(rows.to_vec()))
             .collect();
-        news.extend(
-            changed
-                .chunks(MAX_ROWS)
-                .map(|rows| News::Machines(rows.to_vec())),
-        );
-        if core::mem::take(&mut is_first) {
+        news.extend(packed(changed, most)?);
+        if last_untold != Some(untold) {
+            last_untold = Some(untold);
             news.push(News::Complete(Complete { untold }));
         }
         for part in news {
-            let frame = part.encode().map_err(|_| {
-                ErrorBody::new(ErrorCode::Internal, "the machines cannot be written")
-            })?;
-            if relay.send(&frame).is_err() {
-                return Ok(());
+            match relay.send(&written(&part)?) {
+                Ok(()) => {}
+                Err(Failure::Protocol) => {
+                    return Err(ErrorBody::new(
+                        ErrorCode::Internal,
+                        "a machine's row is larger than a message of this link",
+                    ));
+                }
+                Err(_) => return Ok(()),
             }
         }
         told = now;
         if !request.watch {
             return Ok(());
         }
-        // The peer sends nothing: a message, its end or a failure ends the list.
         let wait = context.recheck.min(LOOK);
-        if gateway.changed(seen, wait) == seen
-            && !matches!(relay.receive(Some(Duration::ZERO)), Err(Failure::Timeout))
-        {
+        asked(|| gateway.changed(seen, wait))?;
+        // The peer sends nothing: a message, its end or a failure ends the list. This is looked at every time round, also when
+        // the machines of others change all the time.
+        let rest = PAUSE.saturating_sub(looked.elapsed());
+        if !matches!(relay.receive(Some(rest)), Err(Failure::Timeout)) {
             return Ok(());
         }
     }
 }
 
-/// The machines of the peer now, by id and cut to their bounds, and how many past the bound were left out.
+fn written(news: &News) -> Result<Vec<u8>, ErrorBody> {
+    news.encode()
+        .map_err(|_| ErrorBody::new(ErrorCode::Internal, "the machines cannot be written"))
+}
+
+/// `rows` as messages of at most [`MAX_ROWS`] rows and `most` bytes; a row larger than that has a message of its own.
+fn packed(rows: Vec<Machine>, most: usize) -> Result<Vec<News>, ErrorBody> {
+    let mut messages = Vec::new();
+    let (mut message, mut bytes) = (Vec::new(), 0);
+    for row in rows {
+        // Alone it is a little more than what it adds to a message.
+        let alone = News::Machines(vec![row.clone()]);
+        let size = written(&alone)?.len();
+        if !message.is_empty() && (message.len() == MAX_ROWS || bytes + size > most) {
+            messages.push(News::Machines(core::mem::take(&mut message)));
+            bytes = 0;
+        }
+        message.push(row);
+        bytes += size;
+    }
+    if !message.is_empty() {
+        messages.push(News::Machines(message));
+    }
+    Ok(messages)
+}
+
+/// The machines of the peer now, by id and cut to their bounds, and how many past the bound of rows were left out. Those already
+/// `told` keep their place, so that none seems withdrawn for want of room.
 fn current(
     gateway: &dyn Gateway,
     context: &Context<'_>,
+    told: &BTreeMap<String, Machine>,
 ) -> Result<(BTreeMap<String, Machine>, u64), ErrorBody> {
-    let rows = gateway
-        .machines(&context.peer)
+    let rows = asked(|| gateway.machines(&context.peer))?
         .map_err(|why| ErrorBody::new(ErrorCode::Unavailable, why))?;
-    let (mut now, mut untold) = (BTreeMap::new(), 0_u64);
+    let mut now = BTreeMap::new();
     for row in rows {
-        if !row.is_named() {
-            tracing::warn!("a machine without a usable id is not told");
-        } else if now.len() >= context.config.max_machines && !now.contains_key(&row.id) {
-            untold += 1;
-        } else {
+        if row.is_named() {
             now.entry(row.id.clone()).or_insert_with(|| row.bounded());
+        } else {
+            tracing::warn!("a machine without a usable id is not told");
         }
     }
-    Ok((now, untold))
+    let untold = now.len().saturating_sub(context.config.max_machines);
+    if untold > 0 {
+        let kept = now.keys().filter(|id| told.contains_key(*id)).count();
+        let mut room = context.config.max_machines.saturating_sub(kept);
+        now.retain(|id, _| {
+            let is_kept = told.contains_key(id);
+            let is_new = !is_kept && room > 0;
+            room -= usize::from(is_new);
+            is_kept || is_new
+        });
+    }
+    Ok((now, u64::try_from(untold).unwrap_or(u64::MAX)))
 }
 
 /// Serves one `bohio-machine/1` stream: the way to a machine, then its link until either side ends it.
@@ -294,14 +373,21 @@ fn lead(relay: &Arc<Relay>, metadata: &[u8], context: &Context<'_>) -> Result<()
     if !is_id(&id) {
         return Err(NoWay::Unknown.body());
     }
-    gateway.offers(&context.peer, &id).map_err(|no| no.body())?;
+    let offered = || asked(|| gateway.offers(&context.peer, &id));
+    offered()?.map_err(|no| no.body())?;
     let peer = context.peer.to_string();
     let _held = context
         .gate
         .links
         .acquire_for(&peer)
         .ok_or_else(|| busy("links to machines"))?;
-    let way = gateway.way(&context.peer, &id).map_err(|no| no.body())?;
+    // A machine's node sees every peer come from this host: one peer must not take all it allows a source.
+    let _on_machine = context
+        .gate
+        .on_machine
+        .acquire_for(&format!("{peer} {id}"))
+        .ok_or_else(|| busy("links to that machine"))?;
+    let way = asked(|| gateway.way(&context.peer, &id))?.map_err(|no| no.body())?;
     let far = match &way {
         Way::Far { endpoint, .. } => Some(
             endpoint
@@ -319,6 +405,12 @@ fn lead(relay: &Arc<Relay>, metadata: &[u8], context: &Context<'_>) -> Result<()
         }
         Way::Here(_) => None,
     };
+    // Reaching it took its time, in which it may have been withdrawn.
+    if let Err(no) = offered()?
+        && !matches!(no, NoWay::Away(_))
+    {
+        return Err(no.body());
+    }
     let ready = match &way {
         Way::Far { node, .. } => Ready {
             node: node.to_string(),
@@ -337,29 +429,34 @@ fn lead(relay: &Arc<Relay>, metadata: &[u8], context: &Context<'_>) -> Result<()
     }
     tracing::info!(peer = %context.peer, machine = %id, "a machine was opened");
     let over = Over::default();
+    let far = far.as_deref();
     thread::scope(|scope| {
+        let _ends = Ends(&over);
         let watcher = thread::Builder::new()
             .name("bohio-gateway".to_owned())
             .spawn_scoped(scope, || {
                 while !over.wait(context.recheck) {
-                    if let Err(no) = gateway.offers(&context.peer, &id)
-                        && !matches!(no, NoWay::Away(_))
-                    {
-                        tracing::info!(peer = %context.peer, machine = %id, "a machine was withdrawn");
-                        relay.close_with(CloseReason::Revoked, &no.body().message);
-                        return;
-                    }
+                    // An application that cannot say whether the peer may stay has not said that it may.
+                    let why = match offered() {
+                        Ok(Ok(()) | Err(NoWay::Away(_))) => continue,
+                        Ok(Err(no)) => no.body(),
+                        Err(failed) => failed,
+                    };
+                    tracing::info!(peer = %context.peer, machine = %id, "a machine was withdrawn");
+                    relay.close_with(CloseReason::Revoked, &why.message);
+                    return far.into_iter().for_each(Channel::close);
                 }
             });
         // Without what looks again a withdrawn machine would stay open, so it is not served.
         if watcher.is_ok() {
             match (&way, far) {
-                (Way::Here(node), _) => node.serve_channel(&**relay, None),
-                (_, Some(far)) => carry(&**relay, far.as_ref(), context),
+                (Way::Here(node), _) => {
+                    let _ = asked(|| node.serve_only(&Under(&**relay), &context.peer));
+                }
+                (_, Some(far)) => carry(&**relay, far, context),
                 _ => {}
             }
         }
-        over.end();
     });
     tracing::info!(peer = %context.peer, machine = %id, "a machine was closed");
     Ok(())
@@ -379,7 +476,8 @@ fn carry(near: &dyn Channel, far: &dyn Channel, context: &Context<'_>) {
     let pump = |from: &dyn Channel, to: &dyn Channel| {
         while !stopped.load(Ordering::SeqCst) {
             match from.receive(None) {
-                Ok(Some(message)) if to.send(&message).is_ok() => {}
+                // A stream's `send` does not wait for room; this does.
+                Ok(Some(message)) if to.send_timeout(&message, None).is_ok() => {}
                 _ => break,
             }
         }
@@ -398,6 +496,15 @@ fn carry(near: &dyn Channel, far: &dyn Channel, context: &Context<'_>) {
             far.close();
         }
     });
+}
+
+/// Tells the watcher that what it watches ended, also when that was a panic.
+struct Ends<'a>(&'a Over);
+
+impl Drop for Ends<'_> {
+    fn drop(&mut self) {
+        self.0.end();
+    }
 }
 
 /// Whether what a thread watches has ended.

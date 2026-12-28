@@ -454,8 +454,10 @@ pub fn open(link: Arc<dyn Open>, id: &str, known: Option<&PeerId>, identity: &Id
 #[non_exhaustive] pub struct Reached { pub link: Connection, pub made: bool }   // `link` keeps the gateway's alive
 ```
 
-`open` proves `identity` to the machine's node, end to end, and returns once that node accepted the key. That node must be `known` when given (`Error::OtherKey` otherwise, before anything
-is sent to it) and else the one the gateway names. `Error::Remote` is the gateway's answer (`not_found`, `denied`, `unreachable`, `busy`); any
+`Watch` tells `Complete` again when `untold` changes. A first list past `MAX_MACHINES` rows or `MAX_LIST_BYTES` is `Error::Protocol`. Without a `timeout`, `open` waits `Settings::proof_timeout` for each answer.
+
+`open` proves `identity` to the machine's node, end to end, and returns once that node accepted the key. That node must be `known` when given and else the one the gateway names;
+`Error::OtherKey` when the gateway names another or another proved itself, before anything is sent to it. `Error::Remote` is the gateway's answer (`not_found`, `denied`, `unreachable`, `busy`); any
 other failure is the machine's node, which may not accept the key.
 
 ## Several routes to one machine (`bohio_client::routes`)
@@ -471,5 +473,5 @@ pub const DEFAULT_STRATEGIES: [Strategy; 2] = [Strategy::Priority, Strategy::Rou
 pub use coqui_route::{Keeper, Memory, SharedMemory, Strategies, Strategy, UnknownStrategy};   // the words: "priority" "headroom" "round_robin" "least_recent"
 ```
 
-A route whose gateway is not linked, or that is `away`, is passed over. A failure of one route goes on to the next, except a node that is not `known`: that ends the search. Only the link
+A route whose gateway is not linked, or that is `away`, is passed over. A failure of one route goes on to the next, except a node that is not the one expected (`Error::OtherKey`): that ends the search. Only the link
 is tried again elsewhere, never what was started over one. Keep one `SharedMemory` for all machines, or equals do not take turns.

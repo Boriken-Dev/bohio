@@ -140,6 +140,8 @@ impl Machine {
             list.truncate(MAX_ENTRIES);
             list.iter_mut().for_each(cut);
         }
+        // Not cut: a part of an id is another id.
+        self.node = self.node.filter(|node| is_id(node));
         self
     }
 }
@@ -196,7 +198,7 @@ pub enum News {
     Machines(Vec<Machine>),
     /// Machines that left; at most [`MAX_ROWS`].
     Left(Vec<Left>),
-    /// Every machine was told once. It comes once, and ends a list that does not watch.
+    /// Every machine was told once; it ends a list that does not watch. A watch hears it again when `untold` changes.
     Complete(Complete),
     /// The request was refused or failed; the last message.
     Error(ErrorBody),
@@ -244,6 +246,39 @@ fn framed(tag: u8, body: &impl Serialize) -> Result<Vec<u8>, Error> {
     Ok(frame)
 }
 
+/// The rows of one message, read no further than [`MAX_ROWS`].
+struct Rows<T>(Vec<T>);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Rows<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Read<T>(core::marker::PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Read<T> {
+            type Value = Rows<T>;
+
+            fn expecting(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                write!(out, "at most {MAX_ROWS} rows")
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut rows = Vec::new();
+                while let Some(row) = seq.next_element()? {
+                    if rows.len() == MAX_ROWS {
+                        return Err(serde::de::Error::invalid_length(MAX_ROWS + 1, &self));
+                    }
+                    rows.push(row);
+                }
+                Ok(Rows(rows))
+            }
+        }
+
+        deserializer.deserialize_seq(Read(core::marker::PhantomData))
+    }
+}
+
 impl News {
     /// The message as sent.
     ///
@@ -264,12 +299,12 @@ impl News {
     /// # Errors
     ///
     /// [`Error::Short`] for an empty message, [`Error::Tag`] for a tag this version does not know, [`Error::Decode`] for a
-    /// body that is not what its tag says.
+    /// body that is not what its tag says or holds more than [`MAX_ROWS`].
     pub fn decode(frame: &[u8]) -> Result<Self, Error> {
         let (tag, body) = frame.split_first().ok_or(Error::Short)?;
         match *tag {
-            MACHINES => decode(body).map(Self::Machines),
-            LEFT => decode(body).map(Self::Left),
+            MACHINES => decode(body).map(|Rows(rows)| Self::Machines(rows)),
+            LEFT => decode(body).map(|Rows(rows)| Self::Left(rows)),
             COMPLETE => decode(body).map(Self::Complete),
             ERROR => decode(body).map(Self::Error),
             other => Err(Error::Tag(other)),
@@ -429,5 +464,18 @@ mod tests {
         let mut own = row;
         own.node = Some("b".into());
         assert_eq!(own.passed_on("b", "a", 4), None, "b is the machine");
+    }
+
+    #[test]
+    fn rows_past_the_bound_are_not_read_and_a_node_that_is_no_id_is_dropped() {
+        let rows = |count| News::Machines(vec![Machine::new("a", "a"); count]).encode();
+        assert!(News::decode(&rows(MAX_ROWS).expect("written")).is_ok());
+        assert_eq!(
+            News::decode(&rows(MAX_ROWS + 1).expect("written")),
+            Err(Error::Decode)
+        );
+        let mut row = Machine::new("a", "a");
+        row.node = Some("n".repeat(MAX_ID + 1));
+        assert_eq!(row.bounded().node, None);
     }
 }

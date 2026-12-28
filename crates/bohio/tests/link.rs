@@ -2425,6 +2425,90 @@ fn a_revoke_ends_a_running_follow_within_recheck() {
     assert!(took <= RECHECK + SLACK, "took {took:?}");
 }
 
+/// Runs the helper's `echo behind` with `through` before the action.
+fn echo_on(client: &Client, host: &Host, through: &[&str]) -> Finished {
+    let helper = helper();
+    let mut args = through.to_vec();
+    args.extend_from_slice(&["exec", "--", &helper, "echo", "behind"]);
+    remote(client, host, &args)
+}
+
+/// A machine named in a gateway's file is listed and used from the command line, by those it is for, with the grants of the
+/// machine's own node.
+#[test]
+fn a_machine_of_the_configuration_is_listed_and_used_through_the_gateway() {
+    let far_world = World::new("");
+    let far = far_world.serve("warn");
+    let client = approved(&far_world, "laptop", &["--allow", "info,exec"]);
+    let row = |id: &str, more: &str| {
+        format!(
+            "[machine.{id}]\nendpoint = \"{}\"\nserver = \"{}\"\n{more}\n",
+            far.endpoint, far.id
+        )
+    };
+    let lost = format!(
+        "[machine.lost]\nendpoint = \"tcp://nowhere.invalid:7620\"\nserver = \"{}\"\n",
+        far.id
+    );
+    let world = World::new(&format!(
+        "\n{lost}{}{}",
+        row("lab", "name = \"The lab\""),
+        row("hidden", "peers = []")
+    ));
+    let gateway = world.serve("warn");
+    world.pair(&client);
+    world.approve(&client, &["--allow", "machines"]);
+
+    let listed = remote(&client, &gateway, &["machines", "--format", "json"]);
+    assert_eq!(listed.code, Some(0), "{}", listed.stderr);
+    let listed = &json_lines(&listed.stdout)[0];
+    has_shape(&json_shapes(), "remote machines", listed);
+    let rows = listed["machines"].as_array().expect("rows");
+    assert_eq!(rows.len(), 2, "only those for this peer: {listed}");
+    assert_eq!(
+        (&rows[0]["id"], &rows[0]["name"]),
+        (&"lab".into(), &"The lab".into())
+    );
+    let lost = echo_on(&client, &gateway, &["--machine", "lost"]);
+    assert!(lost.stderr.contains("was not found"), "{}", lost.stderr);
+    let text = remote(&client, &gateway, &["machines"]).stdout;
+    assert!(text.starts_with("lab  unknown  The lab"), "{text}");
+
+    let echo = |machine: &[&str]| echo_on(&client, &gateway, machine);
+    let done = echo(&["--machine", "lab"]);
+    assert_eq!(
+        (done.code, done.stdout.trim()),
+        (Some(0), "behind"),
+        "{}",
+        done.stderr
+    );
+    assert_eq!(
+        done.stderr, "",
+        "this side joined that node: there is nothing to tell"
+    );
+    let done = echo(&["--machine", "lab", "--machine-server", &far.id]);
+    assert_eq!(done.code, Some(0), "{}", done.stderr);
+
+    // Another id than the one that was named, a machine for nobody, one that is not there, and the gateway itself.
+    let other = echo(&["--machine", "lab", "--machine-server", &gateway.id]);
+    assert_eq!(other.code, Some(1));
+    assert!(
+        other.stderr.contains("--machine-server"),
+        "{}",
+        other.stderr
+    );
+    let hidden = echo(&["--machine", "hidden"]).stderr;
+    assert_eq!(
+        hidden.replace("hidden", "none"),
+        echo(&["--machine", "none"]).stderr
+    );
+    assert_ne!(
+        echo(&[]).code,
+        Some(0),
+        "the gateway itself runs nothing for this peer"
+    );
+}
+
 /// `docs/cli-json.md`'s table of shapes: each name with the keys its output always has.
 fn json_shapes() -> std::collections::BTreeMap<String, (String, Vec<String>)> {
     let page = include_str!("../../../docs/cli-json.md");

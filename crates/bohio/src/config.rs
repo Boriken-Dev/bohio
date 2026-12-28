@@ -12,6 +12,7 @@ mod discovery;
 mod gui;
 mod hosts;
 mod layers;
+mod machines;
 mod non_default;
 
 pub use access::{AccessConfig, NATIVE, SourceTable, SourceTables};
@@ -21,6 +22,7 @@ pub use discovery::{
 pub use gui::{ApprovalMode, GuiConfig, Indicator, LadderStep, WindowsCapture};
 pub use hosts::{Hop, HostConfig, Hosts};
 pub use layers::{Layered, Layers, Origin};
+pub use machines::{MachineConfig, Machines};
 
 use std::ffi::OsString;
 use std::fmt;
@@ -211,6 +213,8 @@ pub struct Config {
     pub peer: Peers,
     /// `[remote.<name>]`: hosts `bohio remote` and a jump list can name.
     pub remote: Hosts,
+    /// `[machine.<id>]`: the machines `bohio serve` leads peers to that hold `machines`.
+    pub machine: Machines,
 }
 
 /// `[profile]`: the named defaults laid under every other key.
@@ -2051,6 +2055,9 @@ pub struct GatewayConfig {
     pub max_links: usize,
     /// The most of them one peer holds. At least 1. Default `64`.
     pub max_links_per_peer: usize,
+    /// The most of them one peer holds to one machine. That machine's node counts every peer as coming from here, so keep it below
+    /// `[link] max_unproven_per_source` and `max_links_per_peer` there. At least 1. Default `8`.
+    pub max_links_per_machine: usize,
     /// The most lists of machines served or watched at once, across peers. At least 1. Default `64`.
     pub max_lists: usize,
     /// The most of them one peer holds. At least 1. Default `8`.
@@ -2064,6 +2071,7 @@ impl Default for GatewayConfig {
             max_machines: 4096,
             max_links: 256,
             max_links_per_peer: 64,
+            max_links_per_machine: 8,
             max_lists: 64,
             max_lists_per_peer: 8,
         }
@@ -2667,6 +2675,10 @@ impl NodeConfig {
                 "gateway.max_links_per_peer",
                 self.gateway.max_links_per_peer == 0,
             ),
+            (
+                "gateway.max_links_per_machine",
+                self.gateway.max_links_per_machine == 0,
+            ),
             ("gateway.max_lists", self.gateway.max_lists == 0),
             (
                 "gateway.max_lists_per_peer",
@@ -2864,6 +2876,9 @@ impl Config {
         };
         self.node().validate(path)?;
         if let Err((key, message)) = self.remote.check() {
+            return Err(invalid(&key, &message));
+        }
+        if let Err((key, message)) = self.machine.check() {
             return Err(invalid(&key, &message));
         }
         if let Err((key, message)) = self.client.validate() {

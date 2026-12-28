@@ -11,7 +11,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use coqui_access::Person;
-pub use coqui_access_acl::{Acl, AclError, Effect, Entry, Inherit, Mode, Principal};
+pub use coqui_access::Subject;
+pub use coqui_access_acl::{Acl, AclError, Child, Effect, Entry, Inherit, Mode, Principal};
 use coqui_access_acl::{Context, Rights, RightsSchema};
 
 use crate::policy::{Grant, Permission};
@@ -186,6 +187,16 @@ pub fn list() -> Acl {
     Acl::new(Mode::Ordered)
 }
 
+/// The list of a machine or a group inside another group: its `own` entries and what it has from `outer`, the list of the group
+/// around it. A deny there wins over an allow there wherever each stands, which [`Acl::inherited_by`] alone does not see to.
+pub fn inherited(outer: &Acl, child: Child, own: &Acl, creator: Option<&Subject>) -> Acl {
+    let mut outer = outer.clone();
+    if outer.mode == Mode::Ordered {
+        outer.canonicalize();
+    }
+    outer.inherited_by(child, own, creator)
+}
+
 /// What one person may do on one machine. The default is nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Allowed(BTreeSet<String>);
@@ -210,13 +221,14 @@ impl Allowed {
             .collect()
     }
 
-    /// `limits` (the roots, programs, sources and places a forward may go of a machine) with the permissions allowed here and
-    /// no other: what a node made for the machine grants the person.
+    /// What a node made for the machine grants the person: `limits`, which is all the machine gives anyone (permissions, roots,
+    /// programs, sources, places a forward may go), with only those of its permissions that are allowed here. As in any grant,
+    /// `exec` without a list of programs is any program.
     #[must_use]
     pub fn grant(&self, limits: &Grant) -> Grant {
         limits
             .clone()
-            .with_permissions(Permission::ALL.into_iter().filter(|act| self.allows(*act)))
+            .with_permissions(limits.permissions().filter(|act| self.allows(*act)))
     }
 }
 
@@ -335,11 +347,31 @@ mod tests {
     }
 
     #[test]
-    fn the_grant_keeps_the_limits_and_takes_no_permission_from_them() {
-        let limits = Grant::allowing([Permission::Exec, Permission::Admin])
+    fn a_deny_of_the_group_around_a_machine_holds_in_it() {
+        let everywhere = Inherit::new(true, true);
+        let outer = list()
+            .entry(allow("group:staff", &["operator"]).inherit(everywhere))
+            .entry(deny("account:bob", &["power"]).inherit(everywhere));
+        let inner = inherited(&outer, Child::Container, &list(), None);
+        let machine = inherited(&inner, Child::Item, &list(), None);
+        let bob = person("bob", &["staff"]);
+        for acl in [&outer, &inner, &machine] {
+            let allowed = Roles::default().allowed(acl, &bob).expect("it reads");
+            assert!(allowed.allows(Permission::Exec) && !allowed.allows(Permission::Power));
+        }
+        // The machine's own entry is nearer than what it inherits.
+        let own = list().entry(allow("account:bob", &["power"]));
+        let machine = inherited(&inner, Child::Item, &own, None);
+        let allowed = Roles::default().allowed(&machine, &bob).expect("it reads");
+        assert!(allowed.allows(Permission::Power));
+    }
+
+    #[test]
+    fn the_grant_is_what_the_limits_and_the_list_both_allow() {
+        let limits = Grant::allowing([Permission::Exec, Permission::Admin, Permission::Shell])
             .with_programs(["ls"])
             .with_connect(["10.0.0.1:22"]);
-        let acl = list().entry(allow("account:ann", &["viewer", "exec"]));
+        let acl = list().entry(allow("account:ann", &["viewer", "exec", "power"]));
         let grant = Roles::default()
             .allowed(&acl, &person("ann", &[]))
             .expect("it reads")
@@ -347,6 +379,10 @@ mod tests {
         assert!(grant.allows(Permission::Exec) && grant.permits_program("ls"));
         assert!(!grant.permits_program("rm"));
         assert!(!grant.allows(Permission::Admin) && !grant.allows(Permission::Shell));
+        assert!(
+            !grant.allows(Permission::Power),
+            "the limits do not hold it"
+        );
         assert_eq!(grant.forward().connect(), ["10.0.0.1:22"]);
     }
 }

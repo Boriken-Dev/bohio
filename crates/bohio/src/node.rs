@@ -26,7 +26,7 @@ use bohio_client::connect::Opener;
 pub use bohio_client::dial::Endpoint;
 use bohio_client::dial::{Mtu, SerialOptions, ServerTrust, serial};
 use bohio_client::link::Settings;
-use bohio_client::relay::relay;
+use bohio_client::relay::{Relay, relay};
 use bohio_proto::info::Info;
 use bohio_proto::{ErrorBody, ErrorCode, protocol};
 use cabuya::auth::{Identity, Proof, Sealed, Session, Trust, prove_out};
@@ -847,7 +847,7 @@ impl Node {
                 scope.spawn(move || {
                     match arrival.open() {
                         Ok((channel, source)) => {
-                            self.serve_proving(&channel, source, proving, Some(stop));
+                            self.serve_proving(&channel, source, proving, Some(stop), None);
                             channel.close();
                         }
                         Err(error) => tracing::info!("a connection could not be set up: {error}"),
@@ -867,7 +867,7 @@ impl Node {
         while !stop.load(Ordering::SeqCst) {
             match serial(path, options, settings) {
                 Ok(channel) => {
-                    self.serve_channel_until(&channel, None, Some(stop));
+                    self.serve_channel_until(&channel, None, Some(stop), None);
                     channel.close();
                 }
                 Err(error) => tracing::info!("the serial port {path} cannot be opened: {error}"),
@@ -895,15 +895,21 @@ impl Node {
     /// when the caller passes it), and at most `[link] max_links_per_peer` per peer. A channel past a bound is
     /// refused: this returns at once and logs it. The caller closes `channel`.
     pub fn serve_channel<C: Channel>(&self, channel: &C, source: Option<SocketAddr>) {
-        self.serve_channel_until(channel, source, None);
+        self.serve_channel_until(channel, source, None, None);
     }
 
-    /// As [`Node::serve_channel`], ending the proof or the link when `stop` is set.
+    /// As [`Node::serve_channel`], for `peer` alone: another key is refused, also one that [`Keys`] accept.
+    pub(crate) fn serve_only<C: Channel>(&self, channel: &C, peer: &PeerId) {
+        self.serve_channel_until(channel, None, None, Some(peer));
+    }
+
+    /// As [`Node::serve_channel`], ending the proof or the link when `stop` is set, and serving `only` when it is given.
     fn serve_channel_until<C: Channel>(
         &self,
         channel: &C,
         source: Option<SocketAddr>,
         stop: Option<&AtomicBool>,
+        only: Option<&PeerId>,
     ) {
         let proving = match source {
             Some(source) => match self
@@ -920,15 +926,20 @@ impl Node {
             },
             None => None,
         };
-        if self.connections.fetch_add(1, Ordering::SeqCst)
-            >= self.shared.config.link.max_connections
-        {
-            self.connections.fetch_sub(1, Ordering::SeqCst);
+        // Given back also when the application's code panics below.
+        struct Counted<'a>(&'a AtomicUsize);
+        impl Drop for Counted<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        let open = self.connections.fetch_add(1, Ordering::SeqCst);
+        let _counted = Counted(&self.connections);
+        if open >= self.shared.config.link.max_connections {
             tracing::info!("a connection was refused: max_connections are open");
             return;
         }
-        self.serve_proving(channel, source, proving, stop);
-        self.connections.fetch_sub(1, Ordering::SeqCst);
+        self.serve_proving(channel, source, proving, stop, only);
     }
 
     /// As [`Node::serve_channel`], giving `proving` back once the proof has ended either way, and closing `channel` when
@@ -939,9 +950,10 @@ impl Node {
         source: Option<SocketAddr>,
         proving: Option<Hold<'_, IpAddr>>,
         stop: Option<&AtomicBool>,
+        only: Option<&PeerId>,
     ) {
         self.until_stopped(channel, stop, || {
-            self.prove_and_serve(channel, source, proving);
+            self.prove_and_serve(channel, source, proving, only);
         });
     }
 
@@ -950,6 +962,7 @@ impl Node {
         channel: &C,
         source: Option<SocketAddr>,
         proving: Option<Hold<'_, IpAddr>>,
+        only: Option<&PeerId>,
     ) {
         let settings = &self.shared.settings;
         let sourced = Sourced {
@@ -1010,6 +1023,12 @@ impl Node {
                 error => return tracing::info!("a connection ended before its proof: {error}"),
             },
         };
+        if only.is_some_and(|only| *only != established.peer) {
+            return tracing::info!(
+                peer = %established.peer,
+                "a link was closed: another key proved itself than the one the way was opened for"
+            );
+        }
         let _ = self.serve_proven(channel, established, Side::Answered, source, None);
     }
 
@@ -1429,14 +1448,21 @@ fn gateway_served(
         peer,
         own,
     };
+    // The relay's threads, which the scope waits for, end with this, also after a panic.
+    struct Closes<'a>(&'a Relay);
+    impl Drop for Closes<'_> {
+        fn drop(&mut self) {
+            self.0.close();
+        }
+    }
     thread::scope(|scope| {
         let relay = relay(scope, stream, &shared.settings);
+        let _closes = Closes(&relay);
         if accepted.protocol == protocol::MACHINES {
             gateway::serve_list(&relay, &accepted.metadata, &context);
         } else {
             gateway::serve_machine(&relay, &accepted.metadata, &context);
         }
-        relay.close();
     });
 }
 
@@ -1756,7 +1782,7 @@ fn stream_served(shared: &Shared, stream: &dyn LinkStream, accepted: &Open) {
 }
 
 /// Closes an attached stream as the way it ended says: another attach took its place, or it is done.
-fn finish_attached(relay: &bohio_client::relay::Relay, ended: session::Ended) {
+fn finish_attached(relay: &Relay, ended: session::Ended) {
     if ended == session::Ended::Superseded {
         relay.close_with(
             CloseReason::Superseded,

@@ -50,13 +50,13 @@ pub enum Error {
     /// A file rebuilt from a delta does not have the digest the host reported for it: nothing was put in place.
     #[error("the rebuilt file does not match the digest the host reported")]
     Mismatch,
-    /// The node behind a gateway's machine is not the one that was known. Nothing was sent to it: a person decides whether
+    /// The node of a machine is not the one that was known or named. Nothing was sent to it: a person decides whether
     /// the machine was set up anew.
-    #[error("the machine's node is {found}, not {known} as before")]
+    #[error("the node {found} answered, not {known} as expected")]
     OtherKey {
-        /// The id that was known.
+        /// The id that was expected.
         known: String,
-        /// The id the gateway names now.
+        /// The id the gateway names now, or that proved itself.
         found: String,
     },
 }

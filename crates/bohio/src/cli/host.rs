@@ -81,6 +81,13 @@ fn node(
     .with_pairing(data.store().map_err(|error| error.to_string())?)
     .map_err(|error| error.to_string())?;
     let node = node.with_path(environment.path.clone().unwrap_or_default());
+    let node = if config.machine.is_empty() {
+        node
+    } else {
+        let machines = crate::gateway::Configured::new(&config.machine)
+            .map_err(|(key, message)| format!("{key} {message}"))?;
+        node.with_gateway(Arc::new(machines))
+    };
     #[cfg(feature = "notify")]
     let node = node.with_notifier(Arc::new(crate::gui::DesktopNotifier::new()));
     Ok((node, peers))

@@ -987,10 +987,11 @@ left     = { id: text, why: "gone" / "withdrawn" }      ; a reader takes any oth
 | --- | --- | --- |
 | `0x01` | machines, new or changed; a row replaces the one with its id | `[1*64 machine]` |
 | `0x02` | machines that left | `[1*64 left]` |
-| `0x03` | every machine was told once; sent once, and the last message without `watch` | `{ untold: uint }`: how many more there are past the host's bound |
+| `0x03` | every machine was told once; the last message without `watch`, and sent again to a watch when `untold` changes | `{ untold: uint }`: how many more there are past the host's bound |
 | `0x05` | refused or failed; the last message | `error` |
 
-A text past 512 bytes and an entry past the 64th of a list are cut by the sender. The peer sends nothing.
+A text past 512 bytes and an entry past the 64th of a list are cut by the sender, and a message of more than 64 rows is an error.
+Machines past the host's bound are not told; those told before keep their place. The peer sends nothing.
 
 On `bohio-machine/1` the host answers once: `0x01` with `{ node: text, ? made: bool }`, or `0x05` with an error: `not_found`
 for a machine that is not there and, in the same words, for one never offered to the peer; `denied` for one that was offered

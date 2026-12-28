@@ -1225,6 +1225,23 @@ fn an_mtu_below_the_least_or_for_another_endpoint_is_refused_naming_it() {
     }
 }
 
+#[test]
+fn a_machine_needs_its_endpoint_and_id_and_names_its_peers_by_id() {
+    let id = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+    let table = |rest: &str| format!("[machine.lab]\nendpoint = \"tcp://a:1\"\n{rest}");
+    let config = parse(&table(&format!("server = \"{id}\"\npeers = []\n"))).expect("valid");
+    let (name, machine) = config.machine.iter().next().expect("a machine");
+    assert_eq!((name, machine.server.as_str()), ("lab", id));
+    assert_eq!(machine.peers.as_deref(), Some(&[] as &[String]));
+
+    assert_eq!(invalid(&table("")).0, "machine.lab.server");
+    let (key, _) = invalid(&format!("[machine.lab]\nserver = \"{id}\"\n"));
+    assert_eq!(key, "machine.lab.endpoint");
+    let (key, message) = invalid(&table(&format!("server = \"{id}\"\npeers = [\"eve\"]\n")));
+    assert_eq!(key, "machine.lab.peers");
+    assert!(message.contains("eve"), "{message}");
+}
+
 const HOSTS: &str = r#"
 [remote.web]
 endpoint = "tcp://203.0.113.5:7620"
