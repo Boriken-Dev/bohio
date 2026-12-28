@@ -262,6 +262,7 @@ impl Files {
         let wait = self.settings().operation_timeout;
         let this = Arc::clone(self);
         self.link.rt.block_on(async move {
+            this.link.answered().await?;
             let attempt = tokio::time::timeout(wait, async {
                 let sftp = this.session().await?;
                 match body(Arc::clone(&sftp)).await {

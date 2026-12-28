@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bohio_api::guatiao::Status;
-use bohio_api::guatiao::library::ProviderError;
-use bohio_api::{Identity, Question, unavailable};
+use bohio_api::guatiao::library::{Object, ProviderError};
+use bohio_api::{Asker, Identity, Question, unavailable};
 use russh::client::{self, AuthResult, Handle, Msg};
 use russh::keys::{
     Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, load_secret_key,
@@ -363,6 +363,8 @@ pub(crate) struct Link {
     permits: Arc<Semaphore>,
     /// What X forwarding needs; `None` when the source does not forward.
     pub(crate) forward: Option<Arc<Forward>>,
+    /// Whom every connection of this link asks; a link without one asks nobody unless an opening brings its own.
+    owner: Option<Arc<Object<dyn Asker>>>,
 }
 
 /// A session channel, and the slot it holds in the source's `max_channels` until it is let go.
@@ -373,6 +375,15 @@ pub(crate) struct Slot {
 
 impl Link {
     pub(crate) fn new(settings: Settings, rt: Arc<Rt>) -> Arc<Self> {
+        Self::owned(settings, rt, None)
+    }
+
+    /// A link whose connections ask `owner`, whatever they are made for.
+    pub(crate) fn owned(
+        settings: Settings,
+        rt: Arc<Rt>,
+        owner: Option<Arc<Object<dyn Asker>>>,
+    ) -> Arc<Self> {
         let permits = Arc::new(Semaphore::new(settings.max_channels));
         let forward = Forward::new(&settings);
         Arc::new(Self {
@@ -388,7 +399,13 @@ impl Link {
             probed: tokio::sync::Mutex::new(None),
             permits,
             forward,
+            owner,
         })
+    }
+
+    /// Whether its connections ask somebody of their own accord.
+    pub(crate) fn is_attended(&self) -> bool {
+        self.owner.is_some()
     }
 
     /// `host:port`, for messages.
@@ -429,7 +446,12 @@ impl Link {
         {
             return Err(unavailable(why));
         }
-        match self.connect(asking).await {
+        let own = match (asking, &self.owner) {
+            (None, Some(owner)) => Some(Arc::new(Asking::of(Arc::clone(owner)))),
+            _ => None,
+        };
+        let asked = asking.or(own.as_ref());
+        match self.connect(asked).await {
             Ok(conn) => {
                 let conn = Arc::new(conn);
                 // A remade connection asks the host to listen again for every reverse forward still open. A port the
@@ -441,7 +463,11 @@ impl Link {
                 state.failed = None;
                 Ok(conn)
             }
-            Err(why) if asking.is_some_and(|asking| asking.refused()) => {
+            Err(why) if asked.is_some_and(|asked| asked.refused()) => {
+                // The owner is not asked again at once by the next thing that needs the host.
+                if own.is_some() {
+                    state.failed = Some((Instant::now(), why.clone()));
+                }
                 Err(refuse(Status::GUATIAO_ERR_REFUSED, why))
             }
             Err(why) => {
@@ -449,6 +475,14 @@ impl Link {
                 Err(unavailable(&why))
             }
         }
+    }
+
+    /// Has the owner of an attended link asked what it needs, before a use of the host with a limit on its time.
+    pub(crate) async fn answered(&self) -> Result<(), ProviderError> {
+        if self.is_attended() {
+            self.conn().await?;
+        }
+        Ok(())
     }
 
     /// The live connection if there is one; never makes one.
@@ -724,12 +758,13 @@ async fn login(
     Err(format!("login as {user:?} failed ({})", tried.join("; ")))
 }
 
-/// Runs `future` on `link`'s runtime for at most `limit`, from a thread that is not the runtime's.
+/// Runs `future` on `link`'s runtime for at most `limit`, not counting its owner's answers, from a thread that is not the runtime's.
 pub(crate) fn within<F: Future>(
     link: &Link,
     limit: Duration,
     future: F,
 ) -> Result<F::Output, ProviderError> {
+    link.rt.block_on(link.answered())?;
     link.rt
         .block_on(async { tokio::time::timeout(limit, future).await })
         .map_err(|_| {

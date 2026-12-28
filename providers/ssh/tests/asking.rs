@@ -11,16 +11,18 @@ use bohio_api::ask::Nobody;
 use bohio_api::guatiao::Status;
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::guatiao::schema::SchemaRef;
-use bohio_api::model::TerminalOpen;
+use bohio_api::model::{ExecStart, TerminalOpen};
 use bohio_api::testing::{FakeAnswer, FakeAsker, Questions};
 use bohio_api::vocab::ask as word;
-use bohio_api::{Asker, Interval, Question, Terminal, TerminalSource};
+use bohio_api::{
+    Asker, ExecSource, FilesSource, Interval, Question, SourceInfo, Terminal, TerminalSource,
+};
 use bohio_provider_ssh::{Ssh, SshSettings};
 use russh::keys::PrivateKey;
 use russh::keys::ssh_key::LineEnding;
 
 mod support;
-use support::{CODE, FakeSsh, Options, PASSWORD, USER, shell_available};
+use support::{CODE, FakeSsh, Options, PASSWORD, USER, shell_available, shell_path};
 
 /// Skips a test, with the reason on the record, when the fake server has no shell to run.
 macro_rules! need_shell {
@@ -256,7 +258,7 @@ fn without_an_asker_the_same_source_fails_as_before() {
     let source = ssh(settings);
     let error = source.open(TerminalOpen::default()).err().unwrap();
     assert_eq!(error.status, Status::GUATIAO_ERR_GONE);
-    let info = source.describe().unwrap();
+    let info = TerminalSource::describe(&source).unwrap();
     assert!(!info.available);
     assert!(info.offers.iter().any(|offer| offer == "asks"));
     // The failure is kept for `reconnect_after`, and does not stand in the way of somebody who can answer.
@@ -360,6 +362,61 @@ fn those_without_a_name_share_nothing() {
     for terminal in [first, second] {
         let _ = terminal.kill();
     }
+}
+
+fn run(source: &Ssh) -> Result<i64, ProviderError> {
+    let process = source.start(ExecStart {
+        argv: vec!["true".to_owned()],
+        ..ExecStart::default()
+    })?;
+    let exit = process.wait(20_000)?.expect("it ends");
+    Ok(exit.code.expect("a code"))
+}
+
+#[test]
+fn a_source_of_ones_own_asks_its_owner_once_for_commands_files_and_terminals() {
+    need_shell!();
+    let (server, settings) = by_password(password());
+    let mut unknown = server.unpinned_settings();
+    unknown.identity = settings.identity;
+    // The answer takes longer than anything the host may.
+    unknown.connect_timeout = Interval::from_secs(2);
+    unknown.operation_timeout = Interval::from_secs(2);
+    let (owner, seen) = FakeAsker::answering("owner", |question| {
+        if question.kind == word::IDENTITY {
+            std::thread::sleep(Duration::from_secs(3));
+            return FakeAnswer::Trusts;
+        }
+        fills("password", PASSWORD)
+    });
+    let source = Ssh::attended(unknown, owner).unwrap();
+
+    let folder = shell_path(server.dir.path());
+    source.open_dir(&folder).expect("the folder opens");
+    assert_eq!(run(&source).unwrap(), 0);
+    let (other, not_asked) = knows("somebody else");
+    let terminal = open(&source, other).unwrap();
+    let _ = terminal.kill();
+
+    assert_eq!(seen.kinds(), [word::IDENTITY, word::PASSWORD]);
+    assert!(not_asked.asked().is_empty());
+    assert_eq!(server.seen.lock().unwrap().connections, 1);
+    let info: SourceInfo = TerminalSource::describe(&source).unwrap();
+    assert!(info.available, "{info:?}");
+    assert!(!info.offers.iter().any(|offer| offer == "asks"), "{info:?}");
+}
+
+#[test]
+fn an_owner_who_declines_is_not_asked_again_at_once() {
+    let (_server, mut settings) = by_password(password());
+    settings.reconnect_after = Interval::from_secs(60);
+    let (owner, seen) = FakeAsker::answering("owner", |_| FakeAnswer::Ends(word::DECLINED));
+    let source = Ssh::attended(settings, owner).unwrap();
+    let first = run(&source).unwrap_err();
+    assert_eq!(first.status, Status::GUATIAO_ERR_REFUSED, "{first}");
+    assert!(run(&source).is_err());
+    assert!(!TerminalSource::describe(&source).unwrap().available);
+    assert_eq!(seen.asked().len(), 1);
 }
 
 #[test]

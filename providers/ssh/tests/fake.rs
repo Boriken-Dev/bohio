@@ -10,7 +10,7 @@ use bohio_api::{ExecSource, Interval, Process, TerminalSource};
 use bohio_provider_ssh::{Ssh, SshSettings};
 
 mod support;
-use support::{FakeSsh, Options, PASSWORD, USER, shell_available};
+use support::{FakeSsh, Options, PASSWORD, USER, shell_available, shell_path};
 
 /// The seconds a program sleeps that a test ends. The server leaves it behind on Windows, where it holds the output of whoever
 /// runs the tests until it ends by itself.
@@ -86,17 +86,6 @@ fn run(source: &Ssh, words: &[&str]) -> Done {
     let process = source.start(argv(words)).expect("the program starts");
     process.close_input().unwrap();
     finish(&process)
-}
-
-/// A directory as the shell the fake server runs names it (Git for Windows' `sh` takes `/c/...`).
-fn shell_path(path: &std::path::Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
-    match text.split_once(":/") {
-        Some((drive, rest)) if drive.len() == 1 => {
-            format!("/{}/{rest}", drive.to_ascii_lowercase())
-        }
-        _ => text,
-    }
 }
 
 fn first_error(source: &Ssh) -> String {

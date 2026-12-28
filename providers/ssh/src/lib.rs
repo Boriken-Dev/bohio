@@ -78,13 +78,22 @@ impl TryFrom<SshSettings> for Ssh {
 
     /// Checks the settings and starts the runtime; nothing touches the network.
     fn try_from(settings: SshSettings) -> Result<Self, Self::Error> {
+        Self::made(settings, None)
+    }
+}
+
+impl Ssh {
+    fn made(
+        settings: SshSettings,
+        owner: Option<Arc<Object<dyn Asker>>>,
+    ) -> Result<Self, ProviderError> {
         let read = settings.read()?;
         for line in settings.non_default() {
             tracing::warn!("non-default: ssh source {}: {line}", read.host);
         }
         let rt = Rt::new(read.worker_threads)?;
         let display = read.x11_display;
-        let link = Link::new(read, rt);
+        let link = Link::owned(read, rt, owner);
         let desktop = display.map(|display| {
             Arc::new(DesktopOf::new(Arc::new(crate::desktop::desktop(
                 &link, display,
@@ -111,6 +120,22 @@ impl core::fmt::Debug for Ssh {
 }
 
 impl Ssh {
+    /// A source that is `asker`'s: whatever it needs to know to reach the host, for a command, a file, a terminal or the
+    /// desktop, it asks them, and one connection serves every use. Whoever else opens something is asked nothing.
+    ///
+    /// For an application that made the source for one machine. A question may stand while other uses wait for its answer;
+    /// an answer that is refused is not asked for again within `reconnect_after`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Ssh::try_from`].
+    pub fn attended(
+        settings: SshSettings,
+        asker: Object<dyn Asker>,
+    ) -> Result<Self, ProviderError> {
+        Self::made(settings, Some(Arc::new(asker)))
+    }
+
     /// The source's connection as a library handle, sharing its login and its limits.
     ///
     /// # Errors
@@ -233,6 +258,13 @@ impl Ssh {
         if link.settings.openssh.is_some() {
             return link.rt.block_on(crate::openssh::probe(link, wait));
         }
+        // Connecting has a limit of its own, which leaves out the time a question stands.
+        if link.is_attended() {
+            let reached = link.rt.block_on(link.conn());
+            return reached
+                .map(drop)
+                .map_err(|error| error.message().to_string());
+        }
         match link
             .rt
             .block_on(async { tokio::time::timeout(wait, link.conn()).await })
@@ -249,6 +281,9 @@ impl Ssh {
         let mut offers = offers.to_vec();
         if forwards {
             offers.push(vocab::exec::X11_FORWARD);
+        }
+        if self.link().is_ok_and(|link| link.is_attended()) {
+            offers.retain(|word| *word != vocab::terminal::ASKS);
         }
         let info = SourceInfo::new(ID, &offers, lacks);
         match self.reach() {
@@ -340,8 +375,12 @@ impl TerminalSource for Ssh {
         asker: Object<dyn Asker>,
     ) -> Result<Object<dyn Terminal>, ProviderError> {
         let shared = self.link()?;
-        // The system's ssh client asks nothing, and a connection that is there needs nothing asked.
-        if shared.settings.openssh.is_some() || shared.rt.block_on(shared.current()).is_some() {
+        // The system's ssh client asks nothing, an attended source asks its owner, and a connection that is there needs
+        // nothing asked.
+        if shared.settings.openssh.is_some()
+            || shared.is_attended()
+            || shared.rt.block_on(shared.current()).is_some()
+        {
             return self.terminal(shared, request);
         }
         let link = self.link_asking(shared, Asking::new(asker))?;

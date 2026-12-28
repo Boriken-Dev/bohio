@@ -11,6 +11,14 @@ Imports: the root holds `Ssh` (the provider), `SshSettings` (its settings; `SshS
 `library` (written by `guatiao::local_providers!`: `registry.register_local("bohio-ssh", bohio_provider_ssh::library)`; `bohio` does it with
 feature `ssh`), `Connection`, `Captured`, `Platform` and `ReverseForward` (below).
 
+## A source that asks its owner
+
+`Ssh::attended(settings: SshSettings, asker: Object<dyn Asker>) -> Result<Ssh, ProviderError>` is for an application that makes the source
+for one machine: whatever is needed to reach the host (its key, a passphrase, a password, the host's own questions) is asked of `asker`,
+for a command, a file, a terminal and the desktop alike, over one connection. The asker `open_asking` brings is not asked, and `asks`
+is not offered. The time an answer takes counts against no limit of a use; other uses, and `describe`, wait for it. After a refused or
+declined answer nobody is asked for `reconnect_after`. With `client = "openssh"` nothing is asked.
+
 ## The connection as a library
 
 `Ssh::connection()` (a source built with a host; `NULL` otherwise) or `Connection::new(&SshSettings)` gives a handle that shares the

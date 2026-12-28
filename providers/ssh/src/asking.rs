@@ -46,8 +46,13 @@ pub(crate) struct Asking {
 
 impl Asking {
     pub(crate) fn new(asker: Object<dyn Asker>) -> Self {
+        Self::of(Arc::new(asker))
+    }
+
+    /// One opening of the many that `asker` is asked for.
+    pub(crate) fn of(asker: Arc<Object<dyn Asker>>) -> Self {
         Self {
-            asker: Arc::new(asker),
+            asker,
             stood: Mutex::default(),
             refused: Mutex::new(false),
         }

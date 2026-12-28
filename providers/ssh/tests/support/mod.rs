@@ -111,6 +111,18 @@ pub struct FakeSsh {
     handles: Arc<Mutex<Vec<russh::server::Handle>>>,
 }
 
+/// A directory as the shell the fake server runs names it (Git for Windows' `sh` takes `/c/...`).
+#[allow(dead_code)]
+pub fn shell_path(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    match text.split_once(":/") {
+        Some((drive, rest)) if drive.len() == 1 => {
+            format!("/{}/{rest}", drive.to_ascii_lowercase())
+        }
+        _ => text,
+    }
+}
+
 /// Whether the commands the fake server runs have a shell to run in.
 pub fn shell_available() -> bool {
     std::process::Command::new("sh")
