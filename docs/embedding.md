@@ -58,6 +58,25 @@ command's own reader, `secret:` vaults included, is not library API): the
 library reads no file and no environment variable, so a source whose settings hold a reference waits for it. `[access] fs` and
 `exec` are read when the node is built. [Sources and providers](providers.md) shows how to write one.
 
+## Leading to other machines
+
+`Node::with_gateway` takes a `Gateway`: which machines each peer has, whether it may open one now, and what is behind it. That is either
+`Way::Far` (the endpoint and the id of a node elsewhere, which the peer then proves itself to end to end) or `Way::Here` (a `Node` the
+application makes for a machine that runs no Bohío). Give a made node:
+
+- the machine's sources ([Sources](#sources)), and nothing of this computer: `Node` serves its own files and programs unless the
+  settings say otherwise;
+- an identity kept for that machine, so a peer meets the same id after a restart;
+- `Keys` and `Grants` that answer for the gateway's peers, who prove their own keys to it;
+- `NodeConfig::made_for`, so that its `info` says who vouches for it, and names the machine's system instead of this host's.
+
+A peer needs `machines` on the gateway's node. Override `Gateway::changed` to tell news at once: by default the list is compared about
+every second.
+
+On the other side, `bohio_client::gateway::list` and `Watch` tell the machines, and `open` gives a `Connection` like any other. Keep
+the id of its node (`Connection::host`) and hand it to the next `open`. When several gateways lead to one machine, or it has an
+address of its own too, `bohio_client::routes` takes the preferred one, lets equals take turns, and goes on to the next.
+
 ## Listening and dialing
 
 The node runs on the application's threads, until a stop flag is set. To answer, bind an endpoint and serve it:

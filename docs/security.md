@@ -7,7 +7,7 @@ Bohío exposes the operating system to peers it has proven. This page says what 
 The service runs as one operating system account, and each peer holds a grant. They are different things, and the second never exceeds the first.
 
 - **The service's privileges** are those of the account that runs `bohio serve`. Everything a peer does, a process it starts, a file it reads or writes, a shell it opens, happens as that account. A peer cannot do what the account cannot.
-- **A peer's grant** is what its `[peer.<id>]` table in `bohio.cfg` says that key may do: `allow` (any of `info`, `fs.read`, `fs.write`, `exec`, `shell`, `admin`, `forward.connect`, `gui.view`, `gui.input`, `gui.clipboard`, `gui.sound`, `forward.listen`, `session`, `power`, `media`, `vscode`), `fs_roots` (the directories file operations are confined to), `exec.programs` (the programs it may start), `forward.connect` (the targets the host may connect to for it) and `forward.listen` (what the host may bind for it). A peer with no table, or no `allow`, holds nothing; a table, even an empty one, is what accepts its key. Being proven opens no stream; each stream is decided against the grant when it opens and again every `[link] recheck`, so a revoke ends what is running.
+- **A peer's grant** is what its `[peer.<id>]` table in `bohio.cfg` says that key may do: `allow` (any of `info`, `fs.read`, `fs.write`, `exec`, `shell`, `admin`, `forward.connect`, `gui.view`, `gui.input`, `gui.clipboard`, `gui.sound`, `forward.listen`, `session`, `power`, `media`, `vscode`, `machines`), `fs_roots` (the directories file operations are confined to), `exec.programs` (the programs it may start), `forward.connect` (the targets the host may connect to for it) and `forward.listen` (what the host may bind for it). A peer with no table, or no `allow`, holds nothing; a table, even an empty one, is what accepts its key. Being proven opens no stream; each stream is decided against the grant when it opens and again every `[link] recheck`, so a revoke ends what is running.
 
 So the account bounds the worst case, and the grant narrows it. Run the service as an account that has only what its peers need, and give each peer the least that works.
 
@@ -390,6 +390,25 @@ A desktop helper that the node starts through an exec source (a session named `e
   split by the operating system's path rules before the source receives it, so `..\..\x` reaches the source as `../../x`; the node
   checks the name as one component, so a files source without its own check (a plugin or a program) is not confined there. Use an ssh
   files source from a Windows node only with a source that checks names itself, which the built-in ssh source does.
+
+## What a gateway gives a peer
+
+`machines` lets a peer see the machines a node leads to and link to them (`bohio-machines/1`, `bohio-machine/1`). The application that
+gave the node its machines decides which ones each peer has.
+
+- **The permission alone opens nothing.** Each machine is asked for at the open and again every `[link] recheck`, and the node behind it
+  decides by its own grants, for the peer's own key.
+- **A machine never offered cannot be told from one that is not there**: both are `not_found` in the same words. One withdrawn is
+  `denied`, since the peer knew it.
+- **A node elsewhere stays sealed.** The gateway carries messages it cannot read, and sees when, how much and to which machine. It can
+  refuse or cut them. It cannot stand in for a node whose id the peer knows; on first use the peer takes the gateway's word for that id.
+- **A node the gateway made is the gateway.** It holds the machine's credentials and sees every byte. `info` says so in `vouched`, and
+  the rows in `made`.
+- **What a role allows is the application's word.** `gateway::rights` has viewer, operator, admin and owner with defaults: a viewer
+  watches and reads no file, and only an owner says who may do what. An application can give a role more or less, so go by the
+  `acts` of a row, not by a role's name.
+- **It is reach.** A peer uses the gateway's place in the network to get to a machine, without `forward.connect` and only to the
+  machines offered. `[gateway]` bounds the links, the lists and the rows.
 
 ## Ending a program's tree
 

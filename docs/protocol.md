@@ -61,6 +61,8 @@ A stream's `open` carries a protocol token and metadata. A client ignores a toke
 | `bohio-power/1` | one power action or the state of a source | CBOR [`power-request`](#sources-console-power-media-and-infoaccess) | `power` and a source it reaches |
 | `bohio-media/1` | one virtual-media operation or the slots of a source | CBOR [`media-request`](#sources-console-power-media-and-infoaccess) | `media` and a source it reaches |
 | `bohio-vscode/1` | the VS Code server of the host: install it, start it, reach it | CBOR [`vscode-request`](#the-vs-code-server) | `vscode` |
+| `bohio-machines/1` | the machines the host leads to, and each change to them | CBOR [`machines-request`](#machines-behind-a-host) | `machines` |
+| `bohio-machine/1` | a link of its own to one of those machines | CBOR [`machine-request`](#machines-behind-a-host) | `machines`, and that machine offered to the peer |
 
 Each `open` is decided against the peer's grant, and each running stream again at the host's recheck interval. Removing a grant closes the stream with reason `revoked`; the reason text reaches the peer.
 
@@ -957,6 +959,56 @@ Errors are the usual codes: `denied` (no `vscode`, or the license was not accept
 `bad_request` (an upload that cannot be checked, a wrong digest), `not_found` (not installed: prepare it first), `busy` (`[vscode]
 max_servers`), `io` (a failed install or a server that would not start, with its log's last lines).
 
+## Machines behind a host
+
+A host can lead to other machines: it is then a gateway. The machine behind an id is a node like any other, and a peer uses it
+with a link of its own; nothing of this section reaches the other protocols.
+
+```text
+machines-request = { ? watch: bool }                    ; bohio-machines/1; false: the list once
+machine-request  = { machine: text }                    ; bohio-machine/1
+
+machine  = { id: text,                                  ; 1 to 256 bytes, no control characters
+             name: text,
+             ? group: [* text],                         ; outermost first
+             reach: "up" / "away" / "unknown",          ; as last known; a reader takes any other word as "unknown"
+             ? reason: text,                            ; why it is away
+             ? seen: uint,                              ; when this was last true, seconds since 1970
+             ? kind: text,                              ; "bohio", "ssh", "vnc"...
+             ? os: text, ? arch: text,
+             ? acts: [* text],                          ; the permissions this peer holds on it
+             ? node: text,                              ; the peer id its node proves, when known
+             ? made: bool,                              ; the gateway made that node
+             ? through: [* text] }                      ; the nodes on the way to it before this one, nearest first
+left     = { id: text, why: "gone" / "withdrawn" }      ; a reader takes any other word as "withdrawn"
+```
+
+| Tag | On `bohio-machines/1`, host to peer | Body |
+| --- | --- | --- |
+| `0x01` | machines, new or changed; a row replaces the one with its id | `[1*64 machine]` |
+| `0x02` | machines that left | `[1*64 left]` |
+| `0x03` | every machine was told once; sent once, and the last message without `watch` | `{ untold: uint }`: how many more there are past the host's bound |
+| `0x05` | refused or failed; the last message | `error` |
+
+A text past 512 bytes and an entry past the 64th of a list are cut by the sender. The peer sends nothing.
+
+On `bohio-machine/1` the host answers once: `0x01` with `{ node: text, ? made: bool }`, or `0x05` with an error: `not_found`
+for a machine that is not there and, in the same words, for one never offered to the peer; `denied` for one that was offered
+and is not any more; `unreachable` for one that is away; `busy` past the host's bounds. After `0x01` each message of the stream,
+in both directions, is one message of a new link ([Carriers](#carriers)), of which the peer is the side that dialed. The peer
+trusts only the id in `node` for its proof, and an id it knew before in place of that one: a node with another id is not
+the machine it knew, which a person decides about.
+
+Two cases look alike to the peer. Behind most ids is a node elsewhere: the gateway carries sealed messages it cannot read, and that
+node grants the peer's key what it may do. With `made` the gateway itself serves the node, for a machine that runs no Bohío: it
+sees what is done there, and `info` of that node says so in `vouched` (`{ by: text, ? kind: text }`).
+
+What a peer is offered is asked again every `[link] recheck`: a machine withdrawn from it closes the stream as a revoke does.
+A machine that is away for a while closes nothing.
+
+A gateway that tells the machines of another one keeps their ids and adds the other's node to the front of `through`. It leaves out a
+machine whose way holds its own id, so two gateways that lead to each other tell each machine once.
+
 ## Capability negotiation
 
 Nothing is negotiated before a stream opens, and nothing falls back. A client learns what a host does in this order:
@@ -971,7 +1023,7 @@ A client reads `info` and adapts: it takes the path separator from `filesystem.s
 
 A link has two ends and no fixed roles: either side may open streams on it, and either may answer them. Which side dialed (the carrier's direction) decides nothing; a firewalled host can dial out and be controlled over the link it made. Each side hosts what it offers and controls what it opens:
 
-- **What a side offers a peer** is the `offers` of the `link/1` document that side answers: the protocol tokens for which that peer's current grant holds a permission (`bohio/1` for `info`, `fs.read` or `fs.write`; `bohio-exec/1` for `exec`; `bohio-shell/1` for `shell`; `bohio-read/1` and `bohio-hash/1` for `fs.read`; `bohio-write/1` for `fs.write`; `bohio-walk/1` and `bohio-search/1` for `fs.read`; `bohio-connect/1` and `tcp/1` for `forward.connect`; `bohio-listen/1` and `bohio-accept/1` for `forward.listen`; `bohio-gui/1` for `gui.view` or `gui.input`; `bohio-attach/1` for `session`; `bohio-power/1` for `power`; `bohio-media/1` for `media`; `bohio-vscode/1` for `vscode`). A node that grants a peer nothing offers it nothing, and may still open streams on that peer.
+- **What a side offers a peer** is the `offers` of the `link/1` document that side answers: the protocol tokens for which that peer's current grant holds a permission (`bohio/1` for `info`, `fs.read` or `fs.write`; `bohio-exec/1` for `exec`; `bohio-shell/1` for `shell`; `bohio-read/1` and `bohio-hash/1` for `fs.read`; `bohio-write/1` for `fs.write`; `bohio-walk/1` and `bohio-search/1` for `fs.read`; `bohio-connect/1` and `tcp/1` for `forward.connect`; `bohio-listen/1` and `bohio-accept/1` for `forward.listen`; `bohio-gui/1` for `gui.view` or `gui.input`; `bohio-attach/1` for `session`; `bohio-power/1` for `power`; `bohio-media/1` for `media`; `bohio-vscode/1` for `vscode`; `bohio-machines/1` and `bohio-machine/1` for `machines`). A node that grants a peer nothing offers it nothing, and may still open streams on that peer.
 - **How a side learns its role** is by opening `link/1` on the link and reading the peer's `offers`. The intersection of those tokens and what the side wants to do is what it can do on that link; opening a token that is not offered is refused (a `Permission` failure), as it always was.
 - **Re-evaluation**: `offers` is computed each time the document is read, and admission is decided at every open and every `[link] recheck`, both from the peer's grants as they are then, so a grant added or removed on a live link changes the next document and ends what it no longer covers. Nothing is pushed to the peer.
 - **Nothing is stated on the wire** beyond `link/1`: there is no request for a role, and what a side asks for is only what it opens. A peer that is only a controller offers nothing and opens streams; a peer that is only a host offers its tokens and opens none; either can do both on one link.
