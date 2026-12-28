@@ -414,6 +414,12 @@ impl Connection {
         })
     }
 
+    /// This connection, keeping `under` alive for as long as it is there.
+    pub(crate) fn carried_by(mut self, under: Arc<dyn Open>) -> Self {
+        self.carrier = Some(Carrier { _under: under });
+        self
+    }
+
     /// Connects to `endpoint` *through* the host `link` reaches, as `ssh -J` does: the host carries a stream to the endpoint
     /// (a TCP address, a Unix socket or pipe on that host's machine, or the standard streams of a program it runs for this
     /// peer) and this side proves itself, and the host at the far end, over it with `proof`. The jump host sees the link's
@@ -488,9 +494,7 @@ impl Connection {
         let channel = crate::link::stream(bytes, settings).map_err(|error| {
             Error::Link(format!("the stream cannot be framed: {:?}", error.kind()))
         })?;
-        let mut connection = Self::over(channel, proof, settings)?;
-        connection.carrier = Some(Carrier { _under: link });
-        Ok(connection)
+        Ok(Self::over(channel, proof, settings)?.carried_by(link))
     }
 
     /// The filesystem calls of this connection over one control stream, opened on first use and kept for every later

@@ -66,6 +66,32 @@ pub struct Info {
     pub gui: GuiInfo,
     /// How the host reaches the system it is for: the sources of each capability and what each can do now.
     pub access: AccessInfo,
+    /// Set when this node was made by a gateway for a machine that runs no Bohío: what the node says of the machine is the
+    /// gateway's word.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vouched: Option<Vouched>,
+}
+
+/// Who vouches for the machine a made node is for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct Vouched {
+    /// The id of the gateway's node.
+    pub by: String,
+    /// How the gateway reaches the machine, as `ssh` or `vnc`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+impl Vouched {
+    /// The word of the gateway whose node is `by`, which reaches the machine by `kind`.
+    pub fn new(by: impl Into<String>, kind: Option<String>) -> Self {
+        Self {
+            by: by.into(),
+            kind,
+        }
+    }
 }
 
 /// The sources a peer may use, asked at every `info` and never cached. A peer sees only the sources its grant reaches.

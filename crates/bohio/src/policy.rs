@@ -91,11 +91,15 @@ pub enum Permission {
     /// server, from the address it names.
     #[serde(rename = "vscode")]
     Vscode,
+    /// See the machines this node leads to and open them (`bohio-machines/1`, `bohio-machine/1`). Which machines, and what
+    /// the peer does on one, the gateway and the node behind each say.
+    #[serde(rename = "machines")]
+    Machines,
 }
 
 impl Permission {
     /// Every permission, in order.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Info,
         Self::FsRead,
         Self::FsWrite,
@@ -112,6 +116,7 @@ impl Permission {
         Self::Power,
         Self::Media,
         Self::Vscode,
+        Self::Machines,
     ];
 
     /// The permission named `name` as `bohio.cfg` writes it.
@@ -140,6 +145,7 @@ impl Permission {
             Self::Power => "power",
             Self::Media => "media",
             Self::Vscode => "vscode",
+            Self::Machines => "machines",
         }
     }
 }
@@ -298,6 +304,13 @@ impl Grant {
             allow: permissions.into_iter().collect(),
             ..Self::default()
         }
+    }
+
+    /// The same grant with `permissions` in place of the ones it holds.
+    #[must_use]
+    pub fn with_permissions(mut self, permissions: impl IntoIterator<Item = Permission>) -> Self {
+        self.allow = permissions.into_iter().collect();
+        self
     }
 
     /// Confines file operations to `roots`.

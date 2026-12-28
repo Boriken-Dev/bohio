@@ -443,3 +443,33 @@ pub fn Control::which(&self, names: &[&str], timeout: Option<Duration>) -> Resul
 ```
 
 `bohio remote HOST search|glob|stats|which|read --follow` are these calls (`search` exits 0 on a match, 1 on none, 2 when something could not be read). A follow ends with `Error::Remote` (`denied`) when the grant is revoked.
+
+## Machines behind a node (`bohio_client::gateway`)
+
+```rust
+pub fn list(link: &dyn Open, timeout: Option<Duration>) -> Result<Listing, Error>;   // #[non_exhaustive] Listing { machines: Vec<Machine> /*by id*/, untold: u64 }; `machines` on the node
+pub struct Watch;   // Watch::start(link: &dyn Open) -> Result<Self, Error>;  next(&self, timeout: Option<Duration>) -> Result<Option<Change>, Error>: Error::Timeout is no news yet, None the end; dropping it ends the watch
+#[non_exhaustive] pub enum Change { Machine(Box<Machine>), Left(Left), Complete { untold: u64 } }
+pub fn open(link: Arc<dyn Open>, id: &str, known: Option<&PeerId>, identity: &Identity, settings: &Settings, timeout: Option<Duration>) -> Result<Reached, Error>;
+#[non_exhaustive] pub struct Reached { pub link: Connection, pub made: bool }   // `link` keeps the gateway's alive
+```
+
+`open` proves `identity` to the machine's node, end to end, and returns once that node accepted the key. That node must be `known` when given (`Error::OtherKey` otherwise, before anything
+is sent to it) and else the one the gateway names. `Error::Remote` is the gateway's answer (`not_found`, `denied`, `unreachable`, `busy`); any
+other failure is the machine's node, which may not accept the key.
+
+## Several routes to one machine (`bohio_client::routes`)
+
+```rust
+#[non_exhaustive] pub struct Route { pub id: String, pub to: To, pub priority: i32 /*0, higher is preferred*/, pub weight: u32 /*1*/, pub used: u16 /*thousandths*/, pub active: u32, pub away: Option<String> }   // Route::new(id, to)
+#[non_exhaustive] pub enum To { Machine { link: Arc<dyn Open>, id: String }, Direct { endpoint: Box<Endpoint>, node: PeerId } }
+#[non_exhaustive] pub struct Routes<'a> { pub machine: &'a str, pub routes: &'a [Route], pub strategies: &'a [Strategy], pub memory: &'a dyn Keeper }   // Routes::new(machine, routes, memory)
+impl Routes<'_> { pub fn open(&self, known: Option<&PeerId>, identity: &Identity, settings: &Settings, timeout: Option<Duration>) -> Result<Arrived, NoRoute>; }
+#[non_exhaustive] pub struct Arrived { pub link: Connection, pub made: bool, pub route: String, pub failed: Vec<(String, Error)> }
+#[non_exhaustive] pub enum NoRoute { OtherKey { route: String, error: Error }, None { machine: String, failed: Vec<(String, Error)>, skipped: Vec<(String, String)> } }
+pub const DEFAULT_STRATEGIES: [Strategy; 2] = [Strategy::Priority, Strategy::RoundRobin];
+pub use coqui_route::{Keeper, Memory, SharedMemory, Strategies, Strategy, UnknownStrategy};   // the words: "priority" "headroom" "round_robin" "least_recent"
+```
+
+A route whose gateway is not linked, or that is `away`, is passed over. A failure of one route goes on to the next, except a node that is not `known`: that ends the search. Only the link
+is tried again elsewhere, never what was started over one. Keep one `SharedMemory` for all machines, or equals do not take turns.

@@ -7,7 +7,7 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 No Cargo features. MSRV Rust 1.89. Depends on `serde`, `ciborium` and `thiserror`. Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds `decode`, `decode_with_depth`, `encode`, `DEFAULT_DEPTH`, `Error`, `ErrorBody`, `ErrorCode` and
-`PROTOCOL_VERSION`. Public modules: `codec`, `compress`, `control`, `error`, `exec`, `forward`, `fs`, `gui`, `hash`, `info`, `line`, `local`, `media`, `notice`, `power`, `protocol`, `search`, `session`, `shell`, `signal`, `vscode`, `walk`. No `unsafe` code
+`PROTOCOL_VERSION`. Public modules: `codec`, `compress`, `control`, `error`, `exec`, `forward`, `fs`, `gateway`, `gui`, `hash`, `info`, `line`, `local`, `media`, `notice`, `power`, `protocol`, `search`, `session`, `shell`, `signal`, `vscode`, `walk`. No `unsafe` code
 (`#![forbid(unsafe_code)]`); no I/O; no process-wide state.
 
 ## Protocols (`bohio_proto::protocol`)
@@ -16,7 +16,7 @@ Imports: the root holds `decode`, `decode_with_depth`, `encode`, `DEFAULT_DEPTH`
 pub const CONTROL: &str = "bohio/1";   pub const EXEC: &str = "bohio-exec/1";   pub const SHELL: &str = "bohio-shell/1";
 pub const READ: &str = "bohio-read/1"; pub const WRITE: &str = "bohio-write/1"; pub const HASH: &str = "bohio-hash/1"; pub const WALK: &str = "bohio-walk/1"; pub const SEARCH: &str = "bohio-search/1";
 pub const ATTACH: &str = "bohio-attach/1";   // a detached session's output from an offset, then live
-pub const GUI: &str = "bohio-gui/1"; pub const POWER: &str = "bohio-power/1"; pub const MEDIA: &str = "bohio-media/1"; pub const VSCODE: &str = "bohio-vscode/1";
+pub const GUI: &str = "bohio-gui/1"; pub const POWER: &str = "bohio-power/1"; pub const MEDIA: &str = "bohio-media/1"; pub const VSCODE: &str = "bohio-vscode/1"; pub const MACHINES: &str = "bohio-machines/1"; pub const MACHINE: &str = "bohio-machine/1";
 pub const CONNECT: &str = "bohio-connect/1"; pub const TCP: &str = "tcp/1"; pub const LISTEN: &str = "bohio-listen/1"; pub const ACCEPT: &str = "bohio-accept/1";   // `tcp/1` is cabuya's: metadata is the text HOST:PORT, raw bytes at once, no answer
 ```
 
@@ -223,6 +223,23 @@ media::Request { source, op: Op { Status, Insert, Eject }, slot: Option<String>,
 info::AccessInfo { terminal, desktop, power, media, fs, exec: Vec<SourceEntry> }  info::SourceEntry { name, provider, default, available, reason, offers, lacks }   // Info.access
 shell::Program::Console { source: Option<String> }  shell::Request::console(Option<&str>)  shell::Started.pid: Option<u32>  gui::GuiRequest.source: Option<String>   // `source` is also on the control, read, write, hash, walk, search and exec requests
 ```
+
+## Machines behind a host (`bohio_proto::gateway`)
+
+```rust
+pub struct ListRequest { pub watch: bool }   pub struct OpenRequest { pub machine: String }   // each: to_metadata() / from_metadata(&[u8])
+#[non_exhaustive] pub struct Machine { pub id: String, pub name: String, pub group: Vec<String>, pub reach: Reach, pub reason: Option<String>, pub seen: Option<u64> /*seconds since 1970*/, pub kind: Option<String>,
+    pub os: Option<String>, pub arch: Option<String>, pub acts: Vec<String> /*permission names*/, pub node: Option<String>, pub made: bool, pub through: Vec<String> /*nearest first*/ }   // Default
+impl Machine { pub fn new(id, name) -> Self; pub fn is_named(&self) -> bool; pub fn bounded(self) -> Self /*texts and lists cut*/;
+    pub fn passed_on(self, own: &str, from: &str, most: usize) -> Option<Self>; }   // the row a gateway tells of another's machine; None for a circle or a way longer than `most`
+#[non_exhaustive] pub enum Reach { Up, Away, Unknown /*default, and any later word*/ }   #[non_exhaustive] pub enum Why { Gone, Withdrawn /*and any later word*/ }
+pub struct Left { pub id: String, pub why: Why }   pub struct Complete { pub untold: u64 }   pub struct Ready { pub node: String, pub made: bool }
+#[non_exhaustive] pub enum News { Machines(Vec<Machine>), Left(Vec<Left>), Complete(Complete), Error(ErrorBody) }   // encode() / decode(&[u8])
+#[non_exhaustive] pub enum Opened { Ready(Ready), Error(ErrorBody) }                                                // encode() / decode(&[u8]); after Ready the stream is a link
+pub fn is_id(text: &str) -> bool;   pub const MAX_ID: usize = 256;  MAX_TEXT = 512;  MAX_ENTRIES = 64;  MAX_ROWS = 64;
+```
+
+`info::Info` gains `vouched: Option<Vouched { by: String, kind: Option<String> }>`: set by a node a gateway made.
 
 ## VS Code server (`bohio_proto::vscode`)
 

@@ -395,6 +395,8 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "clap",
+ "coqui-access",
+ "coqui-access-acl",
  "coqui-peer",
  "coqui-peer-tls",
  "coqui-transport",
@@ -490,6 +492,7 @@ dependencies = [
  "cabuya",
  "coqui-peer",
  "coqui-peer-tls",
+ "coqui-route",
  "coqui-transport",
  "coqui-transport-pipe",
  "coqui-transport-serial",
@@ -949,6 +952,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9885fa71e26b8ab7855e2ec7cae6e9b380edff76cd052e07c683a0319d51b3a2"
 
 [[package]]
+name = "coqui-access"
+version = "0.1.0"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=5a990335556c14789ce373c327361c2c21cd0fdf#5a990335556c14789ce373c327361c2c21cd0fdf"
+dependencies = [
+ "coqui-builder",
+ "guatiao",
+]
+
+[[package]]
+name = "coqui-access-acl"
+version = "0.1.0"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=5a990335556c14789ce373c327361c2c21cd0fdf#5a990335556c14789ce373c327361c2c21cd0fdf"
+dependencies = [
+ "coqui-access",
+ "coqui-builder",
+]
+
+[[package]]
 name = "coqui-builder"
 version = "0.0.0-alpha.0"
 source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=c51fa9448ba0ea33826528b3fdd27d0a22512c63#c51fa9448ba0ea33826528b3fdd27d0a22512c63"
@@ -1054,6 +1075,11 @@ dependencies = [
  "tracing",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "coqui-route"
+version = "0.0.0-alpha.0"
+source = "git+https://github.com/Boriken-Dev/coqui-route?rev=ae25cc8d8b7eb5914bf61c85b4bb366021f95d4d#ae25cc8d8b7eb5914bf61c85b4bb366021f95d4d"
 
 [[package]]
 name = "coqui-sslcontext"

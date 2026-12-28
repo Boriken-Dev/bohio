@@ -205,3 +205,37 @@ The node's own `serve` of a `bohio-vscode/1` stream, on the stream itself (no re
 - `prepare` downloads with `[vscode] curl` (`--connect-timeout`, `--retry`, `--proto =http,https`; Microsoft's update service by default for `vscode`, no default for `vscodium`) unless `offline`; a failed download answers `upload`, and the SHA-256 in the request is checked before anything is unpacked. `[vscode] tar` lists the archive (a member that is absolute or climbs out is refused), unpacks it with its top folder dropped into `.partial-*` beside the install folder, requires `product.json` and renames it into `<root>/<flavour>-<quality>-<platform>-<arch>/<commit>`: a folder that exists is a complete one. One install or start runs at a time.
 - `start` needs `accept_license`, finds the server this node already runs for that commit (its `/version` must answer the commit) or runs `bin/<serverApplicationName>` (`product.json`; `.cmd` through `cmd` on Windows) with `--start-server --host 127.0.0.1 --port 0 --connection-token-file F --accept-server-license-terms --enable-remote-auto-shutdown --telemetry-level off`, in a tree of its own (`platform::spawn`) that the node ends when it stops; it reads the port from the line `Extension host agent listening on PORT` of the server's output (kept in `bohio-server.log` beside it). The token (24 random bytes as hex) is a file only its user reads (mode 0600 on Unix). More than `[vscode] max_servers` running is `busy`; a server that ended is not counted.
 - `connect` pipes the stream to the server's port with `cabuya::forward::pump_with` under `[forward]`'s options; a revoked grant ends it at the next `[link] recheck`.
+
+## Leading to machines (`bohio::gateway`)
+
+```rust
+pub trait Gateway: Send + Sync {
+    fn machines(&self, peer: &PeerId) -> Result<Vec<Machine>, String>;   // at once, from what is known; never one that was not offered
+    fn offers(&self, peer: &PeerId, id: &str) -> Result<(), NoWay>;      // at once; asked at the open and every `[link] recheck`
+    fn way(&self, peer: &PeerId, id: &str) -> Result<Way, NoWay>;        // may take the time reaching it takes
+    fn changed(&self, seen: u64, limit: Duration) -> u64;                // waits for news past the state `seen`; the default only waits
+}
+#[non_exhaustive] pub enum Way { Far { endpoint: Endpoint, node: PeerId }, Here(Arc<Node>) }
+#[non_exhaustive] pub enum NoWay { Unknown, Gone, Withdrawn, Away(String) }
+pub struct MadeFor { pub by: PeerId, pub kind: Option<String>, pub os: Option<String>, pub arch: Option<String> }   // NodeConfig::made_for
+pub use bohio_proto::gateway::{Machine, Reach, Why};
+impl Node { pub fn with_gateway(self, gateway: Arc<dyn Gateway>) -> Self; }
+```
+
+A peer holding `machines` lists what `machines` answers for it and opens one. `Far` is dialed within `[gateway] dial_timeout` and its messages are carried unread;
+`Here` serves the peer in this process. `Unknown` and `Gone` are the same answer to an open. `offers` answering `Withdrawn`, `Gone` or `Unknown` ends a running link,
+`Away` does not. Without a gateway both protocols are `unsupported`.
+
+### Grant roles (`bohio::gateway::rights`)
+
+```rust
+#[non_exhaustive] pub enum Role { Viewer, Operator, Admin, Owner }   // Ord, ALL, name() "viewer" "operator" "admin" "owner", from_name; each holds what the one before it does
+pub struct Roles;     // Default; least(self, act: Permission, role: Option<Role>) -> Self; rights(&self) -> &RightsSchema; allowed(&self, acl: &Acl, person: &Person) -> Result<Allowed, AclError>
+pub struct Allowed;   // Default (nothing); holds(&str) -> bool, allows(Permission) -> bool, acts() -> Vec<String> (for Machine::acts), grant(&self, limits: &Grant) -> Grant (for a made node)
+pub fn list() -> Acl; // Windows' order, nobody on it.  Re-exported from `coqui-access-acl`: Acl, AclError, Effect, Entry, Inherit, Mode, Principal
+pub const SEE: &str = "machine.see";  CHANGE_MACHINE = "machine.change";  CHANGE_MACHINES = "machines.change";  CHANGE_ACCESS = "access.change";
+```
+
+An entry allows or denies a person or a group some rights: a role, a permission by its name (a node's own `admin` is `node.admin`), or one of the four constants. By default a
+viewer has `info`, `gui.view`, `gui.sound` and `machine.see`; an operator every permission but `node.admin`, which no role has; an admin also `machine.change`; an owner also `machines.change` and
+`access.change`. `Roles::least` says which role is the least that holds a permission, where an application wants it otherwise (a viewer that reads files). A deny wins wherever it stands. What no entry names is not allowed.

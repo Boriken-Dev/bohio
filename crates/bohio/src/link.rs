@@ -27,7 +27,7 @@ use bohio_proto::protocol;
 use crate::policy::{Grant, Permission};
 
 /// The protocols a host serves, each with the permissions of which a peer needs at least one to open it.
-pub const PROTOCOLS: [(&str, &[Permission]); 17] = [
+pub const PROTOCOLS: [(&str, &[Permission]); 19] = [
     (
         protocol::CONTROL,
         &[
@@ -53,6 +53,8 @@ pub const PROTOCOLS: [(&str, &[Permission]); 17] = [
     (protocol::POWER, &[Permission::Power]),
     (protocol::MEDIA, &[Permission::Media]),
     (protocol::VSCODE, &[Permission::Vscode]),
+    (protocol::MACHINES, &[Permission::Machines]),
+    (protocol::MACHINE, &[Permission::Machines]),
 ];
 
 /// Which keys a node accepts.

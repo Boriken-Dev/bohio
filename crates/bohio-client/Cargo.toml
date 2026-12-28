@@ -34,6 +34,7 @@ bohio-proto.workspace = true
 coqui-transport.workspace = true
 cabuya.workspace = true
 coqui-peer.workspace = true
+coqui-route.workspace = true
 coqui-transport-pipe.workspace = true
 coqui-transport-web.workspace = true
 coqui-peer-tls.workspace = true

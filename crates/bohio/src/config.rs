@@ -196,6 +196,8 @@ pub struct Config {
     pub media: MediaConfig,
     /// `[vscode]`.
     pub vscode: VscodeConfig,
+    /// `[gateway]`.
+    pub gateway: GatewayConfig,
     /// `[secrets]`.
     pub secrets: SecretsConfig,
     /// `[providers]`: provider libraries loaded at start.
@@ -1945,6 +1947,8 @@ pub struct NodeConfig {
     pub media: MediaConfig,
     /// `[vscode]`.
     pub vscode: VscodeConfig,
+    /// `[gateway]`.
+    pub gateway: GatewayConfig,
     /// `[secrets]`.
     pub secrets: SecretsConfig,
     /// `[providers]`.
@@ -1953,6 +1957,9 @@ pub struct NodeConfig {
     pub source: SourceTables,
     /// `[access]`.
     pub access: AccessConfig,
+    /// Set by an application that makes the node for a machine without Bohío, and by no file: what `info` then says.
+    #[serde(skip)]
+    pub made_for: Option<crate::gateway::MadeFor>,
 }
 
 impl Default for NodeConfig {
@@ -1975,10 +1982,12 @@ impl Default for NodeConfig {
             power: PowerConfig::default(),
             media: MediaConfig::default(),
             vscode: VscodeConfig::default(),
+            gateway: GatewayConfig::default(),
             secrets: SecretsConfig::default(),
             providers: ProvidersConfig::default(),
             source: SourceTables::new(),
             access: AccessConfig::default(),
+            made_for: None,
         }
     }
 }
@@ -2025,6 +2034,38 @@ impl Default for MediaConfig {
             enabled: false,
             action_timeout: Span(Duration::from_secs(60)),
             max_streams: 4,
+        }
+    }
+}
+
+/// `[gateway]`: the bounds of a node that leads to other machines (`bohio-machines/1`, `bohio-machine/1`). They apply once an
+/// application gave the node its machines ([`Node::with_gateway`](crate::node::Node::with_gateway)). A peer needs `machines` too.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct GatewayConfig {
+    /// How long the node behind a machine may take to answer a connection. Not zero. Default `10s`.
+    pub dial_timeout: Span,
+    /// The most machines one peer is told; the list says how many it left out. At least 1. Default `4096`.
+    pub max_machines: usize,
+    /// The most links to machines at once, across peers; one past it is `busy`. At least 1. Default `256`.
+    pub max_links: usize,
+    /// The most of them one peer holds. At least 1. Default `64`.
+    pub max_links_per_peer: usize,
+    /// The most lists of machines served or watched at once, across peers. At least 1. Default `64`.
+    pub max_lists: usize,
+    /// The most of them one peer holds. At least 1. Default `8`.
+    pub max_lists_per_peer: usize,
+}
+
+impl Default for GatewayConfig {
+    fn default() -> Self {
+        Self {
+            dial_timeout: Span(Duration::from_secs(10)),
+            max_machines: 4096,
+            max_links: 256,
+            max_links_per_peer: 64,
+            max_lists: 64,
+            max_lists_per_peer: 8,
         }
     }
 }
@@ -2620,6 +2661,17 @@ impl NodeConfig {
         for (key, zero) in [
             ("power.max_streams", self.power.max_streams == 0),
             ("media.max_streams", self.media.max_streams == 0),
+            ("gateway.max_machines", self.gateway.max_machines == 0),
+            ("gateway.max_links", self.gateway.max_links == 0),
+            (
+                "gateway.max_links_per_peer",
+                self.gateway.max_links_per_peer == 0,
+            ),
+            ("gateway.max_lists", self.gateway.max_lists == 0),
+            (
+                "gateway.max_lists_per_peer",
+                self.gateway.max_lists_per_peer == 0,
+            ),
         ] {
             if zero {
                 return Err(invalid(key, "must be at least 1"));
@@ -2633,6 +2685,10 @@ impl NodeConfig {
             (
                 "media.action_timeout",
                 self.media.action_timeout.0.is_zero(),
+            ),
+            (
+                "gateway.dial_timeout",
+                self.gateway.dial_timeout.0.is_zero(),
             ),
         ] {
             if zero {
@@ -2771,7 +2827,7 @@ impl Config {
 
     /// What a node runs on, from this file's `[service] name` and every table of [`NodeConfig`]: `[link]`, `[filesystem]`,
     /// `[hash]`, `[walk]`, `[search]`, `[delta]`, `[compression]`, `[execution]`, `[shell]`, `[sessions]`, `[forward]`,
-    /// `[gui]`, `[pairing]`, `[power]`, `[media]`, `[vscode]`, `[secrets]`, `[providers]`, `[source.*]` and `[access]`.
+    /// `[gui]`, `[pairing]`, `[power]`, `[media]`, `[vscode]`, `[gateway]`, `[secrets]`, `[providers]`, `[source.*]` and `[access]`.
     pub fn node(&self) -> NodeConfig {
         NodeConfig {
             name: self.service.name.clone(),
@@ -2791,10 +2847,12 @@ impl Config {
             power: self.power.clone(),
             media: self.media.clone(),
             vscode: self.vscode.clone(),
+            gateway: self.gateway.clone(),
             secrets: self.secrets.clone(),
             providers: self.providers.clone(),
             source: self.source.clone(),
             access: self.access.clone(),
+            made_for: None,
         }
     }
 

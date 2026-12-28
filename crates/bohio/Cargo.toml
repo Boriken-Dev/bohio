@@ -39,7 +39,7 @@ node = [
     "dep:bohio-transfer",
     "dep:coqui-transport",
     "dep:cabuya",
-    "dep:coqui-peer",
+    "dep:coqui-peer", "dep:coqui-access", "dep:coqui-access-acl",
     "dep:coqui-transport-pipe",
     "dep:coqui-transport-web",
     "dep:coqui-peer-tls",
@@ -93,6 +93,8 @@ bohio-transfer = { workspace = true, optional = true }
 coqui-transport = { workspace = true, optional = true }
 cabuya = { workspace = true, optional = true }
 coqui-peer = { workspace = true, optional = true }
+coqui-access = { workspace = true, optional = true }
+coqui-access-acl = { workspace = true, optional = true }
 coqui-transport-pipe = { workspace = true, optional = true }
 coqui-transport-web = { workspace = true, optional = true }
 coqui-peer-tls = { workspace = true, optional = true }

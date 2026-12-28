@@ -145,6 +145,11 @@ guatiao-source-remote = { git = "https://github.com/Boriken-Dev/guatiao", rev = 
 # The vaults a `secret:` reference is read from (feature `guacara` of `bohio`), at a revision that names the same guatiao.
 guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "89e44feb272d3dad153738aa6305ae35656d73be", features = ["config-file", "http"] }
 guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "89e44feb272d3dad153738aa6305ae35656d73be", features = ["file", "system", "bitwarden"] }
+# Access lists and who a person is: the grant roles of a gateway, at a revision that names the same guatiao.
+coqui-access = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "5a990335556c14789ce373c327361c2c21cd0fdf" }
+coqui-access-acl = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "5a990335556c14789ce373c327361c2c21cd0fdf" }
+# Which of several routes to a machine is taken.
+coqui-route = { git = "https://github.com/Boriken-Dev/coqui-route", rev = "ae25cc8d8b7eb5914bf61c85b4bb366021f95d4d" }
 bohio-api = { path = "crates/bohio-api" }
 bohio-provider-serial = { path = "providers/terminal/serial" }
 bohio-provider-serial-plugin = { path = "providers/terminal/serial/plugin" }

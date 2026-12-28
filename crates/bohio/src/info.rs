@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use bohio_proto::PROTOCOL_VERSION;
-use bohio_proto::info::{Info, ShellInfo};
+use bohio_proto::info::{Info, ShellInfo, Vouched};
 use bohio_proto::shell::ShellKind;
 
 use crate::config::NodeConfig;
@@ -36,6 +36,11 @@ pub fn collect(config: &NodeConfig, path: &OsStr) -> Info {
     info.os = std::env::consts::OS.to_owned();
     info.arch = std::env::consts::ARCH.to_owned();
     info.shells = shells;
+    if let Some(machine) = &config.made_for {
+        info.os = machine.os.clone().unwrap_or_default();
+        info.arch = machine.arch.clone().unwrap_or_default();
+        info.vouched = Some(Vouched::new(machine.by.to_string(), machine.kind.clone()));
+    }
 
     let files = &mut info.filesystem;
     files.enabled = config.filesystem.enabled;

@@ -85,15 +85,20 @@ impl Running {
 
     /// A node with exactly `config`.
     pub fn with_node(config: NodeConfig) -> Self {
+        Self::with_built(config, |node| node)
+    }
+
+    /// As [`Running::with_node`], with the node as `build` makes it.
+    pub fn with_built(config: NodeConfig, build: impl FnOnce(Node) -> Node) -> Self {
         let identity = Identity::generate(Method::DEFAULT).expect("an identity");
         let id = identity.peer_id();
         let keys = Arc::new(MemoryKeys::new());
         let grants = Arc::new(MemoryGrants::new());
-        let node = Arc::new(
+        let node = Arc::new(build(
             Node::new(config.clone(), identity, keys.clone(), grants.clone())
                 .expect("the node is built")
                 .with_path(std::env::var_os("PATH").unwrap_or_default()),
-        );
+        ));
         let entry = ListenConfig {
             endpoint: "tcp://127.0.0.1:0".to_owned(),
             ..ListenConfig::default()

@@ -1,0 +1,617 @@
+//! A node that leads to other machines: the list, its news, and a link to a machine behind it, over loopback with real
+//! nodes.
+
+#![forbid(unsafe_code)]
+
+mod support;
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use bohio::config::{GatewayConfig, LinkConfig, NodeConfig, Span};
+use bohio::gateway::{Gateway, Machine, MadeFor, NoWay, Reach, Way, Why};
+use bohio::node::{MemoryGrants, MemoryKeys, Node};
+use bohio::policy::{Grant, Permission};
+use bohio_client::connect::Connection;
+use bohio_client::control::Control;
+use bohio_client::dial::Endpoint;
+use bohio_client::exec::Exec;
+use bohio_client::fs::Reader;
+use bohio_client::gateway::{self, Change, Reached, Watch};
+use bohio_client::link::Settings;
+use bohio_client::routes::{NoRoute, Route, Routes, SharedMemory, To};
+use bohio_client::{Error, Open};
+use bohio_proto::ErrorCode;
+use bohio_proto::exec::Request;
+use bohio_proto::fs::ReadRequest;
+use cabuya::auth::{Identity, Method};
+use coqui_peer::PeerId;
+use coqui_transport::Failure;
+use support::embedded::{Deadline, RECHECK, Running, SLACK, WAIT, closed_port};
+use support::helper;
+
+/// How a machine stands for the one peer these tests have.
+#[derive(Clone)]
+struct Entry {
+    row: Machine,
+    stands: Result<(), NoWay>,
+    way: Option<Way>,
+}
+
+/// A gateway over a table that a test changes.
+#[derive(Default)]
+struct Table {
+    state: Mutex<(u64, BTreeMap<String, Entry>)>,
+    changed: Condvar,
+}
+
+impl Table {
+    fn change(&self, change: impl FnOnce(&mut BTreeMap<String, Entry>)) {
+        let mut state = self.state.lock().unwrap();
+        change(&mut state.1);
+        state.0 += 1;
+        self.changed.notify_all();
+    }
+
+    fn put(&self, row: Machine, way: Option<Way>) {
+        self.change(|table| {
+            let entry = Entry {
+                row: row.clone(),
+                stands: Ok(()),
+                way,
+            };
+            table.insert(row.id, entry);
+        });
+    }
+
+    fn stand(&self, id: &str, stands: Result<(), NoWay>) {
+        self.change(|table| table.get_mut(id).expect("a machine").stands = stands);
+    }
+}
+
+impl Gateway for Table {
+    fn machines(&self, _peer: &PeerId) -> Result<Vec<Machine>, String> {
+        Ok(self
+            .state
+            .lock()
+            .unwrap()
+            .1
+            .values()
+            .filter(|entry| matches!(entry.stands, Ok(()) | Err(NoWay::Away(_))))
+            .map(|entry| entry.row.clone())
+            .collect())
+    }
+
+    fn offers(&self, _peer: &PeerId, id: &str) -> Result<(), NoWay> {
+        let state = self.state.lock().unwrap();
+        state
+            .1
+            .get(id)
+            .map_or(Err(NoWay::Unknown), |entry| entry.stands.clone())
+    }
+
+    fn way(&self, _peer: &PeerId, id: &str) -> Result<Way, NoWay> {
+        let state = self.state.lock().unwrap();
+        let entry = state.1.get(id).ok_or(NoWay::Unknown)?;
+        entry
+            .way
+            .clone()
+            .ok_or_else(|| NoWay::Away("it sleeps".to_owned()))
+    }
+
+    fn changed(&self, seen: u64, limit: Duration) -> u64 {
+        let state = self.state.lock().unwrap();
+        self.changed
+            .wait_timeout_while(state, limit, |state| state.0 == seen)
+            .unwrap()
+            .0
+            .0
+    }
+}
+
+struct Test {
+    _deadline: Deadline,
+    gateway: Running,
+    table: Arc<Table>,
+    identity: Identity,
+    link: Arc<Connection>,
+}
+
+fn config() -> NodeConfig {
+    NodeConfig {
+        link: LinkConfig {
+            recheck: Span(RECHECK),
+            ..LinkConfig::default()
+        },
+        ..NodeConfig::default()
+    }
+}
+
+/// A gateway with an empty table, and a peer that holds `machines` and nothing else on it.
+fn begun_with(config: NodeConfig) -> Test {
+    let deadline = Deadline::start();
+    let table = Arc::new(Table::default());
+    let gateway = Running::with_built(config, |node| {
+        node.with_gateway(Arc::clone(&table) as Arc<dyn Gateway>)
+    });
+    let identity = gateway.peer(Grant::allowing([Permission::Machines]));
+    let link = Arc::new(gateway.link_as(&identity, gateway.address));
+    Test {
+        _deadline: deadline,
+        gateway,
+        table,
+        identity,
+        link,
+    }
+}
+
+fn begun() -> Test {
+    begun_with(config())
+}
+
+impl Test {
+    fn open(&self, id: &str, known: Option<&PeerId>) -> Result<Reached, Error> {
+        gateway::open(
+            Arc::clone(&self.link) as Arc<dyn Open>,
+            id,
+            known,
+            &self.identity,
+            &Settings::default(),
+            Some(WAIT),
+        )
+    }
+
+    fn far(&self, id: &str, node: &Running) {
+        let way = Way::Far {
+            endpoint: Endpoint::Tcp(node.address),
+            node: node.id,
+        };
+        self.table.put(Machine::new(id, id), Some(way));
+    }
+
+    /// A node made in this process for the peer, which may run the helper on it.
+    fn here(&self, id: &str) -> PeerId {
+        let peer = self.identity.peer_id();
+        let mut config = config();
+        config.made_for = Some(MadeFor {
+            by: self.gateway.id,
+            kind: Some("ssh".to_owned()),
+            os: Some("plan9".to_owned()),
+            arch: None,
+        });
+        let node = Node::new(
+            config,
+            Identity::generate(Method::DEFAULT).expect("an identity"),
+            Arc::new(MemoryKeys::from_iter([peer])),
+            Arc::new(MemoryGrants::from_iter([(peer, runs_the_helper())])),
+        )
+        .expect("a node");
+        let host = node.host();
+        self.table
+            .put(Machine::new(id, id), Some(Way::Here(Arc::new(node))));
+        host
+    }
+}
+
+fn runs_the_helper() -> Grant {
+    Grant::allowing([Permission::Exec, Permission::Info]).with_programs([helper()])
+}
+
+fn accepted_by(node: &Running, identity: &Identity, grant: Grant) {
+    node.keys.accept(identity.peer_id());
+    node.grants.set(identity.peer_id(), grant);
+}
+
+fn echoed(link: &dyn Open, word: &str) -> String {
+    let done = Exec::start(
+        link,
+        &Request::argv([helper(), "echo".to_owned(), word.to_owned()]),
+    )
+    .expect("the stream opens")
+    .wait(Some(WAIT))
+    .expect("the program ends");
+    String::from_utf8_lossy(&done.stdout).trim().to_owned()
+}
+
+fn code(error: &Error) -> Option<ErrorCode> {
+    match error {
+        Error::Remote(body) => Some(body.code),
+        _ => None,
+    }
+}
+
+fn next(watch: &Watch) -> Change {
+    watch
+        .next(Some(WAIT))
+        .expect("news")
+        .expect("the list goes on")
+}
+
+#[test]
+fn a_real_node_and_a_made_one_are_listed_opened_and_used_alike() {
+    let test = begun();
+    let far = Running::with_node(config());
+    accepted_by(&far, &test.identity, runs_the_helper());
+    test.far("far", &far);
+    let made = test.here("made");
+
+    let listing = gateway::list(&*test.link, Some(WAIT)).expect("a list");
+    let ids: Vec<&str> = listing.machines.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!((ids, listing.untold), (vec!["far", "made"], 0));
+
+    for (id, node, is_made) in [("far", far.id, false), ("made", made, true)] {
+        let reached = test.open(id, Some(&node)).expect("the machine opens");
+        assert_eq!((reached.link.host(), reached.made), (node, is_made));
+        assert_eq!(echoed(&reached.link, id), id);
+        let info = Control::open(&reached.link)
+            .and_then(|control| control.info(Some(WAIT)))
+            .expect("info");
+        assert_eq!(info.host_id, Some(node.to_string()));
+        let vouched = info.vouched.map(|word| (word.by, word.kind));
+        if is_made {
+            assert_eq!(
+                vouched,
+                Some((test.gateway.id.to_string(), Some("ssh".to_owned())))
+            );
+            assert_eq!((info.os.as_str(), info.arch.as_str()), ("plan9", ""));
+        } else {
+            assert_eq!(vouched, None);
+            assert_eq!(info.os, std::env::consts::OS);
+        }
+    }
+
+    // The gateway itself runs nothing for this peer.
+    let refused = Exec::start(&*test.link, &Request::argv([helper(), "echo".to_owned()]))
+        .expect("the stream opens")
+        .wait(Some(WAIT));
+    assert!(refused.is_err(), "{refused:?}");
+}
+
+#[test]
+fn a_watch_tells_what_came_changed_and_left_and_why() {
+    let test = begun();
+    test.table.put(Machine::new("a", "a"), None);
+    test.table.put(Machine::new("b", "b"), None);
+    let watch = Watch::start(&*test.link).expect("a watch");
+    let first = [next(&watch), next(&watch), next(&watch)];
+    assert!(
+        matches!(&first, [Change::Machine(a), Change::Machine(b), Change::Complete { untold: 0 }]
+            if a.id == "a" && b.id == "b"),
+        "{first:?}"
+    );
+
+    let mut row = Machine::new("a", "renamed");
+    row.reach = Reach::Up;
+    test.table.put(row.clone(), None);
+    assert_eq!(next(&watch), Change::Machine(Box::new(row)));
+
+    test.table.stand("a", Err(NoWay::Withdrawn));
+    test.table.stand("b", Err(NoWay::Gone));
+    for (id, why) in [("a", Why::Withdrawn), ("b", Why::Gone)] {
+        match next(&watch) {
+            Change::Left(left) => assert_eq!((left.id.as_str(), left.why), (id, why)),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(matches!(watch.next(Some(RECHECK * 3)), Err(Error::Timeout)));
+}
+
+#[test]
+fn one_never_offered_is_as_one_that_is_not_there() {
+    let test = begun();
+    for (id, stands) in [
+        ("secret", NoWay::Unknown),
+        ("gone", NoWay::Gone),
+        ("taken", NoWay::Withdrawn),
+    ] {
+        test.table.put(Machine::new(id, id), None);
+        test.table.stand(id, Err(stands));
+    }
+    test.table.put(Machine::new("asleep", "asleep"), None);
+    let ask = |id: &str| test.open(id, None).expect_err("no way");
+    assert_eq!(ask("secret"), ask("no such"));
+    assert_eq!(ask("secret"), ask(""));
+    assert_eq!(code(&ask("secret")), Some(ErrorCode::NotFound));
+    assert_eq!(code(&ask("gone")), Some(ErrorCode::NotFound));
+    assert_eq!(code(&ask("taken")), Some(ErrorCode::Denied));
+    assert_eq!(code(&ask("asleep")), Some(ErrorCode::Unreachable));
+
+    let way = Way::Far {
+        endpoint: Endpoint::Tcp(([127, 0, 0, 1], closed_port()).into()),
+        node: test.gateway.id,
+    };
+    test.table.put(Machine::new("off", "off"), Some(way));
+    assert_eq!(code(&ask("off")), Some(ErrorCode::Unreachable));
+    let rows = gateway::list(&*test.link, Some(WAIT)).expect("a list");
+    let ids: Vec<&str> = rows.machines.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["asleep", "off"]);
+}
+
+#[test]
+fn a_machine_withdrawn_ends_the_link_to_it_and_no_other() {
+    let test = begun();
+    test.here("kept");
+    test.here("taken");
+    let kept = test.open("kept", None).expect("a link").link;
+    let taken = test.open("taken", None).expect("a link").link;
+    assert_eq!(echoed(&taken, "before"), "before");
+
+    // One that does not answer for a while keeps the links it has.
+    test.table
+        .stand("kept", Err(NoWay::Away("no answer".to_owned())));
+    test.table.stand("taken", Err(NoWay::Withdrawn));
+    let from = Instant::now();
+    while taken.is_up() {
+        assert!(from.elapsed() < RECHECK * 2 + SLACK, "the link stayed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(echoed(&kept, "after"), "after");
+    assert!(test.link.is_up());
+}
+
+#[test]
+fn another_node_than_the_known_one_is_told_and_gets_nothing() {
+    let test = begun();
+    let before = test.here("box");
+    let now = test.here("box");
+    assert_eq!(
+        test.open("box", Some(&before)).expect_err("another node"),
+        Error::OtherKey {
+            known: before.to_string(),
+            found: now.to_string(),
+        }
+    );
+
+    // A gateway that names one node and leads to another gives no link either.
+    let (named, other) = (Running::with_node(config()), Running::with_node(config()));
+    accepted_by(&other, &test.identity, runs_the_helper());
+    let way = Way::Far {
+        endpoint: Endpoint::Tcp(other.address),
+        node: named.id,
+    };
+    test.table
+        .put(Machine::new("swapped", "swapped"), Some(way));
+    let error = test.open("swapped", None).expect_err("it is not that node");
+    assert_eq!(code(&error), None, "{error:?}");
+}
+
+#[test]
+fn the_far_nodes_refusal_is_not_the_gateways() {
+    let test = begun();
+    let far = Running::with_node(config());
+    test.far("far", &far);
+    let error = test
+        .open("far", None)
+        .expect_err("the far node knows no such key");
+    assert_eq!(code(&error), None, "no answer of the gateway: {error:?}");
+    accepted_by(&far, &test.identity, runs_the_helper());
+    let reached = test.open("far", None).expect("granted there");
+    assert_eq!(echoed(&reached.link, "granted"), "granted");
+}
+
+#[test]
+fn a_peer_without_the_permission_and_a_node_without_machines_are_refused() {
+    let test = begun();
+    test.here("box");
+    let other = test.gateway.peer(Grant::allowing([Permission::Info]));
+    let link = Arc::new(test.gateway.link_as(&other, test.gateway.address));
+    assert_eq!(
+        gateway::list(&*link, Some(WAIT)).expect_err("not granted"),
+        Error::Transport(Failure::Permission)
+    );
+    let refused = gateway::open(link, "box", None, &other, &Settings::default(), Some(WAIT));
+    assert!(
+        matches!(refused, Err(Error::Transport(Failure::Permission))),
+        "{refused:?}"
+    );
+
+    let plain = Running::with_node(config());
+    let (link, _) = plain.link(Grant::allowing([Permission::Machines]));
+    let error = gateway::list(&link, Some(WAIT)).expect_err("it leads nowhere");
+    assert_eq!(code(&error), Some(ErrorCode::Unsupported));
+}
+
+#[test]
+fn the_bounds_hold_and_are_told() {
+    let mut config = config();
+    config.gateway = GatewayConfig {
+        max_machines: 3,
+        max_links_per_peer: 1,
+        max_lists_per_peer: 1,
+        ..GatewayConfig::default()
+    };
+    let test = begun_with(config);
+    for id in ["a", "b", "c", "d", "e"] {
+        test.here(id);
+    }
+    let listing = gateway::list(&*test.link, Some(WAIT)).expect("a list");
+    assert_eq!((listing.machines.len(), listing.untold), (3, 2));
+
+    let held = test.open("a", None).expect("a link");
+    let error = test.open("b", None).expect_err("one at a time");
+    assert_eq!(code(&error), Some(ErrorCode::Busy));
+    drop(held);
+    let from = Instant::now();
+    while let Err(error) = test.open("b", None) {
+        assert_eq!(code(&error), Some(ErrorCode::Busy));
+        assert!(from.elapsed() < SLACK, "the place was not given back");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let watch = Watch::start(&*test.link).expect("a watch");
+    let _ = next(&watch);
+    let error = gateway::list(&*test.link, Some(WAIT)).expect_err("one list at a time");
+    assert_eq!(code(&error), Some(ErrorCode::Busy));
+}
+
+#[test]
+fn a_large_output_crosses_both_kinds_whole() {
+    let test = begun();
+    let far = Running::with_node(config());
+    let dir = tempfile::tempdir().expect("a folder");
+    let grant = Grant::allowing([Permission::FsRead]).with_fs_roots([dir.path()]);
+    accepted_by(&far, &test.identity, grant);
+    test.far("far", &far);
+    let bytes: Vec<u8> = (0..3_000_000_u32).map(|at| (at % 251) as u8).collect();
+    let file = dir.path().join("large");
+    std::fs::write(&file, &bytes).expect("written");
+    let reached = test.open("far", None).expect("a link");
+    let request = ReadRequest::whole(file.to_string_lossy());
+    let read = Reader::start(&reached.link, &request, Some(WAIT))
+        .and_then(|reader| reader.read_to_end(Some(WAIT)))
+        .expect("read");
+    assert!(read == bytes, "{} of {}", read.len(), bytes.len());
+}
+
+/// The routes to one far machine over two gateways, which one peer has.
+struct Doubled {
+    first: Test,
+    second: Arc<Connection>,
+    /// Serves as long as the test runs.
+    _second_gateway: Running,
+    second_table: Arc<Table>,
+    far: Running,
+}
+
+fn doubled() -> Doubled {
+    let first = begun();
+    let far = Running::with_node(config());
+    accepted_by(&far, &first.identity, runs_the_helper());
+    first.far("box", &far);
+    let second_table = Arc::new(Table::default());
+    let gateway = Running::with_built(config(), |node| {
+        node.with_gateway(Arc::clone(&second_table) as Arc<dyn Gateway>)
+    });
+    accepted_by(
+        &gateway,
+        &first.identity,
+        Grant::allowing([Permission::Machines]),
+    );
+    let way = Way::Far {
+        endpoint: Endpoint::Tcp(far.address),
+        node: far.id,
+    };
+    second_table.put(Machine::new("other-name", "box"), Some(way));
+    let second = Arc::new(gateway.link_as(&first.identity, gateway.address));
+    Doubled {
+        first,
+        second,
+        _second_gateway: gateway,
+        second_table,
+        far,
+    }
+}
+
+impl Doubled {
+    fn routes(&self) -> [Route; 2] {
+        let to = |link: &Arc<Connection>, id: &str| To::Machine {
+            link: Arc::clone(link) as Arc<dyn Open>,
+            id: id.to_owned(),
+        };
+        [
+            Route::new("first", to(&self.first.link, "box")),
+            Route::new("second", to(&self.second, "other-name")),
+        ]
+    }
+
+    fn open(
+        &self,
+        routes: &[Route],
+        memory: &SharedMemory,
+    ) -> Result<bohio_client::routes::Arrived, NoRoute> {
+        Routes::new("box", routes, memory).open(
+            Some(&self.far.id),
+            &self.first.identity,
+            &Settings::default(),
+            Some(WAIT),
+        )
+    }
+}
+
+#[test]
+fn equal_routes_take_turns_and_the_preferred_one_goes_first() {
+    let test = doubled();
+    let memory = SharedMemory::new();
+    let mut routes = test.routes();
+    let mut taken = Vec::new();
+    for _ in 0..3 {
+        let arrived = test.open(&routes, &memory).expect("both lead there");
+        assert_eq!(echoed(&arrived.link, "routed"), "routed");
+        taken.push(arrived.route);
+    }
+    assert_eq!(taken, ["first", "second", "first"]);
+    routes[0].priority = 1;
+    for _ in 0..2 {
+        assert_eq!(test.open(&routes, &memory).expect("a link").route, "first");
+    }
+}
+
+#[test]
+fn a_route_that_fails_or_is_away_is_passed_over_and_told() {
+    let test = doubled();
+    let memory = SharedMemory::new();
+    let mut routes = test.routes();
+    routes[0].priority = 1;
+    test.first
+        .table
+        .stand("box", Err(NoWay::Away("it sleeps".to_owned())));
+    let arrived = test.open(&routes, &memory).expect("the second leads there");
+    assert_eq!(arrived.route, "second");
+    assert_eq!(arrived.failed[0].0, "first");
+    assert_eq!(
+        code(&arrived.failed[0].1),
+        Some(ErrorCode::Unreachable),
+        "the gateway said why"
+    );
+
+    // The machine's own address is a route like the others.
+    let direct = Route::new(
+        "direct",
+        To::Direct {
+            endpoint: Box::new(Endpoint::Tcp(test.far.address)),
+            node: test.far.id,
+        },
+    );
+    routes[1].away = Some("known to be down".to_owned());
+    let [first, second] = routes.clone();
+    let arrived = test
+        .open(&[first, second, direct], &memory)
+        .expect("its own address");
+    assert_eq!(arrived.route, "direct");
+    assert_eq!(echoed(&arrived.link, "near"), "near");
+
+    let Err(NoRoute::None {
+        failed, skipped, ..
+    }) = test.open(&routes, &memory)
+    else {
+        panic!("no route is left");
+    };
+    assert_eq!(failed.len(), 1);
+    assert_eq!(
+        skipped,
+        [("second".to_owned(), "known to be down".to_owned())]
+    );
+}
+
+#[test]
+fn a_route_that_ends_at_another_node_ends_the_search() {
+    let test = doubled();
+    let other = Running::with_node(config());
+    accepted_by(&other, &test.first.identity, runs_the_helper());
+    let way = Way::Far {
+        endpoint: Endpoint::Tcp(other.address),
+        node: other.id,
+    };
+    test.second_table
+        .put(Machine::new("other-name", "box"), Some(way));
+    let mut routes = test.routes();
+    routes[1].priority = 1;
+    let error = test
+        .open(&routes, &SharedMemory::new())
+        .expect_err("a person decides about that");
+    assert!(
+        matches!(&error, NoRoute::OtherKey { route, .. } if route == "second"),
+        "{error:?}"
+    );
+}

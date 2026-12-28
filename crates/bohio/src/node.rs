@@ -39,6 +39,7 @@ use coqui_transport::Channel;
 use crate::access::{Capability, DesktopOf, Sources};
 use crate::config::ConfigError;
 pub use crate::config::{DialConfig, NodeConfig};
+use crate::gateway::{self, Gate, Gateway};
 use crate::gui::{self, Desktop, GuiState, Notifier, Presence};
 use crate::limit::{Counted, Hold, Slots};
 use crate::link::{Bridge, NodePeers, PROTOCOLS, admission, grant_of, offered};
@@ -488,6 +489,8 @@ pub struct Node {
     unproven: Counted<IpAddr>,
     /// Proven links, by peer: `[link] max_links_per_peer` each.
     links: Counted<String>,
+    /// The machines this node leads to.
+    gate: Arc<Gate>,
 }
 
 /// The source a connection counts against: an IPv4 address (an IPv4-mapped IPv6 address is its IPv4
@@ -636,6 +639,7 @@ impl Node {
             pairing: Arc::new(PairState::new(config.pairing.clone())),
             unproven: Counted::new(config.link.max_unproven_per_source),
             links: Counted::new(config.link.max_links_per_peer),
+            gate: Arc::new(Gate::new(&config.gateway)),
         };
         // Once: rebuilding the shared state for another `PATH` or other sources does not repeat it.
         node.shared.start(&node.grants);
@@ -737,6 +741,14 @@ impl Node {
         self
     }
 
+    /// Leads peers that hold `machines` to the machines `gateway` says each has: they list them over `bohio-machines/1` and
+    /// link to one over `bohio-machine/1`, under the bounds of `[gateway]`.
+    #[must_use]
+    pub fn with_gateway(self, gateway: Arc<dyn Gateway>) -> Self {
+        self.gate.set(gateway);
+        self
+    }
+
     /// The desktop approvals the node waits on, which `bohio-gui-approve/1` of the local endpoint lists and decides.
     pub fn gui_approvals(&self) -> Arc<gui::Approvals> {
         self.gui.approvals()
@@ -772,11 +784,15 @@ impl Node {
     fn services(&self) -> Services {
         let mut services = Services::default();
         for (token, _) in PROTOCOLS {
-            let shared = Arc::clone(&self.shared);
+            let (shared, gate, own) = (Arc::clone(&self.shared), Arc::clone(&self.gate), self.host);
             services = services.with_admission(
                 token,
                 Box::new(move |stream: &dyn LinkStream, accepted: &Open| {
-                    stream_served(&shared, stream, accepted);
+                    if matches!(token, protocol::MACHINES | protocol::MACHINE) {
+                        gateway_served(&shared, &gate, own, stream, accepted);
+                    } else {
+                        stream_served(&shared, stream, accepted);
+                    }
                 }),
                 admission(Arc::clone(&self.grants), token),
             );
@@ -1385,6 +1401,43 @@ fn endpoint_source(endpoint: &Endpoint) -> Option<SocketAddr> {
         Endpoint::Tcp(address) => Some(*address),
         _ => None,
     }
+}
+
+/// Serves a list of machines or a link to one. The admission has seen that the peer holds `machines`; which machines it has
+/// the gateway says.
+fn gateway_served(
+    shared: &Shared,
+    gate: &Gate,
+    own: PeerId,
+    stream: &dyn LinkStream,
+    accepted: &Open,
+) {
+    let Ok(peer) = accepted.peer.parse::<PeerId>() else {
+        return stream.close_with(CloseReason::Refused, "that is not a peer id");
+    };
+    let Some(_held) = shared.streams_per_peer.take(accepted.peer.to_string()) else {
+        return stream.close_with(
+            CloseReason::Refused,
+            "this peer has as many streams open as the host allows",
+        );
+    };
+    let context = gateway::Context {
+        gate,
+        config: &shared.config.gateway,
+        settings: &shared.settings,
+        recheck: shared.config.link.recheck.0,
+        peer,
+        own,
+    };
+    thread::scope(|scope| {
+        let relay = relay(scope, stream, &shared.settings);
+        if accepted.protocol == protocol::MACHINES {
+            gateway::serve_list(&relay, &accepted.metadata, &context);
+        } else {
+            gateway::serve_machine(&relay, &accepted.metadata, &context);
+        }
+        relay.close();
+    });
 }
 
 /// Runs one stream's engine behind a relay, under the grant the peer has now.
