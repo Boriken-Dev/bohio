@@ -59,6 +59,9 @@ pub enum Error {
         /// The id the gateway names now, or that proved itself.
         found: String,
     },
+    /// The gateway named itself as the node of a machine behind it. Nothing was sent.
+    #[error("the gateway names itself as the machine's node")]
+    GatewayItself,
 }
 
 impl Error {

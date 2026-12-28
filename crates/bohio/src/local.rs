@@ -904,6 +904,10 @@ impl Open for Via {
     fn is_up(&self) -> bool {
         self.link.opener.is_up()
     }
+
+    fn proven_host(&self) -> Option<PeerId> {
+        Some(self.peer)
+    }
 }
 
 /// The time a link came up, as the local reply gives it.

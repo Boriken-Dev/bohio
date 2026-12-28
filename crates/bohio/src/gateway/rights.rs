@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use coqui_access::Person;
+pub use coqui_access::Person;
 pub use coqui_access::Subject;
 pub use coqui_access_acl::{Acl, AclError, Child, Effect, Entry, Inherit, Mode, Principal};
 use coqui_access_acl::{Context, Rights, RightsSchema};
@@ -191,7 +191,8 @@ pub fn list() -> Acl {
 /// around it. A deny there wins over an allow there wherever each stands, which [`Acl::inherited_by`] alone does not see to.
 pub fn inherited(outer: &Acl, child: Child, own: &Acl, creator: Option<&Subject>) -> Acl {
     let mut outer = outer.clone();
-    if outer.mode == Mode::Ordered {
+    // The order counts in the list that is made, whatever mode this one is read in.
+    if own.mode == Mode::Ordered {
         outer.canonicalize();
     }
     outer.inherited_by(child, own, creator)
@@ -349,15 +350,18 @@ mod tests {
     #[test]
     fn a_deny_of_the_group_around_a_machine_holds_in_it() {
         let everywhere = Inherit::new(true, true);
-        let outer = list()
-            .entry(allow("group:staff", &["operator"]).inherit(everywhere))
-            .entry(deny("account:bob", &["power"]).inherit(everywhere));
-        let inner = inherited(&outer, Child::Container, &list(), None);
-        let machine = inherited(&inner, Child::Item, &list(), None);
         let bob = person("bob", &["staff"]);
-        for acl in [&outer, &inner, &machine] {
-            let allowed = Roles::default().allowed(acl, &bob).expect("it reads");
-            assert!(allowed.allows(Permission::Exec) && !allowed.allows(Permission::Power));
+        let mut inner = list();
+        for mode in [Mode::DenyOverrides, Mode::Ordered] {
+            let outer = Acl::new(mode)
+                .entry(allow("group:staff", &["operator"]).inherit(everywhere))
+                .entry(deny("account:bob", &["power"]).inherit(everywhere));
+            inner = inherited(&outer, Child::Container, &list(), None);
+            let machine = inherited(&inner, Child::Item, &list(), None);
+            for acl in [&outer, &inner, &machine] {
+                let allowed = Roles::default().allowed(acl, &bob).expect("it reads");
+                assert!(allowed.allows(Permission::Exec) && !allowed.allows(Permission::Power));
+            }
         }
         // The machine's own entry is nearer than what it inherits.
         let own = list().entry(allow("account:bob", &["power"]));

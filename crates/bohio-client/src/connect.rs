@@ -588,6 +588,10 @@ impl Open for Connection {
     fn is_up(&self) -> bool {
         Self::is_up(self)
     }
+
+    fn proven_host(&self) -> Option<PeerId> {
+        Some(self.host())
+    }
 }
 
 /// Grants what `stream`'s receive window lacks of `wanted`; the link caps it at its `max_window`.

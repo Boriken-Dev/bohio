@@ -457,7 +457,7 @@ pub fn open(link: Arc<dyn Open>, id: &str, known: Option<&PeerId>, identity: &Id
 `Watch` tells `Complete` again when `untold` changes. A first list past `MAX_MACHINES` rows or `MAX_LIST_BYTES` is `Error::Protocol`. Without a `timeout`, `open` waits `Settings::proof_timeout` for each answer.
 
 `open` proves `identity` to the machine's node, end to end, and returns once that node accepted the key. That node must be `known` when given and else the one the gateway names;
-`Error::OtherKey` when the gateway names another or another proved itself, before anything is sent to it. `Error::Remote` is the gateway's answer (`not_found`, `denied`, `unreachable`, `busy`); any
+`Error::OtherKey` when the gateway names another or another proved itself, before anything is sent to it. `Error::GatewayItself` when the gateway names its own id. `Error::Remote` is the gateway's answer (`not_found`, `denied`, also without the permission `machines`, `unreachable`, `busy`); any
 other failure is the machine's node, which may not accept the key.
 
 ## Several routes to one machine (`bohio_client::routes`)

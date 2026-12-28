@@ -188,6 +188,10 @@ impl Open for Relink {
         self.links.current().and_then(|link| link.bulk_window())
     }
 
+    fn proven_host(&self) -> Option<coqui_peer::PeerId> {
+        self.links.current().and_then(|link| link.proven_host())
+    }
+
     fn relink_wait(&self) -> Option<Duration> {
         Some(self.wait)
     }

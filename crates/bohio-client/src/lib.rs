@@ -109,6 +109,11 @@ pub trait Open: Send + Sync {
         true
     }
 
+    /// The id the host at the other end proved, when the link knows it. The default is `None`.
+    fn proven_host(&self) -> Option<coqui_peer::PeerId> {
+        None
+    }
+
     /// As [`Open::open`], with a [`connect::Cause`] that says, once the stream ends, why: whether the host refused it because
     /// it was over a limit (which a caller may retry) or for another reason. The default cannot tell and answers an
     /// [`connect::Cause::unknown`].

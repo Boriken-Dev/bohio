@@ -397,12 +397,15 @@ A desktop helper that the node starts through an exec source (a session named `e
 gave the node its machines decides which ones each peer has.
 
 - **The permission alone opens nothing.** Each machine is asked for at the open and again every `[link] recheck`, and the node behind it
-  decides by its own grants, for the peer's own key.
+  decides by its own grants, for the peer's own key. `[machine.<id>]` tables are read again at each of these, so a peer taken out of `peers`
+  loses the machine, and a link it has to it, within that time.
 - **A machine never offered cannot be told from one that is not there**: both are `not_found` in the same words. One withdrawn is
   `denied`, since the peer knew it.
 - **A node elsewhere stays sealed.** The gateway carries messages it cannot read, and sees when, how much and to which machine. It can
   refuse or cut them. It cannot stand in for a node whose id the peer knows; on first use the peer takes the gateway's word for that id,
-  and for whether the node is one it made (`made`, `vouched`).
+  and for whether the node is one it made (`made`, `vouched`). That a peer knows a node does not make it the machine it asked for: a
+  gateway can lead it to any node that accepts its key. `bohio remote --machine` names the node on standard error each time, and
+  `--machine-server` requires one.
 - **A node the gateway made is the gateway.** It holds the machine's credentials and sees every byte. `info` says so in `vouched`, and
   the rows in `made`. It serves only the peer its machine was opened for, whichever other keys it accepts.
 - **What a role allows is the application's word.** `gateway::rights` has viewer, operator, admin and owner with defaults: a viewer

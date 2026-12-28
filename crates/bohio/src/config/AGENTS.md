@@ -34,6 +34,7 @@ impl Layers {
     pub fn load(paths: &[PathBuf]) -> Result<Layered, ConfigError>;             // lowest first, every file must exist; none: the defaults
     pub fn parse(text: &str, label: &str) -> Result<Layered, ConfigError>;      // one layer of text
     pub fn peers(paths: &[PathBuf]) -> Result<Peers, ConfigError>;              // the live check: a missing file is skipped, only `[peer.*]` is read
+    pub fn machines(paths: &[PathBuf]) -> Result<Machines, ConfigError>;        // the same for `[machine.*]`
 }
 pub struct Layered { pub config: Config, pub peers: Peers, pub files: Vec<PathBuf>, pub profile: Profile }   // `peers` is `config.peer`; `files` the layers read; origin(key), sets(key) above
 pub fn discover(named: &[PathBuf]) -> Result<Found, DiscoverError>;     // the layers named (alone), else the system file with the user's merged over it (`[service] user_layer = false` leaves it out); a system file another account owns or may change is refused
@@ -197,7 +198,7 @@ with file, line, column and key (a value of the file is never quoted). Defaults:
 | `[power] enabled`, `action_timeout`, `max_streams` | `false`, `60s`, `4` | whether power is served (a peer needs `power` too), how long an action may take before `timeout`, concurrent requests; not zero / at least 1 |
 | `[media] enabled`, `action_timeout`, `max_streams` | `false`, `60s`, `4` | as `[power]`, for virtual media (a peer needs `media`) |
 | `[vscode] enabled`, `root`, `curl`, `tar`, `connect_timeout`, `download_retries`, `start_wait`, `max_servers` | `true`, `vscode` in the data directory (`bohio serve` fills it; an embedded node with none refuses), `curl`, `tar`, `20s`, `2`, `60s`, `4` | whether the VS Code server is served (a peer needs `vscode` too), where servers are installed, the programs that download and unpack (found on the node's own `PATH`), how long a download waits for its address, how often it is tried again, how long a started server has to name its port, servers running at once; not zero (`download_retries` may be) |
-| `[machine.<id>]` | none | a machine this node leads peers to: `endpoint` and `server` (the id its node proves) required, `name`, `group`, `peers` (absent: every peer with `machines`; `[]`: none); read at the start |
+| `[machine.<id>]` | none | a machine this node leads peers to: `endpoint` and `server` (the id its node proves) required, `name`, `group`, `peers` (absent: every peer with `machines`; `[]`: none); read again as the peers are, when there is one at the start |
 | `[gateway] dial_timeout`, `max_machines`, `max_links`, `max_links_per_peer`, `max_links_per_machine`, `max_lists`, `max_lists_per_peer` | `10s`, `4096`, `256`, `64`, `8`, `64`, `8` | the bounds of a node an application gave machines to lead to (a peer needs `machines` too): the wait for a machine's node, the rows one peer is told, the links and lists at once, and one peer's links to one machine; none is zero |
 | `[secrets] max_bytes` | `65536` | the most bytes one secret reference may read; at least 1 |
 | `[secrets] check_access` | `true` | a `file:` secret must be the node's account's and closed to the group and others; `false` reads any and logs `non-default:`; lowest layer only |

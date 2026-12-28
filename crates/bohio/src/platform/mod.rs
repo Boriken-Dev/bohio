@@ -135,6 +135,18 @@ pub fn terminal_signals() -> Vec<Signal> {
     }
 }
 
+/// The signals a machine of another system than this host's is taken to deliver, to a program and to one on a terminal.
+pub fn signals_of(is_windows: bool) -> (Vec<Signal>, Vec<Signal>) {
+    if is_windows {
+        (
+            vec![Signal::Terminate, Signal::Kill],
+            vec![Signal::Interrupt, Signal::Terminate, Signal::Kill],
+        )
+    } else {
+        (Signal::ALL.to_vec(), Signal::ALL.to_vec())
+    }
+}
+
 /// Whether this host has a console its programs can share (Windows; always `false` elsewhere).
 pub fn has_console() -> bool {
     #[cfg(windows)]

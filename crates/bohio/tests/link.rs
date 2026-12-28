@@ -2482,12 +2482,13 @@ fn a_machine_of_the_configuration_is_listed_and_used_through_the_gateway() {
         "{}",
         done.stderr
     );
-    assert_eq!(
-        done.stderr, "",
-        "this side joined that node: there is nothing to tell"
+    assert!(
+        done.stderr.contains(&far.id) && done.stderr.contains("on the gateway's word"),
+        "this side joined that node, which does not make it the lab: {}",
+        done.stderr
     );
     let done = echo(&["--machine", "lab", "--machine-server", &far.id]);
-    assert_eq!(done.code, Some(0), "{}", done.stderr);
+    assert_eq!((done.code, done.stderr.as_str()), (Some(0), ""));
 
     // Another id than the one that was named, a machine for nobody, one that is not there, and the gateway itself.
     let other = echo(&["--machine", "lab", "--machine-server", &gateway.id]);
@@ -2506,6 +2507,24 @@ fn a_machine_of_the_configuration_is_listed_and_used_through_the_gateway() {
         echo(&[]).code,
         Some(0),
         "the gateway itself runs nothing for this peer"
+    );
+
+    // A peer taken out of a machine's table loses it while the gateway serves.
+    let text = std::fs::read_to_string(&world.config).expect("the configuration");
+    let taken = text.replace("name = \"The lab\"", "name = \"The lab\"\npeers = []");
+    assert_ne!(text, taken);
+    std::fs::write(&world.config, taken).expect("written");
+    let gone = echo(&["--machine", "lab"]).stderr;
+    assert_eq!(
+        gone.replace("lab", "none"),
+        echo(&["--machine", "none"]).stderr
+    );
+    // Without the permission it is the gateway that refuses, and is told as the one that did.
+    world.approve(&client, &["--allow", "info"]);
+    let refused = echo(&["--machine", "none"]).stderr;
+    assert!(
+        refused.contains("the gateway did not open") && refused.contains("`machines`"),
+        "{refused}"
     );
 }
 

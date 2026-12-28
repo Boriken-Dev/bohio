@@ -216,7 +216,7 @@ pub trait Gateway: Send + Sync {
     fn changed(&self, seen: u64, limit: Duration) -> u64;                // waits for news past the state `seen`; the default only waits
 }
 #[non_exhaustive] pub enum Way { Far { endpoint: Box<Endpoint>, node: PeerId }, Here(Arc<Node>) }   // `Way::far(endpoint, node)`
-pub struct Configured;   // a `Gateway` over `config::Machines` (`[machine.<id>]`): `new(&Machines) -> Result<Self, (String, String)>`; an endpoint's name is looked up at each open
+pub struct Configured;   // a `Gateway` over `config::Machines` (`[machine.<id>]`): `new(&Machines) -> Result<Self, (String, String)>`, `with_files(Vec<PathBuf>)` reads the layers again at every question; an endpoint's name is looked up at each open
 #[non_exhaustive] pub enum NoWay { Unknown, Gone, Withdrawn, Away(String) }
 pub struct MadeFor { pub by: PeerId, pub kind: Option<String>, pub os: Option<String>, pub arch: Option<String> }   // NodeConfig::made_for
 pub use bohio_proto::gateway::{Machine, Reach, Why};

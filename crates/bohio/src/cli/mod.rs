@@ -546,7 +546,7 @@ pub(crate) struct RemoteArgs {
     #[arg(long, value_name = "ID")]
     pub machine: Vec<String>,
     /// The id the node of each `--machine` must prove, in the same order (repeat). Without one, the id the gateway names is
-    /// taken on its word, and told on standard error when this side has not joined that node.
+    /// taken on its word and told on standard error.
     #[arg(long, value_name = "ID", requires = "machine")]
     pub machine_server: Vec<String>,
     /// For `wss://` and `webtransport://`: trust the certificates in this PEM file instead of the system's roots, for a host

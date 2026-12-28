@@ -24,7 +24,8 @@ use bohio_client::dial::Endpoint;
 use bohio_client::link::Settings;
 use bohio_client::relay::{Relay, Under};
 use bohio_proto::gateway::{
-    Complete, Left, ListRequest, MAX_ROWS, News, OpenRequest, Opened, Ready, is_id,
+    Complete, Left, ListRequest, MAX_LIST_BYTES, MAX_MACHINES, MAX_ROWS, News, OpenRequest, Opened,
+    Ready, is_id,
 };
 pub use bohio_proto::gateway::{Machine, Reach, Why};
 use bohio_proto::{ErrorBody, ErrorCode};
@@ -206,6 +207,9 @@ fn asked<T>(ask: impl FnOnce() -> T) -> Result<T, ErrorBody> {
 /// The longest a list waits before it looks whether its peer is still there.
 const LOOK: Duration = Duration::from_secs(1);
 
+/// The most bytes of rows a list holds, with room for the message that ends it.
+const LIST_BYTES: usize = MAX_LIST_BYTES - 1024;
+
 /// The least time between two looks of a list at the machines, however often they change.
 const PAUSE: Duration = Duration::from_millis(50);
 
@@ -324,7 +328,7 @@ fn packed(rows: Vec<Machine>, most: usize) -> Result<Vec<News>, ErrorBody> {
     Ok(messages)
 }
 
-/// The machines of the peer now, by id and cut to their bounds, and how many past the bound of rows were left out. Those already
+/// The machines of the peer now, by id and cut to their bounds, and how many past the bounds of a list were left out. Those already
 /// `told` keep their place, so that none seems withdrawn for want of room.
 fn current(
     gateway: &dyn Gateway,
@@ -341,17 +345,24 @@ fn current(
             tracing::warn!("a machine without a usable id is not told");
         }
     }
-    let untold = now.len().saturating_sub(context.config.max_machines);
-    if untold > 0 {
-        let kept = now.keys().filter(|id| told.contains_key(*id)).count();
-        let mut room = context.config.max_machines.saturating_sub(kept);
-        now.retain(|id, _| {
-            let is_kept = told.contains_key(id);
-            let is_new = !is_kept && room > 0;
-            room -= usize::from(is_new);
-            is_kept || is_new
-        });
-    }
+    let all = now.len();
+    let kept = now.iter().filter(|(id, _)| told.contains_key(*id));
+    let (mut rows, mut bytes) = kept.fold((0, 0), |(rows, bytes), (_, row)| {
+        (rows + 1, bytes + row.size())
+    });
+    let most = context.config.max_machines.min(MAX_MACHINES);
+    now.retain(|id, row| {
+        if told.contains_key(id) {
+            return true;
+        }
+        let size = row.size();
+        let fits = rows < most && bytes + size <= LIST_BYTES;
+        if fits {
+            (rows, bytes) = (rows + 1, bytes + size);
+        }
+        fits
+    });
+    let untold = all - now.len();
     Ok((now, u64::try_from(untold).unwrap_or(u64::MAX)))
 }
 

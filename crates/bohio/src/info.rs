@@ -57,12 +57,14 @@ pub fn collect(config: &NodeConfig, path: &OsStr) -> Info {
         files.windows_attributes = is_windows;
         files.case_sensitive = !(is_windows || system == "macos");
         files.separator = if is_windows { "\\" } else { "/" }.to_owned();
+        (info.exec.signals, info.shell.signals) = crate::platform::signals_of(is_windows);
+    } else {
+        info.exec.signals = crate::platform::exec_signals();
+        info.shell.signals = crate::platform::terminal_signals();
     }
 
     info.exec.enabled = config.execution.enabled;
-    info.exec.signals = crate::platform::exec_signals();
     info.shell.enabled = config.shell.enabled;
-    info.shell.signals = crate::platform::terminal_signals();
 
     let sessions = &mut info.sessions;
     sessions.enabled = config.sessions.enabled;

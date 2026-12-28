@@ -24,6 +24,12 @@ pub const MAX_ENTRIES: usize = 64;
 /// The most rows of one message.
 pub const MAX_ROWS: usize = 64;
 
+/// The most machines a gateway tells before its first [`News::Complete`].
+pub const MAX_MACHINES: usize = 65_536;
+
+/// The most bytes the messages of that first list have together.
+pub const MAX_LIST_BYTES: usize = 16 * 1024 * 1024;
+
 /// The open's metadata of `bohio-machines/1`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListRequest {
@@ -57,7 +63,7 @@ pub struct Machine {
     /// What a person calls it.
     pub name: String,
     /// Where it belongs, outermost first.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(deserialize_with = "entries", skip_serializing_if = "Vec::is_empty")]
     pub group: Vec<String>,
     /// Whether it answers.
     pub reach: Reach,
@@ -77,7 +83,7 @@ pub struct Machine {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arch: Option<String>,
     /// The permissions this peer holds on it, as `bohio.cfg` names them.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(deserialize_with = "entries", skip_serializing_if = "Vec::is_empty")]
     pub acts: Vec<String>,
     /// The id of the node that proves itself behind it, when the gateway knows it before a link is made.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -87,7 +93,7 @@ pub struct Machine {
     #[serde(skip_serializing_if = "core::ops::Not::not")]
     pub made: bool,
     /// The ids of the nodes that lead to it before this gateway, the nearest first.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(deserialize_with = "entries", skip_serializing_if = "Vec::is_empty")]
     pub through: Vec<String>,
 }
 
@@ -138,11 +144,25 @@ impl Machine {
         }
         for list in [&mut self.group, &mut self.acts, &mut self.through] {
             list.truncate(MAX_ENTRIES);
+            list.shrink_to_fit();
             list.iter_mut().for_each(cut);
         }
         // Not cut: a part of an id is another id.
         self.node = self.node.filter(|node| is_id(node));
         self
+    }
+
+    /// At least as many bytes as the row takes in a message, alone in it too: what counts towards [`MAX_LIST_BYTES`].
+    pub fn size(&self) -> usize {
+        // The names of the fields, the numbers and what a message begins with.
+        const REST: usize = 256;
+        let texts = [&self.reason, &self.kind, &self.os, &self.arch, &self.node];
+        let lists = [&self.group, &self.acts, &self.through];
+        [&self.id, &self.name]
+            .into_iter()
+            .chain(texts.into_iter().flatten())
+            .chain(lists.into_iter().flatten())
+            .fold(REST, |size, text| size + text.len() + 9)
     }
 }
 
@@ -158,7 +178,39 @@ fn cut(text: &mut String) {
             .find(|at| text.is_char_boundary(*at))
             .unwrap_or(0);
         text.truncate(end);
+        text.shrink_to_fit();
     }
+}
+
+/// The entries of a row's list, read no further than [`MAX_ENTRIES`] and each cut: what a sender puts past that is dropped.
+fn entries<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    struct Read;
+
+    impl<'de> serde::de::Visitor<'de> for Read {
+        type Value = Vec<String>;
+
+        fn expecting(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            out.write_str("a list of texts")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut list = Vec::new();
+            while list.len() < MAX_ENTRIES {
+                let Some(mut text) = seq.next_element::<String>()? else {
+                    return Ok(list);
+                };
+                cut(&mut text);
+                list.push(text);
+            }
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            Ok(list)
+        }
+    }
+
+    deserializer.deserialize_seq(Read)
 }
 
 /// Why a machine that was told is told no more.
@@ -450,6 +502,52 @@ mod tests {
         assert!(!Machine::new("", "x").is_named());
         assert!(!Machine::new("a\nb", "x").is_named());
         assert!(!Machine::new("x".repeat(MAX_ID + 1), "x").is_named());
+    }
+
+    #[test]
+    fn what_is_cut_from_a_row_holds_no_memory() {
+        let mut row = Machine::new("m1", "n".repeat(100_000));
+        row.group = vec![String::new(); 100_000];
+        row.acts = vec!["x".repeat(2 * MAX_TEXT); MAX_ENTRIES + 1];
+        let News::Machines(rows) =
+            News::decode(&News::Machines(vec![row.clone()]).encode().expect("written"))
+                .expect("read")
+        else {
+            panic!("not rows");
+        };
+        for row in [rows[0].clone(), row].map(Machine::bounded) {
+            assert_eq!(
+                (row.group.len(), row.acts.len()),
+                (MAX_ENTRIES, MAX_ENTRIES)
+            );
+            assert!(row.group.capacity() <= 2 * MAX_ENTRIES);
+            assert!(row.name.capacity() <= 2 * MAX_TEXT);
+            assert!(row.acts.iter().all(|act| act.capacity() <= 2 * MAX_TEXT));
+        }
+    }
+
+    #[test]
+    fn a_row_takes_no_more_than_its_size() {
+        let long = || "x".repeat(MAX_TEXT);
+        let mut full = Machine::new("i".repeat(MAX_ID), long());
+        for list in [&mut full.group, &mut full.acts, &mut full.through] {
+            *list = vec![long(); MAX_ENTRIES];
+        }
+        for text in [
+            &mut full.reason,
+            &mut full.kind,
+            &mut full.os,
+            &mut full.arch,
+        ] {
+            *text = Some(long());
+        }
+        full.node = Some("n".repeat(MAX_ID));
+        (full.seen, full.made, full.reach) = (Some(u64::MAX), true, Reach::Unknown);
+        for row in [Machine::new("a", ""), full] {
+            let size = row.size();
+            let sent = News::Machines(vec![row]).encode().expect("written");
+            assert!(sent.len() <= size, "{} > {size}", sent.len());
+        }
     }
 
     #[test]

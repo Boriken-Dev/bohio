@@ -19,7 +19,7 @@ static CODE: Mutex<Option<String>> = Mutex::new(None);
 
 /// What a person's terminal may be shown of text a host sent: control characters (C0, DEL and C1, so an escape sequence, a
 /// carriage return or a bell) are written as `\xNN` or `\u{..}`, and a tab and, with `lines`, a newline are kept. JSON
-/// mode needs none of this: it escapes them itself.
+/// has its own escapes for them ([`json_text`]).
 fn escaped(text: &str, lines: bool) -> std::borrow::Cow<'_, str> {
     let bad = |c: char| match c {
         '\t' => false,
@@ -63,10 +63,28 @@ pub(super) fn json() -> bool {
     JSON.load(Ordering::SeqCst)
 }
 
+/// `value` as one line of JSON. The writer escapes the control characters below U+0020 only, and a terminal may obey DEL and
+/// U+0080 to U+009F as well.
+fn json_text(value: &Value) -> String {
+    let text = value.to_string();
+    if !text.contains(char::is_control) {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    for c in text.chars() {
+        if c.is_control() {
+            out.push_str(&format!("\\u{:04x}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Prints `value` as one line on standard output, flushed: a program reads these lines as they happen.
 pub(super) fn object(value: &Value) {
     let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{value}");
+    let _ = writeln!(out, "{}", json_text(value));
     let _ = out.flush();
 }
 
@@ -83,7 +101,7 @@ pub(super) fn event(name: &str, fields: Value) {
 /// Prints `value` as one line on standard error, flushed.
 pub(super) fn status(value: &Value) {
     let mut err = std::io::stderr().lock();
-    let _ = writeln!(err, "{value}");
+    let _ = writeln!(err, "{}", json_text(value));
     let _ = err.flush();
 }
 
@@ -168,5 +186,14 @@ mod escape_tests {
         assert_eq!(shown("héllo ✓"), "héllo ✓");
         // A message may run over lines; its newlines stay and its escapes do not.
         assert_eq!(shown_lines("one\ntwo\x1b[2J"), "one\ntwo\\x1b[2J");
+    }
+
+    #[test]
+    fn json_holds_no_control_character_and_reads_back() {
+        let value = json!({ "name": "a\u{9b}31mred\u{7f}\x1b\n", "plain": "é" });
+        let text = json_text(&value);
+        assert!(!text.contains(char::is_control), "{text:?}");
+        assert_eq!(serde_json::from_str::<Value>(&text).expect("JSON"), value);
+        assert_eq!(json_text(&json!("é")), "\"é\"");
     }
 }

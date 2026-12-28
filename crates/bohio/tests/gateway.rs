@@ -24,7 +24,7 @@ use bohio_client::link::Settings;
 use bohio_client::routes::{NoRoute, Route, Routes, SharedMemory, To};
 use bohio_client::{Error, Open};
 use bohio_proto::ErrorCode;
-use bohio_proto::exec::{Request, Stdin};
+use bohio_proto::exec::{Request, Signal, Stdin};
 use bohio_proto::fs::ReadRequest;
 use cabuya::auth::{Identity, Method};
 use coqui_peer::PeerId;
@@ -286,6 +286,13 @@ fn a_real_node_and_a_made_one_are_listed_opened_and_used_alike() {
                 Some((test.gateway.id.to_string(), Some("ssh".to_owned())))
             );
             assert_eq!((info.os.as_str(), info.arch.as_str()), ("plan9", ""));
+            // What is said of the machine is not what this computer has.
+            assert!(info.shells.is_empty(), "{:?}", info.shells);
+            let files = &info.filesystem;
+            assert_eq!(files.separator, "/");
+            assert!(files.unix_modes && files.case_sensitive && !files.windows_attributes);
+            assert_eq!(info.exec.signals, Signal::ALL);
+            assert_eq!(info.shell.signals, Signal::ALL);
         } else {
             assert_eq!(vouched, None);
             assert_eq!(info.os, std::env::consts::OS);
@@ -431,7 +438,8 @@ fn a_peer_without_the_permission_and_a_node_without_machines_are_refused() {
     );
     let refused = gateway::open(link, "box", None, &other, &Settings::default(), Some(WAIT));
     assert!(
-        matches!(refused, Err(Error::Transport(Failure::Permission))),
+        matches!(&refused, Err(Error::Remote(body))
+            if body.code == ErrorCode::Denied && body.message.contains("`machines`")),
         "{refused:?}"
     );
 
@@ -571,6 +579,37 @@ fn rows_as_large_as_they_may_be_all_arrive() {
     assert_eq!((listing.machines.len(), listing.untold), (200, 0));
     let sent = Machine::clone(&test.table.state.lock().unwrap().1["m007"].row);
     assert_eq!(listing.machines[7], sent.bounded());
+}
+
+#[test]
+fn a_list_too_long_for_a_client_is_told_as_far_as_it_goes() {
+    let test = begun();
+    test.table.change(|table| {
+        for at in 0..300 {
+            let mut row = Machine::new(format!("m{at:03}"), "n");
+            row.group = vec!["g".repeat(512); 64];
+            row.acts = vec!["a".repeat(512); 64];
+            let entry = Entry {
+                row: row.clone(),
+                stands: Ok(()),
+                way: None,
+            };
+            table.insert(row.id, entry);
+        }
+    });
+    let listing = gateway::list(&*test.link, Some(WAIT)).expect("a list");
+    assert!(listing.untold > 0 && listing.machines.len() > 200);
+    assert_eq!(listing.machines.len() as u64 + listing.untold, 300);
+}
+
+#[test]
+fn a_gateway_that_names_itself_is_refused() {
+    let test = begun();
+    test.far("lab", &test.gateway);
+    for known in [None, Some(test.gateway.id)] {
+        let refused = test.open("lab", known.as_ref());
+        assert!(matches!(refused, Err(Error::GatewayItself)), "{refused:?}");
+    }
 }
 
 #[test]

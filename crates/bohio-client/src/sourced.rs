@@ -120,6 +120,10 @@ impl Open for Sourced<'_> {
         self.link.get().is_up()
     }
 
+    fn proven_host(&self) -> Option<coqui_peer::PeerId> {
+        self.link.get().proven_host()
+    }
+
     fn open_cause(
         &self,
         protocol: &str,

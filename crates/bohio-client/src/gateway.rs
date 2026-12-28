@@ -8,21 +8,19 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use bohio_proto::gateway::{Complete, Left, ListRequest, Machine, News, OpenRequest, Opened};
-use bohio_proto::protocol;
+use bohio_proto::{ErrorBody, ErrorCode, protocol};
 use cabuya::auth::{Identity, Proof, Trust};
 use cabuya::mux::LinkStream;
 use coqui_peer::PeerId;
+use coqui_transport::Failure;
 
-use crate::connect::Connection;
+use crate::connect::{Cause, Connection};
 use crate::link::Settings;
 use crate::relay::Under;
 use crate::{Error, Open};
 
-/// The most machines a gateway may tell before its first list is whole; past it the list is [`Error::Protocol`].
-pub const MAX_MACHINES: usize = 65_536;
-
-/// The most bytes that first list may have on the wire.
-pub const MAX_LIST_BYTES: usize = 16 * 1024 * 1024;
+/// What a gateway may tell before its first list is whole; past either the list is [`Error::Protocol`].
+pub use bohio_proto::gateway::{MAX_LIST_BYTES, MAX_MACHINES};
 
 /// What a gateway leads to, once.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -191,8 +189,8 @@ pub struct Reached {
 ///
 /// # Errors
 ///
-/// [`Error::Remote`] when the gateway does not lead there: `not_found`, `denied` for a machine withdrawn from this side,
-/// `unreachable` for one that is away. [`Error::OtherKey`] when the machine's node is not `known`, or another one proved itself
+/// [`Error::Remote`] when the gateway does not lead there: `not_found`, `denied` for a machine withdrawn from this side or
+/// when the gateway gives it no `machines`, `busy`, `unreachable` for one that is away. [`Error::GatewayItself`] when it names itself. [`Error::OtherKey`] when the machine's node is not `known`, or another one proved itself
 /// than the gateway named. [`Error::Transport`] or
 /// [`Error::Link`] when the node behind it refused this side's key or did not prove itself. [`Error::Timeout`].
 pub fn open(
@@ -207,8 +205,13 @@ pub fn open(
         machine: id.to_owned(),
     };
     let wait = timeout.unwrap_or(settings.proof_timeout);
-    let stream = link.open(protocol::MACHINE, &request.to_metadata()?)?;
-    let frame = stream.receive(Some(wait))?.ok_or(Error::Closed)?;
+    let (stream, cause) = link
+        .open_cause(protocol::MACHINE, &request.to_metadata()?)
+        .map_err(|error| by_the_gateway(error, &Cause::unknown()))?;
+    let frame = stream
+        .receive(Some(wait))
+        .map_err(|failure| by_the_gateway(failure.into(), &cause))?
+        .ok_or(Error::Closed)?;
     let ready = match Opened::decode(&frame)? {
         Opened::Ready(ready) => ready,
         Opened::Error(body) => return Err(Error::Remote(body)),
@@ -224,6 +227,10 @@ pub fn open(
             found: node.to_string(),
         });
     }
+    // It would take with its own key what is meant for the machine.
+    if link.proven_host() == Some(node) {
+        return Err(Error::GatewayItself);
+    }
     let only = Only::new(node);
     let proof = Proof::builder(identity.clone())
         .responders(only.trust())
@@ -238,6 +245,21 @@ pub fn open(
         link: connection,
         made: ready.made,
     })
+}
+
+/// A refusal of the stream to the gateway as the gateway's answer: later the same failure is one of the machine's node.
+fn by_the_gateway(error: Error, cause: &Cause) -> Error {
+    match error {
+        Error::Transport(Failure::Permission) => Error::Remote(if cause.over_a_limit() {
+            ErrorBody::new(ErrorCode::Busy, "it serves as many streams as it may")
+        } else {
+            ErrorBody::new(
+                ErrorCode::Denied,
+                "this side does not hold the permission `machines` there",
+            )
+        }),
+        other => other,
+    }
 }
 
 /// Trust in one node, which remembers the other one that proved itself instead.

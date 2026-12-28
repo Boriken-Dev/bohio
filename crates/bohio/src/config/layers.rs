@@ -15,7 +15,7 @@ use coqui_peer::PeerId;
 use serde::Deserialize;
 use toml::Value;
 
-use super::{Config, ConfigError, position};
+use super::{Config, ConfigError, Machines, position};
 use crate::policy::Peers;
 use bohio_client::profile::Profile;
 
@@ -190,19 +190,44 @@ impl Layers {
     /// [`ConfigError::Read`] for a file that exists and cannot be read, [`ConfigError::Parse`] and
     /// [`ConfigError::Invalid`] as [`Layers::load`], for the peers only.
     pub fn peers(paths: &[PathBuf]) -> Result<Peers, ConfigError> {
-        let mut inputs = Vec::new();
-        for path in paths.iter().filter(|path| path.is_file()) {
-            inputs.push(read(path)?);
-        }
-        if inputs.is_empty() {
-            return Ok(Peers::default());
-        }
-        let formats = formats();
-        let values = values(&formats, &inputs)?;
-        let only: PeersOnly = merged(&formats, &inputs, &values)?;
+        let (only, inputs, values): (PeersOnly, _, _) = live(paths)?;
         check_ids(&only.peer, &inputs, &values)?;
         Ok(only.peer)
     }
+
+    /// The merged `[machine.<id>]` tables of `paths`, read as [`Layers::peers`] reads the peers.
+    ///
+    /// # Errors
+    ///
+    /// As [`Layers::peers`], for the machines only.
+    pub fn machines(paths: &[PathBuf]) -> Result<Machines, ConfigError> {
+        let (only, inputs, values): (MachinesOnly, _, _) = live(paths)?;
+        only.machine
+            .check()
+            .map_err(|(key, message)| ConfigError::Invalid {
+                path: inputs[setter(&inputs, &values, &["machine"])].label.clone(),
+                key,
+                message,
+            })?;
+        Ok(only.machine)
+    }
+}
+
+/// What `T` names of the files of `paths` that exist, with those files.
+fn live<T: serde::de::DeserializeOwned + Default>(
+    paths: &[PathBuf],
+) -> Result<(T, Vec<Input>, Vec<Value>), ConfigError> {
+    let mut inputs = Vec::new();
+    for path in paths.iter().filter(|path| path.is_file()) {
+        inputs.push(read(path)?);
+    }
+    if inputs.is_empty() {
+        return Ok((T::default(), inputs, Vec::new()));
+    }
+    let formats = formats();
+    let values = values(&formats, &inputs)?;
+    let only = merged(&formats, &inputs, &values)?;
+    Ok((only, inputs, values))
 }
 
 /// A file's bytes, with its path as the label.
@@ -224,6 +249,13 @@ fn read(path: &Path) -> Result<Input, ConfigError> {
 struct PeersOnly {
     #[serde(default)]
     peer: Peers,
+}
+
+/// Only the machines, whatever else the files hold.
+#[derive(Deserialize, Default)]
+struct MachinesOnly {
+    #[serde(default)]
+    machine: Machines,
 }
 
 /// TOML over [`Value`], with `.cfg` fixed to it so a `#!` line is a comment.

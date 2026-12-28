@@ -250,15 +250,9 @@ fn plan(args: &RemoteArgs, found: &Found, data: &Data) -> Result<Plan, String> {
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let joined = Layers::peers(&found.watch)
-        .map_err(|error| error.to_string())?
-        .ids()
-        .filter_map(|name| name.parse::<PeerId>().ok())
-        .collect();
     Ok(Plan::Machine {
         gateway: Box::new(to_host),
         machines,
-        joined,
         identity: Box::new(data.identity().map_err(|error| error.to_string())?),
         settings: found.config().link.settings(),
         wait: Client::new(found.config(), args).reply,
@@ -734,8 +728,6 @@ enum Plan {
         gateway: Box<Plan>,
         /// The machines to go through, in order: the last is the one that is used.
         machines: Vec<Behind>,
-        /// The hosts this side joined: one of them is not told of as taken on the gateway's word.
-        joined: Vec<PeerId>,
         identity: Box<Identity>,
         settings: Settings,
         /// How long the gateway, and then the machine's node, may take to answer.
@@ -906,22 +898,33 @@ impl Plan {
             Self::Machine {
                 gateway,
                 machines,
-                joined,
                 identity,
                 settings,
                 wait,
             } => {
                 let mut link = gateway.dial()?;
+                let mut passed: Vec<PeerId> = link.proven_host().into_iter().collect();
                 for Behind { id, known } in machines {
                     let reached =
                         gateway::open(link, id, known.get(), identity, settings, Some(*wait))
                             .map_err(|error| machine_failure(id, &error))?;
                     let node = reached.link.host();
-                    // Set only once: a link made again must reach the same node.
-                    if known.set(node).is_ok() && !joined.contains(&node) {
+                    if passed.contains(&node) {
+                        return Err(format!(
+                            "`{id}` leads back to {node}, which is on the way to it"
+                        ));
+                    }
+                    passed.push(node);
+                    // Set only once: a link made again must reach the same node. That this side knows the node does not say
+                    // that it is the machine that was asked for.
+                    if known.set(node).is_ok() {
+                        let made = if reached.made {
+                            ", a node the gateway made: the gateway sees all that is done there"
+                        } else {
+                            ""
+                        };
                         output::note(&format!(
-                            "`{id}` is {} on the gateway's word (--machine-server ID requires one)",
-                            node
+                            "`{id}` is {node} on the gateway's word (--machine-server ID requires one){made}"
                         ));
                     }
                     link = Arc::new(reached.link);
