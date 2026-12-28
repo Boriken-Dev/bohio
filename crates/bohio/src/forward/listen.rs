@@ -562,10 +562,7 @@ fn io_body(_: &io::Error) -> ErrorBody {
 fn token() -> Option<String> {
     use std::fmt::Write as _;
     let mut bytes = [0_u8; 16];
-    rustls::crypto::ring::default_provider()
-        .secure_random
-        .fill(&mut bytes)
-        .ok()?;
+    getrandom::fill(&mut bytes).ok()?;
     Some(
         bytes
             .iter()

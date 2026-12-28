@@ -28,16 +28,16 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 # Never with `tracing-log`: the HTTP client a vault is read with writes what it sends to the `log` crate at its lowest level.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter", "ansi"] }
 # The channel contract every operation is served over, and the in-process transport the tests use. Alpha, by revision, as the family pins it.
-coqui-transport = { git = "https://github.com/Boriken-Dev/coqui-transport", rev = "518f6b692f6e89fa2a22a6960c10b20984081a1f", default-features = false, features = ["process"] }
+coqui-transport = { git = "https://github.com/Boriken-Dev/coqui-transport", rev = "c8b3829786393f89f34b892d223a394d9af1e7d1", default-features = false, features = ["process"] }
 # The proven link, its streams and pairing, by the revision it was published at.
-cabuya = { git = "https://github.com/Boriken-Dev/cabuya", rev = "0596853f416c178d3c600ae243554953e91d9f27", features = ["sealed", "forward"] }
+cabuya = { git = "https://github.com/Boriken-Dev/cabuya", rev = "dd94f6e4d1a5c5c1a02339997c6adbf17053d391", features = ["sealed", "forward"] }
 # The trust store and peer ids, at the revision cabuya names so one copy builds.
-coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "0af42bb803bf8f8f3e1c3fa96be05e44f8436429" }
+coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "51447094f485bf2a715939d76c6d8c3d1cddaa9b" }
 # The transports a link runs over besides TCP, each at the revision that names the same coqui-transport.
-coqui-transport-pipe = { git = "https://github.com/Boriken-Dev/coqui-transport-pipe", rev = "2c8534d0d04714f20c0471ec8051b9ef8b1cca6c", features = ["channel"] }
-coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "171a3ac9d6c680560f0af0082e51e0b2db6741ce", features = ["websocket", "webtransport"] }
+coqui-transport-pipe = { git = "https://github.com/Boriken-Dev/coqui-transport-pipe", rev = "407b50e4be0c5acb4ad786d4b7222da668b7d02c", features = ["channel"] }
+coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "3658e278d9772bcff522e51a1cf9a2bbd005c614", features = ["websocket", "webtransport"] }
 # TLS configurations for wss and WebTransport: the server identity (read from files or generated) and the client trust (roots, pins). The same coqui-peer and coqui-builder revisions as the rest.
-coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "427daf8d130e2a55fc9288c7953bab79ab0b13cc", features = ["generate", "platform-roots"] }
+coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "c3d665a5821a415fb6d83a488282bab2baca1e9a", features = ["generate", "platform-roots"] }
 # The rustls configuration types the TLS endpoints hand to the web transports; ring, as they build it.
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 # Reads a certificate's validity and key type to say whether a browser accepts its hash as a pin.
@@ -46,7 +46,7 @@ x509-parser = { version = "0.18", default-features = false }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 # Tests: a certificate whose validity starts later.
 time = { version = "0.3", default-features = false, features = ["std"] }
-coqui-transport-serial = { git = "https://github.com/Boriken-Dev/coqui-transport-serial", rev = "1fe63dae603bfd109f61103e3c19cf243c73c122" }
+coqui-transport-serial = { git = "https://github.com/Boriken-Dev/coqui-transport-serial", rev = "b5e8011628857576e1cc3f602e157c25d874fa30" }
 # TCP socket buffer sizes, set before connecting and on a listener.
 socket2 = "0.6"
 # A WebSocket endpoint is a URL.
@@ -138,16 +138,16 @@ russh-sftp = "4"
 # Tests: scratch directories that remove themselves.
 tempfile = "3"
 # The provider kinds (guatiao): terminal, desktop, power and media sources. The family pins one guatiao revision.
-guatiao = { git = "https://github.com/Boriken-Dev/guatiao", rev = "ff2fb24a349155f6fb4f9ca7a9012fe189083470", features = ["provider"] }
-guatiao-serde = { git = "https://github.com/Boriken-Dev/guatiao", rev = "ff2fb24a349155f6fb4f9ca7a9012fe189083470", default-features = false }
+guatiao = { git = "https://github.com/Boriken-Dev/guatiao", rev = "846de4a43e17be6b7e3c146279be2c799d2128c2", features = ["provider"] }
+guatiao-serde = { git = "https://github.com/Boriken-Dev/guatiao", rev = "846de4a43e17be6b7e3c146279be2c799d2128c2", default-features = false }
 # Providers as programs: a child's standard input and output carry guatiao's remote protocol; no transport feature (no TLS, no sockets).
-guatiao-source-remote = { git = "https://github.com/Boriken-Dev/guatiao", rev = "ff2fb24a349155f6fb4f9ca7a9012fe189083470", default-features = false }
+guatiao-source-remote = { git = "https://github.com/Boriken-Dev/guatiao", rev = "846de4a43e17be6b7e3c146279be2c799d2128c2", default-features = false }
 # The vaults a `secret:` reference is read from (feature `guacara` of `bohio`), at a revision that names the same guatiao.
-guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "89e44feb272d3dad153738aa6305ae35656d73be", features = ["config-file", "http"] }
-guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "89e44feb272d3dad153738aa6305ae35656d73be", features = ["file", "system", "bitwarden"] }
+guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "f25ffe0dc0db35f0800b6d618f38db05f73bfbfb", features = ["config-file", "http"] }
+guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "f25ffe0dc0db35f0800b6d618f38db05f73bfbfb", features = ["file", "system", "bitwarden"] }
 # Access lists and who a person is: the grant roles of a gateway, at a revision that names the same guatiao.
-coqui-access = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "5a990335556c14789ce373c327361c2c21cd0fdf" }
-coqui-access-acl = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "5a990335556c14789ce373c327361c2c21cd0fdf" }
+coqui-access = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "a6aded0e30090f36f854e8456c96ee172179100c" }
+coqui-access-acl = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "a6aded0e30090f36f854e8456c96ee172179100c" }
 # Which of several routes to a machine is taken.
 coqui-route = { git = "https://github.com/Boriken-Dev/coqui-route", rev = "e89da61dd915d4cf1e19215d98806c8ae0705a4a" }
 bohio-api = { path = "crates/bohio-api" }
@@ -159,10 +159,6 @@ bohio-proto = { path = "crates/bohio-proto" }
 bohio-x11 = { path = "crates/bohio-x11" }
 bohio-transfer = { path = "crates/bohio-transfer", default-features = false }
 bohio-client = { path = "crates/bohio-client" }
-
-# One PeerId type across the graph needs one source: the methods name coqui-peer by version.
-[patch.crates-io]
-coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "0af42bb803bf8f8f3e1c3fa96be05e44f8436429" }
 
 [workspace.lints.rust]
 missing_docs = "warn"
