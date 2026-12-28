@@ -444,8 +444,9 @@ fn revoking_the_controller_on_the_host_ends_its_running_exec_within_a_recheck() 
         "warn",
     );
     thread::sleep(Duration::from_secs(2));
-    let began = Instant::now();
     run_ok(&["peer", "revoke", &controller.id, "--config", &host.config()]);
+    // The revoke stands once its program ends; how long that takes to start is not measured.
+    let began = Instant::now();
     let until = Instant::now() + DEADLINE;
     while long.stderr().is_empty() && Instant::now() < until {
         thread::sleep(Duration::from_millis(50));
@@ -482,8 +483,9 @@ fn a_revoke_found_by_the_links_key_check_still_reaches_the_running_exec_as_revok
         "warn",
     );
     thread::sleep(Duration::from_secs(2));
-    let began = Instant::now();
     run_ok(&["peer", "revoke", &controller.id, "--config", &host.config()]);
+    // The revoke stands once its program ends; how long that takes to start is not measured.
+    let began = Instant::now();
     let until = Instant::now() + DEADLINE;
     while long.stderr().is_empty() && Instant::now() < until {
         thread::sleep(Duration::from_millis(50));
