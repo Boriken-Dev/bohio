@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The settings of the ssh, serial and mDNS providers have titles for a form, and those that tune rather than set up are marked as advanced. No setting changed its name, meaning or default.
 - `bohio --version` names the revision it was built from when `BOHIO_REVISION` is set for the build.
 - A source's password can be read from a Guácara vault: a sensitive setting takes `secret:INSTANCE/ITEM#FIELD` beside `file:` and `credential:`, read from the vaults of the node account's `guacara.cfg` (a sealed file, the system's store, a Bitwarden server). The `bohio` command reads it when built with the feature `guacara`, which is off by default because it brings an HTTP client. Nobody is asked: a locked vault opens by what its configuration says opens it, or the reference is refused at once. `[secrets] guacara` names another file and `[secrets] guacara_libraries` (`false`) allows the provider libraries it names. In every build a literal that begins with `secret:` under `[secrets] allow_literal` is now taken as a reference.
 - `bohio-provider-mdns` finds the machines that announce themselves on the local network (mDNS and DNS-SD, Apple's Bonjour): VNC, ssh, RDP and telnet, or the services its settings name. A machine that announces several is found once with a way for each; a search can go on and tell who comes and goes, and says so when this computer cannot listen. A node does not carry the discovery kind yet, so it is for a program that searches in its own process.

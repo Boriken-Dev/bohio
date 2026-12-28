@@ -35,10 +35,13 @@ const PORT: u64 = 5353;
 #[map(crate = ::bohio_api::guatiao)]
 pub struct Service {
     /// The service as it is announced: `_rfb._tcp`.
+    #[schema(title = "Announced as")]
     pub announced: String,
     /// The scheme of the address it is opened with: `vnc`.
+    #[schema(title = "Protocol")]
     pub scheme: String,
     /// What is there: `desktop`, `terminal`. Absent when that is not known.
+    #[schema(title = "What it shows")]
     pub shows: Option<String>,
 }
 
@@ -69,17 +72,19 @@ fn usual() -> Vec<Service> {
 pub struct MdnsConfig {
     /// The services, the preferred one first. Default VNC, ssh, RDP and telnet.
     #[map(default = usual())]
+    #[schema(title = "Services")]
     pub services: Vec<Service>,
     /// How long to listen before everything counts as told (`5s`, `500ms`; a bare number is seconds), where whoever searches
     /// does not say. Not zero. Default `5s`.
     #[map(default = Interval::from_secs(5))]
+    #[schema(title = "Listen for")]
     pub listen: Interval,
     /// Listen on this network interface alone, by its name (`eth0`). Default all of them.
-    #[schema(advanced)]
+    #[schema(title = "Network interface", advanced)]
     pub interface: Option<String>,
     /// The UDP port. Default `5353`, which everything that announces itself uses.
     #[map(default = PORT)]
-    #[schema(advanced)]
+    #[schema(title = "UDP port", advanced)]
     pub port: u64,
 }
 

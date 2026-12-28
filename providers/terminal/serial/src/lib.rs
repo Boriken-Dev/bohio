@@ -34,37 +34,48 @@ use coqui_transport_serial::{
 #[map(crate = ::bohio_api::guatiao)]
 pub struct SerialConfig {
     /// The device: `/dev/ttyUSB0` on Unix, `COM3` on Windows (`\\.\COM10` above 9).
+    #[schema(title = "Device")]
     pub path: String,
     /// Bits a second. Above 0. Default `115200`.
     #[map(default = 115_200)]
+    #[schema(title = "Speed")]
     pub baud_rate: u64,
     /// Data bits, 5 to 8. Default `8`.
     #[map(default = 8)]
+    #[schema(title = "Data bits")]
     pub data_bits: u64,
     /// `none`, `odd` or `even`. Default `none`.
     #[map(default = String::from("none"))]
+    #[schema(title = "Parity")]
     pub parity: String,
     /// `1` or `2`. Default `1`.
     #[map(default = 1)]
+    #[schema(title = "Stop bits")]
     pub stop_bits: u64,
     /// `none`, `software` (XON/XOFF) or `hardware` (RTS/CTS). Default `none`.
     #[map(default = String::from("none"))]
+    #[schema(title = "Flow control")]
     pub flow_control: String,
     /// The DTR line when the port opens; unchanged when absent. Many devices reset when it changes.
+    #[schema(title = "DTR line", advanced)]
     pub dtr: Option<bool>,
     /// The RTS line when the port opens; unchanged when absent.
+    #[schema(title = "RTS line", advanced)]
     pub rts: Option<bool>,
     /// How long after the port vanishes (and after a failed open) it is opened again, and how long `describe` waits for
     /// the first open (`1s`, `500ms`; a bare number is seconds). Not zero. Default `1s`.
     #[map(default = Interval::from_secs(1))]
+    #[schema(title = "Open again after", advanced)]
     pub reopen_after: Interval,
     /// How long a write may make no progress before it fails (`5s`, `500ms`; a bare number is seconds): the line may be held
     /// by flow control, so a shorter time fails a write the far end would have taken. Not zero. Default `5s`.
     #[map(default = Interval::from_secs(5))]
+    #[schema(title = "Time to take what is typed", advanced)]
     pub write_stall: Interval,
     /// Bytes read from the line and not yet taken by a peer; the reader waits when they are full, so the driver's buffer
     /// and the line's flow control hold back what comes next. At least 1. Default `65536`.
     #[map(default = 65_536)]
+    #[schema(title = "Bytes held back", advanced)]
     pub queue_bytes: u64,
 }
 

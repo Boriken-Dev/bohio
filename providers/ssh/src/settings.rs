@@ -29,108 +29,125 @@ pub(crate) enum HostKeyCheck {
 #[map(crate = ::bohio_api::guatiao)]
 pub struct SshSettings {
     /// The host's name or address.
-    #[schema(destination)]
+    #[schema(title = "Address", destination)]
     pub host: String,
     /// The port. 1 to 65535. Default `22`.
     #[map(default = 22)]
-    #[schema(destination)]
+    #[schema(title = "Port", destination)]
     pub port: u64,
     /// The account to log in as. Default the node's own account name (`USER`, `USERNAME`).
+    #[schema(title = "User name")]
     pub user: Option<String>,
     /// The private key file to log in with (a leading `~/` is the account's home). Default the first of
     /// `~/.ssh/id_ed25519`, `id_ecdsa` and `id_rsa` that exists.
+    #[schema(title = "Private key file")]
     pub identity: Option<String>,
     /// Log in with a key the ssh agent holds first (Pageant or the OpenSSH agent's named pipe on Windows, `SSH_AUTH_SOCK`
     /// elsewhere); a missing agent is not an error. Default `true`.
     #[map(default = true)]
-    #[schema(advanced)]
+    #[schema(title = "Use the ssh agent's keys", advanced)]
     pub agent: bool,
     /// Where the account's password is kept (`file:PATH` or `credential:NAME`), never the
     /// password. Tried after the keys.
-    #[schema(sensitive)]
+    #[schema(title = "Password", sensitive)]
     pub password: Option<String>,
     /// Where the passphrase of an encrypted key file is kept, as `password`.
-    #[schema(sensitive)]
+    #[schema(title = "Passphrase of the key", sensitive)]
     pub passphrase: Option<String>,
     /// The host's key as `sha256:HEX` of its public key blob. A pinned key is the only one accepted whatever
     /// `host_key_check` says, except `off`.
-    #[schema(destination)]
+    #[schema(title = "Host's key", destination)]
     pub host_key: Option<String>,
     /// The `known_hosts` file `strict` and `tofu` read. Default `~/.ssh/known_hosts`.
-    #[schema(destination)]
+    #[schema(title = "Known hosts file", destination)]
     pub known_hosts: Option<String>,
     /// `strict` (the key is pinned or in `known_hosts`), `tofu` (a host with no entry is trusted at first contact) or
     /// `off` (any key). Default `strict`.
     #[map(default = String::from("strict"))]
-    #[schema(destination)]
+    #[schema(title = "Check of the host's key", destination)]
     pub host_key_check: String,
     /// How long connecting and logging in may take (`15s`, `500ms`; a bare number is seconds). Not zero. Default `15s`.
     #[map(default = Interval::from_secs(15))]
+    #[schema(title = "Time to connect", advanced)]
     pub connect_timeout: Interval,
     /// How often an idle connection is probed (`30s`); `0s` sends none, and a dead connection is then found only when
     /// something is sent on it. Default `30s`.
     #[map(default = Interval::from_secs(30))]
+    #[schema(title = "Sign of life every", advanced)]
     pub keepalive: Interval,
     /// Unanswered probes before the connection is dropped. Not zero. Default `3`.
     #[map(default = 3)]
+    #[schema(title = "Unanswered signs of life", advanced)]
     pub keepalive_max: u64,
     /// The most session channels open at once on the connection, which the server's own `MaxSessions` (10 in OpenSSH)
     /// also bounds: a request past it waits `operation_timeout` and is then `busy`. At least 1. Default `8`.
     #[map(default = 8)]
+    #[schema(title = "Channels at once", advanced)]
     pub max_channels: u64,
     /// Whether a dropped connection is made again on the next use. Default `true`.
     #[map(default = true)]
+    #[schema(title = "Connect again when it drops")]
     pub reconnect: bool,
     /// How long after a failed connect the source is reported unavailable without trying again (`5s`, `0s` tries at
     /// every use). Default `5s`.
     #[map(default = Interval::from_secs(5))]
+    #[schema(title = "Wait after a failed connect", advanced)]
     pub reconnect_after: Interval,
     /// With `client = "openssh"`, how long what a login to the host answered is kept before the next `info` logs in
     /// again (`30s`): each probe is a full `ssh` login, so a short time makes every `info` a login, and a peer that holds
     /// `info` then makes the host see one for each. `0s` logs in for each probe (concurrent probes still share one).
     /// Default `30s`.
     #[map(default = Interval::from_secs(30))]
+    #[schema(title = "Keep what a login told for", advanced)]
     pub probe_every: Interval,
     /// How long a request waits for a channel, the server's answer to opening one and a write to the server (`30s`).
     /// Not zero. Default `30s`.
     #[map(default = Interval::from_secs(30))]
+    #[schema(title = "Time for a request", advanced)]
     pub operation_timeout: Interval,
     /// How long output and the end of a channel are awaited after a program has exited (`1s`): a descendant that
     /// outlives the program can keep the channel open. Default `1s`.
     #[map(default = Interval::from_secs(1))]
+    #[schema(title = "Wait after a program's end", advanced)]
     pub exit_grace: Interval,
     /// Chunks of output a program holds ahead of the reader (the reader waits when they are full). At least 1.
     /// Default `16`.
     #[map(default = 16)]
+    #[schema(title = "Output held back", advanced)]
     pub queue_chunks: u64,
     /// Threads of the runtime that drives the connection. At least 1. Default `2`.
     #[map(default = 2)]
+    #[schema(title = "Threads", advanced)]
     pub worker_threads: u64,
     /// The SFTP requests of one file kept in flight at once: reads ahead and writes behind. Throughput over a slow link is
     /// this many requests per round trip, and the host holds this many packets of a file in memory. At least 1.
     /// Default `16`.
     #[map(default = 16)]
+    #[schema(title = "File requests at once", advanced)]
     pub sftp_in_flight: u64,
     /// The bytes of data one SFTP read or write request carries. The server's own limit (`limits@openssh.com`) caps it.
     /// At least 1. Default `32768`.
     #[map(default = 32_768)]
+    #[schema(title = "Bytes in a file request", advanced)]
     pub sftp_packet: u64,
     /// The X display on the host to serve as the source's desktop (`:0`): the host's own X server, reached over a
     /// channel to its socket, with the cookie `xauth` lists for it. Default none: the source has no desktop.
+    #[schema(title = "X display to show")]
     pub x11_display: Option<String>,
     /// The directory of the host's X sockets (`X<n>` in it). Default `/tmp/.X11-unix`.
     #[map(default = String::from("/tmp/.X11-unix"))]
-    #[schema(advanced)]
+    #[schema(title = "Folder of X sockets", advanced)]
     pub x11_socket_dir: String,
     /// The program that lists the host's X cookie (`xauth list DISPLAY`); a host without it is served without a cookie.
     /// Default `xauth`.
     #[map(default = String::from("xauth"))]
-    #[schema(advanced)]
+    #[schema(title = "xauth program", advanced)]
     pub xauth: String,
     /// Programs this source starts show their windows on the node's own desktop (the way `ssh -X` does): the host's X
     /// connections come back over the channel to the node's display. Needs `X11Forwarding yes` and an `xauth` on the
     /// host. Default `false`.
     #[map(default = false)]
+    #[schema(title = "Show its windows here")]
     pub x11_forward: bool,
     /// Whether the node checks, once for each source, that the account's login shell reads a command line as a POSIX
     /// shell does, and refuses to start a program or a terminal command until it does: every word is sent quoted for
@@ -138,24 +155,30 @@ pub struct SshSettings {
     /// command, so a program list would restrict nothing. `false` skips the check and is logged `non-default:`. Default
     /// `true`.
     #[map(default = true)]
+    #[schema(title = "Check the login shell", advanced)]
     pub login_shell_check: bool,
     /// Forward as a trusted client (the way `ssh -Y` does): a program on the host can read and drive everything on the
     /// node's display. Forwarding needs it: this build cannot ask the display for an untrusted authorization, so
     /// `x11_forward` without it is refused. Default `false`.
     #[map(default = false)]
+    #[schema(title = "Trust forwarded programs", advanced)]
     pub x11_trusted: bool,
     /// The node's own display that forwarded windows go to (`:0`). Default the node's `DISPLAY`.
+    #[schema(title = "Display for its windows", advanced)]
     pub x11_local_display: Option<String>,
     /// The forwarded X connections open at once; one past it is refused. At least 1. Default `64`.
     #[map(default = 64)]
+    #[schema(title = "X connections at once", advanced)]
     pub x11_max_connections: u64,
     /// The most bytes of `xauth`'s answer that are read when the cookie of the machine's display is asked for. At least 1.
     /// Default `65536`.
     #[map(default = 65_536)]
+    #[schema(title = "Largest answer of xauth", advanced)]
     pub x11_answer_max: u64,
     /// The most connections to the display's loopback bridge that are not the node's own before the bridge gives up. At
     /// least 1. Default `16`.
     #[map(default = 16)]
+    #[schema(title = "Strangers' connections at once", advanced)]
     pub x11_max_strangers: u64,
     /// Who speaks SSH: `russh` (this provider's own client, the default) or `openssh` (the system's `ssh` program, one
     /// process for each terminal, program and SFTP session, with the account's own `ssh_config`, Kerberos and `ProxyJump`).
@@ -163,15 +186,16 @@ pub struct SshSettings {
     /// `x11_forward`), cannot pin a key by `host_key` and does not take `password` or `passphrase`: those are refused when
     /// the source is built.
     #[map(default = String::from("russh"))]
+    #[schema(title = "ssh client", advanced)]
     pub client: String,
     /// The program that is the `openssh` client. Default `ssh`, found on the node's `PATH`.
     #[map(default = String::from("ssh"))]
-    #[schema(advanced)]
+    #[schema(title = "ssh program", advanced)]
     pub ssh_program: String,
     /// Arguments given to the `openssh` client before the host, after those this provider sets (`-o` options, a config
     /// file). Default none.
     #[map(default)]
-    #[schema(advanced)]
+    #[schema(title = "Arguments for ssh", advanced)]
     pub ssh_args: Vec<String>,
 }
 
