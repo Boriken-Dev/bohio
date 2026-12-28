@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use bohio::access::{Capability, Sources};
 use bohio::config::{AccessConfig, NodeConfig, SourceTables, Span};
+use bohio::gateway::MadeFor;
 use bohio::node::{MemoryGrants, MemoryKeys, Node, PeerLink};
 use bohio::policy::{Grant, Permission};
 use bohio_api::testing::{self, TerminalLink};
@@ -67,6 +68,10 @@ fn world(source_toml: &str, grant: Grant) -> World {
 }
 
 fn world_with(source_toml: &str, order: &[&str], grant: Grant) -> World {
+    world_of(source_toml, order, grant, None)
+}
+
+fn world_of(source_toml: &str, order: &[&str], grant: Grant, made_for: Option<MadeFor>) -> World {
     let sources = Sources::unconfigured();
     sources
         .register_library("bohio-api-testing", testing::library)
@@ -83,7 +88,7 @@ fn world_with(source_toml: &str, order: &[&str], grant: Grant) -> World {
             },
         )
         .expect("the sources build");
-    let make = |sources: Option<Sources>, recheck: Duration| {
+    let make = |sources: Option<Sources>, made_for: Option<MadeFor>| {
         let identity = Identity::generate(Method::DEFAULT).expect("an identity");
         let id = identity.peer_id();
         let keys = Arc::new(MemoryKeys::new());
@@ -91,9 +96,10 @@ fn world_with(source_toml: &str, order: &[&str], grant: Grant) -> World {
         let mut node = Node::new(
             NodeConfig {
                 link: bohio::config::LinkConfig {
-                    recheck: Span(recheck),
+                    recheck: Span(RECHECK),
                     ..bohio::config::LinkConfig::default()
                 },
+                made_for,
                 ..NodeConfig::default()
             },
             identity,
@@ -107,8 +113,8 @@ fn world_with(source_toml: &str, order: &[&str], grant: Grant) -> World {
         }
         (Arc::new(node), id, keys, grants)
     };
-    let (host, host_id, host_keys, host_grants) = make(Some(sources), RECHECK);
-    let (client, client_id, client_keys, _) = make(None, RECHECK);
+    let (host, host_id, host_keys, host_grants) = make(Some(sources), made_for);
+    let (client, client_id, client_keys, _) = make(None, None);
     host_keys.accept(client_id);
     host_grants.set(client_id, grant);
     client_keys.accept(host_id);
@@ -217,6 +223,39 @@ fn a_peer_attaches_types_detaches_and_reattaches_for_the_scrollback() {
         1,
         "the source was opened once for the whole time"
     );
+}
+
+#[test]
+fn on_a_made_node_every_console_is_its_streams_own_and_ends_with_it() {
+    let link: Arc<TerminalLink> = testing::terminal_link("console-made");
+    let made_for = MadeFor {
+        by: Identity::generate(Method::DEFAULT)
+            .expect("an identity")
+            .peer_id(),
+        kind: Some("ssh".to_owned()),
+        os: None,
+        arch: None,
+    };
+    let world = world_of(
+        &fake("console-made"),
+        &["console"],
+        granted(),
+        Some(made_for),
+    );
+    let one = console(&world);
+    let two = console(&world);
+    assert_eq!(link.opened(), 2, "each has a terminal of its own");
+    one.write(b"first").expect("typing");
+    link.typed_within(b"first", WAIT);
+    let sessions = Control::open(&world.link)
+        .expect("control")
+        .sessions(Some(WAIT))
+        .expect("sessions");
+    assert!(sessions.is_empty(), "nothing is kept: {sessions:?}");
+    assert!(Shell::attach(&world.link, "console:console", Some(0)).is_err());
+    drop(one);
+    two.write(b"second").expect("the other goes on");
+    assert!(link.typed_within(b"second", WAIT).ends_with(b"second"));
 }
 
 #[test]

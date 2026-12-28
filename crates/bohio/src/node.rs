@@ -9,7 +9,7 @@
 //! small message. A key that proves itself and that [`Keys`] does not accept is offered to
 //! [`Keys::stranger`] and the connection ends. An accepted peer's link is then served: each stream
 //! it opens is decided by [`crate::link`] at open and at every `[link] recheck`, and runs one engine
-//! behind a bounded [`Relay`](bohio_client::relay::Relay).
+//! behind a bounded [`Relay`].
 
 #![forbid(unsafe_code)]
 
@@ -1638,8 +1638,10 @@ fn stream_served(shared: &Shared, stream: &dyn LinkStream, accepted: &Open) {
                     Err(error) => tracing::info!(code = ?error.code, "session refused"),
                 }
             }
+            // On a node made for a machine every terminal is its peer's own: the peers are not one another's company there.
             protocol::SHELL
                 if session::wants_console(metadata)
+                    && config.made_for.is_none()
                     && !shell::opens_own(metadata, &grant, &shared.sources) =>
             {
                 let host = session::ShellHost {

@@ -629,7 +629,7 @@ asked     = { kind: "identity" / "password" / "passphrase" / "prompts", title: t
 - `declined` leaves the source to go on without the answer where it can; `cancelled` gives the opening up, as a `kill` frame and a closed stream do. An outcome the host does not know is `declined`. When an answer was needed and none came, the open ends with an `error`.
 - A question stands for at most `[shell] ask_timeout` and then is withdrawn. While one stands the open holds none of the host's session slots, so it can still be `busy` afterwards.
 - What one's answers gave (a login, a trusted machine) serves later opens of the same peer with the same `who` while one of them is open, and nobody else. Without a `who` each open is somebody else's.
-- With `asks`, the `console` of a source that asks is this stream's own terminal: it ends with the stream or a `kill`, and is not the console the host's peers share. A source that asks nothing opens as without `asks`. A request with a `session` is not asked.
+- With `asks`, the `console` of a source that asks is this stream's own terminal: it ends with the stream or a `kill`, and is not the console the host's peers share. A source that asks nothing opens as without `asks`. A request with a `session` is not asked. On a node a gateway made ([Machines behind a host](#machines-behind-a-host)) every `console` is its stream's own, with `asks` or without.
 - The host cleans every text of a question: no control characters, no marks that turn the reading direction, a bounded length. A client does the same before it shows one, since the host may be any host.
 - A host that does not know `asks` ignores it.
 
@@ -1004,8 +1004,8 @@ Two cases look alike to the peer. Behind most ids is a node elsewhere: the gatew
 node grants the peer's key what it may do. With `made` the gateway itself serves the node, for a machine that runs no Bohío: it
 sees what is done there, and `info` of that node says so in `vouched` (`{ by: text, ? kind: text }`).
 
-What a peer is offered is asked again every `[link] recheck`: a machine withdrawn from it closes the stream as a revoke does.
-A machine that is away for a while closes nothing.
+What a peer is offered is asked again every `[link] recheck`: a machine withdrawn from it closes the stream as a revoke does, and
+so does one that has another machine behind it since. A machine that is away for a few of these closes nothing.
 
 A gateway that tells the machines of another one keeps their ids and adds the other's node to the front of `through`. It leaves out a
 machine whose way holds its own id, so two gateways that lead to each other tell each machine once.

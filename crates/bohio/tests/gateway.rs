@@ -109,6 +109,18 @@ impl Gateway for Table {
             .ok_or_else(|| NoWay::Away("it sleeps".to_owned()))
     }
 
+    fn stands(&self, peer: &PeerId, id: &str, way: &Way) -> Result<(), NoWay> {
+        self.offers(peer, id)?;
+        let state = self.state.lock().unwrap();
+        let now = state.1.get(id).and_then(|entry| entry.way.as_ref());
+        match (way, now) {
+            (Way::Here(before), Some(Way::Here(now))) if !Arc::ptr_eq(before, now) => {
+                Err(NoWay::Moved)
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn changed(&self, seen: u64, limit: Duration) -> u64 {
         let state = self.state.lock().unwrap();
         self.changed
@@ -380,8 +392,29 @@ fn a_machine_withdrawn_ends_the_link_to_it_and_no_other() {
         .stand("kept", Err(NoWay::Away("no answer".to_owned())));
     test.table.stand("taken", Err(NoWay::Withdrawn));
     ends(&taken);
+    test.table.stand("kept", Ok(()));
     assert_eq!(echoed(&kept, "after"), "after");
     assert!(test.link.is_up());
+
+    // For longer, nobody knows whether it is offered still.
+    test.table
+        .stand("kept", Err(NoWay::Away("no answer".to_owned())));
+    let from = Instant::now();
+    while kept.is_up() {
+        assert!(from.elapsed() < RECHECK * 8 + SLACK, "the link stayed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_machine_with_another_behind_it_ends_the_link_and_opens_again() {
+    let test = begun();
+    let before = test.here("box");
+    let link = test.open("box", None).expect("a link").link;
+    let now = test.here("box");
+    ends(&link);
+    let again = test.open("box", None).expect("it is still offered").link;
+    assert_eq!((link.host(), again.host()), (before, now));
 }
 
 #[test]

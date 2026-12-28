@@ -148,4 +148,12 @@ impl Gateway for Configured {
         })?;
         Ok(Way::far(endpoint, entry.node))
     }
+
+    fn stands(&self, peer: &PeerId, id: &str, way: &Way) -> Result<(), NoWay> {
+        let entry = self.offered(peer, id)?;
+        match way {
+            Way::Far { node, .. } if *node == entry.node => Ok(()),
+            _ => Err(NoWay::Moved),
+        }
+    }
 }

@@ -70,6 +70,12 @@ application makes for a machine that runs no Bohío). Give a made node:
 - `Keys` and `Grants` that answer for the gateway's peers, who prove their own keys to it;
 - `NodeConfig::made_for`, so that its `info` says who vouches for it, and names the machine's system instead of this host's.
 
+Nobody's terminal on a made node is another's: a `console` there belongs to the stream that opened it and ends with it. The words of
+your sources' errors go to the peer as they are, so leave out of them what only the owner of the credentials should read.
+
+While a link is open `Gateway::stands` is asked whether it may stay. Override it when a machine can change what is behind it, and
+answer `NoWay::Moved` for a way that leads elsewhere by now.
+
 `gateway::Configured` is a `Gateway` over the `[machine.<id>]` tables of a configuration, as `bohio serve` uses it.
 
 A node made for its own application is no stranger's: raise its `[link] max_opens_per_minute` (600), which many short commands or

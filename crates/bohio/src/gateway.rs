@@ -40,8 +40,8 @@ pub use configured::Configured;
 
 /// Which machines a node leads to, for each peer.
 ///
-/// Its methods run on the threads of the peers' streams: [`Gateway::machines`] and [`Gateway::offers`] answer at once, from
-/// what the application knows. Only [`Gateway::way`] may take the time that reaching a machine takes.
+/// Its methods run on the threads of the peers' streams: all but [`Gateway::way`] answer at once, from what the application
+/// knows. Only [`Gateway::way`] may take the time that reaching a machine takes.
 pub trait Gateway: Send + Sync {
     /// The machines `peer` has now, each id once. A machine never offered to it is not among them.
     ///
@@ -63,6 +63,19 @@ pub trait Gateway: Send + Sync {
     ///
     /// [`NoWay`].
     fn way(&self, peer: &PeerId, id: &str) -> Result<Way, NoWay>;
+
+    /// Whether `peer` may stay on the machine `id`, which it reached by `way`: asked again and again while the link is open.
+    ///
+    /// The default asks what [`Gateway::offers`] says. An application whose machines can change what is behind them also
+    /// compares `way`, and answers [`NoWay::Moved`] when it leads elsewhere now.
+    ///
+    /// # Errors
+    ///
+    /// [`NoWay`], which ends the link; [`NoWay::Away`] does only once it was the answer several times in a row.
+    fn stands(&self, peer: &PeerId, id: &str, way: &Way) -> Result<(), NoWay> {
+        let _ = way;
+        self.offers(peer, id)
+    }
 
     /// Waits at most `limit` for a change of any peer's machines after the state `seen` names, and says which state it is
     /// now; `seen` when nothing changed. The first call has 0.
@@ -127,6 +140,8 @@ pub enum NoWay {
     Gone,
     /// It was offered to this peer and is not any more.
     Withdrawn,
+    /// It is still offered, and what is behind it is not what the peer reached: opening it again leads there.
+    Moved,
     /// It does not answer; the text says why, for the peer.
     Away(String),
 }
@@ -140,6 +155,10 @@ impl NoWay {
             Self::Withdrawn => ErrorBody::new(
                 ErrorCode::Denied,
                 "that machine is not offered to this peer any more",
+            ),
+            Self::Moved => ErrorBody::new(
+                ErrorCode::Unreachable,
+                "what is behind that machine changed; open it again",
             ),
             Self::Away(why) => ErrorBody::new(ErrorCode::Unreachable, why.clone()),
         }
@@ -206,6 +225,10 @@ fn asked<T>(ask: impl FnOnce() -> T) -> Result<T, ErrorBody> {
 
 /// The longest a list waits before it looks whether its peer is still there.
 const LOOK: Duration = Duration::from_secs(1);
+
+/// How many looks in a row may find a machine away before the link to it ends: one that cannot be asked about is not known to
+/// be offered still.
+const LOOKS_AWAY: u32 = 6;
 
 /// The most bytes of rows a list holds, with room for the message that ends it.
 const LIST_BYTES: usize = MAX_LIST_BYTES - 1024;
@@ -446,10 +469,18 @@ fn lead(relay: &Arc<Relay>, metadata: &[u8], context: &Context<'_>) -> Result<()
         let watcher = thread::Builder::new()
             .name("bohio-gateway".to_owned())
             .spawn_scoped(scope, || {
+                let mut away = 0;
                 while !over.wait(context.recheck) {
                     // An application that cannot say whether the peer may stay has not said that it may.
-                    let why = match offered() {
-                        Ok(Ok(()) | Err(NoWay::Away(_))) => continue,
+                    let why = match asked(|| gateway.stands(&context.peer, &id, &way)) {
+                        Ok(Ok(())) => {
+                            away = 0;
+                            continue;
+                        }
+                        Ok(Err(NoWay::Away(_))) if away + 1 < LOOKS_AWAY => {
+                            away += 1;
+                            continue;
+                        }
                         Ok(Err(no)) => no.body(),
                         Err(failed) => failed,
                     };
