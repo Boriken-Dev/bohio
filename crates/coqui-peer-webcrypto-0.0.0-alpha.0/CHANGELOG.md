@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `coqui-peer` and `coqui-builder` are at revisions 0af42bb and c51fa94.
+- `coqui-peer` and `coqui-builder` are at revisions 5144709 and c51fa94.
 - **Breaking: the builders and settings are derived by `coqui-builder`.** `WebCrypto::builder()` and
   `PairingMethod::builder()` take no arguments: the identity is the input `.identity(..)`, and `build()` returns
   `Result<_, Missing>`, an error naming `identity` until it is given. `WebCryptoBuilder` and `PairingMethodBuilder`

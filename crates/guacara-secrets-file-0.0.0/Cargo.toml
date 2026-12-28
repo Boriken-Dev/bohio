@@ -1,4 +1,4 @@
-# guacara/providers/secrets/file at 89e44feb272d3dad153738aa6305ae35656d73be, with what it inherits written out.
+# guacara/providers/secrets/file at f25ffe0dc0db35f0800b6d618f38db05f73bfbfb, with what it inherits written out.
 [package]
 name = "guacara-secrets-file"
 description = "A Guácara provider that keeps its items in a sealed file, opened by a password or a key"
@@ -29,7 +29,7 @@ path = "crates/guacara-api"
 features = ["testing"]
 [dev-dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "ff2fb24a349155f6fb4f9ca7a9012fe189083470"
+rev = "846de4a43e17be6b7e3c146279be2c799d2128c2"
 features = ["provider", "load"]
 [dev-dependencies.guacara-secrets-file-plugin]
 path = "plugin"

@@ -312,6 +312,9 @@ impl Guacara {
         for name in item.iter().chain(written.item.iter()) {
             self.cache.forget_item(instance, name, self.now());
         }
+        if written.outcome.is_done() {
+            self.changes.add();
+        }
         Ok(written)
     }
 
@@ -327,6 +330,9 @@ impl Guacara {
             provider.remove(removing.clone(), host)
         })?;
         self.cache.forget_item(instance, &item, self.now());
+        if written.outcome.is_done() {
+            self.changes.add();
+        }
         Ok(written)
     }
 

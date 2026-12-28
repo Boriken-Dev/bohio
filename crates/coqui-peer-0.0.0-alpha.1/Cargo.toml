@@ -1,4 +1,4 @@
-# coqui-peer/. at 0af42bb803bf8f8f3e1c3fa96be05e44f8436429, with what it inherits written out.
+# coqui-peer/. at 51447094f485bf2a715939d76c6d8c3d1cddaa9b, with what it inherits written out.
 [package]
 name = "coqui-peer"
 version = "0.0.0-alpha.1"
@@ -77,7 +77,7 @@ features = ["getrandom"]
 optional = true
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "518f6b692f6e89fa2a22a6960c10b20984081a1f"
+rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
 optional = true
 [dev-dependencies]
 tempfile = "3"

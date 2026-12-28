@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-source-remote at ff2fb24a349155f6fb4f9ca7a9012fe189083470, with what it inherits written out.
+# guatiao/crates/guatiao-source-remote at 846de4a43e17be6b7e3c146279be2c799d2128c2, with what it inherits written out.
 bin = [{ name = "guatiao-remote-server", path = "src/bin/guatiao-remote-server.rs" }]
 example = [{ name = "datagram_echo", required-features = ["webtransport"] }]
 [package]
@@ -54,7 +54,7 @@ git = "https://github.com/jose-pr/anycfg-rs"
 rev = "bf71f7097a550037972a0651e8bd35747b8dcd11"
 [dependencies.coqui-peer-psk]
 git = "https://github.com/Boriken-Dev/coqui-peer-psk"
-rev = "c1de0dfcaa14955e9fc92cb9ebade417963914bb"
+rev = "15c3af1e233d332575c43affe25471f91db4b4a6"
 optional = true
 [dependencies.sha2]
 version = "0.10"
@@ -63,14 +63,17 @@ optional = true
 version = "0.3"
 optional = true
 [dependencies.coqui-net-acl]
-version = "=0.0.0-alpha.0"
+git = "https://github.com/Boriken-Dev/coqui-net-acl"
+rev = "c8e7f7c1c566ba050df36277711c369c40f64514"
 optional = true
 features = ["serde"]
 [dependencies.coqui-peer]
-version = "=0.0.0-alpha.1"
+git = "https://github.com/Boriken-Dev/coqui-peer"
+rev = "51447094f485bf2a715939d76c6d8c3d1cddaa9b"
 optional = true
 [dependencies.coqui-peer-tls]
-version = "=0.0.0-alpha.1"
+git = "https://github.com/Boriken-Dev/coqui-peer-tls"
+rev = "c3d665a5821a415fb6d83a488282bab2baca1e9a"
 optional = true
 features = ["generate", "serde", "acl"]
 [dependencies.rustls]
@@ -93,7 +96,7 @@ version = "0.9"
 optional = true
 [dependencies.coqui-transport-web]
 git = "https://github.com/Boriken-Dev/coqui-transport-web"
-rev = "171a3ac9d6c680560f0af0082e51e0b2db6741ce"
+rev = "3658e278d9772bcff522e51a1cf9a2bbd005c614"
 optional = true
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
@@ -123,7 +126,6 @@ version = "0.2"
 optional = true
 [dev-dependencies]
 serde_json = "1"
-coqui-peer = "=0.0.0-alpha.1"
 rcgen = "0.14"
 socket2 = "0.6"
 [dev-dependencies.guatiao]
@@ -135,8 +137,12 @@ path = "../../examples/greeter_kind"
 path = "../../examples/shelf_kind"
 [dev-dependencies.shelf_kind_born]
 path = "../../examples/shelf_kind/born"
+[dev-dependencies.coqui-peer]
+git = "https://github.com/Boriken-Dev/coqui-peer"
+rev = "51447094f485bf2a715939d76c6d8c3d1cddaa9b"
 [dev-dependencies.coqui-peer-tls]
-version = "=0.0.0-alpha.1"
+git = "https://github.com/Boriken-Dev/coqui-peer-tls"
+rev = "c3d665a5821a415fb6d83a488282bab2baca1e9a"
 features = ["generate"]
 [dev-dependencies.rustls]
 version = "0.23"

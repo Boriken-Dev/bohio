@@ -306,6 +306,7 @@ pub fn coqui_peer::prelude::WaitingSettingsSetters::ipv6_prefix(self, u8) -> Sel
 pub fn coqui_peer::prelude::WaitingSettingsSetters::limits(self, impl core::convert::Into<coqui_peer::WaitingLimits>) -> Self
 pub fn coqui_peer::prelude::WaitingSettingsSetters::record_interval(self, impl core::convert::Into<core::time::Duration>) -> Self
 pub fn coqui_peer::prelude::WaitingSettingsSetters::when_full(self, impl core::convert::Into<coqui_peer::WhenFull>) -> Self
+pub fn coqui_peer::prelude::WaitingSettingsSetters::when_total_full(self, impl core::convert::Into<coqui_peer::WhenTotalFull>) -> Self
 pub mod coqui_peer::transport
 pub struct coqui_peer::transport::ChannelTransport<C>
 impl<C: coqui_transport::channel::Channel> coqui_peer::transport::ChannelTransport<C>
@@ -394,6 +395,9 @@ pub coqui_peer::RotationEvent::Promoted::retires: std::time::SystemTime
 #[non_exhaustive] pub enum coqui_peer::WhenFull
 pub coqui_peer::WhenFull::Refuse
 pub coqui_peer::WhenFull::ReplaceOldest
+#[non_exhaustive] pub enum coqui_peer::WhenTotalFull
+pub coqui_peer::WhenTotalFull::Refuse
+pub coqui_peer::WhenTotalFull::ReplaceLargestSource
 #[non_exhaustive] pub struct coqui_peer::Admission
 pub coqui_peer::Admission::evict: alloc::vec::Vec<coqui_peer::PeerId>
 pub coqui_peer::Admission::record: bool
@@ -546,6 +550,7 @@ pub fn coqui_peer::TrustStoreBuilder::ipv6_prefix(self, u8) -> Self
 pub fn coqui_peer::TrustStoreBuilder::limits(self, coqui_peer::WaitingLimits) -> Self
 pub fn coqui_peer::TrustStoreBuilder::record_interval(self, core::time::Duration) -> Self
 pub fn coqui_peer::TrustStoreBuilder::when_full(self, coqui_peer::WhenFull) -> Self
+pub fn coqui_peer::TrustStoreBuilder::when_total_full(self, coqui_peer::WhenTotalFull) -> Self
 pub struct coqui_peer::TrustStoreParts
 impl core::convert::TryFrom<coqui_peer::TrustStoreParts> for coqui_peer::TrustStore
 pub type coqui_peer::TrustStore::Error = coqui_peer::Error
@@ -578,6 +583,7 @@ pub fn coqui_peer::WaitingQueue::record_interval(&self) -> core::time::Duration
 pub fn coqui_peer::WaitingQueue::remember(&mut self, coqui_peer::PeerId, core::option::Option<core::net::socket_addr::SocketAddr>, std::time::Instant) -> alloc::vec::Vec<coqui_peer::PeerId>
 pub fn coqui_peer::WaitingQueue::settings(&self) -> coqui_peer::WaitingSettings
 pub fn coqui_peer::WaitingQueue::when_full(&self) -> coqui_peer::WhenFull
+pub fn coqui_peer::WaitingQueue::when_total_full(&self) -> coqui_peer::WhenTotalFull
 impl coqui_peer::WaitingQueue
 pub fn coqui_peer::WaitingQueue::builder() -> coqui_peer::WaitingQueueBuilder
 impl core::convert::From<coqui_peer::WaitingQueueParts> for coqui_peer::WaitingQueue
@@ -596,6 +602,7 @@ pub coqui_peer::WaitingSettings::ipv6_prefix: u8
 pub coqui_peer::WaitingSettings::limits: coqui_peer::WaitingLimits
 pub coqui_peer::WaitingSettings::record_interval: core::time::Duration
 pub coqui_peer::WaitingSettings::when_full: coqui_peer::WhenFull
+pub coqui_peer::WaitingSettings::when_total_full: coqui_peer::WhenTotalFull
 impl coqui_peer::WaitingSettings
 pub fn coqui_peer::WaitingSettings::non_defaults(&self) -> alloc::vec::Vec<coqui_builder::non_default::NonDefault>
 impl core::default::Default for coqui_peer::WaitingSettings

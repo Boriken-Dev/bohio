@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `websocket::Channel` and `webtransport::Channel` implement `Channel::wake`, `unwake` and `can_wake`: a `receive` that waits without limit is ended from another thread without closing the channel, so a reader needs no timeout to come back and look.
 - `Limits::pending_bytes` (64 MiB): a WebSocket or WebTransport driver stops reading from its peer once that many bytes of messages wait for a slow reader, as it does at `pending` messages.
 - `websocket::Answer` and `websocket::Taken`: a channel on the port of an HTTP server. The server answers the request with `Answer`'s headers and gives up the connection (the socket, its rustls session, what it had read), and `Answer::channel` runs the listener's driver on it, datagrams included. No web framework is a dependency.
 - `websocket::Channel::send_completed_until(message, deadline)`, which returns once the socket has taken the message whole (where `send` returns once it is queued) or `Failure::Timeout` at the deadline; `websocket::Channel::abort_without_drain()`, which ends the channel at once, dropping what is queued and sending no close frame; and `websocket::Pending::handshake_until(deadline)`, a handshake bounded by the caller's deadline as well as `Limits::handshake`. `send`, `send_timeout` and `close` are unchanged.
@@ -28,8 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- rustls 0.23.48 is accepted; 0.23.49 is not, whose servers cost an older client's first connection one more round trip.
 - A `webtransport::Dialer` with no `local_addr` reaches a server on this machine from a loopback socket, not one open to every interface, so a firewall has nothing to ask about.
-- `coqui-transport` and `coqui-builder` are at revisions 518f6b6 and c51fa94; `allow_plain_websocket`, `require_same_host` and `fallback_with_pins` are described as the options they are, with their defaults (off, on, off).
+- `coqui-transport` and `coqui-builder` are at revisions c8b3829 and c51fa94; `allow_plain_websocket`, `require_same_host` and `fallback_with_pins` are described as the options they are, with their defaults (off, on, off).
 - `EndpointsBuilder::allow_plain_loopback` is replaced by `allow_plain_websocket`, which is not limited to loopback; Dart's `allowLocalPlainWebSocket` is `allowPlainWebSocket`.
 - **The settings and builders are coqui-builder's.** `Limits`, `webrtc::Settings` and each driver's `DialerSettings` and `ListenerSettings` derive `coqui_builder::Describe` (`Frames` and `Signaling` derive `Leaf`), and `guatiao` and `guatiao-serde` are no longer dependencies. A file's text is read as `Partial<T>` and `build()`; a duration is a number with an optional unit (`30`, `250ms`, `1.5h`) and `[secs, nanos]` and `{secs, nanos}` are no longer read. Each builder is derived from a `*Parts` struct (`websocket::{DialerParts, ListenerParts}`, `webtransport::{DialerParts, ListenerParts}`) by `coqui_builder::Builder`: every setting has a setter taking `impl Into<..>` (a `bool` takes a `bool`), `fill(Partial<..>)` and `fill_from(source)` layer a file or the environment, the last write of a key wins, and `parts()` gives what `build()` converts. The entries keep their call shape (`Listener::builder(address, tls)`, `webtransport::Dialer::builder(trust)`); `ListenerBuilder::new()`, `.address(..)`, `.binding(..)`, `.tls(..)` and `.trust(..)` are the same inputs set by name.
 - The WebSocket listener's `address` is an input of its builder, not a key of `ListenerSettings`; `tls`, `binding`, `trust`, `admission`, the data-channel `webrtc` port and the dialer's `tls` and `headers` are inputs too.

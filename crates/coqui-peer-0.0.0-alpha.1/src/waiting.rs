@@ -1,9 +1,10 @@
 //! The bounds on a waiting queue, kept apart from where its entries are stored.
 
 use alloc::collections::VecDeque;
+use core::cmp::Reverse;
 use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use crate::id::PeerId;
@@ -29,16 +30,67 @@ pub enum WhenFull {
     ReplaceOldest,
 }
 
+/// What a host at [`total`](WaitingLimits::total) entries does with a newcomer.
+///
+/// In text `refuse` or `replace-largest-source`. Neither protects everyone: refusing lets
+/// strangers from enough sources fill the queue and shut every newcomer out until an operator
+/// clears it; replacing lets them push out those who wait, so that a peer is listed only until
+/// enough others arrive. The host chooses which of the two it can live with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, coqui_builder::Leaf)]
+#[map(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum WhenTotalFull {
+    /// Refuses the newcomer and leaves those waiting alone.
+    #[default]
+    Refuse,
+    /// The source with the most entries loses its oldest, the newcomer counted in its own
+    /// source; among sources with as many, the entry waiting longest goes. A source that floods
+    /// so pushes out its own, and a peer alone at its source is kept while another source holds
+    /// more.
+    ReplaceLargestSource,
+}
+
 /// What [`WaitingQueue::admit`] decided for one peer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Admission {
     /// Whether to record the peer as waiting now.
     pub record: bool,
-    /// Entries of the same source to remove first, oldest first; always empty unless the queue
-    /// is [`WhenFull::ReplaceOldest`].
+    /// Entries to remove before recording: the oldest of the newcomer's source past its share
+    /// ([`WhenFull::ReplaceOldest`]), then those pushed out for the total
+    /// ([`WhenTotalFull::ReplaceLargestSource`]). Empty when `record` is false.
+    ///
+    /// Each was stored as far as the queue knows. A host where a removal fails, or that did not
+    /// tell the queue what it removed ([`forget`](WaitingQueue::forget),
+    /// [`prune`](WaitingQueue::prune)), may free no place by removing these: it records the
+    /// newcomer only when, with them gone, it stores fewer than
+    /// [`total`](WaitingLimits::total).
     pub evict: Vec<PeerId>,
 }
+
+/// What a remembered entry is to the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    /// The host stores it.
+    Stored,
+    /// The host no longer stores it (accepted, removed, or recorded from another source). It
+    /// keeps its source's place until `rerecord` passed.
+    Gone,
+    /// Pushed out for the total. It holds the peer and its source back, and takes no place.
+    PushedOut,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Entry {
+    id: PeerId,
+    at: Instant,
+    /// Tells entries of one instant apart: the one remembered first is the older.
+    order: u64,
+    state: State,
+}
+
+/// An entry's source, as the queue groups them.
+type Bucket = Option<IpAddr>;
 
 /// Decides which unaccepted peers are recorded as waiting, without storing anything: the
 /// policy of [`TrustStore::record_waiting`](crate::TrustStore::record_waiting), for a host
@@ -47,13 +99,15 @@ pub struct Admission {
 /// A source is an IPv4 address (an IPv4-mapped IPv6 address counts as its IPv4 address), an
 /// IPv6 prefix of [`ipv6_prefix`](WaitingQueueBuilder::ipv6_prefix) bits (/64 unless set,
 /// since one holder controls every address of a /64), or no address at all, which is one
-/// source. The queue remembers what it admitted, per source, oldest first; it forgets nothing
-/// on its own, beyond the `per_source` entries it keeps for each source.
+/// source. The queue remembers what it admitted, per source, oldest first. On its own it
+/// forgets only what a source gives up past `per_source`, and, under
+/// [`WhenTotalFull::ReplaceLargestSource`], pushed-out entries past their time.
 #[derive(Debug, Clone, coqui_builder::Configured)]
 pub struct WaitingQueue {
     #[configured]
     settings: WaitingSettings,
-    sources: HashMap<Option<IpAddr>, VecDeque<(PeerId, Instant)>>,
+    sources: HashMap<Bucket, VecDeque<Entry>>,
+    next: u64,
 }
 
 /// What a [`WaitingQueue`] is built from, in the form a file, a form or a peer fills.
@@ -78,6 +132,10 @@ pub struct WaitingSettings {
     /// strangers sharing a source cannot flush those already waiting.
     #[map(default = WaitingSettings::default().when_full)]
     pub when_full: WhenFull,
+    /// What a newcomer gets once [`total`](WaitingLimits::total) entries are stored. Default
+    /// [`WhenTotalFull::Refuse`].
+    #[map(default = WaitingSettings::default().when_total_full)]
+    pub when_total_full: WhenTotalFull,
     /// The least time between two new records from one source, each record being a synced write
     /// a stranger can cause. Default [`DEFAULT_RECORD_INTERVAL`]; zero is no limit.
     #[map(default = WaitingSettings::default().record_interval)]
@@ -90,6 +148,7 @@ impl Default for WaitingSettings {
             limits: WaitingLimits::default(),
             ipv6_prefix: DEFAULT_IPV6_PREFIX,
             when_full: WhenFull::default(),
+            when_total_full: WhenTotalFull::default(),
             record_interval: DEFAULT_RECORD_INTERVAL,
         }
     }
@@ -126,6 +185,7 @@ impl WaitingQueue {
                 ..settings
             },
             sources: HashMap::new(),
+            next: 0,
         }
     }
 
@@ -148,6 +208,11 @@ impl WaitingQueue {
         self.settings.when_full
     }
 
+    /// What it does with a newcomer once [`total`](WaitingLimits::total) entries are stored.
+    pub fn when_total_full(&self) -> WhenTotalFull {
+        self.settings.when_total_full
+    }
+
     /// The least time between two new records from one source.
     pub fn record_interval(&self) -> Duration {
         self.settings.record_interval
@@ -165,15 +230,25 @@ impl WaitingQueue {
 
     /// Decides whether `id`, from `source`, is recorded now.
     ///
-    /// `stored` is how many waiting entries the host holds; at
-    /// [`total`](WaitingLimits::total) or above, nothing is recorded (the newcomer waits, no
-    /// entry is dropped for it). The same peer from the same source is recorded again only
-    /// after [`rerecord`](WaitingLimits::rerecord). A source records a new peer at most once per
-    /// [`record_interval`](WaitingQueue::record_interval). A source at
-    /// [`per_source`](WaitingLimits::per_source) does what [`WhenFull`] says: by default the
-    /// newcomer is not recorded; with [`WhenFull::ReplaceOldest`] its oldest entries are listed in
-    /// [`Admission::evict`] for the host to remove. The host checks itself whether `id` is
-    /// already stored, and does not call this then.
+    /// `stored` is how many waiting entries the host holds. The host checks itself whether `id`
+    /// is already stored, and does not call this then. A newcomer is refused, and nothing is
+    /// evicted for it, when:
+    ///
+    /// - the same peer from the same source was recorded within
+    ///   [`rerecord`](WaitingLimits::rerecord);
+    /// - its source recorded anyone within [`record_interval`](WaitingQueue::record_interval);
+    /// - its source is at [`per_source`](WaitingLimits::per_source) and [`WhenFull::Refuse`]
+    ///   holds (with [`WhenFull::ReplaceOldest`] the source's oldest entries are listed in
+    ///   [`Admission::evict`] instead);
+    /// - `stored` is at [`total`](WaitingLimits::total) or above and [`WhenTotalFull::Refuse`]
+    ///   holds, even for a source that would have replaced its own.
+    ///
+    /// Under [`WhenTotalFull::ReplaceLargestSource`], a newcomer that passes these and finds no
+    /// place gets as many entries listed as leave one below `total`. Only entries the queue
+    /// knows the host stores are counted and chosen: it learns of others through
+    /// [`remember`](WaitingQueue::remember), and of accepted or removed ones through
+    /// [`forget`](WaitingQueue::forget) or [`prune`](WaitingQueue::prune), which the host calls
+    /// before this. When it knows too few to make the place, the newcomer is refused.
     pub fn admit(
         &mut self,
         id: PeerId,
@@ -185,73 +260,210 @@ impl WaitingQueue {
             record: false,
             evict: Vec::new(),
         };
-        if stored >= self.settings.limits.total {
-            return refused;
-        }
-        let bucket = source.map(|source| source_key(source.ip(), self.settings.ipv6_prefix));
-        let held = self.sources.entry(bucket).or_default();
-        if held.iter().any(|(had, at)| {
-            *had == id && now.saturating_duration_since(*at) < self.settings.limits.rerecord
-        }) {
+        let WaitingLimits {
+            per_source,
+            total,
+            rerecord,
+            ..
+        } = self.settings.limits;
+        let replaces = self.settings.when_total_full == WhenTotalFull::ReplaceLargestSource;
+        if total == 0 || per_source == 0 || (stored >= total && !replaces) {
             return refused;
         }
         let interval = self.settings.record_interval;
-        if held
-            .iter()
-            .any(|(_, at)| now.saturating_duration_since(*at) < interval)
-        {
-            return refused;
-        }
-        held.retain(|(had, _)| *had != id);
-        if self.settings.when_full == WhenFull::Refuse
-            && held.len() >= self.settings.limits.per_source
-        {
-            return refused;
-        }
-        held.push_back((id, now));
+        let bucket = self.bucket(source);
+        // What the newcomer's source gives up to take one more.
+        let mut given_up = Vec::new();
         let mut evict = Vec::new();
-        while held.len() > self.settings.limits.per_source {
-            if let Some((old, _)) = held.pop_front() {
-                evict.push(old);
+        if let Some(held) = self.sources.get(&bucket) {
+            let throttled = held.iter().any(|entry| {
+                let age = now.saturating_duration_since(entry.at);
+                age < interval || (entry.id == id && age < rerecord)
+            });
+            if throttled {
+                return refused;
+            }
+            let share = || {
+                held.iter()
+                    .filter(|entry| entry.id != id && entry.state != State::PushedOut)
+            };
+            let excess = (share().count() + 1).saturating_sub(per_source);
+            if excess > 0 && self.settings.when_full == WhenFull::Refuse {
+                return refused;
+            }
+            for entry in share().take(excess) {
+                given_up.push(entry.order);
+                if entry.state == State::Stored {
+                    evict.push(entry.id);
+                }
             }
         }
+        let wanted = stored
+            .saturating_sub(evict.len())
+            .saturating_add(1)
+            .saturating_sub(total);
+        let Some(pushed) = self.largest(bucket, id, &given_up, wanted) else {
+            return refused;
+        };
+
+        for held in self.sources.values_mut() {
+            for entry in held {
+                // Recorded from here, it is stored from nowhere else.
+                if entry.id == id && entry.state == State::Stored {
+                    entry.state = State::Gone;
+                }
+                if pushed.iter().any(|(order, _)| *order == entry.order) {
+                    entry.state = State::PushedOut;
+                }
+            }
+        }
+        if let Some(held) = self.sources.get_mut(&bucket) {
+            held.retain(|entry| !given_up.contains(&entry.order));
+        }
+        if !pushed.is_empty() {
+            let throttle = rerecord.max(interval);
+            for held in self.sources.values_mut() {
+                held.retain(|entry| {
+                    entry.state != State::PushedOut
+                        || now.saturating_duration_since(entry.at) < throttle
+                });
+            }
+            self.sources.retain(|_, held| !held.is_empty());
+        }
+        self.insert(bucket, id, now);
+        evict.extend(pushed.into_iter().map(|(_, pushed)| pushed));
         Admission {
             record: true,
             evict,
         }
     }
 
-    /// Remembers that `id` from `source` was recorded at `at`, for a host that seeds the queue
-    /// from entries it stored earlier. Entries past `per_source` for that source are
-    /// forgotten, oldest first, and returned.
-    pub fn remember(&mut self, id: PeerId, source: Option<SocketAddr>, at: Instant) -> Vec<PeerId> {
-        let bucket = source.map(|source| source_key(source.ip(), self.settings.ipv6_prefix));
+    /// The `wanted` entries to push out for `newcomer` from `own`, as `(order, id)`: each the
+    /// oldest of the source then holding the most, `own` counting one more; `None` when fewer
+    /// are known to be stored.
+    fn largest(
+        &self,
+        own: Bucket,
+        newcomer: PeerId,
+        given_up: &[u64],
+        wanted: usize,
+    ) -> Option<Vec<(u64, PeerId)>> {
+        if wanted == 0 {
+            return Some(Vec::new());
+        }
+        let mut sources: Vec<(usize, VecDeque<&Entry>)> = self
+            .sources
+            .iter()
+            .map(|(bucket, held)| {
+                let stored: VecDeque<&Entry> = held
+                    .iter()
+                    .filter(|entry| {
+                        entry.state == State::Stored
+                            && entry.id != newcomer
+                            && !given_up.contains(&entry.order)
+                    })
+                    .collect();
+                (stored.len() + usize::from(*bucket == own), stored)
+            })
+            .collect();
+        let mut chosen = Vec::new();
+        while chosen.len() < wanted {
+            let (count, entries) = sources
+                .iter_mut()
+                .filter(|(_, entries)| !entries.is_empty())
+                .max_by_key(|(count, entries)| {
+                    let oldest = entries.front().map(|entry| (entry.at, entry.order));
+                    (*count, Reverse(oldest))
+                })?;
+            let entry = entries.pop_front()?;
+            *count -= 1;
+            chosen.push((entry.order, entry.id));
+        }
+        Some(chosen)
+    }
+
+    fn bucket(&self, source: Option<SocketAddr>) -> Bucket {
+        source.map(|source| source_key(source.ip(), self.settings.ipv6_prefix))
+    }
+
+    /// Puts `id` among the entries of `bucket`, placed by `at`, as one the host stores.
+    fn insert(&mut self, bucket: Bucket, id: PeerId, at: Instant) {
+        let order = self.next;
+        self.next += 1;
         let held = self.sources.entry(bucket).or_default();
-        held.retain(|(had, _)| *had != id);
+        held.retain(|entry| entry.id != id);
         let position = held
             .iter()
-            .position(|(_, when)| *when > at)
+            .position(|entry| entry.at > at)
             .unwrap_or(held.len());
-        held.insert(position, (id, at));
+        held.insert(
+            position,
+            Entry {
+                id,
+                at,
+                order,
+                state: State::Stored,
+            },
+        );
+    }
+
+    /// [`remember`](WaitingQueue::remember) keeping what is past `per_source` too, so that a
+    /// source that stores more counts all of it.
+    pub(crate) fn seed(&mut self, id: PeerId, source: Option<SocketAddr>, at: Instant) {
+        self.insert(self.bucket(source), id, at);
+    }
+
+    /// The ids the queue knows the host stores.
+    pub(crate) fn stored_ids(&self) -> HashSet<PeerId> {
+        self.sources
+            .values()
+            .flatten()
+            .filter(|entry| entry.state == State::Stored)
+            .map(|entry| entry.id)
+            .collect()
+    }
+
+    /// Remembers that `id` from `source` was recorded at `at` and is stored, for a host that
+    /// seeds the queue from entries it stored earlier, or that another process wrote. Entries
+    /// past `per_source` for that source are forgotten, oldest first, and returned: unless the
+    /// host removes them, the queue neither counts nor evicts them.
+    pub fn remember(&mut self, id: PeerId, source: Option<SocketAddr>, at: Instant) -> Vec<PeerId> {
+        let bucket = self.bucket(source);
+        self.insert(bucket, id, at);
         let mut forgotten = Vec::new();
-        while held.len() > self.settings.limits.per_source {
-            if let Some((old, _)) = held.pop_front() {
-                forgotten.push(old);
+        if let Some(held) = self.sources.get_mut(&bucket) {
+            let takes_place = |entry: &Entry| entry.state != State::PushedOut;
+            let places = held.iter().filter(|entry| takes_place(entry)).count();
+            for _ in self.settings.limits.per_source..places {
+                let oldest = held.iter().position(takes_place);
+                if let Some(entry) = oldest.and_then(|at| held.remove(at))
+                    && entry.state == State::Stored
+                {
+                    forgotten.push(entry.id);
+                }
             }
         }
+        self.sources.retain(|_, held| !held.is_empty());
         forgotten
     }
 
-    /// Forgets every entry the host no longer stores (`stored` is false for it) once its
-    /// [`rerecord`](WaitingLimits::rerecord) time has passed; within it the entry still keeps
-    /// the same peer from being recorded again from its source.
+    /// Notes which entries the host no longer stores (`stored` is false for them), and forgets
+    /// each once its [`rerecord`](WaitingLimits::rerecord) time has passed. Within it the entry
+    /// still keeps the same peer from being recorded again from its source and holds its place
+    /// there, but is not counted among the source's entries for the
+    /// [`total`](WaitingLimits::total), nor evicted for it.
     ///
     /// For a host whose entries another process may accept or remove: without it, the queue
     /// remembers them, and its memory grows with every source it has seen.
     pub fn prune(&mut self, now: Instant, stored: impl Fn(&PeerId) -> bool) {
         let rerecord = self.settings.limits.rerecord;
         for held in self.sources.values_mut() {
-            held.retain(|(id, at)| stored(id) || now.saturating_duration_since(*at) < rerecord);
+            held.retain_mut(|entry| {
+                if entry.state == State::Stored && !stored(&entry.id) {
+                    entry.state = State::Gone;
+                }
+                entry.state == State::Stored || now.saturating_duration_since(entry.at) < rerecord
+            });
         }
         self.sources.retain(|_, held| !held.is_empty());
     }
@@ -269,7 +481,7 @@ impl WaitingQueue {
     /// Forgets `id` from every source, as when the host accepts or removes it.
     pub fn forget(&mut self, id: &PeerId) {
         for held in self.sources.values_mut() {
-            held.retain(|(had, _)| had != id);
+            held.retain(|entry| entry.id != *id);
         }
         self.sources.retain(|_, held| !held.is_empty());
     }

@@ -1,4 +1,4 @@
-# coqui-transport-web/. at 171a3ac9d6c680560f0af0082e51e0b2db6741ce, with what it inherits written out.
+# coqui-transport-web/. at 3658e278d9772bcff522e51a1cf9a2bbd005c614, with what it inherits written out.
 example = [{ name = "echo", required-features = ["websocket", "webtransport"] }, { name = "ladder", required-features = ["webrtc"] }]
 test = [{ name = "ladder", required-features = ["webrtc"] }, { name = "ladder_idle", required-features = ["webrtc"] }, { name = "ladder_peers", required-features = ["webrtc"] }]
 [package]
@@ -33,7 +33,7 @@ rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 features = ["derive"]
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "518f6b692f6e89fa2a22a6960c10b20984081a1f"
+rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
 default-features = false
 [dependencies.tungstenite]
 version = "0.30"
@@ -41,7 +41,7 @@ optional = true
 default-features = false
 features = ["handshake"]
 [dependencies.rustls]
-version = ">=0.23, <0.23.48"
+version = ">=0.23, <0.23.49"
 optional = true
 default-features = false
 features = ["ring", "std", "tls12"]
@@ -90,7 +90,7 @@ version = "0.14"
 default-features = false
 features = ["ring", "pem"]
 [dev-dependencies.rustls]
-version = ">=0.23, <0.23.48"
+version = ">=0.23, <0.23.49"
 default-features = false
 features = ["ring", "std", "tls12"]
 [dev-dependencies.wtransport]

@@ -1,4 +1,4 @@
-# guacara/crates/guacara at 89e44feb272d3dad153738aa6305ae35656d73be, with what it inherits written out.
+# guacara/crates/guacara at f25ffe0dc0db35f0800b6d618f38db05f73bfbfb, with what it inherits written out.
 test = [{ name = "cache_file", required-features = ["cache-file", "config-file"] }, { name = "mcp_caller", required-features = ["mcp"] }, { name = "inject", required-features = ["inject"] }, { name = "sign", required-features = ["sign"] }, { name = "ssh_agent", required-features = ["ssh-agent"] }, { name = "peers", required-features = ["peers"] }, { name = "share", required-features = ["peers"] }, { name = "config", required-features = ["config-file"] }]
 [package]
 name = "guacara"
@@ -32,7 +32,7 @@ config-file = ["dep:anycfg", "dep:guatiao-serde"]
 path = "crates/guacara-api"
 [dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "ff2fb24a349155f6fb4f9ca7a9012fe189083470"
+rev = "846de4a43e17be6b7e3c146279be2c799d2128c2"
 features = ["provider", "load"]
 [dependencies.tracing]
 version = "0.1"
@@ -45,7 +45,7 @@ features = ["std", "job-object", "creation-flags", "kill-on-drop", "process-grou
 optional = true
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "518f6b692f6e89fa2a22a6960c10b20984081a1f"
+rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
 default-features = false
 features = ["process"]
 [dependencies.guacara-link]
@@ -70,7 +70,7 @@ rev = "bf71f7097a550037972a0651e8bd35747b8dcd11"
 optional = true
 [dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "ff2fb24a349155f6fb4f9ca7a9012fe189083470"
+rev = "846de4a43e17be6b7e3c146279be2c799d2128c2"
 features = ["anycfg", "toml", "json"]
 optional = true
 [dependencies.getrandom]
@@ -112,7 +112,7 @@ features = ["alloc"]
 optional = true
 [dependencies.coqui-transport-pipe]
 git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
-rev = "2c8534d0d04714f20c0471ec8051b9ef8b1cca6c"
+rev = "407b50e4be0c5acb4ad786d4b7222da668b7d02c"
 features = ["channel"]
 optional = true
 [dependencies.rsa]
@@ -130,7 +130,7 @@ path = "providers/secrets/memory"
 path = "../../providers/secrets/memory/plugin"
 [dev-dependencies.cabuya]
 git = "https://github.com/Boriken-Dev/cabuya"
-rev = "0596853f416c178d3c600ae243554953e91d9f27"
+rev = "dd94f6e4d1a5c5c1a02339997c6adbf17053d391"
 default-features = false
 features = ["sealed"]
 [dev-dependencies.rcgen]
@@ -147,7 +147,7 @@ default-features = false
 features = ["alloc"]
 [dev-dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "ff2fb24a349155f6fb4f9ca7a9012fe189083470"
+rev = "846de4a43e17be6b7e3c146279be2c799d2128c2"
 features = ["toml", "json"]
 [dev-dependencies.ssh-key]
 version = "0.7"

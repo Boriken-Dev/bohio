@@ -1,4 +1,4 @@
-# coqui-transport/. at 518f6b692f6e89fa2a22a6960c10b20984081a1f, with what it inherits written out.
+# coqui-transport/. at c8b3829786393f89f34b892d223a394d9af1e7d1, with what it inherits written out.
 test = [{ name = "asynch", required-features = ["tokio"] }, { name = "stdio", harness = false }, { name = "process", harness = false, required-features = ["process"] }, { name = "process_settings", required-features = ["process"] }]
 example = [{ name = "async_tcp", required-features = ["tokio"] }]
 [package]

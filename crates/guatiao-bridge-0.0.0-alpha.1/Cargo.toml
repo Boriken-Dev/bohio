@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-bridge at ff2fb24a349155f6fb4f9ca7a9012fe189083470, with what it inherits written out.
+# guatiao/crates/guatiao-bridge at 846de4a43e17be6b7e3c146279be2c799d2128c2, with what it inherits written out.
 [package]
 name = "guatiao-bridge"
 description = "What every guatiao bridge to a language runtime shares: an engine trait, its thread, manifests and stamps, the glue to a source, and kinds served from their descriptions"

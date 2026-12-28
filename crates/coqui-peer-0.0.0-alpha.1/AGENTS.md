@@ -83,8 +83,8 @@ pub const MAX_KEY_BYTES: usize = 65536;
 ```rust
 pub struct TrustStore;                     // Clone
 // Builds the store: state_dir(impl Into<PathBuf>) (required), clock(Clock), waiting(WaitingSettings),
-// rotation(RotationOptions), limits(WaitingLimits), ipv6_prefix(u8), when_full(WhenFull), record_interval(Duration)
-// (the last four set `waiting.*`), fill(Partial<TrustStoreSettings>), fill_from(&mut impl Source), build()
+// rotation(RotationOptions), limits(WaitingLimits), ipv6_prefix(u8), when_full(WhenFull),
+// when_total_full(WhenTotalFull), record_interval(Duration) (the last five set `waiting.*`), fill(Partial<TrustStoreSettings>), fill_from(&mut impl Source), build()
 // -> Result<TrustStore, BuildError<Error>> (Missing names `state_dir`; Failed(Error::Io)). The last write of a key wins.
 // non_defaults() lists the settings, not the directory.
 pub struct TrustStoreBuilder;
@@ -146,12 +146,29 @@ Pairing: a server turns away an untrusted, key-proven peer and records it; the o
 `record_waiting` is bounded: invalid keys ignored, at most `per_source` entries per source (a
 newcomer is refused, unless `WhenFull::ReplaceOldest`, which lets peers sharing a source flush each
 other), one new peer per source every `record_interval`, the same peer from the same source at
-most every `rerecord`, `total` in all. A flood can fill a source, so nobody new is recorded from it
-until an operator clears it; it cannot remove anyone. A source is an IPv4 address (an IPv4-mapped IPv6 address counts as
+most every `rerecord`, `total` in all (a newcomer is then refused, unless
+`WhenTotalFull::ReplaceLargestSource`). With the defaults a flood can fill a source, so nobody new
+is recorded from it until an operator clears it, but cannot remove anyone. A source is an IPv4 address (an IPv4-mapped IPv6 address counts as
 its IPv4 address) or an IPv6 prefix of `ipv6_prefix` bits, /64 by default, since one
 holder controls every address of a /64; 128 counts each IPv6 address alone. The full address
 is still stored with the entry. `None` sources share one bucket. `is_accepted` and the `*_key`
 readers check that the stored bytes hash to the id.
+
+**At the total** (`WaitingSettings::when_total_full`). `Refuse`, the default, keeps those waiting:
+strangers from enough sources (`total / per_source` of them at least) fill the queue and shut every
+newcomer out until an operator clears it. `ReplaceLargestSource` records the newcomer and removes
+the oldest entry of the source with the most, the newcomer counted in its own source; among sources
+with as many, the entry waiting longest goes. A source that floods so pushes out its own, and a
+peer alone at its source is kept while another source holds more. It protects nobody from a holder
+of very many networks, who can push out those who wait: once every source holds one, the oldest
+goes first. The host chooses which of the two it can live with. Every other refusal comes first
+and evicts nobody.
+
+When replacing, `record_waiting` counts entries other processes or earlier runs wrote, reading
+each file's `Source:` line and taking its age from the modification time; a `.pem` file that is not
+a sound entry counts and is never removed. It holds a lock on `peers/waiting.lock` from the count
+to the write, so processes sharing the directory do not pass `total` (where the file system can
+lock), and does not record the newcomer when a file to be pushed out cannot be removed.
 
 **The queue without the store.** `WaitingQueue` is `record_waiting`'s bounding with no
 storage, for a host that keeps waiting entries elsewhere (a table, a database):
@@ -159,17 +176,19 @@ storage, for a host that keeps waiting entries elsewhere (a table, a database):
 ```rust
 pub struct WaitingQueue;   // Clone, Debug
 // Builds the queue: limits(WaitingLimits), ipv6_prefix(u8; above 128 is 128), when_full(WhenFull),
-// record_interval(Duration; zero is no limit), fill(Partial<WaitingSettings>), fill_from(&mut impl Source),
+// when_total_full(WhenTotalFull), record_interval(Duration; zero is no limit), fill(Partial<WaitingSettings>), fill_from(&mut impl Source),
 // build() -> Result<WaitingQueue, Missing> (nothing is required, so it is always Ok).
 pub struct WaitingQueueBuilder;
 pub struct WaitingQueueParts;               // Debug; what the builder collects
 #[non_exhaustive] pub struct WaitingSettings { pub limits: WaitingLimits, pub ipv6_prefix: u8, pub when_full: WhenFull,
-                                               pub record_interval: Duration }   // Default: limits default, 64, Refuse, 1 s
+                                               pub when_total_full: WhenTotalFull,
+                                               pub record_interval: Duration }   // Default: limits default, 64, Refuse, Refuse, 1 s
 impl WaitingQueue {
     pub fn builder() -> WaitingQueueBuilder;                    // WaitingSettings::default(): 16 per source, /64, Refuse, 1 s
     pub fn new(limits: WaitingLimits) -> WaitingQueue;          // builder().limits(limits).build()
     pub fn settings(&self) -> WaitingSettings;
-    pub fn when_full(&self) -> WhenFull;  pub fn record_interval(&self) -> Duration;
+    pub fn when_full(&self) -> WhenFull;  pub fn when_total_full(&self) -> WhenTotalFull;
+    pub fn record_interval(&self) -> Duration;
     pub fn limits(&self) -> WaitingLimits;  pub fn ipv6_prefix(&self) -> u8;
     pub fn admit(&mut self, id: PeerId, source: Option<SocketAddr>, stored: usize, now: Instant) -> Admission;
     pub fn remember(&mut self, id: PeerId, source: Option<SocketAddr>, at: Instant) -> Vec<PeerId>;
@@ -179,23 +198,35 @@ impl WaitingQueue {
 }
 #[non_exhaustive] pub struct Admission { pub record: bool, pub evict: Vec<PeerId> }
 #[non_exhaustive] pub enum WhenFull { Refuse, ReplaceOldest }  // Copy, Default = Refuse; text "refuse", "replace-oldest"
+#[non_exhaustive] pub enum WhenTotalFull { Refuse, ReplaceLargestSource }  // Copy, Default = Refuse; text "refuse",
+                                                                           // "replace-largest-source"
 pub const DEFAULT_RECORD_INTERVAL: Duration;                   // 1 s
 ```
 
-`admit` decides one peer: with `stored` (the host's count of waiting entries) at `total` or
-above, `record` is false and nothing is evicted (the newcomer waits); the same id from the same
-source within `rerecord` is not recorded again; a source that recorded anyone within
-`record_interval` records nobody new; a source at `per_source` refuses the newcomer, or under
-`WhenFull::ReplaceOldest` records it with `evict` listing that source's oldest entries, which the host
-removes. Otherwise `record` is true and `evict` is empty. The host skips `admit`
-for an id it already stores. `remember` seeds the queue from stored entries (placed by time;
-returns the ones past `per_source`), `forget` drops an id the host accepted or removed.
-`prune` forgets every entry `stored` says the host no longer holds once its `rerecord` time has
-passed (within it, the entry still throttles that peer from that source): for a host whose
-entries another process may accept or remove, whose queue otherwise grows with every source it
-has seen. `len` counts the entries remembered. Sources are bucketed as in the store. The queue
-keeps what it admitted in memory only; `TrustStore::record_waiting` prunes it against the
-`waiting/` directory before each decision.
+`admit` decides one peer, `stored` being the host's count of waiting entries; the host skips it
+for an id it already stores. Refused, with nothing evicted: the same id from the same source within
+`rerecord`; a source that recorded anyone within `record_interval`; a source at `per_source`, unless
+`WhenFull::ReplaceOldest`; `stored` at `total` or above under `WhenTotalFull::Refuse`, even for a
+source that would replace its own; a `per_source` or `total` of 0. Otherwise `record` is true and
+`evict` lists what to remove first: the source's oldest past its share, then, at the total under
+`ReplaceLargestSource`, enough of the largest sources' oldest to leave one below `total`.
+
+Only entries the queue knows the host stores are counted toward "the most" and evicted. So before
+`admit` a host `forget`s what it accepted or removed, or `prune`s against what it holds, and
+`remember`s what it stores that the queue did not admit (after a restart, or written by another
+process); when the queue knows too few to make room, the newcomer is refused. A host whose removal
+of an `evict` entry fails, or that skipped `forget` and `prune`, may free no place: it records the
+newcomer only when, with them gone, it stores fewer than `total`.
+
+`remember` seeds the queue (placed by time; returns the ids past `per_source` for that source,
+which are then neither counted nor evicted unless the host removes them), `forget` drops an id the
+host accepted or removed. `prune` notes what `stored` says the host no longer holds and forgets it
+once its `rerecord` time has passed (within it, the entry still throttles that peer from that
+source and holds its place there): for a host whose entries another process may accept or remove,
+whose queue otherwise grows with every source it has seen. A peer pushed out for the total is
+remembered for `rerecord` too, holding no place. `len` counts the entries remembered. Sources are
+bucketed as in the store. The queue keeps what it admitted in memory only;
+`TrustStore::record_waiting` prunes it against the `waiting/` directory before each decision.
 
 **Invitations.** `invite` draws a 32-byte secret from `random` and writes only its SHA-256
 (the `InvitationId`), its expiry, uses and label: the caller hands the secret to the joiner
@@ -555,7 +586,9 @@ For peers in other languages. UTF-8, LF. Under `<state_dir>/peers/`: `accepted/`
 and `successors/` hold `<64 lowercase hex>.pem`, the name being the SHA-256 id of the key bytes
 (no `sha256:` prefix: `:` is not valid in Windows file names); `invitations/` holds
 `<64 lowercase hex>.inv`, named by the SHA-256 of the secret. A revoked invitation leaves
-`<64 lowercase hex>.revoked` (empty), which refuses redemptions still in flight. A key file
+`<64 lowercase hex>.revoked` (empty), which refuses redemptions still in flight.
+`peers/waiting.lock` (empty) exists where the queue replaces at its total: an exclusive lock on it
+covers counting, removing and writing `waiting/`. A key file
 is header lines, then one PEM block:
 
 ```text
@@ -611,7 +644,7 @@ above it), `UnexpectedEof` (the stream ended inside a frame).
 - The `_until` drivers need `ReadTimeout` and `WriteTimeout` to bound a read or a write; a no-op
   implementation is bounded only between them. The async ones need a tokio runtime with its timer enabled.
 - `pair::Decision`, `Error`, `DriveError`, `pair::Mode`, `pair::Shown`, `pair::PairRefusal`,
-  `pair::PairingError`, `Digest`, `WhenFull` and `RotationEvent` are `#[non_exhaustive]`: a `match` needs a
+  `pair::PairingError`, `Digest`, `WhenFull`, `WhenTotalFull` and `RotationEvent` are `#[non_exhaustive]`: a `match` needs a
   `_` arm.
 - On Windows a rename, link or removal that another handle blocks is retried for about a second
   before the store or `file` reports it.

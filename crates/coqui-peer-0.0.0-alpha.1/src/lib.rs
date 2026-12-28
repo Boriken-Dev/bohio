@@ -47,5 +47,5 @@ pub use store::{
 };
 pub use waiting::{
     Admission, DEFAULT_RECORD_INTERVAL, WaitingQueue, WaitingQueueBuilder, WaitingQueueParts,
-    WaitingSettings, WhenFull,
+    WaitingSettings, WhenFull, WhenTotalFull,
 };

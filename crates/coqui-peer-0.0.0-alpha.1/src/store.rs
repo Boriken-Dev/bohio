@@ -20,7 +20,7 @@ use crate::id::PeerId;
 use crate::key::KeyMaterial;
 use crate::pem;
 use crate::random::Random;
-use crate::waiting::{WaitingQueue, WaitingSettings, WhenFull};
+use crate::waiting::{WaitingQueue, WaitingSettings, WhenFull, WhenTotalFull};
 use coqui_builder::builder::Holds;
 
 /// The version of the on-disk format [`TrustStore`] writes and reads.
@@ -36,6 +36,10 @@ const MAX_EVENTS: usize = 1024;
 /// one /64 is the usual end-site subnet, and its holder can use any address in it.
 pub(crate) const DEFAULT_IPV6_PREFIX: u8 = 64;
 
+/// How far ahead of [`Instant::now`] the store's queue counts its time, about a thousand years:
+/// on Windows an `Instant` cannot go back past the boot, and a waiting file can be older.
+const QUEUE_AHEAD: Duration = Duration::from_secs(1 << 35);
+
 /// Bounds on the waiting queue.
 ///
 /// Every key is optional (an absent one is its default) and an unknown key is refused.
@@ -50,7 +54,8 @@ pub struct WaitingLimits {
     /// (/64 by default).
     #[map(default = WaitingLimits::default().per_source)]
     pub per_source: usize,
-    /// Entries the whole directory may hold; past it nothing is recorded.
+    /// Entries the whole directory may hold; at it nothing is recorded, unless the queue
+    /// replaces ([`WhenTotalFull`]).
     #[map(default = WaitingLimits::default().total)]
     pub total: usize,
     /// How long the same peer from the same source is not recorded again.
@@ -400,7 +405,8 @@ struct Entry {
 #[map(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct TrustStoreSettings {
-    /// The waiting queue: its limits, how sources are grouped and what a full source does.
+    /// The waiting queue: its limits, how sources are grouped, and what a full source and a
+    /// full queue do.
     #[map(default = TrustStoreSettings::default().waiting)]
     pub waiting: WaitingSettings,
     /// How an accepted peer's key is replaced by its successor.
@@ -478,6 +484,15 @@ impl TrustStoreBuilder {
         self.partial_mut()
             .put("waiting.when_full", when_full)
             .expect("waiting.when_full is a key of the settings");
+        self
+    }
+
+    /// What a newcomer gets once [`total`](WaitingLimits::total) peers are waiting. Default
+    /// [`WhenTotalFull::Refuse`].
+    pub fn when_total_full(mut self, when_total_full: WhenTotalFull) -> Self {
+        self.partial_mut()
+            .put("waiting.when_total_full", when_total_full)
+            .expect("waiting.when_total_full is a key of the settings");
         self
     }
 
@@ -674,10 +689,23 @@ impl TrustStore {
     /// [`record_interval`](TrustStoreBuilder::record_interval); the same
     /// peer from the same source is recorded at most once per
     /// [`rerecord`](WaitingLimits::rerecord); the directory holds at most
-    /// [`total`](WaitingLimits::total). A source is an IPv4 address (IPv4-mapped IPv6 included)
+    /// [`total`](WaitingLimits::total), a newcomer then being refused or, under
+    /// [`WhenTotalFull::ReplaceLargestSource`], taking the place of the oldest entry of the
+    /// source with the most. A source is an IPv4 address (IPv4-mapped IPv6 included)
     /// or an IPv6 prefix of [`ipv6_prefix`](TrustStoreBuilder::ipv6_prefix) bits, /64 by
     /// default. The full `source` address is stored with the entry. `None` is the source of
     /// callers that do not know it, which share one bucket.
+    ///
+    /// Refusing lets strangers from enough sources shut every newcomer out until an operator
+    /// clears the list; replacing lets them push out those who wait. Neither is safe from a
+    /// holder of very many networks.
+    ///
+    /// When replacing, entries another process or an earlier run wrote are read from the
+    /// directory (the `Source:` line, and the file's modification time for its age) and count
+    /// like this one's; a file that is not a sound entry counts and is never removed. If a file
+    /// to be pushed out cannot be removed, the newcomer is not recorded. The count, the removals
+    /// and the write are made under a lock on `peers/waiting.lock`, so processes sharing the
+    /// directory do not pass the total, where the filesystem can lock.
     pub fn record_waiting(&self, key: &KeyMaterial, source: Option<SocketAddr>) {
         if key.check().is_err() {
             return;
@@ -686,24 +714,72 @@ impl TrustStore {
         if self.existing("waiting", &id).is_some() {
             return;
         }
+        // Held from the count to the write, so that two records never take one place.
+        let mut queue = self.queue();
+        let settings = queue.settings();
+        let replaces = settings.when_total_full == WhenTotalFull::ReplaceLargestSource;
+        let _lock = replaces.then(|| self.lock_waiting()).flatten();
         let Ok(stored) = self.list("waiting") else {
             return;
         };
-        let now = Instant::now();
-        let mut queue = self.queue();
+        if stored.binary_search(&id).is_ok() {
+            return;
+        }
+        let clock = Instant::now();
+        let now = clock.checked_add(QUEUE_AHEAD).unwrap_or(clock);
         // Another process (an operator's command) may have accepted or removed entries.
         queue.prune(now, |had| stored.binary_search(had).is_ok());
+        if replaces && stored.len() >= settings.limits.total {
+            self.seed(&mut queue, &stored, now);
+        }
         let admission = queue.admit(id, source, stored.len(), now);
         if !admission.record {
             return;
         }
+        let mut left = stored.len();
         for old in &admission.evict {
-            let _ = fs::remove_file(self.path("waiting", old));
+            match file::retried(|| fs::remove_file(self.path("waiting", old))) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {}
+                _ => left = left.saturating_sub(1),
+            }
+        }
+        // A file that stayed keeps its place, which the newcomer then does not take.
+        if left >= settings.limits.total {
+            return;
         }
         let mut text = source.map_or_else(String::new, |s| format!("Source: {s}\n"));
         text.push_str(&format!("Method: {}\n", key.method));
         text.push_str(&pem::encode(&key.label, &key.bytes));
         let _ = write_new(&self.path("waiting", &id), &text);
+    }
+
+    /// The lock processes sharing the directory take to replace waiting entries, held until
+    /// dropped; `None` where it cannot be taken.
+    fn lock_waiting(&self) -> Option<fs::File> {
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.root.join("waiting.lock"))
+            .ok()?;
+        file.lock().ok()?;
+        Some(file)
+    }
+
+    /// Tells `queue` of the waiting files among `stored` it does not know.
+    fn seed(&self, queue: &mut WaitingQueue, stored: &[PeerId], now: Instant) {
+        let known = queue.stored_ids();
+        for id in stored.iter().filter(|id| !known.contains(id)) {
+            let Some(entry) = self.read("waiting", id) else {
+                continue;
+            };
+            let age = fs::metadata(self.path("waiting", id))
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .and_then(|written| written.elapsed().ok())
+                .unwrap_or_default();
+            queue.seed(*id, entry.source, now.checked_sub(age).unwrap_or(now));
+        }
     }
 
     /// Makes an invitation with a secret from `random` and records it (without the secret).

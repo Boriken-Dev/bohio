@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `coqui-transport` and `coqui-builder` are at revisions 518f6b6 and c51fa94.
+- `coqui-transport` and `coqui-builder` are at revisions c8b3829 and c51fa94.
 
 ### Added
 

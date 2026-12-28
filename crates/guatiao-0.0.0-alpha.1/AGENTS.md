@@ -806,7 +806,9 @@ hand-written impl reports a missing key, and where in the tree an error
 happened, the same way.
 
 An `Option<T>` field is omitted when `None` rather than written as null,
-and both spellings read back as `None`. `#[map(default = <expr>, none =
+and both spellings read back as `None`. `#[map(none = null)]` keeps the
+member there instead: `None` is written as null, the schema requires it
+and takes null, and a reader refuses it absent. `#[map(default = <expr>, none =
 "text")]` writes the `None` as that text instead (the inner type must read
 no string), reads the text as `None` and any other value as the inner
 one, and describes the field as `anyOf` the text and the inner kind with
@@ -852,7 +854,7 @@ one's grammar exactly; these types are one implementation of them.
 | `Value` | itself, deep-copied | `{}` |
 | `Map`, `List` | itself | `{type: object, additionalProperties: {}}`, `{type: array, items: {}}` |
 | `Text`, `Number`, `Buffer` | itself | `string`, `number`, `bytes` |
-| `Option<T>` | `T`, or omitted / null | `T` accepting null |
+| `Option<T>` | `T`, or omitted / null (null alone with `none = null`) | `T` accepting null |
 | `Box<T>`, `Arc<T>`, `Rc<T>`, `Cow<'_, T>`, `&T` (write only) | as `T` | as `T` |
 | `Box<str>`, `Arc<str>`, `Rc<str>`, `Box<[T]>`, `Arc<[T]>`, `Rc<[T]>` | string, list | as `String`, `Vec<T>` |
 | `char` | text of one code point | `string`, `minLength` = `maxLength` = 1 |
@@ -1238,7 +1240,7 @@ through. `\s`, `\b` and `\p{..}` keep the `regex` crate's Unicode meaning
 | `map_of(values)` | `type: "object"` + `additionalProperties`: the value schema |
 | `enumeration(choices)` | `type: "string"` + `enum` + `x-enum-labels` (a map, keyed by value) |
 | `union(arms)` | `anyOf` — **any** arm accepting is enough, and no `type` |
-| `variant(tag, arms)` | `type: "object"` + `x-variant-tag` + `oneOf`, each arm pinning the tag with `const` and requiring it |
+| `variant(tag, arms)` | `type: "object"` + `x-variant-tag` + `oneOf`, each arm pinning the tag with `const` and requiring it; read as one without `type` too |
 
 `anyOf` for a union and `oneOf` for a variant is not cosmetic: a union
 asks only whether the value is acceptable, so `oneOf` would reject a value

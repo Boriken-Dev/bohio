@@ -72,6 +72,7 @@ Guacara::lock(&self, instance: &str, &Caller) -> Result<Lock, Error>
 Guacara::instances(&self, &Caller) -> Vec<InstanceInfo>
 Guacara::providers(&self) -> Vec<ProviderEntry>
 Guacara::report(&self) -> &Report
+Guacara::changes(&self) -> Changes   // Changes::count(&self) -> u32: the items written and removed by any handle; only grows
 Guacara: Clone                                             // another handle on the same library, for another thread or asker
 Guacara::with_asker(self, impl Asker + 'static) -> Self    // this handle asks a person through it
 Guacara::without_unlocking(self) -> Self                   // this handle opens nothing: a locked instance answers Locked

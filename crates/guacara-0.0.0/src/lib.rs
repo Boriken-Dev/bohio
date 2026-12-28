@@ -45,7 +45,7 @@ pub use cache::CacheState;
 #[cfg(feature = "config-file")]
 pub use config::{is_toml, replace_file};
 pub use error::Error;
-pub use guacara::{Builder, Guacara, Library};
+pub use guacara::{Builder, Changes, Guacara, Library};
 pub use host::ProcessHost;
 pub use report::{InstanceInfo, Line, ProviderEntry, Report};
 pub use resolve::field_of;

@@ -2,7 +2,7 @@
 
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -82,6 +82,24 @@ pub struct Guacara {
     #[cfg(feature = "sign")]
     pub(crate) known_keys: Arc<crate::sign::Known>,
     report: Arc<Report>,
+    pub(crate) changes: Changes,
+}
+
+/// How many items were written or removed through one library, by any of its handles. A clone counts the same.
+#[derive(Debug, Clone, Default)]
+pub struct Changes(Arc<AtomicU32>);
+
+impl Changes {
+    /// The count now. It only grows (and wraps).
+    #[must_use]
+    pub fn count(&self) -> u32 {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// Counts one more.
+    pub(crate) fn add(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 impl core::fmt::Debug for Guacara {
@@ -136,6 +154,13 @@ impl Guacara {
     #[must_use]
     pub fn report(&self) -> &Report {
         &self.report
+    }
+
+    /// The count of what is written and removed through this library. A host that shows a list reads it again when the
+    /// count moved.
+    #[must_use]
+    pub fn changes(&self) -> Changes {
+        self.changes.clone()
     }
 
     /// This handle, asking a person through `asker`.
@@ -762,6 +787,7 @@ impl Builder {
             #[cfg(feature = "sign")]
             known_keys: Arc::default(),
             report: Arc::new(report),
+            changes: Changes::default(),
         };
         guacara.refuse_circles()?;
         Ok(guacara)

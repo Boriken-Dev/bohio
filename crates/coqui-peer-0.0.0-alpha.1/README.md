@@ -22,8 +22,9 @@ rotation, and a sans-IO handshake trait. A method lives in a crate of its own;
   people paste (bare hex, colon-separated hex, grouped base32), compared in constant time.
 - **`TrustStore`**: accepted and waiting peers on disk. A peer is recorded as waiting only
   after it proved its key, bounded per source (IPv6 grouped by /64) and in total; an operator
-  accepts or removes it by id. `WaitingQueue` is the same bounding for a host that stores
-  waiting entries elsewhere.
+  accepts or removes it by id. A full list refuses newcomers or, told to
+  (`WhenTotalFull::ReplaceLargestSource`), pushes out the oldest of the source holding the most.
+  `WaitingQueue` is the same bounding for a host that stores waiting entries elsewhere.
 - **Invitations and key rotation**: one-time pairing secrets the store keeps only as a hash,
   redeemed atomically; a successor key announced under the current one, promoted once proven,
   the old key retiring after a window you choose.
