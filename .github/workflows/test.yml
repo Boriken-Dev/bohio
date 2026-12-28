@@ -54,6 +54,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       # The library alone: every feature off must build, as every feature on does.
       - run: cargo check --workspace --no-default-features
+      # Alone, since another crate of the workspace turns `node` on for it.
+      - run: cargo clippy -p bohio --no-default-features --lib -- -D warnings
       # The exec and shell tests start this helper by its plain name, which a test run does not build.
       - run: cargo build -p bohio --example exec_helper --example gui_probe_x11
       - run: cargo test --workspace --all-features -- --nocapture
@@ -69,6 +71,9 @@ jobs:
           git status --porcelain -- vectors
           test -z "$(git status --porcelain -- vectors)"
       - run: cargo doc --workspace --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo doc -p bohio --no-deps --no-default-features
         env:
           RUSTDOCFLAGS: -D warnings
 

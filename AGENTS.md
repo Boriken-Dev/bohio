@@ -103,9 +103,10 @@ built `bohio` binary (cargo builds it for the test): `bohio serve` runs as a chi
 ## CI and release
 
 - `.github/workflows/test.yml` runs fmt, clippy, the workspace tests, a check that `vectors/` is unchanged, strict rustdoc and
-  `cargo check --workspace --no-default-features` on Linux, Windows and macOS, on stable and 1.89, on demand and on `ci-*` tags or
-  branches. Linux installs `socat` so the serial test runs, and its `gui-wayland` job runs the Wayland desktop's capture test inside
-  `tools/wayland_headless.sh` (a headless sway with PipeWire and the portals).
+  `cargo check --workspace --no-default-features` and `cargo clippy -p bohio --no-default-features --lib` on Linux, Windows and
+  macOS, on stable and 1.89, on demand and on `ci-*` tags or branches. Linux installs `socat` so the serial test runs, and its
+  `gui-wayland` job runs the Wayland desktop's capture test inside `tools/wayland_headless.sh` (a headless sway with PipeWire and
+  the portals).
 - `test.yml` also runs `tools` (the copy, the SDK lock and the pinned deps commit), `offline` (a build from the deps branch in a
   namespace with no network, beside a control that must fail) and the release builds: a static musl archive per Linux
   architecture, Windows x64 and ARM64 archives, a universal macOS archive and a container image per architecture, each uploaded as an
