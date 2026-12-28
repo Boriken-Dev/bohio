@@ -45,6 +45,8 @@ struct State {
     outbound_bytes: usize,
     outbound_failed: Option<Failure>,
     closed: Option<Instant>,
+    /// [`Channel::wake`] was called and no `receive` has spent it.
+    woken: bool,
     /// When the stream's link ended: what the stream still holds is delivered to a reader that takes it, for at most `give_up`.
     link_over: Option<Instant>,
     /// The peer said it sends nothing more (`finish`) and the stream itself is still open: the other direction goes on.
@@ -305,14 +307,20 @@ impl Channel for Relay {
         loop {
             if let Some(message) = state.inbound.pop_front() {
                 state.inbound_bytes -= message.len();
+                state.woken = false;
                 self.changed.notify_all();
                 return Ok(Some(message));
             }
             if let Some(end) = state.inbound_end {
+                state.woken = false;
                 return end.map_or(Ok(None), Err);
             }
             if state.closed.is_some() {
+                state.woken = false;
                 return Ok(None);
+            }
+            if std::mem::take(&mut state.woken) {
+                return Err(Failure::Timeout);
             }
             let (next, expired) = self.wait(state, until);
             if expired {
@@ -326,6 +334,19 @@ impl Channel for Relay {
         let mut state = self.lock();
         state.closed.get_or_insert_with(Instant::now);
         self.changed.notify_all();
+    }
+
+    fn wake(&self) {
+        self.lock().woken = true;
+        self.changed.notify_all();
+    }
+
+    fn unwake(&self) {
+        self.lock().woken = false;
+    }
+
+    fn can_wake(&self) -> bool {
+        true
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -558,6 +579,10 @@ where
         self.0.unwake();
     }
 
+    fn can_wake(&self) -> bool {
+        self.0.can_wake()
+    }
+
     fn capabilities(&self) -> Capabilities {
         self.0.capabilities()
     }
@@ -588,6 +613,18 @@ impl<C: Channel> Channel for Plain<C> {
 
     fn close(&self) {
         self.0.close();
+    }
+
+    fn wake(&self) {
+        self.0.wake();
+    }
+
+    fn unwake(&self) {
+        self.0.unwake();
+    }
+
+    fn can_wake(&self) -> bool {
+        self.0.can_wake()
     }
 
     fn capabilities(&self) -> Capabilities {

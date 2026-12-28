@@ -713,6 +713,18 @@ impl Channel for Opened {
         self.0.close();
     }
 
+    fn wake(&self) {
+        self.0.wake();
+    }
+
+    fn unwake(&self) {
+        self.0.unwake();
+    }
+
+    fn can_wake(&self) -> bool {
+        self.0.can_wake()
+    }
+
     fn capabilities(&self) -> coqui_transport::Capabilities {
         self.0.capabilities()
     }
