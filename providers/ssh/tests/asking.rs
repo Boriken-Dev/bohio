@@ -380,16 +380,20 @@ fn a_source_of_ones_own_asks_its_owner_once_for_commands_files_and_terminals() {
     let mut unknown = server.unpinned_settings();
     unknown.identity = settings.identity;
     // The answer takes longer than anything the host may.
-    unknown.connect_timeout = Interval::from_secs(2);
-    unknown.operation_timeout = Interval::from_secs(2);
+    unknown.connect_timeout = Interval::from_secs(5);
+    unknown.operation_timeout = Interval::from_secs(5);
     let (owner, seen) = FakeAsker::answering("owner", |question| {
         if question.kind == word::IDENTITY {
-            std::thread::sleep(Duration::from_secs(3));
+            std::thread::sleep(Duration::from_secs(6));
             return FakeAnswer::Trusts;
         }
         fills("password", PASSWORD)
     });
     let source = Ssh::attended(unknown, owner).unwrap();
+    // A look at it is no reason to ask.
+    assert!(TerminalSource::describe(&source).unwrap().available);
+    assert!(FilesSource::describe(&source).unwrap().available);
+    assert!(seen.asked().is_empty());
 
     let folder = shell_path(server.dir.path());
     source.open_dir(&folder).expect("the folder opens");
@@ -414,7 +418,18 @@ fn an_owner_who_declines_is_not_asked_again_at_once() {
     let source = Ssh::attended(settings, owner).unwrap();
     let first = run(&source).unwrap_err();
     assert_eq!(first.status, Status::GUATIAO_ERR_REFUSED, "{first}");
-    assert!(run(&source).is_err());
+    let again = run(&source).unwrap_err();
+    // Whoever uses it is told nothing of where it leads, and the owner all of it, once.
+    let trouble = source.trouble().expect("why not");
+    assert!(trouble.contains("127.0.0.1"), "{trouble}");
+    assert_eq!(source.trouble(), None);
+    for said in [first, again] {
+        let said = said.message().to_string();
+        assert!(
+            !said.contains("127.0.0.1") && !said.contains("log"),
+            "{said}"
+        );
+    }
     assert!(!TerminalSource::describe(&source).unwrap().available);
     assert_eq!(seen.asked().len(), 1);
 }

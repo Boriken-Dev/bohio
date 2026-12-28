@@ -516,12 +516,19 @@ impl SftpFiles {
     pub(crate) fn describe(&self) -> SourceInfo {
         use vocab::files as w;
         // What the server advertises is known once a session is open; ask for it (a failure makes the source
-        // unavailable with the reason).
-        let exts = self.0.call(|sftp| async move { Ok(sftp.exts) });
-        let (exts, reason) = match exts {
-            Ok(exts) => (exts, None),
-            Err(error) => (Exts::default(), Some(error.message().to_string())),
+        // unavailable with the reason). To look at an attended source is no reason to ask its owner anything.
+        let link = &self.0.link;
+        let idle = link.is_attended() && link.rt.block_on(link.idle());
+        let (exts, reason) = if idle {
+            (None, link.known_away())
+        } else {
+            match self.0.call(|sftp| async move { Ok(sftp.exts) }) {
+                Ok(exts) => (Some(exts), None),
+                Err(error) => (None, Some(error.message().to_string())),
+            }
         };
+        let unknown = exts.is_none();
+        let exts = exts.unwrap_or_default();
         let mut offers = vec![
             w::READ,
             w::WRITE,
@@ -539,7 +546,7 @@ impl SftpFiles {
             (exts.statvfs, w::STATVFS),
             (exts.fsync, w::SYNC),
         ] {
-            if has || reason.is_some() {
+            if has || unknown {
                 offers.push(word);
             } else {
                 lacks.push(word);

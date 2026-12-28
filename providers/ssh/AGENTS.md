@@ -16,8 +16,11 @@ feature `ssh`), `Connection`, `Captured`, `Platform` and `ReverseForward` (below
 `Ssh::attended(settings: SshSettings, asker: Object<dyn Asker>) -> Result<Ssh, ProviderError>` is for an application that makes the source
 for one machine: whatever is needed to reach the host (its key, a passphrase, a password, the host's own questions) is asked of `asker`,
 for a command, a file, a terminal and the desktop alike, over one connection. The asker `open_asking` brings is not asked, and `asks`
-is not offered. The time an answer takes counts against no limit of a use; other uses, and `describe`, wait for it. After a refused or
+is not offered. The time an answer takes counts against no limit of a use; other uses wait for it, and `describe` asks and connects to nothing. After a refused or
 declined answer nobody is asked for `reconnect_after`. With `client = "openssh"` nothing is asked.
+
+Whoever uses the source need not be its owner, so its errors name no address, account, key or file (what the system's client prints is
+passed on as it is). `Ssh::trouble(&self) -> Option<String>` tells the owner, once, why the last connection could not be made.
 
 ## The connection as a library
 

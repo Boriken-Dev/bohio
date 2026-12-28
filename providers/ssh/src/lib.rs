@@ -124,7 +124,11 @@ impl Ssh {
     /// desktop, it asks them, and one connection serves every use. Whoever else opens something is asked nothing.
     ///
     /// For an application that made the source for one machine. A question may stand while other uses wait for its answer;
-    /// an answer that is refused is not asked for again within `reconnect_after`.
+    /// an answer that is refused is not asked for again within `reconnect_after`. Describing the source connects to nothing
+    /// and asks nothing.
+    ///
+    /// Its errors name no address, account, key or file, since whoever uses it need not be `asker`: what kept a connection
+    /// from being made is told by [`Ssh::trouble`].
     ///
     /// # Errors
     ///
@@ -134,6 +138,12 @@ impl Ssh {
         asker: Object<dyn Asker>,
     ) -> Result<Self, ProviderError> {
         Self::made(settings, Some(Arc::new(asker)))
+    }
+
+    /// Why the last connection of a source made with [`Ssh::attended`] could not be made, in full, for whom it asks. It is
+    /// told once.
+    pub fn trouble(&self) -> Option<String> {
+        self.link().ok()?.trouble()
     }
 
     /// The source's connection as a library handle, sharing its login and its limits.
@@ -258,13 +268,6 @@ impl Ssh {
         if link.settings.openssh.is_some() {
             return link.rt.block_on(crate::openssh::probe(link, wait));
         }
-        // Connecting has a limit of its own, which leaves out the time a question stands.
-        if link.is_attended() {
-            let reached = link.rt.block_on(link.conn());
-            return reached
-                .map(drop)
-                .map_err(|error| error.message().to_string());
-        }
         match link
             .rt
             .block_on(async { tokio::time::timeout(wait, link.conn()).await })
@@ -286,6 +289,14 @@ impl Ssh {
             offers.retain(|word| *word != vocab::terminal::ASKS);
         }
         let info = SourceInfo::new(ID, &offers, lacks);
+        if let Ok(link) = self.link()
+            && link.is_attended()
+        {
+            return match link.known_away() {
+                None => info,
+                Some(reason) => info.unavailable(&reason),
+            };
+        }
         match self.reach() {
             Ok(()) => info,
             Err(reason) => info.unavailable(&reason),
