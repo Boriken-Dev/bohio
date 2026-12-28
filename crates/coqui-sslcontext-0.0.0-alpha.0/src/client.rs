@@ -25,6 +25,7 @@ use crate::pin::Pin;
 use crate::pins::{PinnedLeafVerifier, PinningVerifier, Pins};
 use crate::select::{CertificatePolicy, IdentityQuery, Selector, sole_candidate_non_default};
 use crate::settings::{KeyLogging, TlsSettings, TlsVersion};
+use crate::system::SystemVerifier;
 
 /// Who is trusted to vouch for a server.
 #[derive(Debug, Clone, Default)]
@@ -248,17 +249,14 @@ impl TlsBuilder {
     ///
     /// # Errors
     ///
-    /// [`Error::Tls`] when the operating system's verifier cannot start, no root certificate can
-    /// be read or the versions leave none to offer; [`Error::Io`] when a bundle or key log file
-    /// cannot be read or opened.
+    /// [`Error::Tls`] when none of the roots given can be read or the versions leave none to offer;
+    /// [`Error::Io`] when a bundle or key log file cannot be read or opened. The system's own store
+    /// is read for the first server certificate: without one, that connection fails.
     pub fn build(self) -> Result<Tls, Error> {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let versions = protocol_versions(&self.settings)?;
         let verifier: Arc<dyn ServerCertVerifier> = match &self.trust {
-            Trust::System => Arc::new(
-                rustls_platform_verifier::Verifier::new(Arc::clone(&provider))
-                    .map_err(|error| Error::Tls(Reason::new(error.to_string())))?,
-            ),
+            Trust::System => Arc::new(SystemVerifier::new(Arc::clone(&provider))),
             Trust::Roots(roots) => roots_verifier(roots, &provider)?,
             Trust::Bundle(path) => roots_verifier(&bundle_roots(path)?, &provider)?,
             Trust::Disabled => {
@@ -559,7 +557,7 @@ impl Tls {
 ///
 /// # Errors
 ///
-/// [`Error::Tls`] when the operating system's verifier cannot start.
+/// As for [`TlsBuilder::build`].
 pub fn client_config() -> Result<Arc<ClientConfig>, Error> {
     Tls::builder().build()?.client_config("")
 }

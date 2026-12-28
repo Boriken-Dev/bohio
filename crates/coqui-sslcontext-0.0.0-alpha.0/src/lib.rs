@@ -28,6 +28,7 @@ mod secret;
 mod select;
 mod server;
 mod settings;
+mod system;
 #[cfg(feature = "testing")]
 #[cfg_attr(docsrs, doc(cfg(feature = "testing")))]
 pub mod testing;

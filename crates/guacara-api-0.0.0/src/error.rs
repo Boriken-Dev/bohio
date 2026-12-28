@@ -29,7 +29,8 @@ pub fn is_unsupported(error: &ProviderError) -> bool {
 }
 
 /// A host's fault for [`Host::fetch`](crate::Host::fetch): the server could not be reached (no route, no name, a
-/// refused connection, a certificate the host does not trust). Its status is `GUATIAO_ERR_GONE`.
+/// refused connection, a certificate the host does not trust). Its status is `GUATIAO_ERR_GONE`. A provider may show
+/// `why` to a person after words of its own: it says which of these it was, and quotes nothing the server sent.
 #[must_use]
 pub fn unreachable(why: impl AsRef<str>) -> ProviderError {
     ProviderError::new(Status::GUATIAO_ERR_GONE, why.as_ref())

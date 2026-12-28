@@ -1,4 +1,4 @@
-# guacara/crates/guacara at 261ea78fa2e4f5a81241520de259bd703d32bd2e, with what it inherits written out.
+# guacara/crates/guacara at 89e44feb272d3dad153738aa6305ae35656d73be, with what it inherits written out.
 test = [{ name = "cache_file", required-features = ["cache-file", "config-file"] }, { name = "mcp_caller", required-features = ["mcp"] }, { name = "inject", required-features = ["inject"] }, { name = "sign", required-features = ["sign"] }, { name = "ssh_agent", required-features = ["ssh-agent"] }, { name = "peers", required-features = ["peers"] }, { name = "share", required-features = ["peers"] }, { name = "config", required-features = ["config-file"] }]
 [package]
 name = "guacara"
@@ -19,7 +19,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [features]
 default = []
 cache-file = ["dep:guacara-sealed", "dep:base64", "dep:zeroize"]
-http = ["dep:coqui-syshttp", "dep:ureq"]
+http = ["dep:coqui-syshttp", "dep:rustls", "dep:ureq"]
 inject = ["dep:getrandom", "dep:process-wrap"]
 sign = ["dep:ssh-key", "dep:signature", "dep:rsa"]
 ssh-agent = ["sign", "dep:ssh-agent-lib", "dep:ssh-encoding", "dep:coqui-transport-pipe", "dep:zeroize"]
@@ -32,7 +32,7 @@ config-file = ["dep:anycfg", "dep:guatiao-serde"]
 path = "crates/guacara-api"
 [dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "60dded531dc11a90329eb705c0d4b59d0886dda8"
+rev = "ff2fb24a349155f6fb4f9ca7a9012fe189083470"
 features = ["provider", "load"]
 [dependencies.tracing]
 version = "0.1"
@@ -70,7 +70,7 @@ rev = "bf71f7097a550037972a0651e8bd35747b8dcd11"
 optional = true
 [dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "60dded531dc11a90329eb705c0d4b59d0886dda8"
+rev = "ff2fb24a349155f6fb4f9ca7a9012fe189083470"
 features = ["anycfg", "toml", "json"]
 optional = true
 [dependencies.getrandom]
@@ -79,9 +79,14 @@ default-features = false
 optional = true
 [dependencies.coqui-syshttp]
 git = "https://github.com/Boriken-Dev/coqui-syshttp"
-rev = "339418ed04bb6eb3dc40ec787cdef173a077bb9d"
+rev = "df4f353b05d29a33a77095fbb97f27c0df2a3283"
 default-features = false
 features = ["ureq"]
+optional = true
+[dependencies.rustls]
+version = "0.23.46"
+default-features = false
+features = ["std"]
 optional = true
 [dependencies.ureq]
 version = "3.5"
@@ -128,13 +133,21 @@ git = "https://github.com/Boriken-Dev/cabuya"
 rev = "0596853f416c178d3c600ae243554953e91d9f27"
 default-features = false
 features = ["sealed"]
+[dev-dependencies.rcgen]
+version = "0.14"
+default-features = false
+features = ["ring"]
+[dev-dependencies.rustls]
+version = "0.23.46"
+default-features = false
+features = ["std", "ring", "tls12"]
 [dev-dependencies.base64]
 version = "0.22"
 default-features = false
 features = ["alloc"]
 [dev-dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "60dded531dc11a90329eb705c0d4b59d0886dda8"
+rev = "ff2fb24a349155f6fb4f9ca7a9012fe189083470"
 features = ["toml", "json"]
 [dev-dependencies.ssh-key]
 version = "0.7"

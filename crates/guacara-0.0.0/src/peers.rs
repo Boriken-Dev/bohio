@@ -220,6 +220,12 @@ fn shown(instance: &str, mut item: ItemInfo) -> ItemInfo {
 }
 
 const SESSION: &str = "session";
+
+/// Whether an item of this kind may cross a link. One whose kind its vault does not say may be a session.
+fn crosses(kind: &str) -> bool {
+    !kind.is_empty() && kind != SESSION
+}
+
 const CHANGED: &str = "what is granted changed meanwhile";
 
 impl PeerSettings {
@@ -546,8 +552,10 @@ impl Peers {
                 needs_person: looked.needs_person,
             });
         };
-        if found.kind == SESSION {
-            return Err(refused("a session is not given over a link"));
+        if !crosses(&found.kind) {
+            return Err(refused(
+                "a session, or an item whose vault does not say its kind, is not given over a link",
+            ));
         }
         Ok((instance, found))
     }
@@ -720,8 +728,10 @@ impl Peers {
         if set.len() + writing.drop.len() > FIELDS || changed.any(|field| field.len() > NAME) {
             return Err(refused("too many fields, or a name too long"));
         }
-        if writing.kind.as_deref() == Some(SESSION) {
-            return Err(refused("a session is not taken over a link"));
+        if !writing.kind.as_deref().is_none_or(crosses) {
+            return Err(refused(
+                "a session, or an item with an empty kind, is not taken over a link",
+            ));
         }
         let caller = self.caller(asked.name);
         let name = match writing.item.take() {
@@ -925,7 +935,7 @@ impl Peers {
                             .items
                             .into_iter()
                             .filter(|item| {
-                                item.kind != SESSION && asked.settings.may_see(instance, &item.id)
+                                crosses(&item.kind) && asked.settings.may_see(instance, &item.id)
                             })
                             .filter_map(|item| without_username(&listing, item))
                             .map(|item| shown(instance, item)),

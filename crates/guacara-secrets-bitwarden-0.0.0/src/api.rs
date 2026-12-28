@@ -386,7 +386,12 @@ impl Client<'_> {
             } else if is_timed_out(&error) {
                 Fail::Unreachable("the Bitwarden server did not answer in time".to_owned())
             } else if is_unreachable(&error) {
-                Fail::Unreachable("the Bitwarden server could not be reached".to_owned())
+                let why: &str = &error.message;
+                Fail::Unreachable(if why.is_empty() {
+                    "the Bitwarden server could not be reached".to_owned()
+                } else {
+                    format!("no connection to the Bitwarden server: {why}")
+                })
             } else if is_too_large(&error) {
                 Fail::Garbled("the Bitwarden server's answer passed the size limit")
             } else if error.is_bad_value() {

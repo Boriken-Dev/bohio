@@ -1,4 +1,4 @@
-# coqui-transport-web/. at e5d22ca62ff894c3285eb77e388709ac0ca32ab6, with what it inherits written out.
+# coqui-transport-web/. at 171a3ac9d6c680560f0af0082e51e0b2db6741ce, with what it inherits written out.
 example = [{ name = "echo", required-features = ["websocket", "webtransport"] }, { name = "ladder", required-features = ["webrtc"] }]
 test = [{ name = "ladder", required-features = ["webrtc"] }, { name = "ladder_idle", required-features = ["webrtc"] }, { name = "ladder_peers", required-features = ["webrtc"] }]
 [package]

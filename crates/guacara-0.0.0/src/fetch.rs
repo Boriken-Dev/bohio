@@ -4,6 +4,7 @@
 use core::time::Duration;
 use std::time::Instant;
 
+use coqui_syshttp::tls::Problem;
 use guacara_api::error::{bad_value, internal, timed_out, too_large, unreachable};
 use guacara_api::guatiao::library::ProviderError;
 use guacara_api::guatiao::{Value, Wipe};
@@ -152,6 +153,9 @@ fn fault(error: ureq::Error) -> ProviderError {
         ureq::Error::Timeout(_) => timed_out("the server did not answer in time"),
         ureq::Error::BodyExceedsLimit(_) => too_large("the server's answer passed the size limit"),
         ureq::Error::HostNotFound => unreachable("the server's name was not found"),
+        ureq::Error::Io(ref io) if refused_certificate(io).is_some() => {
+            unreachable(refused_certificate(io).unwrap_or_default())
+        }
         ureq::Error::ConnectionFailed | ureq::Error::Io(_) | ureq::Error::ConnectProxyFailed(_) => {
             unreachable("the server could not be reached")
         }
@@ -162,9 +166,67 @@ fn fault(error: ureq::Error) -> ProviderError {
     }
 }
 
+/// What this computer has against the server's certificate, when that is why there is no connection.
+fn refused_certificate(error: &std::io::Error) -> Option<&'static str> {
+    let error = error.get_ref()?.downcast_ref::<rustls::Error>()?;
+    if !matches!(error, rustls::Error::InvalidCertificate(_)) {
+        return None;
+    }
+    Some(match Problem::from(error) {
+        Problem::UnknownIssuer => {
+            "no authority this computer trusts vouches for the server's certificate"
+        }
+        Problem::Expired => "the server's certificate has expired",
+        Problem::NotValidYet => "the server's certificate is not valid yet",
+        Problem::WrongName => "the server's certificate was issued to another name",
+        Problem::Revoked => "the server's certificate was revoked",
+        // The verifier's own words are not repeated: they may quote the certificate.
+        _ => "the server's certificate is not trusted by this computer",
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use alloc::sync::Arc;
+
     use super::*;
+
+    #[test]
+    fn a_refused_certificate_is_not_told_as_a_server_that_is_not_there() {
+        let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).expect("made");
+        let key = rustls::pki_types::PrivateKeyDer::try_from(made.signing_key.serialize_der())
+            .expect("a key");
+        // Deprecated for want of post-quantum algorithms, which a handshake that is to fail does not need.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_no_client_auth()
+            .with_single_cert(vec![made.cert.der().clone()], key)
+            .expect("a server's side");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = listener.local_addr().expect("an address").port();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("a caller");
+            let mut session = rustls::ServerConnection::new(Arc::new(tls)).expect("a session");
+            // The caller ends it at the certificate.
+            while session.is_handshaking() && session.complete_io(&mut socket).is_ok() {}
+        });
+        let asked = Fetch::new("GET", format!("https://127.0.0.1:{port}/"));
+        let error = fetch(asked).expect_err("refused");
+        server.join().expect("the server ends");
+        assert!(guacara_api::error::is_unreachable(&error), "{error}");
+        assert!(error.to_string().contains("certificate"), "{error}");
+
+        let nobody = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = nobody.local_addr().expect("an address").port();
+        drop(nobody);
+        let asked = Fetch::new("GET", format!("https://127.0.0.1:{port}/"));
+        let error = fetch(asked).expect_err("nobody there");
+        assert!(guacara_api::error::is_unreachable(&error), "{error}");
+        assert!(!error.to_string().contains("certificate"), "{error}");
+    }
 
     fn uri(text: &str) -> Uri {
         text.parse().expect("an address")

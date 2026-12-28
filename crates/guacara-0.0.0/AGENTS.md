@@ -294,7 +294,8 @@ Settings::from_file(&Path) -> Result<Settings, Error>     // .cfg: TOML, or what
 Settings::from_slice(&[u8], name: &str) -> Result<Settings, Error>   // `name` is the file's: its extension and the first line choose the format
 Settings::to_text(&self, name: &str) -> Result<String, Error>        // JSON for a `.json` name, else TOML; LF, trailing newline
 Settings::write_file(&self, &Path) -> Result<(), Error>              // makes the folder, writes `.<name>.new` beside it, renames; keeps the
-                                                                     // format of the file there and the first line that names it
+                                                                     // format of the file there, the first line that names it and the paths it writes
+                                                                     // relative, while they are the same place
 is_toml(&[u8], name: &str) -> Result<bool, Error>                    // whether a file can be edited a line at a time
 ```
 
@@ -411,7 +412,7 @@ key its link proved; two entries with one id are refused both.
   `write` give more, each where it names; a removal needs `Full`.
 - `write` names an instance (its items and new ones) or one item (changes of it only). It shows those items and reads
   none. A change is written with `create_only` when it is a new item, so nothing that came meanwhile is replaced. Refused:
-  a write with `options` or `places` (a place may share an item), one of kind `session`, one that names no instance
+  a write with `options` or `places` (a place may share an item), one of kind `session` or of an empty kind, one that names no instance
   while several could take it.
 - A change or removal names the revision of the item it was decided on (`expect`), so one that changed since is a
   `Conflict`; after a question the item is looked at again, and one that is not as it was is `Refused`. So is a read of an
@@ -421,7 +422,7 @@ key its link proved; two entries with one id are refused both.
   a provider finds by its title or another spelling is refused, with a warning that names the stored id. `keys` opens
   signing only, `secrets` reading only, and every field of it.
 - Not granted, not there and not a name are one answer, `Refused`. Also refused: an instance whose `describe` says
-  `relays` (or that cannot be described), an item of kind `session`, a read that names a lease, over 32 fields.
+  `relays` (or that cannot be described), an item of kind `session` or whose kind its vault leaves empty, a read that names a lease, over 32 fields.
 - `confirm`: asked through the `Asker` at every signature, read, change and removal, naming the machine, its id, the item
   and the fields (`fields_in_question`), and of a change every field it sets or
   removes, its new kind and title and its sites, by host; one with over `MAX_SITES` new sites is refused unasked; refused unless the answer is

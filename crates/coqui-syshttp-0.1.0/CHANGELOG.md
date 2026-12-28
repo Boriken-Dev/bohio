@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a Unix system without a certificate store plain `http:` works, and `https:` fails with an error that names the store.
 - A `ureq` read over plain `http:` that a signal or a stop interrupts, which Linux does not restart when the read has
   a time limit, goes on for what is left of the limit instead of failing the request.
 - A jar token is sent only over `https:` or to a loopback host, and only to the port it is kept for (the host's entry

@@ -59,7 +59,27 @@ impl From<&rustls::Error> for Problem {
                 Self::WrongName
             }
             CertificateError::Revoked => Self::Revoked,
+            CertificateError::Other(rustls::OtherError(error)) => {
+                let said = error.to_string();
+                Self::of_apple(&said).unwrap_or_else(|| Self::Other(Reason::new(said)))
+            }
             other => Self::Other(Reason::new(other.to_string())),
+        }
+    }
+}
+
+impl Problem {
+    /// What Apple's Security framework says in words that end in its status code: the verifier for
+    /// it has no error of its own for these.
+    fn of_apple(said: &str) -> Option<Self> {
+        match said.rsplit_once(": ")?.1 {
+            // errSecNotTrusted
+            "-67843" => Some(Self::UnknownIssuer),
+            // errSecCertificateExpired
+            "-67818" => Some(Self::Expired),
+            // errSecCertificateNotValidYet
+            "-67819" => Some(Self::NotValidYet),
+            _ => None,
         }
     }
 }
@@ -199,5 +219,41 @@ impl ServerCertVerifier for ExactVerifier {
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.algorithms.supported_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn problem(said: &'static str) -> Problem {
+        let error = rustls::OtherError(Arc::from(alloc::boxed::Box::from(said)));
+        Problem::from(&rustls::Error::InvalidCertificate(CertificateError::Other(
+            error,
+        )))
+    }
+
+    #[test]
+    fn what_apple_says_in_words_is_told_by_its_code() {
+        for (said, meant) in [
+            (
+                "“desk” certificate is not trusted: -67843",
+                Problem::UnknownIssuer,
+            ),
+            ("“desk” certificate is expired: -67818", Problem::Expired),
+            (
+                "“desk” certificate is not valid yet: -67819",
+                Problem::NotValidYet,
+            ),
+        ] {
+            assert_eq!(problem(said), meant);
+        }
+    }
+
+    #[test]
+    fn what_a_verifier_says_is_told_as_it_says_it() {
+        for said in ["it is odd", "it is odd: -1"] {
+            assert_eq!(problem(said).to_string(), said);
+        }
     }
 }

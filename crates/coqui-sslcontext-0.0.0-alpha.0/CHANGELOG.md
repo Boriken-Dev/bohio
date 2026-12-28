@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a Unix system without a certificate store a client can be made: the store is read for the first server certificate, whose connection then fails with an error that names the store.
+- A certificate macOS and iOS refuse as untrusted, expired or not valid yet is told so by `Problem`, not as `Other` in the verifier's debug form.
 - An encrypted PKCS#8 key asking for more key derivation work than `KeySettings` allows (10 000 000
   PBKDF2 iterations, 1 GiB of scrypt memory) is refused before any is done, instead of stalling or
   aborting the process; raising a bound is listed by `KeySettings::non_defaults()`.

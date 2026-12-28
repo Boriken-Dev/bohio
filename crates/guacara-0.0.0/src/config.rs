@@ -133,6 +133,34 @@ impl Settings {
         }
     }
 
+    /// These settings with each path that `held`, read from a file in `dir` as it stands, writes relative and that still is the
+    /// same place, so a folder that is copied or synced goes on naming its own files.
+    fn relative_as(&self, held: &Self, dir: &Path) -> Self {
+        let mut settings = self.clone();
+        let back = |path: &mut PathBuf, was: &PathBuf| {
+            if was.is_relative() && *path == dir.join(was) {
+                path.clone_from(was);
+            }
+        };
+        for library in &mut settings.libraries {
+            for was in &held.libraries {
+                back(library, was);
+            }
+        }
+        if let (Some(file), Some(was)) = (&mut settings.cache.file, &held.cache.file) {
+            back(&mut file.path, &was.path);
+        }
+        if let (Some(identity), Some(was)) = (&mut settings.serve.identity, &held.serve.identity) {
+            back(identity, was);
+        }
+        let mut resolved = held.clone();
+        resolved.make_absolute(dir);
+        if settings.serve.door == resolved.serve.door {
+            settings.serve.door.clone_from(&held.serve.door);
+        }
+        settings
+    }
+
     /// Reads configuration text held in memory; `name` is its file's, which says the format as in [`Settings::from_file`].
     ///
     /// # Errors
@@ -187,7 +215,7 @@ impl Settings {
 
     /// Writes the settings to `path` in the format of the file there, else the one its name says (see
     /// [`Settings::to_text`]), replacing the file whole: the text is written beside it and renamed into place, so a reader sees the old file or the new one.
-    /// The folder is made when it is not there. A relative path in `libraries` is written as it is held.
+    /// The folder is made when it is not there. A path the file there writes relative stays so while it is the same place.
     ///
     /// # Errors
     ///
@@ -203,7 +231,11 @@ impl Settings {
                 held.map_err(|error| config(format!("{}: {}", path.display(), error.kind())))?
             }
         };
-        replace_file(path, &self.to_text_like(&held, name)?)
+        let text = match (Self::from_slice(&held, name), path.parent()) {
+            (Ok(was), Some(dir)) => self.relative_as(&was, dir).to_text_like(&held, name),
+            _ => self.to_text_like(&held, name),
+        }?;
+        replace_file(path, &text)
     }
 }
 

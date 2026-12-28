@@ -504,7 +504,7 @@ dependencies = [
 [[package]]
 name = "coqui-sslcontext"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-sslcontext?rev=459c3b8ae42af1e7cc9d174410b6d5e9ce9afe56#459c3b8ae42af1e7cc9d174410b6d5e9ce9afe56"
+source = "git+https://github.com/Boriken-Dev/coqui-sslcontext?rev=9eecec496505f9931390496fbce97df42566a266#9eecec496505f9931390496fbce97df42566a266"
 dependencies = [
  "base64 0.22.1",
  "cryptoki",

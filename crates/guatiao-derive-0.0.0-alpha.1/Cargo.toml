@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-derive at 60dded531dc11a90329eb705c0d4b59d0886dda8, with what it inherits written out.
+# guatiao/crates/guatiao-derive at ff2fb24a349155f6fb4f9ca7a9012fe189083470, with what it inherits written out.
 [package]
 name = "guatiao-derive"
 description = "Derive macros for guatiao: ToValue, FromValue and Schema, and, behind features, the `kind` attribute and the Provider and Form derives -- the proc-macro half, reached through `guatiao` features"

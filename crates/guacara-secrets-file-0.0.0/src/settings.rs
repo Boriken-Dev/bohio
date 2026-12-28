@@ -9,19 +9,33 @@ use guacara_api::guatiao::{FromValue, Schema, Secret, ToValue};
 #[map(deny_unknown_fields, crate = ::guacara_api::guatiao)]
 pub struct FileSettings {
     /// The sealed file the items are kept in.
-    #[schema(title = "File")]
+    #[schema(
+        title = "File",
+        description = "The encrypted file this vault is kept in."
+    )]
     pub path: PathBuf,
     /// Whether the instance offers `set_up` to make the file when it is not there. Default false: a missing file
     /// makes the instance unavailable.
-    #[schema(title = "Offer to make the file")]
+    #[schema(
+        title = "Offer to make the file",
+        description = "Turn this on for a new vault: when the file is not there you are asked for a password and it is made."
+    )]
     #[map(default)]
     pub create: bool,
     /// How many seconds after it was opened the instance locks itself; never when absent.
-    #[schema(title = "Lock after", format = "seconds")]
+    #[schema(
+        title = "Lock after",
+        description = "How many seconds after it was opened this vault locks itself. Leave empty to keep it open.",
+        format = "seconds"
+    )]
     pub locks_after_secs: Option<u64>,
     /// A 32-byte key in base64 that opens a key slot of the file, a secret, typically a reference to another
     /// instance. With it the instance opens itself whenever it is used, until it is locked by hand.
-    #[schema(title = "Key", sensitive)]
+    #[schema(
+        title = "Key",
+        description = "Where a key that opens this file is kept, in another vault: 32 bytes in base64. With it this vault opens itself whenever it is used, until you lock it.",
+        sensitive
+    )]
     pub key: Option<Secret<String>>,
 }
 
