@@ -161,6 +161,7 @@ impl WindowsDesktop {
             session,
             connection: connection_of(session),
             input_desktop: input_desktop_name(),
+            locked: is_locked(),
         }
     }
 

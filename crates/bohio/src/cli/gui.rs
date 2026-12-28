@@ -58,7 +58,7 @@ pub struct SnapshotArgs {
     #[arg(long, value_name = "X,Y,W,H")]
     pub region: Option<String>,
     /// png, jpeg or webp; the host's first allowed one by default.
-    #[arg(long = "image-format", value_name = "FORMAT")]
+    #[arg(id = "image_format", long = "image-format", value_name = "FORMAT")]
     pub format: Option<String>,
     /// JPEG quality, 1 to 100.
     #[arg(long, value_name = "N")]

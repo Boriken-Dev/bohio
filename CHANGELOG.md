@@ -285,6 +285,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On Windows a locked session is seen as locked while the lock screen shows only its picture. `info.gui` said `locked: false`, a snapshot was served and input was not refused until the password field was raised; now the terminal service is asked beside the input desktop, and both are refused.
+- `bohio remote ... gui snapshot` no longer ends with a panic: its `--image-format` shared its place with the global `--format`.
 - On Windows about one TCP connection in fifty could not be ended through a copy of its socket, so the far side was not told and the reader waited on (coqui-transport c4b765e7, which cabuya 67235bae and the other transports now share).
 - A `bohio-accept/1` past `[forward] max_connections` or `max_connections_per_peer` leaves its arrival waiting, so the claim a client makes again after `busy` gets it. It was dropped with the first refusal, and a burst of connections through `forward -R` lost some with `no such arrival`.
 - Pushing a tree into a new directory that gets both small files and a large one no longer fails the large file with "the path does not exist" when it is sent before the small ones have made the directory.

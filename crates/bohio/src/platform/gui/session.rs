@@ -32,6 +32,9 @@ pub(crate) struct Facts {
     /// The input desktop's name (`UOI_NAME`), or `None` when it could not be opened: a process in a user session is
     /// refused the secure desktop's, which is how a lock screen shows.
     pub input_desktop: Option<String>,
+    /// Whether the terminal service says the session is locked, or `None` when it does not say. While the lock screen shows
+    /// only its picture the input desktop is still the person's own.
+    pub locked: Option<bool>,
 }
 
 /// The state a desktop reports.
@@ -53,10 +56,11 @@ pub(crate) fn judge(facts: &Facts) -> Result<Judged, GuiError> {
     Ok(Judged {
         // A connection state that could not be read is not a reason to refuse: the input desktop says the rest.
         active: facts.connection != Some(Connection::Away),
-        locked: facts
-            .input_desktop
-            .as_deref()
-            .is_none_or(|name| !name.eq_ignore_ascii_case("Default")),
+        locked: facts.locked == Some(true)
+            || facts
+                .input_desktop
+                .as_deref()
+                .is_none_or(|name| !name.eq_ignore_ascii_case("Default")),
     })
 }
 
@@ -104,7 +108,17 @@ mod tests {
             session,
             connection,
             input_desktop: desktop.map(str::to_owned),
+            locked: Some(false),
         }
+    }
+
+    #[test]
+    fn a_session_the_service_calls_locked_is_locked_on_its_own_desktop_too() {
+        let mut facts = facts(1, Some(Connection::Active), Some("Default"));
+        facts.locked = Some(true);
+        assert!(judge(&facts).unwrap().locked);
+        facts.locked = None;
+        assert!(!judge(&facts).unwrap().locked);
     }
 
     #[test]

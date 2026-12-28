@@ -270,6 +270,33 @@ fn the_argument_definition_is_consistent() {
     assert!(bohio::cli::Cli::try_parse_from(["bohio", "info"]).is_ok());
 }
 
+/// clap gives both one value, and reading it as the other's type panics.
+#[test]
+fn no_option_has_the_id_of_a_global_one_above_it() {
+    fn walk(command: &clap::Command, path: &str, above: &[String], clashes: &mut Vec<String>) {
+        let path = format!("{path} {}", command.get_name());
+        let mut globals = above.to_vec();
+        for argument in command.get_arguments() {
+            let id = argument.get_id().to_string();
+            if above.contains(&id) {
+                clashes.push(format!("{path}: {id}"));
+            }
+            if argument.is_global_set() {
+                globals.push(id);
+            }
+        }
+        for inner in command.get_subcommands() {
+            walk(inner, &path, &globals, clashes);
+        }
+    }
+    let mut clashes = Vec::new();
+    walk(&bohio::cli::Cli::command(), "", &[], &mut clashes);
+    assert!(clashes.is_empty(), "{clashes:?}");
+
+    let snapshot = "bohio remote tcp://there:1 gui snapshot --image-format jpeg -o x.jpg";
+    bohio::cli::Cli::try_parse_from(snapshot.split(' ')).unwrap();
+}
+
 #[test]
 fn the_output_format_is_text_or_json_and_json_alone_is_not_a_flag() {
     use bohio::cli::{Cli, OutputFormat};
