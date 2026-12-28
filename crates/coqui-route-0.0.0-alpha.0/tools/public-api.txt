@@ -1,0 +1,195 @@
+pub mod coqui_route
+#[non_exhaustive] pub enum coqui_route::Failed<E>
+pub coqui_route::Failed::Next(E)
+pub coqui_route::Failed::Stop(E)
+#[non_exhaustive] pub enum coqui_route::ListIssue
+pub coqui_route::ListIssue::NamedTwice(coqui_route::Strategy)
+pub coqui_route::ListIssue::RoundRobinNotLast
+impl core::error::Error for coqui_route::ListIssue
+impl core::fmt::Display for coqui_route::ListIssue
+pub fn coqui_route::ListIssue::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum coqui_route::Strategy
+pub coqui_route::Strategy::Headroom
+pub coqui_route::Strategy::LeastRecent
+pub coqui_route::Strategy::Priority
+pub coqui_route::Strategy::RoundRobin
+impl coqui_route::Strategy
+pub const fn coqui_route::Strategy::name(self) -> &'static str
+impl core::convert::From<coqui_route::Strategy> for coqui_route::Strategies
+pub fn coqui_route::Strategies::from(coqui_route::Strategy) -> Self
+impl core::fmt::Display for coqui_route::Strategy
+pub fn coqui_route::Strategy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::iter::traits::collect::FromIterator<coqui_route::Strategy> for coqui_route::Strategies
+pub fn coqui_route::Strategies::from_iter<I: core::iter::traits::collect::IntoIterator<Item = coqui_route::Strategy>>(I) -> Self
+impl core::str::traits::FromStr for coqui_route::Strategy
+pub type coqui_route::Strategy::Err = coqui_route::UnknownStrategy
+pub fn coqui_route::Strategy::from_str(&str) -> core::result::Result<Self, coqui_route::UnknownStrategy>
+#[non_exhaustive] pub enum coqui_route::Why
+pub coqui_route::Why::Exhausted
+pub coqui_route::Why::InTurn
+pub coqui_route::Why::Kept
+pub coqui_route::Why::Start
+impl coqui_route::Why
+pub const fn coqui_route::Why::name(self) -> &'static str
+#[non_exhaustive] pub struct coqui_route::Ask<'a>
+pub coqui_route::Ask::current: core::option::Option<&'a str>
+pub coqui_route::Ask::keep: bool
+pub coqui_route::Ask::now: i64
+impl<'a> coqui_route::Ask<'a>
+pub const fn coqui_route::Ask<'a>::current(self, core::option::Option<&'a str>) -> Self
+pub const fn coqui_route::Ask<'a>::keep(self, bool) -> Self
+pub const fn coqui_route::Ask<'a>::new(i64) -> Self
+#[non_exhaustive] pub struct coqui_route::Chosen<N>
+pub coqui_route::Chosen::from: core::option::Option<usize>
+pub coqui_route::Chosen::id: alloc::string::String
+pub coqui_route::Chosen::index: usize
+pub coqui_route::Chosen::same_group: bool
+pub coqui_route::Chosen::skipped: alloc::vec::Vec<coqui_route::Skipped<N>>
+pub coqui_route::Chosen::why: coqui_route::Why
+impl<N> coqui_route::Chosen<N>
+pub fn coqui_route::Chosen<N>::moved(&self) -> bool
+pub struct coqui_route::Memory
+impl coqui_route::Memory
+pub fn coqui_route::Memory::export(&self) -> alloc::vec::Vec<coqui_route::Remembered>
+pub fn coqui_route::Memory::forget(&mut self, &str)
+pub fn coqui_route::Memory::last(&self, &str) -> core::option::Option<&str>
+pub fn coqui_route::Memory::last_used(&self, &str, &str) -> core::option::Option<i64>
+pub fn coqui_route::Memory::new() -> Self
+pub fn coqui_route::Memory::restore(impl core::iter::traits::collect::IntoIterator<Item = coqui_route::Remembered>) -> Self
+pub fn coqui_route::Memory::took(&mut self, &str, &str, i64)
+pub fn coqui_route::Memory::touch(&mut self, &str, &str, i64)
+pub fn coqui_route::Memory::turns(&self, &str) -> u32
+#[non_exhaustive] pub struct coqui_route::NoneLeft<N>
+pub coqui_route::NoneLeft::skipped: alloc::vec::Vec<coqui_route::Skipped<N>>
+pub coqui_route::NoneLeft::table: alloc::string::String
+impl<N: core::fmt::Debug + core::fmt::Display> core::error::Error for coqui_route::NoneLeft<N>
+impl<N: core::fmt::Display> core::fmt::Display for coqui_route::NoneLeft<N>
+pub fn coqui_route::NoneLeft<N>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct coqui_route::Plain<T>
+pub coqui_route::Plain::group: alloc::string::String
+pub coqui_route::Plain::id: alloc::string::String
+pub coqui_route::Plain::payload: T
+pub coqui_route::Plain::priority: i32
+pub coqui_route::Plain::weight: u32
+impl<T> coqui_route::Plain<T>
+pub fn coqui_route::Plain<T>::group(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn coqui_route::Plain<T>::new(impl core::convert::Into<alloc::string::String>, T) -> Self
+pub const fn coqui_route::Plain<T>::priority(self, i32) -> Self
+pub const fn coqui_route::Plain<T>::weight(self, u32) -> Self
+impl<T> coqui_route::Route for coqui_route::Plain<T>
+pub fn coqui_route::Plain<T>::group(&self) -> &str
+pub fn coqui_route::Plain<T>::id(&self) -> &str
+pub fn coqui_route::Plain<T>::priority(&self) -> i32
+pub fn coqui_route::Plain<T>::weight(&self) -> u32
+#[non_exhaustive] pub struct coqui_route::Ranking<N>
+pub coqui_route::Ranking::order: alloc::vec::Vec<usize>
+pub coqui_route::Ranking::skipped: alloc::vec::Vec<coqui_route::Skipped<N>>
+#[non_exhaustive] pub struct coqui_route::Remembered
+pub coqui_route::Remembered::last: core::option::Option<alloc::string::String>
+pub coqui_route::Remembered::pool: alloc::string::String
+pub coqui_route::Remembered::turns: u32
+pub coqui_route::Remembered::used: alloc::vec::Vec<(alloc::string::String, i64)>
+impl coqui_route::Remembered
+pub fn coqui_route::Remembered::new(impl core::convert::Into<alloc::string::String>) -> Self
+#[non_exhaustive] pub struct coqui_route::Served<T, N, E>
+pub coqui_route::Served::chosen: coqui_route::Chosen<N>
+pub coqui_route::Served::tried: alloc::vec::Vec<coqui_route::Tried<E>>
+pub coqui_route::Served::value: T
+pub struct coqui_route::SharedMemory(_)
+impl coqui_route::SharedMemory
+pub fn coqui_route::SharedMemory::new() -> Self
+pub fn coqui_route::SharedMemory::with<R>(&self, impl core::ops::function::FnOnce(&mut coqui_route::Memory) -> R) -> R
+impl coqui_route::Keeper for coqui_route::SharedMemory
+pub fn coqui_route::SharedMemory::keep(&self, &mut dyn core::ops::function::FnMut(&mut coqui_route::Memory))
+#[non_exhaustive] pub struct coqui_route::Skipped<N>
+pub coqui_route::Skipped::id: alloc::string::String
+pub coqui_route::Skipped::index: usize
+pub coqui_route::Skipped::reason: N
+#[non_exhaustive] pub struct coqui_route::Standing
+pub coqui_route::Standing::active: u32
+pub coqui_route::Standing::closeness: u32
+pub coqui_route::Standing::last_used: core::option::Option<i64>
+pub coqui_route::Standing::used: u16
+impl coqui_route::Standing
+pub const fn coqui_route::Standing::active(self, u32) -> Self
+pub const fn coqui_route::Standing::closeness(self, u32) -> Self
+pub const fn coqui_route::Standing::last_used(self, core::option::Option<i64>) -> Self
+pub const fn coqui_route::Standing::new() -> Self
+pub const fn coqui_route::Standing::used(self, u16) -> Self
+pub struct coqui_route::Strategies(_)
+impl coqui_route::Strategies
+pub fn coqui_route::Strategies::as_slice(&self) -> &[coqui_route::Strategy]
+pub fn coqui_route::Strategies::from_names<I, S>(I) -> core::result::Result<Self, coqui_route::UnknownStrategy> where I: core::iter::traits::collect::IntoIterator<Item = S>, S: core::convert::AsRef<str>
+pub fn coqui_route::Strategies::into_vec(self) -> alloc::vec::Vec<coqui_route::Strategy>
+impl core::convert::From<coqui_route::Strategy> for coqui_route::Strategies
+pub fn coqui_route::Strategies::from(coqui_route::Strategy) -> Self
+impl core::fmt::Display for coqui_route::Strategies
+pub fn coqui_route::Strategies::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::iter::traits::collect::FromIterator<coqui_route::Strategy> for coqui_route::Strategies
+pub fn coqui_route::Strategies::from_iter<I: core::iter::traits::collect::IntoIterator<Item = coqui_route::Strategy>>(I) -> Self
+impl core::iter::traits::collect::IntoIterator for coqui_route::Strategies
+pub type coqui_route::Strategies::IntoIter = alloc::vec::into_iter::IntoIter<coqui_route::Strategy>
+pub type coqui_route::Strategies::Item = coqui_route::Strategy
+pub fn coqui_route::Strategies::into_iter(self) -> Self::IntoIter
+impl core::str::traits::FromStr for coqui_route::Strategies
+pub type coqui_route::Strategies::Err = coqui_route::UnknownStrategy
+pub fn coqui_route::Strategies::from_str(&str) -> core::result::Result<Self, coqui_route::UnknownStrategy>
+#[non_exhaustive] pub struct coqui_route::Table<'a, R>
+pub coqui_route::Table::name: &'a str
+pub coqui_route::Table::routes: &'a [R]
+pub coqui_route::Table::strategies: &'a [coqui_route::Strategy]
+impl<'a, R> coqui_route::Table<'a, R>
+pub const fn coqui_route::Table<'a, R>::new(&'a str, &'a [R]) -> Self
+pub const fn coqui_route::Table<'a, R>::strategies(self, &'a [coqui_route::Strategy]) -> Self
+impl<R> core::clone::Clone for coqui_route::Table<'_, R>
+pub fn coqui_route::Table<'_, R>::clone(&self) -> Self
+impl<R> core::marker::Copy for coqui_route::Table<'_, R>
+#[non_exhaustive] pub struct coqui_route::Tried<E>
+pub coqui_route::Tried::error: E
+pub coqui_route::Tried::id: alloc::string::String
+pub coqui_route::Tried::index: usize
+#[non_exhaustive] pub struct coqui_route::UnknownStrategy
+pub coqui_route::UnknownStrategy::word: alloc::string::String
+impl core::error::Error for coqui_route::UnknownStrategy
+impl core::fmt::Display for coqui_route::UnknownStrategy
+pub fn coqui_route::UnknownStrategy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct coqui_route::Unserved<N, E>
+pub coqui_route::Unserved::skipped: alloc::vec::Vec<coqui_route::Skipped<N>>
+pub coqui_route::Unserved::stopped: bool
+pub coqui_route::Unserved::table: alloc::string::String
+pub coqui_route::Unserved::tried: alloc::vec::Vec<coqui_route::Tried<E>>
+impl<N, E> core::error::Error for coqui_route::Unserved<N, E> where N: core::fmt::Debug + core::fmt::Display, E: core::fmt::Debug + core::fmt::Display
+impl<N: core::fmt::Display, E: core::fmt::Display> core::fmt::Display for coqui_route::Unserved<N, E>
+pub fn coqui_route::Unserved<N, E>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub trait coqui_route::Judge<R>
+pub type coqui_route::Judge::Reason
+pub fn coqui_route::Judge::judge(&self, usize, &R) -> core::result::Result<coqui_route::Standing, Self::Reason>
+impl<R, N, F: core::ops::function::Fn(usize, &R) -> core::result::Result<coqui_route::Standing, N>> coqui_route::Judge<R> for F
+pub type F::Reason = N
+pub fn F::judge(&self, usize, &R) -> core::result::Result<coqui_route::Standing, N>
+pub trait coqui_route::Keeper
+pub fn coqui_route::Keeper::keep(&self, &mut dyn core::ops::function::FnMut(&mut coqui_route::Memory))
+impl coqui_route::Keeper for coqui_route::SharedMemory
+pub fn coqui_route::SharedMemory::keep(&self, &mut dyn core::ops::function::FnMut(&mut coqui_route::Memory))
+impl coqui_route::Keeper for core::cell::RefCell<coqui_route::Memory>
+pub fn core::cell::RefCell<coqui_route::Memory>::keep(&self, &mut dyn core::ops::function::FnMut(&mut coqui_route::Memory))
+pub trait coqui_route::Route
+pub fn coqui_route::Route::group(&self) -> &str
+pub fn coqui_route::Route::id(&self) -> &str
+pub fn coqui_route::Route::priority(&self) -> i32
+pub fn coqui_route::Route::weight(&self) -> u32
+impl<R: coqui_route::Route + ?core::marker::Sized> coqui_route::Route for &R
+pub fn &R::group(&self) -> &str
+pub fn &R::id(&self) -> &str
+pub fn &R::priority(&self) -> i32
+pub fn &R::weight(&self) -> u32
+impl<T> coqui_route::Route for coqui_route::Plain<T>
+pub fn coqui_route::Plain<T>::group(&self) -> &str
+pub fn coqui_route::Plain<T>::id(&self) -> &str
+pub fn coqui_route::Plain<T>::priority(&self) -> i32
+pub fn coqui_route::Plain<T>::weight(&self) -> u32
+pub fn coqui_route::attempt<R: coqui_route::Route, J: coqui_route::Judge<R>, T, E>(&coqui_route::Table<'_, R>, &dyn coqui_route::Keeper, &J, &coqui_route::Ask<'_>, impl core::ops::function::FnMut(&R) -> core::result::Result<T, coqui_route::Failed<E>>) -> coqui_route::Attempted<T, <J as coqui_route::Judge>::Reason, E>
+pub fn coqui_route::check(&[coqui_route::Strategy]) -> core::result::Result<(), coqui_route::ListIssue>
+pub fn coqui_route::decide<R: coqui_route::Route, J: coqui_route::Judge<R>>(&coqui_route::Table<'_, R>, &mut coqui_route::Memory, &J, &coqui_route::Ask<'_>) -> core::result::Result<coqui_route::Chosen<<J as coqui_route::Judge>::Reason>, coqui_route::NoneLeft<<J as coqui_route::Judge>::Reason>>
+pub fn coqui_route::rank<R: coqui_route::Route, J: coqui_route::Judge<R>>(&coqui_route::Table<'_, R>, &coqui_route::Memory, &J, &coqui_route::Ask<'_>) -> coqui_route::Ranking<<J as coqui_route::Judge>::Reason>
+pub type coqui_route::Attempted<T, N, E> = core::result::Result<coqui_route::Served<T, N, E>, coqui_route::Unserved<N, E>>

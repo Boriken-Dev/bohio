@@ -1,0 +1,31 @@
+# coqui-route/. at e89da61dd915d4cf1e19215d98806c8ae0705a4a, with what it inherits written out.
+[package]
+name = "coqui-route"
+version = "0.0.0-alpha.0"
+description = "Which of several routes to take: what can serve a request, in which order, when to stay and when to try the next, for networks, models, servers or anything else"
+readme = "README.md"
+edition = "2024"
+rust-version = "1.89"
+license = "MPL-2.0"
+repository = "https://github.com/Boriken-Dev/coqui-route"
+homepage = "https://boriken-dev.github.io/coqui-route/"
+keywords = ["routing", "load-balancing", "failover", "round-robin", "scheduling"]
+categories = ["algorithms", "network-programming", "no-std"]
+exclude = [".*", "*.local.*", "/tools/"]
+publish = false
+[package.metadata]
+[package.metadata.docs]
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+[features]
+default = ["std"]
+std = []
+[lints]
+[lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+[lints.clippy]
+std_instead_of_core = "warn"
+std_instead_of_alloc = "warn"
+alloc_instead_of_core = "warn"

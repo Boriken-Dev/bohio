@@ -1,0 +1,28 @@
+# coqui-access/crates/coqui-access-acl at 5a990335556c14789ce373c327361c2c21cd0fdf, with what it inherits written out.
+[package]
+name = "coqui-access-acl"
+description = "Access control lists on items: named rights, ordered, deny-overrides, additive, POSIX and most-specific evaluation, inheritance, and an authorizer"
+readme = "README.md"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MPL-2.0"
+repository = "https://github.com/Boriken-Dev/coqui-access"
+publish = false
+exclude = [".*", "*.local.*"]
+[dependencies]
+[dependencies.coqui-access]
+path = "crates/coqui-access"
+[dependencies.coqui-builder]
+git = "https://github.com/Boriken-Dev/coqui-builder"
+rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
+features = ["derive"]
+[dev-dependencies]
+[dev-dependencies.coqui-access-kit]
+path = "crates/coqui-access-kit"
+[dev-dependencies.coqui-builder]
+git = "https://github.com/Boriken-Dev/coqui-builder"
+rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
+features = ["derive", "serde"]
+[dev-dependencies.serde_json]
+version = "1"

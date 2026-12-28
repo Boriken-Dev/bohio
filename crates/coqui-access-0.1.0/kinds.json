@@ -1,0 +1,225 @@
+{
+  "kinds": [
+    {
+      "name": "coqui_authenticator",
+      "floor_hash": 3375864644,
+      "object": false,
+      "doc": "Checks credentials and returns only a [`Lookup`] reference.",
+      "slots": [
+        {
+          "name": "authenticate",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "attempt",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Checks one attempt without returning person details or credential material.\n\nAn error means the authenticator could not find out; it is never a verdict."
+        },
+        {
+          "name": "describe",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What this authenticator is and what it takes. Defaults to nothing said."
+        }
+      ]
+    },
+    {
+      "name": "coqui_directory",
+      "floor_hash": 2407154769,
+      "object": false,
+      "doc": "Resolves an authenticated reference into the authoritative [`Person`] record.",
+      "slots": [
+        {
+          "name": "lookup",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "lookup",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Returns the person for `lookup`, or `None` when the reference is unknown or the\naccount is disabled."
+        },
+        {
+          "name": "describe",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What this directory is. Defaults to nothing said."
+        }
+      ]
+    },
+    {
+      "name": "coqui_authorizer",
+      "floor_hash": 2693612885,
+      "object": false,
+      "doc": "Authorizes one action on one resource for a [`Person`] a directory returned.",
+      "slots": [
+        {
+          "name": "authorize",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Evaluates the request using the supplied authoritative person record."
+        }
+      ]
+    },
+    {
+      "name": "coqui_accounts",
+      "floor_hash": 610858279,
+      "object": false,
+      "doc": "Account management for a provider that keeps its own accounts.\n\nA separate kind, so authentication providers that keep nothing (an LDAP client, a\nreverse-proxy header reader) do not implement it. A provider offering this kind is\nusually also an [`Authenticator`] and a [`Directory`] over the same store.",
+      "slots": [
+        {
+          "name": "accounts",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The accounts kept, without anything that proves one."
+        },
+        {
+          "name": "put",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "account",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Makes an account, or changes the one of that name; a field not said is left as it\nis. A provider that makes secrets itself answers with the one it made."
+        },
+        {
+          "name": "remove",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Takes an account away. `GUATIAO_ERR_NOT_FOUND` when none has that name."
+        },
+        {
+          "name": "waiting",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What was shown lately and is nobody's yet, and could be accepted as somebody's with\n[`put`](Accounts::put): a peer certificate nobody has accepted. Empty for a\nprovider that keeps no such thing."
+        }
+      ]
+    },
+    {
+      "name": "coqui_sign_in_policy",
+      "floor_hash": 3582266584,
+      "object": false,
+      "doc": "Decides which methods a sign-in may use and what it still needs, from where and how it\nis made.\n\nThe consumer asks before any credential is checked (what to offer), again for each\nmethod presented, and again once a step has named someone. `Err` means the provider\ncould not find out; a consumer then offers nothing and refuses, never allowing.",
+      "slots": [
+        {
+          "name": "decide",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "context",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The methods that may be presented next, or that the sign-in is complete."
+        }
+      ]
+    },
+    {
+      "name": "coqui_challenger",
+      "floor_hash": 2325826137,
+      "object": false,
+      "doc": "Issues what a method needs before it can be answered: for a passkey, a challenge the signed\nanswer is bound to.\n\nA separate kind because a challenged sign-in is two calls and\n[`Authenticator::authenticate`] is one, and because most authenticators issue nothing. The\nanswer goes through `authenticate` with\n[`Attempt::challenge`](crate::Attempt::challenge) set to what [`Challenge::challenge`] said.\nA consumer builds one instance per kind, so a challenge issued by one instance must be\nfound by the other: a provider keeps it in a table both read, never in memory.",
+      "slots": [
+        {
+          "name": "challenge",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Makes a challenge for one sign-in. `GUATIAO_ERR_UNSUPPORTED` for a method the provider\ndoes not challenge, `GUATIAO_ERR_NOT_FOUND` for a named account it cannot challenge, and\n[`error::busy`](crate::error::busy) when the source holds too many already."
+        }
+      ]
+    },
+    {
+      "name": "coqui_negotiator",
+      "floor_hash": 3503062249,
+      "object": false,
+      "doc": "Checks a Kerberos or SPNEGO token, the HTTP `Negotiate` scheme's credential, which takes one or\nmore legs and answers a token of its own.\n\nA separate kind because an exchange is several calls and [`Authenticator::authenticate`] is\none, and because most authenticators take no such token. A provider offering this kind also\noffers [`Authenticator`], whose `describe` says\n[`takes::NEGOTIATE`](crate::takes::NEGOTIATE) and whose `authenticate` answers\n[`Verdict::Unknown`]. A consumer builds one instance per kind, so a pending exchange is kept\nby the provider, in a form the next call finds, never by the consumer.",
+      "slots": [
+        {
+          "name": "negotiate",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "negotiation",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Takes the client's next token. `Err` means the provider could not find out; it is never a\nverdict, and a consumer then refuses."
+        }
+      ]
+    }
+  ]
+}
