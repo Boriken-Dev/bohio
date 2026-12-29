@@ -17,6 +17,7 @@
     )
 )]
 mod clipping;
+#[cfg(any(test, windows, target_os = "linux", target_os = "macos"))]
 mod heard;
 #[cfg_attr(
     not(windows),

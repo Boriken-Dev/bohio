@@ -48,7 +48,7 @@ use crate::knobs::HostDeath;
 
 /// The name a guardian gives itself (`PR_SET_NAME`), by which a host that adopts it as process 1 recognises it when it
 /// ends: nothing else is collected there.
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(target_os = "linux")]
 pub(super) const NAME: &str = "bohio-guard";
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const NAME_C: &std::ffi::CStr = c"bohio-guard";
