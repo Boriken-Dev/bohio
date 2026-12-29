@@ -191,3 +191,31 @@ bohio-client = { path = "crates/bohio-client" }
 [workspace.lints.rust]
 missing_docs = "warn"
 unsafe_code = "forbid"
+
+# The ciphers of the links are slow without optimisation: tests that carry megabytes would run into their time limits.
+[profile.dev.package.aes]
+opt-level = 3
+
+[profile.dev.package.aes-gcm]
+opt-level = 3
+
+[profile.dev.package.cipher]
+opt-level = 3
+
+[profile.dev.package.coqui-peer-noise]
+opt-level = 3
+
+[profile.dev.package.ctr]
+opt-level = 3
+
+[profile.dev.package.ghash]
+opt-level = 3
+
+[profile.dev.package.hybrid-array]
+opt-level = 3
+
+[profile.dev.package.polyval]
+opt-level = 3
+
+[profile.dev.package.universal-hash]
+opt-level = 3
