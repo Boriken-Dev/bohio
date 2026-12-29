@@ -129,13 +129,9 @@ fn run(request: &Request, context: &Context<'_>) -> Result<Slots, ErrorBody> {
     if !context.grant.allows(Permission::Media) {
         return Err(refuse(ErrorCode::Denied, "this peer may not use media"));
     }
-    let source = context.sources.media(request.source.as_deref())?;
-    if !context.sources.permits(context.grant, source.name()) {
-        return Err(refuse(
-            ErrorCode::Denied,
-            "this peer may not use that media source",
-        ));
-    }
+    let source = context
+        .sources
+        .media_for(context.grant, request.source.as_deref())?;
     // What the host serves to the source is decided before a slot is held and before the source is asked.
     let image = match (&request.op, &request.image) {
         (Op::Insert, None) => {

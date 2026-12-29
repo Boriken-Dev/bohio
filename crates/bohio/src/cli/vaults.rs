@@ -125,7 +125,7 @@ impl Vaults {
         ownership::decide(&held, self.check_file, &self.trusted)
             .map_err(|error| error.to_string())?;
         let mut settings = Settings::from_file(&path).map_err(said)?;
-        // A source is built once: a value kept beside it would only be an old one at the next build.
+        // `[secrets] keep` says how long a value is used: one kept here as well would be an old one after that.
         settings.cache.enabled = false;
         settings.cache.file = None;
         let places = core::mem::take(&mut settings.libraries);

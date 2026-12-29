@@ -111,13 +111,7 @@ fn decide(metadata: &[u8], context: &Context<'_>) -> Result<State, ErrorBody> {
         if !context.grant.allows(Permission::Power) {
             return Err(refuse(ErrorCode::Denied, "this peer may not use power"));
         }
-        let source = context.sources.power(named)?;
-        if !context.sources.permits(context.grant, source.name()) {
-            return Err(refuse(
-                ErrorCode::Denied,
-                "this peer may not use that power source",
-            ));
-        }
+        let source = context.sources.power_for(context.grant, named)?;
         let permit = context.slots.acquire_owned().ok_or_else(|| {
             refuse(
                 ErrorCode::Busy,

@@ -17,7 +17,9 @@ impl Sources {
     pub fn reconfigure(&self, source, access) -> Result<(), (String, String)>;      // unchanged tables keep their instance; a changed one is rebuilt and the old retired
     pub fn with_terminal / with_desktop / with_power / with_media / with_exec / with_files(self, name, Arc<dyn Kind>) -> Self;   // an embedder's own source; add_terminal / add_desktop / add_power / add_media / add_exec / add_files on &self
     pub fn with_access(self, Capability, names) -> Self;
-    pub fn terminal / desktop / power / media(&self, name: Option<&str>) -> Result<Source<dyn Kind>, ErrorBody>;   // None: the default; unsupported when none
+    pub fn terminal / desktop / power / media / exec / files(&self, name: Option<&str>) -> Result<Source<dyn Kind>, ErrorBody>;   // to open something on now: reads the source's secrets again (`unavailable` when one cannot be read). None: the default; unsupported when none
+    pub fn terminal_for / desktop_for / power_for / media_for / exec_for / files_for(&self, &Grant, name) -> …;   // the same for a peer: `denied` before anything is read
+    pub fn set_secret_keep(&self, Duration);   // `[secrets] keep`
     pub fn names(&self, Capability) -> Vec<String>;  pub fn fs(&self) -> Switch;  pub fn exec(&self) -> Switch;
 }
 pub struct Source<K: ?Sized>;   // name(), get(), is_current() (false once its table changed: what runs on it ends `unavailable`, "the source was reconfigured")

@@ -878,13 +878,10 @@ impl Sessions {
                 "this peer may not open shells",
             )));
         }
-        let named = host.sources.terminal(source.as_deref()).map_err(refuse)?;
-        if !host.sources.permits(host.grant, named.name()) {
-            return Err(refuse(ErrorBody::new(
-                ErrorCode::Denied,
-                "this peer may not use that terminal source",
-            )));
-        }
+        let named = host
+            .sources
+            .terminal_for(host.grant, source.as_deref())
+            .map_err(refuse)?;
         crate::access::refuse_display_forward(host.grant, named.get().describe())
             .map_err(refuse)?;
         let id = format!("console:{}", named.name());

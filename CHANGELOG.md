@@ -234,6 +234,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A source's secret is read again whenever something is opened on the source, so one that was replaced or withdrawn in its store counts at once and without a restart. What already runs goes on. A reference that can no longer be read refuses the opening `unavailable`; before, the secret read at the start went on serving. `[secrets] keep` (default `0s`) sets a time in which it is not read again.
 - **Breaking**: the provider crates are named `bohio-ssh`, `bohio-serial` and `bohio-mdns`, and their loadable libraries `bohio-ssh-plugin` and `bohio-serial-plugin` (each was `bohio-provider-…`). The ids of libraries and providers and every setting are as before.
 - Provider programs are a feature of the library, `programs`, which `cli` turns on: a program that embeds a node and names none in its configuration builds without libffi. One that does name some turns it on; without it each is reported as failed, with the reason.
 - The reader of a link that is at rest no longer comes back to look several times a second: it waits until something arrives (cabuya dd94f6e4, coqui-transport c8b38297). A stream a client opened, and so a link that runs over one, can be woken like any other channel (`can_wake`). The threads between a stream and its engine still look every `poll_interval`.

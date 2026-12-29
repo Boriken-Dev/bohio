@@ -330,13 +330,7 @@ fn start<'a>(
         Program::Console { source } => source.as_deref(),
         _ => None,
     };
-    let source = context.sources.terminal(named)?;
-    if !context.sources.permits(context.grant, source.name()) {
-        return Err(refuse(
-            ErrorCode::Denied,
-            "this peer may not use that terminal source",
-        ));
-    }
+    let source = context.sources.terminal_for(context.grant, named)?;
     let described = source.get().describe();
     let asks = request
         .asks
@@ -432,13 +426,7 @@ fn asks_while_opening(described: &bohio_api::SourceInfo) -> bool {
 pub(crate) fn opens_own(metadata: &[u8], grant: &Grant, sources: &Sources) -> bool {
     Request::from_metadata(metadata).is_ok_and(|request| match &request.program {
         Program::Console { source } if request.asks.is_some() && request.session.is_none() => {
-            sources.terminal(source.as_deref()).is_ok_and(|source| {
-                sources.permits(grant, source.name())
-                    && source
-                        .get()
-                        .describe()
-                        .is_ok_and(|described| asks_while_opening(&described))
-            })
+            sources.terminal_is(grant, source.as_deref(), asks_while_opening)
         }
         _ => false,
     })

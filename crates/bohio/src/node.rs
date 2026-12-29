@@ -588,6 +588,7 @@ impl Node {
         // A source whose settings hold a secret reference waits for `Node::with_secrets`.
         sources.defer_secrets();
         sources.set_secret_limit(config.secrets.max_bytes);
+        sources.set_secret_keep(config.secrets.keep.0);
         sources.set_allow_literal(config.secrets.allow_literal);
         if config.secrets.allow_literal {
             tracing::warn!(
@@ -675,8 +676,9 @@ impl Node {
     /// Says how the references of sensitive source settings are read (`file:`, `credential:`): the library reads
     /// no file and no environment variable, so the embedder's resolver does. Sources that were waiting for it are built.
     ///
-    /// A reference is read once, when its source is built, and not at each opening: a secret replaced in its store is seen when
-    /// [`Sources::reconfigure`] is given a table of the source that differs, or when the node starts again.
+    /// The resolver is asked when a source is built, and again whenever something is opened on it (`[secrets] keep` sets a time in
+    /// which it is not). Another secret serves what is opened from then on; a reference it no longer reads refuses the opening
+    /// `unavailable`, naming the setting. What already runs goes on. It is asked on the thread of the request, by several at once.
     ///
     /// # Errors
     ///

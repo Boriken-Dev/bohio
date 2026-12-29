@@ -2124,6 +2124,10 @@ impl Default for VscodeConfig {
 pub struct SecretsConfig {
     /// The most bytes one secret may be (a password, a key); a larger one is refused. At least 1. Default `65536`.
     pub max_bytes: usize,
+    /// How long a secret that was read is used before it is read again when something is opened on its source: `0s` reads it at
+    /// every opening. With more, a secret that was replaced or withdrawn works for that long. For a vault on another machine. A
+    /// number of seconds or text with a unit. Default `0s`.
+    pub keep: Span,
     /// Whether a `file:` secret must belong to the account the node runs as and be closed to others. `false` reads one that
     /// does not, logged `non-default:`: its owner then chooses the secret a provider sends. Lowest layer only. Default `true`.
     pub check_access: bool,
@@ -2147,6 +2151,7 @@ impl Default for SecretsConfig {
     fn default() -> Self {
         Self {
             max_bytes: 65_536,
+            keep: Span(Duration::ZERO),
             check_access: true,
             group_readable: false,
             allow_literal: false,

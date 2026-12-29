@@ -31,6 +31,7 @@ use programs::Programs;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use bohio_api::guatiao::library::{InstantiateError, KindMismatch, Registry};
 use bohio_api::guatiao::{ToValue, Value};
@@ -208,6 +209,16 @@ impl<K: ?Sized> Table<K> {
     }
 }
 
+/// The secrets of a source by setting, each with the reference it was read by.
+type Values = BTreeMap<String, (String, Secret)>;
+
+/// What a source's references gave when they were last read.
+struct Read {
+    /// When they were asked for.
+    at: Instant,
+    values: Values,
+}
+
 struct State {
     terminal: Table<dyn TerminalSource>,
     desktop: Table<dyn DesktopSource>,
@@ -217,6 +228,8 @@ struct State {
     files: Table<dyn FilesSource>,
     /// The `[source.*]` tables these sources were built from, to tell which a reconfiguration changed.
     tables: SourceTables,
+    /// What the references of each source gave; a source without one is not here.
+    read: BTreeMap<String, Read>,
 }
 
 impl State {
@@ -252,6 +265,7 @@ impl State {
             exec: Table::empty(),
             files: Table::empty(),
             tables: SourceTables::new(),
+            read: BTreeMap::new(),
         }
     }
 }
@@ -262,6 +276,8 @@ pub struct Sources {
     state: RwLock<State>,
     /// Reads the references a sensitive setting holds, and the most bytes one may be (`[secrets] max_bytes`).
     secrets: Mutex<(Arc<dyn SecretResolver>, usize)>,
+    /// How long a secret that was read is used before an opening reads it again (`[secrets] keep`).
+    keep: Mutex<Duration>,
     /// Sources whose settings hold a secret reference are left out until a resolver is given.
     deferring: AtomicBool,
     /// `[secrets] allow_literal`: a sensitive setting may hold the secret itself.
@@ -320,6 +336,7 @@ impl Sources {
                 Arc::new(NoSecrets),
                 crate::config::SecretsConfig::default().max_bytes,
             )),
+            keep: Mutex::new(Duration::ZERO),
             deferring: AtomicBool::new(false),
             literal: AtomicBool::new(false),
             last: Mutex::new(None),
@@ -336,6 +353,10 @@ impl Sources {
 
     /// Reads the references of sensitive settings with `resolver`, at most `max_bytes` each, and builds the sources that
     /// were left out for want of one.
+    ///
+    /// They are read again whenever something is opened on the source ([`Sources::set_secret_keep`]): one that gives another
+    /// secret serves what is opened from then on, one that can no longer be read refuses the opening, and what already runs
+    /// goes on either way.
     ///
     /// # Errors
     ///
@@ -370,6 +391,12 @@ impl Sources {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .1 = max_bytes;
+    }
+
+    /// How long a secret that was read is used before an opening reads its reference again, `[secrets] keep`. Zero reads it at
+    /// every opening.
+    pub fn set_secret_keep(&self, keep: Duration) {
+        *self.keep.lock().unwrap_or_else(PoisonError::into_inner) = keep;
     }
 
     /// Sources with no source at all, not even `native`, and the built-in providers registered: add a provider with
@@ -545,9 +572,18 @@ impl Sources {
                     };
                 }
                 each_table!(kept);
+                if let Some(read) = old.read.get(name) {
+                    let (at, values) = (read.at, read.values.clone());
+                    fresh.read.insert(name.clone(), Read { at, values });
+                }
                 continue;
             }
-            let waits = build(&registry, name, table, &mut fresh, mode)?;
+            let at = Instant::now();
+            let mut values = Values::new();
+            let waits = build(&registry, name, table, &mut fresh, mode, &mut values)?;
+            if !values.is_empty() {
+                fresh.read.insert(name.clone(), Read { at, values });
+            }
             if !waits.is_empty() {
                 waiting.insert(name.clone(), waits);
             }
@@ -689,44 +725,108 @@ impl Sources {
         self.state.write().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The terminal source `name`, or the default one when `None`.
-    ///
-    /// # Errors
-    ///
-    /// `unsupported` when the node serves no terminal, `not_found` for a name it has no terminal source of.
-    pub fn terminal(&self, name: Option<&str>) -> Result<Source<dyn TerminalSource>, ErrorBody> {
+    /// The source `name` of `table`, or its default one, for something to be opened on it: for a peer with `grant` when there is
+    /// one, and with its secrets as they are now.
+    fn opening<K: ?Sized>(
+        &self,
+        capability: Capability,
+        name: Option<&str>,
+        grant: Option<&crate::policy::Grant>,
+        table: impl Fn(&State) -> &Table<K>,
+    ) -> Result<Source<K>, ErrorBody> {
         self.revive();
-        self.state_ref().terminal.pick(Capability::Terminal, name)
+        let found = table(&self.state_ref()).pick(capability, name)?;
+        // Decided before anything is read: a peer that may not use the source makes nobody look its secrets up.
+        if grant.is_some_and(|grant| !self.permits(grant, found.name())) {
+            let what = match capability {
+                Capability::Files => "files",
+                other => other.name(),
+            };
+            return Err(ErrorBody::new(
+                ErrorCode::Denied,
+                format!("this peer may not use that {what} source"),
+            ));
+        }
+        if found.embedded || !self.renew(found.name())? {
+            return Ok(found);
+        }
+        table(&self.state_ref()).pick(capability, Some(found.name()))
     }
 
-    /// The desktop source `name`, or the default one when `None`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Sources::terminal`].
-    pub fn desktop(&self, name: Option<&str>) -> Result<Source<dyn DesktopSource>, ErrorBody> {
-        self.revive();
-        self.state_ref().desktop.pick(Capability::Desktop, name)
-    }
-
-    /// The power source `name`, or the default one when `None`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Sources::terminal`].
-    pub fn power(&self, name: Option<&str>) -> Result<Source<dyn PowerSource>, ErrorBody> {
-        self.revive();
-        self.state_ref().power.pick(Capability::Power, name)
-    }
-
-    /// The media source `name`, or the default one when `None`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Sources::terminal`].
-    pub fn media(&self, name: Option<&str>) -> Result<Source<dyn MediaSource>, ErrorBody> {
-        self.revive();
-        self.state_ref().media.pick(Capability::Media, name)
+    /// Reads the secrets of the source `name` again, and makes the source anew when one is another now. What runs on it goes on
+    /// with the instance it has. Answers whether the source was made anew.
+    fn renew(&self, name: &str) -> Result<bool, ErrorBody> {
+        let keep = *self.keep.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = match self.state_ref().read.get(name) {
+            Some(read) if keep.is_zero() || read.at.elapsed() >= keep => read.values.clone(),
+            _ => return Ok(false),
+        };
+        let (resolver, max) = {
+            let held = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
+            (Arc::clone(&held.0), held.1)
+        };
+        // No lock is held while a store answers: it may be on another machine.
+        let at = Instant::now();
+        let mut values = Values::new();
+        for (key, (reference, _)) in held {
+            let read = resolver.resolve(&reference, max).map_err(|error| {
+                tracing::warn!("nothing is opened on a source: source.{name}.{key} {error}");
+                ErrorBody::new(
+                    ErrorCode::Unavailable,
+                    format!("the secret of source.{name}.{key} cannot be read"),
+                )
+            })?;
+            values.insert(key, (reference, read));
+        }
+        // Held to the end, as by whatever else makes sources.
+        let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let table = {
+            let mut state = self.state_mut();
+            let same_references = |read: &Read| {
+                read.values.len() == values.len()
+                    && read.values.iter().all(|(key, (reference, _))| {
+                        values.get(key).is_some_and(|(other, _)| other == reference)
+                    })
+            };
+            let Some(read) = state.read.get_mut(name) else {
+                return Ok(true);
+            };
+            // Somebody else read them later than this, or the source was configured anew.
+            if read.at > at || !same_references(read) {
+                return Ok(true);
+            }
+            if read.values == values {
+                read.at = at;
+                return Ok(false);
+            }
+            state.tables.get(name).cloned().unwrap_or_default()
+        };
+        let mut fresh = State::empty();
+        let mode = Resolve::With(resolver.as_ref(), max, self.literal.load(Ordering::Acquire));
+        build(&registry, name, &table, &mut fresh, &mode, &mut values).map_err(
+            |(key, message)| {
+                tracing::warn!("nothing is opened on a source: {key} {message}");
+                ErrorBody::new(
+                    ErrorCode::Unavailable,
+                    format!("source.{name} cannot be made with the secrets it has now"),
+                )
+            },
+        )?;
+        let mut state = self.state_mut();
+        // The mark of retirement stays the same one, so that a later configuration also ends what runs on the old instance.
+        macro_rules! renewed {
+            ($field:ident) => {
+                if let Some(source) = fresh.$field.by_name.remove(name)
+                    && let Some(held) = state.$field.by_name.get_mut(name)
+                    && !held.embedded
+                {
+                    held.instance = source.instance;
+                }
+            };
+        }
+        each_table!(renewed);
+        state.read.insert(name.to_owned(), Read { at, values });
+        Ok(true)
     }
 
     /// The names of the sources serving `capability`, the default first.
@@ -735,24 +835,23 @@ impl Sources {
         self.state_ref().order(capability).clone()
     }
 
-    /// The exec source `name`, or the default one when `None`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Sources::terminal`].
-    pub fn exec(&self, name: Option<&str>) -> Result<Source<dyn ExecSource>, ErrorBody> {
+    /// Whether the terminal source a peer with `grant` would open as `name` is one that `wanted` holds for, as it was last made:
+    /// nothing is opened and no secret is read.
+    pub(crate) fn terminal_is(
+        &self,
+        grant: &crate::policy::Grant,
+        name: Option<&str>,
+        wanted: impl Fn(&bohio_api::SourceInfo) -> bool,
+    ) -> bool {
         self.revive();
-        self.state_ref().exec.pick(Capability::Exec, name)
-    }
-
-    /// The files source `name`, or the default one when `None`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Sources::terminal`].
-    pub fn files(&self, name: Option<&str>) -> Result<Source<dyn FilesSource>, ErrorBody> {
-        self.revive();
-        self.state_ref().files.pick(Capability::Files, name)
+        let found = self.state_ref().terminal.pick(Capability::Terminal, name);
+        found.is_ok_and(|source| {
+            self.permits(grant, source.name())
+                && source
+                    .get()
+                    .describe()
+                    .is_ok_and(|described| wanted(&described))
+        })
     }
 
     /// What `info` says of the sources `grant` reaches: each source's name, provider, whether it is the default, and its
@@ -851,6 +950,43 @@ impl Sources {
         }
         each_table!(retire);
     }
+}
+
+/// Writes `<kind>` and `<kind>_for` for each capability: the source to open something on.
+macro_rules! openings {
+    ($(($field:ident, $source:ident, $capability:ident, $for:ident, $what:literal)),+ $(,)?) => {
+        impl Sources {
+            $(
+                #[doc = concat!("The ", $what, " source `name`, or the default one when `None`, to open something on now.")]
+                ///
+                /// # Errors
+                ///
+                #[doc = concat!("`unsupported` when the node serves no ", $what, ", `not_found` for a name it has no such source of, `unavailable`")]
+                /// when a secret of the source can no longer be read.
+                pub fn $field(&self, name: Option<&str>) -> Result<Source<dyn $source>, ErrorBody> {
+                    self.opening(Capability::$capability, name, None, |state| &state.$field)
+                }
+
+                #[doc = concat!("As [`Sources::", stringify!($field), "`], for a peer with `grant`: `denied` when it does not reach the source.")]
+                pub fn $for(
+                    &self,
+                    grant: &crate::policy::Grant,
+                    name: Option<&str>,
+                ) -> Result<Source<dyn $source>, ErrorBody> {
+                    self.opening(Capability::$capability, name, Some(grant), |state| &state.$field)
+                }
+            )+
+        }
+    };
+}
+
+openings! {
+    (terminal, TerminalSource, Terminal, terminal_for, "terminal"),
+    (desktop, DesktopSource, Desktop, desktop_for, "desktop"),
+    (power, PowerSource, Power, power_for, "power"),
+    (media, MediaSource, Media, media_for, "media"),
+    (exec, ExecSource, Exec, exec_for, "exec"),
+    (files, FilesSource, Files, files_for, "files"),
 }
 
 /// Writes `with_<kind>` and `add_<kind>` for each kind of source an embedder may add: one pair for every capability.
@@ -952,13 +1088,15 @@ fn builtin_registry() -> Registry {
 }
 
 /// Builds `[source.<name>]` into `into`, one instance for each kind the provider serves. Answers the capabilities it left
-/// out for want of a secret resolver: none when the source is built.
+/// out for want of a secret resolver: none when the source is built. A secret in `values` is used as it is, and one that is
+/// read is put there.
 fn build(
     registry: &Registry,
     name: &str,
     table: &SourceTable,
     into: &mut State,
     mode: &Resolve<'_>,
+    values: &mut Values,
 ) -> Result<Vec<Capability>, Refusal> {
     let key = |setting: &str| format!("source.{name}.{setting}");
     let provider = match (name == NATIVE, table.provider.as_deref()) {
@@ -1000,7 +1138,7 @@ fn build(
             if let Some(offer) = offer {
                 let instance: Option<Arc<$trait>> = if offer.builds_instances() {
                     // `None`: a secret this node cannot read yet.
-                    match settings_of(name, &offer, table, mode)? {
+                    match settings_of(name, &offer, table, mode, values)? {
                         Some(settings) => Some(Arc::new(
                             offer
                                 .instantiate(&settings)
@@ -1091,6 +1229,7 @@ fn settings_of<K: ?Sized + bohio_api::guatiao::library::Kind>(
     offer: &bohio_api::guatiao::library::Offer<K>,
     table: &SourceTable,
     mode: &Resolve<'_>,
+    values: &mut Values,
 ) -> Result<Option<Value>, Refusal> {
     let mut map = value::from_table(&table.settings);
     let sensitive: Vec<String> = offer
@@ -1126,9 +1265,16 @@ fn settings_of<K: ?Sized + bohio_api::guatiao::library::Kind>(
         let resolved = match mode {
             Resolve::Shape(_) => Secret::new("x"),
             Resolve::Defer(_) => return Ok(None),
-            Resolve::With(resolver, max, _) => resolver
-                .resolve(reference, *max)
-                .map_err(|error| (at.clone(), error.to_string()))?,
+            Resolve::With(resolver, max, _) => match values.get(&key) {
+                Some((_, held)) => held.clone(),
+                None => {
+                    let read = resolver
+                        .resolve(reference, *max)
+                        .map_err(|error| (at.clone(), error.to_string()))?;
+                    values.insert(key.clone(), (reference.to_owned(), read.clone()));
+                    read
+                }
+            },
         };
         map.set(key.as_str(), Value::from(resolved.expose()));
     }

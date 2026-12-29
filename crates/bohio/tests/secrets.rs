@@ -3,14 +3,17 @@
 #![forbid(unsafe_code)]
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bohio::access::{Capability, Sources};
 use bohio::config::{AccessConfig, SourceTables};
 use bohio::secret::{Secret, SecretError, SecretResolver};
+use bohio::{Grant, Permission};
 use bohio_api::guatiao::library::ProviderError;
 use bohio_api::guatiao::{FromValue, Provider, Schema, ToValue};
 use bohio_api::model::{PowerState, SourceInfo};
 use bohio_api::{PowerSource, vocab};
+use bohio_proto::ErrorCode;
 
 /// What the test provider was given for its password.
 static GIVEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -232,4 +235,128 @@ fn a_waiting_source_is_refused_for_what_its_provider_does_not_serve() {
         .reconfigure(&tables("credential:bmc"), &listed)
         .expect_err("the provider has no terminal");
     assert_eq!(key, "access.terminal");
+}
+
+/// A store with one secret, which a person replaces or withdraws, and how often it was asked.
+struct Store(Mutex<(Option<&'static str>, usize)>);
+
+impl Store {
+    fn with(secret: &'static str) -> Arc<Self> {
+        Arc::new(Self(Mutex::new((Some(secret), 0))))
+    }
+
+    fn put(&self, secret: Option<&'static str>) {
+        self.0.lock().unwrap().0 = secret;
+    }
+
+    fn asked(&self) -> usize {
+        self.0.lock().unwrap().1
+    }
+}
+
+impl SecretResolver for Store {
+    fn resolve(&self, _reference: &str, _max_bytes: usize) -> Result<Secret, SecretError> {
+        let mut held = self.0.lock().unwrap();
+        held.1 += 1;
+        held.0
+            .map(Secret::new)
+            .ok_or_else(|| SecretError::new("the entry in /var/store is gone"))
+    }
+}
+
+fn kept_in(store: &Arc<Store>) -> Sources {
+    let sources = sources();
+    sources.set_secrets(store.clone(), 64).unwrap();
+    sources
+        .reconfigure(&tables("credential:bmc"), &access())
+        .unwrap();
+    sources
+}
+
+fn given(secret: &str) -> usize {
+    let given = GIVEN.lock().unwrap();
+    given.iter().filter(|each| *each == secret).count()
+}
+
+#[test]
+fn a_replaced_secret_serves_the_next_opening_and_what_runs_goes_on() {
+    let store = Store::with("replaced-1");
+    let sources = kept_in(&store);
+    let running = sources.power(None).unwrap();
+    let again = sources.power(None).unwrap();
+    assert!(Arc::ptr_eq(&running.arc(), &again.arc()));
+    assert_eq!(given("replaced-1"), 1);
+
+    store.put(Some("replaced-2"));
+    let newer = sources.power(None).unwrap();
+    assert!(!Arc::ptr_eq(&running.arc(), &newer.arc()));
+    assert_eq!(given("replaced-2"), 1);
+    assert!(running.is_current() && newer.is_current());
+
+    // Another table ends what runs on either.
+    let mut other = tables("credential:bmc");
+    other.get_mut("bmc").unwrap().settings.insert(
+        "host".to_owned(),
+        toml::Value::String("other.invalid".to_owned()),
+    );
+    sources.reconfigure(&other, &access()).unwrap();
+    assert!(!running.is_current() && !newer.is_current());
+}
+
+#[test]
+fn a_withdrawn_secret_refuses_the_next_opening_until_it_is_back() {
+    let store = Store::with("withdrawn");
+    let sources = kept_in(&store);
+    let running = sources.power(None).unwrap();
+    store.put(None);
+    for _ in 0..2 {
+        let refused = sources.power(Some("bmc")).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Unavailable);
+        assert!(
+            refused.message.contains("source.bmc.password"),
+            "{}",
+            refused.message
+        );
+        // Where the owner keeps it is not for a peer.
+        assert!(!refused.message.contains("/var/store"));
+    }
+    assert!(running.is_current());
+    store.put(Some("withdrawn"));
+    assert!(sources.power(None).is_ok());
+}
+
+#[test]
+fn a_secret_that_may_be_kept_is_not_read_again_meanwhile() {
+    let store = Store::with("kept");
+    let sources = kept_in(&store);
+    sources.set_secret_keep(Duration::from_secs(3600));
+    store.put(None);
+    assert!(sources.power(None).is_ok());
+    assert_eq!(store.asked(), 1);
+    sources.set_secret_keep(Duration::ZERO);
+    assert!(sources.power(None).is_err());
+}
+
+#[test]
+fn a_peer_that_does_not_reach_a_source_has_no_secret_read() {
+    let store = Store::with("not-for-this-peer");
+    let sources = sources();
+    sources.set_allow_literal(true);
+    sources.set_secrets(store.clone(), 64).unwrap();
+    let mut both = tables("credential:bmc");
+    both.insert(
+        "open".to_owned(),
+        tables("a-literal-of-its-own").remove("bmc").unwrap(),
+    );
+    let listed = AccessConfig {
+        power: vec!["open".to_owned(), "bmc".to_owned()],
+        ..AccessConfig::default()
+    };
+    sources.reconfigure(&both, &listed).unwrap();
+    let asked = store.asked();
+    let grant = Grant::allowing([Permission::Power]);
+    let refused = sources.power_for(&grant, Some("bmc")).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Denied);
+    assert_eq!(store.asked(), asked);
+    assert!(sources.power_for(&grant, None).is_ok());
 }

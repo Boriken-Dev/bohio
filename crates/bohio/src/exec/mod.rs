@@ -420,13 +420,9 @@ fn start<'a>(metadata: &[u8], context: &Context<'a>) -> Result<Begun<'a>, ErrorB
             "this peer may not run processes",
         ));
     }
-    let source = context.sources.exec(request.source.as_deref())?;
-    if !context.sources.permits(context.grant, source.name()) {
-        return Err(ErrorBody::new(
-            ErrorCode::Denied,
-            "this peer may not use that exec source",
-        ));
-    }
+    let source = context
+        .sources
+        .exec_for(context.grant, request.source.as_deref())?;
     crate::access::refuse_display_forward(context.grant, source.get().describe())?;
     let settings = Settings::new(context.compression);
     let output = settings.resolve(request.output_compression.as_ref())?;

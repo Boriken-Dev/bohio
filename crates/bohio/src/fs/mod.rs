@@ -195,16 +195,10 @@ pub fn pick(sources: &crate::access::Sources, grant: &Grant, name: Option<&str>)
         posix: false,
         refused: Some(error),
     };
-    let source = match sources.files(name) {
+    let source = match sources.files_for(grant, name) {
         Ok(source) => source,
         Err(error) => return refused(error),
     };
-    if !sources.permits(grant, source.name()) {
-        return refused(ErrorBody::new(
-            ErrorCode::Denied,
-            "this peer may not use that files source",
-        ));
-    }
     let posix = source.get().describe().is_ok_and(|info| {
         info.offers
             .iter()

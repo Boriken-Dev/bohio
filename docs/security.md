@@ -281,6 +281,10 @@ A desktop helper that the node starts through an exec source (a session named `e
   others on Windows) and `credential:` from a file of `$CREDENTIALS_DIRECTORY`, none larger than `[secrets] max_bytes` (`65536`);
   there is no keyring kind. A secret is resolved when its source is built, held in a `Secret` that prints
   `[redacted]`, and handed to the provider, which then holds it: a provider's own care for it is the provider's.
+- **A replaced or withdrawn secret counts at the next opening.** The reference is read again whenever something is opened on the source: another
+  secret serves what is opened from then on, and one that can no longer be read refuses the opening (`unavailable`, naming the setting), never
+  falling back to the one read before. What already runs goes on, signed in as it was; revoke the peer or change the source's table to end it.
+  `[secrets] keep` (default `0s`) lets a secret serve for a time without being read again.
 - **Where a `file:` secret may live.** By default it must be the node's own account's and closed to the group and others (mode `0600`; on Windows an access list that admits no other user). `[secrets] check_access = false` (lowest layer only, logged `non-default:`) reads one that is another account's or open: its owner then chooses the secret a provider sends, and anyone it admits can read it. `[secrets] group_readable = true` (lowest layer only, logged `non-default:`; Unix) also accepts `0640` owned by the node's account or root, for the `root:bohio 0640` pattern: every member of the file's group can read the secret.
 - **Secrets from a vault.** The `bohio` command built with the feature `guacara` (off by default) reads `secret:INSTANCE/ITEM#FIELD` from the vaults
   of a Guácara configuration file: `guacara.cfg` of the account the node runs as, or the file `[secrets] guacara` names (lowest layer only). A build

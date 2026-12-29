@@ -201,6 +201,7 @@ with file, line, column and key (a value of the file is never quoted). Defaults:
 | `[machine.<id>]` | none | a machine this node leads peers to: `endpoint` and `server` (the id its node proves) required, `name`, `group`, `peers` (absent: every peer with `machines`; `[]`: none); read again as the peers are, when there is one at the start |
 | `[gateway] dial_timeout`, `max_machines`, `max_links`, `max_links_per_peer`, `max_links_per_machine`, `max_lists`, `max_lists_per_peer` | `10s`, `4096`, `256`, `64`, `8`, `64`, `8` | the bounds of a node an application gave machines to lead to (a peer needs `machines` too): the wait for a machine's node, the rows one peer is told, the links and lists at once, and one peer's links to one machine; none is zero |
 | `[secrets] max_bytes` | `65536` | the most bytes one secret reference may read; at least 1 |
+| `[secrets] keep` | `0s` | how long a secret that was read is used before an opening on its source reads it again; `0s` reads at every opening |
 | `[secrets] check_access` | `true` | a `file:` secret must be the node's account's and closed to the group and others; `false` reads any and logs `non-default:`; lowest layer only |
 | `[secrets] group_readable` | `false` | accept a `file:` secret of mode `0640` owned by the node's account or root (Unix), logged `non-default:`; lowest layer only |
 | `[secrets] allow_literal` | `false` | let a sensitive setting hold the secret itself instead of a reference, logged `non-default:`; lowest layer only |

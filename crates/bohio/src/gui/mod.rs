@@ -204,10 +204,7 @@ impl GuiState {
         grant: &Grant,
         max_pixels: u64,
     ) -> Result<Arc<dyn Desktop>, ErrorBody> {
-        let source = self.sources.desktop(name)?;
-        if !self.sources.permits(grant, source.name()) {
-            return Err(denied("this peer may not use that desktop source"));
-        }
+        let source = self.sources.desktop_for(grant, name)?;
         let session = KindDesktop::open(source)?.bounded(max_pixels);
         Ok(Arc::new(session))
     }
