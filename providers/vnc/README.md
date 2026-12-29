@@ -39,8 +39,9 @@ links this crate.
 ```toml
 [source.lab]
 provider = "vnc"
-host = "192.0.2.10"            # a server that asks for no password
-fingerprint = "sha256:..."     # needed where the server shows a key or certificate nothing vouches for
+host = "192.0.2.10"
+password = "file:/etc/bohio/lab.password"   # left out for a server that asks for none
+fingerprint = "sha256:..."                  # needed where the server shows a key or certificate nothing vouches for
 
 [access]
 desktop = ["native", "lab"]
@@ -49,9 +50,9 @@ desktop = ["native", "lab"]
 ## API overview
 
 `Vnc` and `Idrac` are the sources, each made from its settings with `try_from`; `open_over` opens a session on a stream that
-is already there. Neither has a password setting: a password is asked for, by a program that opens with `open_with` and an `Asker`. A
-node opens a desktop without anybody to ask, so through a node `vnc` reaches only a server that asks for no password and `idrac`, which
-always signs in, opens nothing.
+is already there. A password comes from the settings, or is asked for by a program that opens with `open_with` and an `Asker`. A
+node opens a desktop without anybody to ask, so there `vnc` needs `password` where the server wants one, and `idrac` needs `user` and
+`password`.
 
 ## Development
 

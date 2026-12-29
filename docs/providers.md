@@ -77,8 +77,7 @@ and never cached.
 Each crate's `AGENTS.md` lists its settings. The `bohio` program builds `serial` and `ssh` in, by their features. It builds none of
 `telnet`, `ipmi`, `redfish`, `proxmox`, `vnc`, `rdp` and `android`: a node loads each as the library `providers/<name>/plugin/`
 ([Loading a provider library](#loading-a-provider-library)), and a program links the crate. A node carries no discovery, and it opens
-a desktop with nobody to ask: a desktop's settings must hold all it needs, so `vnc` reaches only a server that asks for no password,
-and `idrac` opens nothing.
+a desktop with nobody to ask: a desktop's settings must hold all it needs, the password among it (`password = "file:PATH"`).
 
 ## A machine over SSH
 

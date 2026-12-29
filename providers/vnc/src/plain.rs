@@ -46,6 +46,7 @@ impl Plan {
                 &machine,
                 config.fingerprint.as_deref(),
                 config.user.as_deref(),
+                config.password.as_ref(),
             )),
         };
         Session::open(plan, &machine, limit, request)

@@ -5,7 +5,7 @@ A `cdylib` and nothing else: no Rust API. It exports guatiao's entry symbol and 
 (settings: `providers/vnc/AGENTS.md`). The `bohio` program does not build them in.
 
 - Library id `bohio-vnc-plugin`, version the workspace's. Provider ids `vnc`, `idrac`, both desktop sources.
-- A node opens a desktop without anybody to ask, and neither provider has a password setting: a server that asks for a
-  password, and every iDRAC, is refused.
+- A node opens a desktop without anybody to ask: set `password` for a `vnc` server that wants one, and `user` and `password` for
+  `idrac`.
 - Not the workspace's lints: the entry symbols are `no_mangle`, so the crate holds the `unsafe` code guatiao's `providers!` macro
   generates (guatiao's, not this repository's; `crates/bohio/tests/unsafe_files.rs` does not see it). Nothing depends on this crate.

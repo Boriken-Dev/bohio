@@ -14,8 +14,8 @@ console of a Dell server) **built as a library a node maps at start**: a `cdylib
 
 - One library that offers providers `vnc` and `idrac`, both desktop sources: name the file, or a directory holding it, in
   `[providers] paths`.
-- A node opens a desktop without anybody to ask, and neither provider has a password setting: through a node, `vnc` reaches
-  only a server that asks for no password, and `idrac`, which always signs in, opens nothing.
+- A node opens a desktop without anybody to ask: set `password` for a `vnc` server that wants one, and `user` and `password` for
+  `idrac`.
 - The `bohio` program does not build them in: a node has them only by loading this library.
 
 ## Installation
@@ -36,8 +36,9 @@ paths = ["/usr/local/lib/bohio/providers"]   # a file, or a directory of librari
 
 [source.lab]
 provider = "vnc"
-host = "192.0.2.10"            # a server that asks for no password
-fingerprint = "sha256:..."     # needed where the server shows a key or certificate nothing vouches for
+host = "192.0.2.10"
+password = "file:/etc/bohio/lab.password"   # left out for a server that asks for none
+fingerprint = "sha256:..."                  # needed where the server shows a key or certificate nothing vouches for
 
 [access]
 desktop = ["native", "lab"]

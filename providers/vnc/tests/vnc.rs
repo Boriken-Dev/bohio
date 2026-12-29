@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use bohio_api::ask::Nobody;
 use bohio_api::contract::{ContractSettings, desktop};
-use bohio_api::guatiao::Status;
+use bohio_api::guatiao::{Secret, Status};
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::model::{DesktopNews, DesktopOpen, InputModel};
 use bohio_api::testing::{FakeAnswer, FakeAsker};
@@ -267,6 +267,7 @@ fn config(port: u16) -> VncConfig {
         host: "127.0.0.1".to_owned(),
         port,
         user: None,
+        password: None,
         tls: "off".to_owned(),
         ca_file: None,
         fingerprint: None,
@@ -743,6 +744,37 @@ fn a_password_nobody_gives_is_a_refusal() {
     let (status, words) = error(source(port).open());
     assert_eq!(status, Status::GUATIAO_ERR_REFUSED);
     assert!(words.contains("wants a password"), "{words}");
+}
+
+fn knowing(port: u16) -> Vnc {
+    let mut config = config(port);
+    config.password = Some(Secret::new("secreto".to_owned()));
+    Vnc::try_from(config).unwrap()
+}
+
+#[test]
+fn a_password_of_the_settings_lets_in_without_anybody_to_ask() {
+    let (port, _servers) = with_password(0);
+    knowing(port).open().unwrap();
+}
+
+#[test]
+fn a_password_of_the_settings_is_tried_once() {
+    let (port, _servers) = with_password(1);
+    let (status, words) = error(knowing(port).open());
+    assert_eq!(status, Status::GUATIAO_ERR_REFUSED);
+    assert!(words.contains("refused the login"), "{words}");
+    assert!(!words.contains("secreto"), "{words}");
+
+    let (port, _servers) = with_password(1);
+    let (asker, questions) = FakeAsker::answering("ana", |_| {
+        FakeAnswer::Fills(vec![("password", "x".to_owned())])
+    });
+    let session = knowing(port).open_with(DesktopOpen::default(), asker);
+    session.unwrap();
+    let asked = questions.asked();
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].again);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use bohio_api::ask::Nobody;
 use bohio_api::guatiao::library::{Object, ProviderError};
-use bohio_api::guatiao::{FromValue, Provider, Schema, ToValue};
+use bohio_api::guatiao::{FromValue, Provider, Schema, Secret, ToValue};
 use bohio_api::model::{DesktopOpen, SourceInfo};
 use bohio_api::{Asker, DesktopSession, DesktopSource, Interval, unavailable, vocab};
 use coqui_idrac_console::{Console as Opened, Error, Session as WebSession, Trust, certificate};
@@ -35,6 +35,9 @@ pub struct IdracConfig {
     /// The account. It is asked for when it is not here.
     #[schema(title = "User name")]
     pub user: Option<String>,
+    /// The account's password. It is asked for when it or the account is not here, and when it was refused.
+    #[schema(title = "Password", sensitive)]
+    pub password: Option<Secret<String>>,
     /// What its certificate is checked against: `system`, the authorities this system trusts; `ca`, the ones in `ca_file`; `insecure`,
     /// nothing. One that does not hold is asked about: a controller comes with one of its own making. Default `system`.
     #[map(default = "system".to_owned())]
@@ -134,6 +137,7 @@ impl DesktopSource for Idrac {
                 &machine,
                 config.fingerprint.as_deref(),
                 config.user.as_deref(),
+                config.password.as_ref(),
             )),
         };
         Ok(Session::open(console, &machine, limit, &request)?.into_object())

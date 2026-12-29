@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bohio_api::guatiao::Status;
+use bohio_api::guatiao::{Secret, Status};
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::model::{DesktopOpen, InputModel};
 use bohio_api::testing::{FakeAnswer, FakeAsker, Questions};
@@ -302,6 +302,7 @@ fn config(port: u16) -> IdracConfig {
         host: "127.0.0.1".to_owned(),
         port,
         user: Some("root".to_owned()),
+        password: None,
         tls: "system".to_owned(),
         ca_file: None,
         fingerprint: None,
@@ -471,6 +472,37 @@ fn a_wrong_password_is_asked_for_again() {
     assert_eq!(status, Status::GUATIAO_ERR_REFUSED);
     assert!(words.contains("refused the login"), "{words}");
     assert!(!words.contains("three"), "{words}");
+}
+
+#[test]
+fn a_password_of_the_settings_is_the_first_that_is_tried() {
+    let controller = controller(Manner::Shows);
+    let mut config = config(controller.port);
+    config.password = Some(Secret::new("old".to_owned()));
+    let (asker, questions) = person(&["calvin"]);
+    Idrac::try_from(config)
+        .unwrap()
+        .open_with(DesktopOpen::default(), asker)
+        .unwrap();
+    // The certificate, and the password that took the old one's place.
+    assert_eq!(questions.asked().len(), 2);
+    controller.sees(&login("old"));
+    controller.sees(&login("calvin"));
+}
+
+#[test]
+fn a_password_without_its_account_is_not_tried_with_another() {
+    let controller = controller(Manner::Shows);
+    let mut config = config(controller.port);
+    config.user = None;
+    config.password = Some(Secret::new("old".to_owned()));
+    let (asker, _) = person(&["wrong", "calvin"]);
+    Idrac::try_from(config)
+        .unwrap()
+        .open_with(DesktopOpen::default(), asker)
+        .unwrap();
+    let logins: Vec<_> = controller.seen.try_iter().take(2).collect();
+    assert_eq!(logins, [login("wrong"), login("calvin")]);
 }
 
 #[test]

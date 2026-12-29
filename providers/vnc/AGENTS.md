@@ -14,10 +14,10 @@ and `library` (written by `guatiao::local_providers!`: `registry.register_local(
 them built in: it loads `bohio-vnc-plugin`.
 
 ```rust
-pub struct VncConfig { pub host: String, pub port: u16, pub user: Option<String>, pub tls: String, pub ca_file: Option<String>,
-                       pub fingerprint: Option<String>, pub shared: bool, pub connect_timeout: Interval }
-pub struct IdracConfig { pub host: String, pub port: u16, pub user: Option<String>, pub tls: String, pub ca_file: Option<String>,
-                         pub fingerprint: Option<String>, pub connect_timeout: Interval }
+pub struct VncConfig { pub host: String, pub port: u16, pub user: Option<String>, pub password: Option<Secret<String>>,
+                       pub tls: String, pub ca_file: Option<String>, pub fingerprint: Option<String>, pub shared: bool, pub connect_timeout: Interval }
+pub struct IdracConfig { pub host: String, pub port: u16, pub user: Option<String>, pub password: Option<Secret<String>>,
+                         pub tls: String, pub ca_file: Option<String>, pub fingerprint: Option<String>, pub connect_timeout: Interval }
 impl TryFrom<VncConfig> for Vnc        // and likewise Idrac; BAD_VALUE names what is wrong
 impl DesktopSource for Vnc    // offers capture, input, clipboard, news, pointer_picture, resize, refresh, asks, sound
 impl DesktopSource for Idrac  // offers capture, input, news, refresh, asks
@@ -41,6 +41,7 @@ signing in have `limit` together, and the first picture `limit` again. It asks n
 | `host` | required | a name or an address |
 | `port` | `5900` | its TCP port; not zero |
 | `user` | asked for | the account, where the server wants one |
+| `password` | asked for | sensitive; not used where the server wants an account and `user` is not set |
 | `tls` | `"auto"` | `auto` (the system's authorities; a server with no certificate is used without), `system` (the same authorities, and no other way where the server offers this encryption), `ca` (`ca_file`), `insecure` or `off` |
 | `ca_file` | none | a PEM file, required by `tls = "ca"` and allowed with it only |
 | `fingerprint` | none | the key or certificate the server must have, `sha256:HEX`; a server that shows another or none is refused; not with `insecure` |
@@ -54,12 +55,13 @@ signing in have `limit` together, and the first picture `limit` again. It asks n
 | `host` | required | the controller, not the server it manages |
 | `port` | `443` | the port of its web pages |
 | `user` | asked for | the account |
+| `password` | asked for | sensitive; not used when `user` is not set |
 | `tls` | `"system"` | `system`, `ca` or `insecure`; a certificate that does not hold is asked about |
 | `ca_file` | none | the authorities of `tls = "ca"` |
 | `fingerprint` | none | the certificate the controller must have, `sha256:HEX` |
 | `connect_timeout` | `"30s"` | up to the first picture, without the time questions stand; not zero |
 
-There is no password setting: it is asked for.
+A password of the settings is tried once. When it is refused another one is asked for, and with nobody to ask the opening is `refused`.
 
 Behaviour:
 
@@ -75,7 +77,7 @@ Behaviour:
 - A capture waits up to 10s for the first picture, then `GONE`.
 
 iDRAC: the controller's web login gives a token that opens one console, a VNC stream in a WebSocket. It has six consoles at once and one
-stays taken until the session says goodbye. It always asks for account and password. A second session of the same console gets no
+stays taken until the session says goodbye. It always wants an account and a password. A second session of the same console gets no
 picture and is `refused`. A console may be switched off or not in the controller's licence.
 
 Gotchas: in a node, a server that wants a password, and every iDRAC, cannot be opened, since a node opens a desktop with nobody to ask.

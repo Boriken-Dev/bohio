@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use bohio_api::ask::{Identity, text};
-use bohio_api::guatiao::Map;
+use bohio_api::guatiao::{Map, Secret};
 use bohio_api::guatiao::library::Object;
 use bohio_api::vocab::ask as word;
 use bohio_api::{Asker, Question};
@@ -23,6 +23,8 @@ struct Kept {
     /// The fingerprint that was accepted: the next connection of the same opening is not asked about again.
     trusted: Option<String>,
     user: Option<String>,
+    /// The password of the settings, until a login takes it: one that was turned down is not tried again.
+    password: Option<Secret<String>>,
     /// How long questions have stood.
     stood: Duration,
     /// Why it cannot go on: a question had no answer, or the server is another one.
@@ -72,6 +74,7 @@ impl Asking {
         machine: &str,
         known: Option<&str>,
         user: Option<&str>,
+        password: Option<&Secret<String>>,
     ) -> Self {
         Self {
             asker,
@@ -79,6 +82,7 @@ impl Asking {
             known: known.map(str::to_ascii_lowercase),
             kept: Mutex::new(Kept {
                 user: user.filter(|user| !user.is_empty()).map(str::to_owned),
+                password: password.cloned(),
                 has_key: known.is_some(),
                 ..Kept::default()
             }),
@@ -217,7 +221,15 @@ impl Asking {
             return None;
         }
         let (user, again) = {
-            let kept = self.kept();
+            let mut kept = self.kept();
+            if (kept.user.is_some() || !account)
+                && let Some(password) = kept.password.take()
+            {
+                kept.answered = true;
+                kept.account = account;
+                let user = kept.user.clone().unwrap_or_default();
+                return Some(Credentials::new(user, password.expose().as_str()));
+            }
             (kept.user.clone(), kept.again)
         };
         // An account that was turned down may be the wrong one, so it is asked for again.
@@ -244,10 +256,14 @@ impl Asking {
             .filling(&fields)
             .ok()?;
         let Some(values) = self.put(question) else {
-            self.kept().refused = Some(format!(
-                "{} wants a password, and none was given",
-                self.machine
-            ));
+            self.kept().refused = Some(if again {
+                format!(
+                    "{} refused the login, and no other password was given",
+                    self.machine
+                )
+            } else {
+                format!("{} wants a password, and none was given", self.machine)
+            });
             return None;
         };
         let user = if ask_user {
@@ -259,6 +275,8 @@ impl Asking {
         kept.answered = true;
         kept.account = account;
         kept.user.clone_from(&user);
+        // It belongs to the account of the settings, and somebody has answered with another one.
+        kept.password = None;
         let password = text(&values, "password").unwrap_or_default();
         Some(Credentials::new(user.unwrap_or_default(), password))
     }

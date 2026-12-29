@@ -21,7 +21,7 @@ pub use over::open_over;
 
 use bohio_api::ask::Nobody;
 use bohio_api::guatiao::library::{Object, ProviderError};
-use bohio_api::guatiao::{FromValue, Provider, Schema, Status, ToValue};
+use bohio_api::guatiao::{FromValue, Provider, Schema, Secret, Status, ToValue};
 use bohio_api::model::{DesktopOpen, SourceInfo};
 use bohio_api::{Asker, DesktopSession, DesktopSource, Interval, vocab};
 use coqui_syshttp::tls::Trust;
@@ -40,6 +40,10 @@ pub struct VncConfig {
     /// The account, for a server that has accounts. It is asked for when it is needed and not here.
     #[schema(title = "User name")]
     pub user: Option<String>,
+    /// The password. It is asked for when it is not here, when the server wants an account that `user` does not name, and when it
+    /// was refused.
+    #[schema(title = "Password", sensitive)]
+    pub password: Option<Secret<String>>,
     /// Whether the connection is encrypted with a certificate, and what that is checked against: `auto`, the
     /// authorities this system trusts, and not encrypted that way where the server has no certificate; `system`, the same authorities, and
     /// nothing else where the server offers this encryption; `ca`, the ones in `ca_file`; `insecure`, nothing; `off`.
