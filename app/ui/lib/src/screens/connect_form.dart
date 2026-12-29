@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/core.dart';
+import 'first_focus.dart';
 import 'words.dart';
 
 /// Asks for an address and what to open there.
@@ -15,6 +16,7 @@ class ConnectForm extends StatefulWidget {
     required this.onOpen,
     required this.onKeep,
     required this.onSettings,
+    this.isFirst = false,
   });
 
   final Core core;
@@ -25,6 +27,9 @@ class ConnectForm extends StatefulWidget {
 
   /// Lets the person set more of it before it is opened; null when that cannot be.
   final ValueChanged<Open>? onSettings;
+
+  /// Whether a remote starts here, as nothing beside it is there to start at.
+  final bool isFirst;
 
   @override
   State<ConnectForm> createState() => _ConnectFormState();
@@ -59,6 +64,9 @@ class _ConnectFormState extends State<ConnectForm> {
     TargetPlatform.macOS => true,
     _ => false,
   };
+
+  Widget _first(Widget child) =>
+      widget.isFirst ? FirstFocus(child: child) : child;
 
   @override
   Widget build(BuildContext context) {
@@ -112,24 +120,27 @@ class _ConnectFormState extends State<ConnectForm> {
                     widget.core.spoken.isNode(_address.text)
                     ? choice!
                     : const SizedBox.shrink(),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: SegmentedChoice<OpenSurface>(
-                    label: 'What to open',
-                    options: const [
-                      SegmentOption(
-                        value: _terminal,
-                        label: 'Terminal',
-                        icon: Icons.terminal,
-                      ),
-                      SegmentOption(
-                        value: _desktop,
-                        label: 'Screen',
-                        icon: Icons.desktop_windows_outlined,
-                      ),
-                    ],
-                    selected: _surface,
-                    onChanged: (surface) => setState(() => _surface = surface),
+                child: _first(
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: SegmentedChoice<OpenSurface>(
+                      label: 'What to open',
+                      options: const [
+                        SegmentOption(
+                          value: _terminal,
+                          label: 'Terminal',
+                          icon: Icons.terminal,
+                        ),
+                        SegmentOption(
+                          value: _desktop,
+                          label: 'Screen',
+                          icon: Icons.desktop_windows_outlined,
+                        ),
+                      ],
+                      selected: _surface,
+                      onChanged: (surface) =>
+                          setState(() => _surface = surface),
+                    ),
                   ),
                 ),
               ),

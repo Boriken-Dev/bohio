@@ -13,6 +13,7 @@ import 'package:bohio_app/src/screens/connect_form.dart';
 import 'package:bohio_app/src/screens/home.dart';
 import 'package:bohio_app/src/screens/question_view.dart';
 import 'package:bohio_app/src/screens/settings_page.dart';
+import 'package:bohio_app/src/screens/record_page.dart';
 import 'package:bohio_app/src/sessions/reaches.dart';
 import 'package:bohio_app/src/sessions/search.dart' show leadsTo;
 import 'package:bohio_app/src/sessions/session.dart';
@@ -607,6 +608,46 @@ void main() {
       expect(ShellReach.of(form).steering, Steering.arrows);
     });
   }
+
+  /// Whether the focus is in what [finder] finds.
+  bool focusIn(Finder finder) {
+    final at = FocusManager.instance.primaryFocus?.context;
+    final around = finder.evaluate().single;
+    var inside = at == around;
+    at?.visitAncestorElements((each) => !(inside = inside || each == around));
+    return inside;
+  }
+
+  testWidgets('a remote starts at the first connection that is kept', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      size: wide,
+      first: (core) => core.kept.put(
+        const Connection(
+          id: 'a',
+          name: 'Attic',
+          scheme: 'ssh',
+          address: 'attic.local',
+        ),
+      ),
+      television: true,
+    );
+    await tester.pump();
+    expect(focusIn(find.byType(CollectionTree)), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.byType(RecordPage), findsOne);
+  });
+
+  testWidgets('a remote starts at what to open where nothing is kept', (
+    tester,
+  ) async {
+    await start(tester, size: wide, television: true);
+    await tester.pump();
+    expect(focusIn(find.byType(SegmentedChoice<OpenSurface>)), isTrue);
+  });
 
   testWidgets('a terminal opens after the person trusts the machine', (
     tester,

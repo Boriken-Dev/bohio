@@ -7,6 +7,7 @@ import '../core/core.dart';
 import '../sessions/reaches.dart';
 import '../sessions/session.dart';
 import '../sessions/sessions.dart';
+import 'first_focus.dart';
 import 'record_actions.dart';
 import 'words.dart';
 
@@ -149,22 +150,27 @@ class _CollectionTreeState extends State<CollectionTree> {
                 title: 'Nothing kept yet',
                 body: 'Open a machine and keep it, or import what another tool has, or Batey, as this app was called: see the settings.',
               )
-            : ItemTree<Record>(
-                label: 'Connections',
-                roots: roots,
-                children: (record) => _shelf.inside(record.id),
-                itemId: (record) => record.id,
-                name: (record) => record.name,
-                row: (_, record) => _rowOf(record, actions),
-                selected: widget.selected,
-                onSelect: widget.onSelect,
-                onOpen: (record) {
-                  if (record is Connection) actions.open(record);
-                },
-                startsOpen: (record) => record is Folder,
-                filter: [_filter.text, if (_tags.isNotEmpty) _tagged].join(' '),
-                searched: _searched,
-                menu: actions.of,
+            : FirstFocus(
+                child: ItemTree<Record>(
+                  label: 'Connections',
+                  roots: roots,
+                  children: (record) => _shelf.inside(record.id),
+                  itemId: (record) => record.id,
+                  name: (record) => record.name,
+                  row: (_, record) => _rowOf(record, actions),
+                  selected: widget.selected,
+                  onSelect: widget.onSelect,
+                  onOpen: (record) {
+                    if (record is Connection) actions.open(record);
+                  },
+                  startsOpen: (record) => record is Folder,
+                  filter: [
+                    _filter.text,
+                    if (_tags.isNotEmpty) _tagged,
+                  ].join(' '),
+                  searched: _searched,
+                  menu: actions.of,
+                ),
               ),
       );
     },

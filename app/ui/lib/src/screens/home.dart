@@ -637,6 +637,7 @@ class _HomeState extends State<Home> {
                   ),
                   null => ConnectForm(
                     core: _sessions.core,
+                    isFirst: _sessions.shelf.all.isEmpty,
                     onOpen: _sessions.open,
                     onKeep: _sessions.shelf.why == null
                         ? (request) => unawaited(_keep(context, request))
