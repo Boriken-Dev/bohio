@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bohio_client::dial::{Endpoint, SerialOptions, web_limits};
 use bohio_client::link::{Settings, socket, stream};
+use coqui_peer::storage::Folder;
 use coqui_peer_tls::{ClientAuth, Identity, ServerBuilder};
 use coqui_transport::{Channel, Failure};
 use coqui_transport_pipe::Listener as PipeListener;
@@ -250,7 +251,8 @@ impl MadeCertificate {
 
     /// The kept certificate, when there is one and it is not half spent.
     fn resume(keep: &Keep, validity: Duration) -> Option<Made> {
-        let identity = Identity::read(&keep.path).ok()??;
+        let (folder, name) = Folder::of_file(&keep.path).ok()?;
+        let identity = Identity::read(&folder, &name).ok()??;
         let made = std::fs::metadata(&keep.path)
             .and_then(|m| m.modified())
             .ok()?;
@@ -273,12 +275,12 @@ impl MadeCertificate {
                 keep.path.display()
             )
         };
-        if let Some(dir) = keep.path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| written(&e))?;
-        }
         let temporary = keep.path.with_extension("part");
         let _ = std::fs::remove_file(&temporary);
-        identity.write_new(&temporary).map_err(|e| written(&e))?;
+        let (folder, name) = Folder::of_file(&temporary).map_err(|e| written(&e))?;
+        if !identity.create(&folder, &name).map_err(|e| written(&e))? {
+            return Err(written(&"another program is writing it"));
+        }
         std::fs::rename(&temporary, &keep.path).map_err(|e| written(&e))?;
         Ok(Made {
             config: server_config_of(&identity)?,

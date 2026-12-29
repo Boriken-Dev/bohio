@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use cabuya::auth::{Identity, Method};
+use coqui_peer::storage::{Access, Folder, Storage as _};
 use coqui_peer::{KeyMaterial, PeerId, TrustStore};
 use toml_edit::{DocumentMut, Item, Table};
 
@@ -48,6 +49,9 @@ impl From<ConfigError> for PeerError {
         Self::Config(error)
     }
 }
+
+/// The folder of the trust store in the data directory.
+const PEERS: &str = "peers";
 
 /// A host's data directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,9 +92,9 @@ impl Data {
     ///
     /// [`PeerError::Identity`] when the directory or the file cannot be used.
     pub fn identity(&self) -> Result<Identity, PeerError> {
-        std::fs::create_dir_all(&self.dir)
+        let (folder, name) = Folder::of_file(self.identity_path())
             .map_err(|error| PeerError::Identity(error.to_string()))?;
-        Identity::open_or_create(&self.identity_path(), Method::DEFAULT)
+        Identity::open_or_create(&folder, &name, Method::DEFAULT)
             .map_err(|error| PeerError::Identity(error.to_string()))
     }
 
@@ -101,8 +105,7 @@ impl Data {
     /// [`PeerError::Store`] when the directory cannot be used.
     pub fn store(&self) -> Result<TrustStore, PeerError> {
         std::fs::create_dir_all(&self.dir).map_err(|error| PeerError::Store(error.to_string()))?;
-        let store =
-            TrustStore::open(&self.dir).map_err(|error| PeerError::Store(error.to_string()))?;
+        let store = TrustStore::open(Folder::at(self.dir.join(PEERS)));
         Ok(match self.waiting {
             Some(settings) => store.waiting_queue(settings),
             None => store,
@@ -412,6 +415,7 @@ pub fn revoke(files: &[PathBuf], data: &Data, id: &PeerId) -> Result<Revoked, Pe
         .store()?
         .remove(id)
         .map_err(|error| PeerError::Store(error.to_string()))?;
+    let key = !key.is_empty();
     if removed.is_empty() && unwritable.is_empty() && !key {
         return Err(PeerError::NoSuchPeer);
     }
@@ -609,7 +613,8 @@ fn replace_file(path: &Path, text: &str, made: bool) -> std::io::Result<()> {
     }
     #[cfg(not(windows))]
     let _ = made;
-    coqui_peer::file::replace(path, text.as_bytes(), coqui_peer::file::Access::OwnerOnly)
+    let (folder, name) = Folder::of_file(path)?;
+    folder.replace(&name, text.as_bytes(), Access::OwnerOnly)
 }
 
 /// Replaces `path` (or makes it) with `text`, atomically through a temporary sibling. A new file is readable

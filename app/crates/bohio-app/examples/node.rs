@@ -1,8 +1,9 @@
 //! A node to try the app with: a shell, and a screen in memory that the pointer draws on.
 //!
 //! `cargo run -p bohio-app --example node -- PORT KEY_FILE` listens on loopback, and lets the app whose key is in KEY_FILE
-//! do everything there. The app starts with that key when `BOHIO_APP_HOME` is its folder. What is done to the screen is
-//! printed, a line for each event. On the port after it listens another node, which leads to the first as `sheet`.
+//! do everything there. The app starts with that key when `BOHIO_APP_HOME` is its folder. For an app on another device,
+//! give the id it shows in place of the file. What is done to the screen is printed, a line for each event. On the port
+//! after it listens another node, which leads to the first as `sheet`.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -29,9 +30,12 @@ const INK: [u8; 3] = [217, 119, 87];
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = std::env::args().skip(1);
     let (Some(port), Some(key)) = (arguments.next(), arguments.next()) else {
-        return Err("node PORT KEY_FILE".into());
+        return Err("node PORT KEY_FILE|APP_ID".into());
     };
-    let app = BohioApp::new(&Settings::new(PathBuf::from(key)))?.client_id();
+    let app = match key.parse::<PeerId>() {
+        Ok(id) => id,
+        Err(_) => BohioApp::new(&Settings::new(PathBuf::from(key)))?.client_id(),
+    };
     let (keys, grants) = (Arc::new(MemoryKeys::new()), Arc::new(MemoryGrants::new()));
     keys.accept(app);
     grants.set(

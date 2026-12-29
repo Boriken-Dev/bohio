@@ -24,6 +24,7 @@ use bohio_proto::local::PairReply;
 use cabuya::auth::{Identity, Method, Proof, Trust};
 use cabuya::pairing;
 use coqui_peer::pair::{CodeAlphabet, Pin};
+use coqui_peer::storage::Folder;
 use coqui_peer::{PeerId, TrustStore};
 use tempfile::TempDir;
 
@@ -174,7 +175,7 @@ impl Host {
             .expect("the node is built")
             .with_events(events.clone());
         if pairing {
-            let store = TrustStore::open(dir.path()).expect("a store");
+            let store = TrustStore::open(Folder::at(dir.path()));
             node = node.with_pairing(store).expect("pairing is set up");
         }
         let node = Arc::new(node);
@@ -227,7 +228,7 @@ impl Host {
     /// A joiner's attempt at `listener` with `pin`: its error as text, or the host's id it learned.
     fn join(&self, listener: &Where, pin: &str) -> Result<(PeerId, Identity, TempDir), String> {
         let dir = tempfile::tempdir().expect("a directory");
-        let store = TrustStore::open(dir.path()).expect("a store");
+        let store = TrustStore::open(Folder::at(dir.path()));
         let identity = Identity::generate(Method::DEFAULT).expect("an identity");
         let channel = listener
             .endpoint

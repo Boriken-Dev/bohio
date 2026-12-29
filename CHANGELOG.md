@@ -234,6 +234,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A vault of the provider `remote` reaches a Guácara of 2026-12-30 or later: the two put a message's length the other way round than before, so an older one is not understood.
 - A source's secret is read again whenever something is opened on the source, so one that was replaced or withdrawn in its store counts at once and without a restart. What already runs goes on. A reference that can no longer be read refuses the opening `unavailable`; before, the secret read at the start went on serving. `[secrets] keep` (default `0s`) sets a time in which it is not read again.
 - **Breaking**: the provider crates are named `bohio-ssh`, `bohio-serial` and `bohio-mdns`, and their loadable libraries `bohio-ssh-plugin` and `bohio-serial-plugin` (each was `bohio-provider-…`). The ids of libraries and providers and every setting are as before.
 - Provider programs are a feature of the library, `programs`, which `cli` turns on: a program that embeds a node and names none in its configuration builds without libffi. One that does name some turns it on; without it each is reported as failed, with the reason.

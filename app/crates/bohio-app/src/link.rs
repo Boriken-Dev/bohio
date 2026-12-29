@@ -9,6 +9,7 @@ use bohio_client::connect::Connection;
 use bohio_client::dial::Endpoint;
 use bohio_client::link::Settings;
 use cabuya::auth::{Identity, Method, Proof, Trust};
+use coqui_peer::storage::Folder;
 use coqui_peer::{KeyMaterial, PeerId};
 use coqui_transport::Failure;
 
@@ -50,11 +51,13 @@ impl Over {
 pub(crate) fn identity(path: &Path) -> Result<Identity, String> {
     let shown = path.display();
     // An existing key keeps its own method; only a new one is given the default.
-    let kept = Identity::read(path)
-        .map_err(|error| format!("the key file {shown} cannot be used: {error}"))?;
+    let unusable =
+        |error: &dyn std::fmt::Display| format!("the key file {shown} cannot be used: {error}");
+    let (folder, name) = Folder::of_file(path).map_err(|error| unusable(&error))?;
+    let kept = Identity::read(&folder, &name).map_err(|error| unusable(&error))?;
     match kept {
         Some(identity) => Ok(identity),
-        None => Identity::open_or_create(path, Method::DEFAULT)
+        None => Identity::open_or_create(&folder, &name, Method::DEFAULT)
             .map_err(|error| format!("a key could not be kept in {shown}: {error}")),
     }
 }

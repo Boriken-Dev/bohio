@@ -239,7 +239,8 @@ fn ending_an_attached_session_leaves_it_running() {
     let node = TestNode::tcp();
     let app = App::new();
     node.admit(&app, [Permission::Shell, Permission::Session]);
-    let identity = Identity::open_or_create(&app.settings.key_file, Method::DEFAULT).unwrap();
+    let (folder, name) = coqui_peer::storage::Folder::of_file(&app.settings.key_file).unwrap();
+    let identity = Identity::open_or_create(&folder, &name, Method::DEFAULT).unwrap();
     let proof = Proof::builder(identity)
         .responders(Trust::pinned([node.id]))
         .build()

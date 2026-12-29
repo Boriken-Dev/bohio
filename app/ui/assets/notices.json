@@ -189,6 +189,7 @@
  {
   "packages": [
    "anycfg",
+   "batey",
    "cabuya",
    "coqui-builder",
    "coqui-db",
