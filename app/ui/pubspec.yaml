@@ -13,7 +13,7 @@ dependencies:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 152207eda00fb9018b0b1a562d711e2f39b31f35
+      ref: 23a9cd0cd30cbdfd5b3ffcd96341098d1a72569d
   desktop_view:
     path: packages/desktop_view
   # Its Rust code is that of the revision in ../Cargo.toml.
