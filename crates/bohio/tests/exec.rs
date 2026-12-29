@@ -86,7 +86,8 @@ fn the_exit_frame_is_the_last_and_the_stream_then_ends() {
 fn a_timeout_kills_a_sleeping_child_tree_and_leaves_no_survivor() {
     let link = runner();
     let mut request = Request::argv([helper().as_str(), "tree", "60000"]);
-    request.timeout_ms = Some(700);
+    // Long enough for the helper and its child to have started, on a loaded machine too.
+    request.timeout_ms = Some(5000);
     let exec = Exec::start(&link, &request).unwrap();
     let mut grandchild = None;
     let mut exit = None;
