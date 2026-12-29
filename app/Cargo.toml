@@ -71,6 +71,8 @@ guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "71f
 # Makes the vault file a test opens with a key.
 guacara-sealed = { git = "https://github.com/Boriken-Dev/guacara", rev = "71f1d7364db620af6fe85a83764d0aa98948aa3c" }
 thiserror = "2"
+# Changes one table of a TOML file the person writes too, its comments kept.
+toml_edit = { version = "0.25", default-features = false, features = ["display", "parse"] }
 # The command line: its arguments, the console it takes over, and the signal that ends it.
 clap = { version = "4", features = ["derive", "env"] }
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }

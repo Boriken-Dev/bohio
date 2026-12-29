@@ -12,7 +12,7 @@ use guatiao::{FromValue, Map, Schema, ToValue, Value};
 use guatiao_serde::Presentation;
 
 /// The file, beneath the system's and the user's folder for settings.
-const NAME: &str = "bohio-app/bohio-app.cfg";
+pub(crate) const NAME: &str = "bohio-app/bohio-app.cfg";
 
 /// What `bohio-app.cfg` sets. It is TOML, or what its first line names: `#!json`, `#!yaml`.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
@@ -139,7 +139,7 @@ pub(crate) fn make_private(location: &Location) -> io::Result<()> {
     }
 }
 
-fn formats() -> Result<Formats<Value>, anycfg::Error> {
+pub(crate) fn formats() -> Result<Formats<Value>, anycfg::Error> {
     let mut formats = Formats::new();
     guatiao_serde::anycfg::register(&mut formats, Presentation::new())?;
     formats.register_auto(["cfg"], "toml")?;

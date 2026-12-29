@@ -681,13 +681,16 @@ version = "0.2.0"
 dependencies = [
  "anycfg",
  "coqui-db",
+ "guacara",
  "guamo",
  "guatiao",
  "guatiao-intake",
  "guatiao-serde",
  "quick-xml",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.24",
+ "toml_edit",
  "uuid",
  "windows-registry",
 ]
@@ -2631,10 +2634,12 @@ name = "guacara"
 version = "0.0.0"
 source = "git+https://github.com/Boriken-Dev/guacara?rev=71f1d7364db620af6fe85a83764d0aa98948aa3c#71f1d7364db620af6fe85a83764d0aa98948aa3c"
 dependencies = [
+ "anycfg",
  "coqui-syshttp",
  "coqui-transport",
  "guacara-api",
  "guatiao",
+ "guatiao-serde",
  "rustls",
  "tracing",
  "ureq",
