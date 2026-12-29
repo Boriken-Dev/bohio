@@ -218,6 +218,8 @@ fn serve(handler: impl Fn(&Request, &mut State) -> Answer + Send + Sync + 'stati
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { return };
+            // An answer goes out in small parts, and Linux would hold each back until the one before is acknowledged.
+            stream.set_nodelay(true).unwrap();
             let link = ServerConnection::new(Arc::clone(&config)).unwrap();
             let (seen, state) = (Arc::clone(&seen), Arc::clone(&state));
             let handler = Arc::clone(&handler);
