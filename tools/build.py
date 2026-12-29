@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# From Boriken-Dev/agent-overlays, overlays/release/repo/tools/build.py, at commit 89237d1225996b042ddaffef4d1b4ab78fb5c188.
+# From Boriken-Dev/agent-overlays, overlays/release/repo/tools/build.py, at commit 84b62e4a59328ee0365e2505a38d3622afb3be8d.
 # Copyright (c) 2026 Jose A.
 """One build tool for a repository: vendored crates, scans, SDK lock, offline and release builds.
 
@@ -16,6 +16,7 @@ configuration leaves out is off. Standard library only, Python 3.11.0 or later.
     build.py release ...          release binaries, a universal macOS binary, container images
     build.py container ...        build or test in a container from the deps branch, with .env overrides
     build.py flutter ...          plugin junctions and the pinned Flutter checkout
+    build.py oci pull ...         files of a container image from any registry, as podman and docker pull them
 
 Exit codes: 0 ok, 1 problems (one line each on stderr, prefixed `build.py:`), 2 usage.
 """
@@ -23,9 +24,11 @@ Exit codes: 0 ok, 1 problems (one line each on stderr, prefixed `build.py:`), 2 
 from __future__ import annotations
 
 import argparse
+import base64
 import collections
 import contextlib
 import fnmatch
+import functools
 import gzip
 import hashlib
 import http.server
@@ -116,7 +119,7 @@ REQUIRED = object()
 
 
 class Key(NamedTuple):
-    """One build.cfg key. `kind` is str, int, bool, strs (list of strings), map (string to string),
+    """One build.cfg key. `kind` is str, int, bool, strs (list of strings), map (string to string), strmap (a string or a map),
     table (fixed keys) or tables (a list of tables with fixed keys)."""
 
     kind: str
@@ -178,8 +181,10 @@ def _check(value: Any, key: Key, path: str, errors: list[str]) -> Any:
         return value
     if kind == "strs" and isinstance(value, list) and all(isinstance(v, str) for v in value):
         return list(value)
-    if kind == "map" and isinstance(value, dict) and all(isinstance(v, str) for v in value.values()):
+    if kind in ("map", "strmap") and isinstance(value, dict) and all(isinstance(v, str) for v in value.values()):
         return dict(value)
+    if kind == "strmap" and isinstance(value, str):
+        return value
     if kind == "table" and isinstance(value, dict):
         return _check_table(value, key.keys or {}, path, errors)
     if kind == "tables" and isinstance(value, list) and all(isinstance(v, dict) for v in value):
@@ -545,7 +550,7 @@ MANIFEST = "manifest.json"
 MANIFEST_FORMAT = 1
 MANIFEST_FORMATS = (1, 2)
 # What `deps sync` writes into manifest.json; every other top-level key is another writer's and is kept.
-OWNED_KEYS = {"format", "sourceCommit", "cargoLockSha256", "crates", "gitSources", "vendors", "pub", "cdn", "trees"}
+OWNED_KEYS = {"format", "sourceCommit", "cargoLockSha256", "crates", "gitSources", "vendors", "pub", "cdn", "trees", "engine"}
 # Directories at a package's top that compiling never reads, and at any depth the ones that hold
 # only test data.
 DROP_TOP = {
@@ -562,7 +567,9 @@ DEV_TOP = re.compile(
     r"|^\.(editorconfig|envrc|ignore|travis\.ya?ml|codecov\.ya?ml|gitlab-ci\.ya?ml|appveyor\.ya?ml)$",
     re.IGNORECASE,
 )
-INCLUDE = re.compile(r'include_(?:str|bytes)!\s*\(\s*"([^"]+)"\s*,?\s*\)|\binclude!\s*\(\s*"([^"]+)"\s*,?\s*\)')
+# A string literal that may name a file; where it is used (`include_str!`, `concat!(env!("CARGO_MANIFEST_DIR"), ..)`, a
+# macro, `build.rs` reading it) is not asked, since any of them compiles the file.
+LITERAL = re.compile(r'"([^"\\\n]{1,160})"')
 INCLUDE_BYTES = re.compile(r'(\*\s*)?include_bytes!\s*\(\s*"([^"]+)"\s*,?\s*\)')
 # A source file only tests, fuzzing or benchmarks compile; what it includes is not worth carrying.
 TEST_ONLY = re.compile(r"(^|/)(fuzz|tests?|test_vectors|test-vectors|benches|bench|examples?)(\.rs)?(/|$)")
@@ -617,6 +624,8 @@ class Tree(NamedTuple):
     loose: list[str]
     # Directory name -> the files in it that are not text or images, as "path: kind".
     binaries: dict[str, list[str]]
+    # Directory name -> the paths its Rust sources name in string literals (see `source_references`).
+    refs: dict[str, set[str]]
 
 
 class Scan(NamedTuple):
@@ -699,10 +708,12 @@ class Adder:
                 self.tree.sums[directory] = {}
         elif rest == "Cargo.toml":
             self.tree.heads[directory] = data.split(b"\n", 1)[0].decode("utf-8", "replace")
+        elif rest.endswith(".rs"):
+            self.tree.refs.setdefault(directory, set()).update(source_references(rest, data))
 
 
 def empty_tree() -> Tree:
-    return Tree({}, {}, {}, [], {})
+    return Tree({}, {}, {}, [], {}, {})
 
 
 def read_dir(crates: Path, deep: bool = True, allow: Allow | None = None) -> Tree:
@@ -750,6 +761,12 @@ def package_problems(
     if not deep:
         return found
     found += [f"{where}/{line}; run sync" for line in tree.binaries.get(name, [])]
+    named = tree.refs.get(name, set())
+    for path in sums.get("dropped", []):
+        if keeps(path):
+            found.append(f"{where}/{path}: left out, but the rules now keep it; run sync")
+        elif names_path(named, path):
+            found.append(f"{where}/{path}: left out, but a source names it; run sync")
     listed = sums.get("files", {})
     have = {p: d for p, d in tree.dirs[name].items() if p != CHECKSUM}
     for path in sorted(set(listed) - set(have)):
@@ -1117,19 +1134,43 @@ def package_patch(crate: str) -> Callable[[str, dict[str, bytes], dict[str, byte
     return {"ring": patch_ring}.get(crate)
 
 
+def source_references(path: str, data: bytes) -> set[str]:
+    """The package paths a Rust source (PATH below the package) may name: each path-like string literal, taken
+    relative to the source's directory (`include_str!("../docs/x.md")`) and to the package (`concat!(env!("CARGO_MANIFEST_DIR"), "/docs/x.md")`).
+    A literal ending in `/` is the front of a path the source finishes at compile time (`concat!("../doc/", $name, ".md")`):
+    it is returned with its `/`, and stands for every file below that directory."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return set()
+    found: set[str] = set()
+    base = posixpath.dirname(path)
+    for literal in LITERAL.findall(text):
+        if ("/" not in literal and "." not in literal) or any(c.isspace() or c in "{}:*?<>|" for c in literal):
+            continue
+        for target in (posixpath.normpath(posixpath.join(base, literal)), posixpath.normpath(literal.lstrip("/"))):
+            if target and not target.startswith(("/", "..")) and target != ".":
+                found.add(target + "/" if literal.endswith("/") else target)
+    return found
+
+
+def names_path(named: set[str], path: str) -> bool:
+    """Whether a reference from `source_references` covers PATH: it is the path, or a directory above it."""
+    return path in named or any(n.endswith("/") and path.startswith(n) for n in named)
+
+
 def include_closure(files: dict[str, bytes]) -> dict[str, bytes]:
-    """The files compiling can read: `keeps`, and whatever a kept source file includes by path."""
+    """The files compiling can read: `keeps`, and whatever a kept source file names by path."""
     kept = {p: b for p, b in files.items() if keeps(p)}
     pending = [p for p in kept if p.endswith(".rs")]
     while pending:
         path = pending.pop()
-        try:
-            text = kept[path].decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        for found in INCLUDE.finditer(text):
-            target = posixpath.normpath(posixpath.join(posixpath.dirname(path), found[1] or found[2]))
-            if target in files and target not in kept:
+        named = source_references(path, kept[path])
+        found = [t for t in named if t in files]
+        for front in (n for n in named if n.endswith("/")):
+            found += [t for t in files if t.startswith(front)]
+        for target in found:
+            if target not in kept:
                 kept[target] = files[target]
                 if target.endswith(".rs"):
                     pending.append(target)
@@ -1170,7 +1211,9 @@ def write_package(target: Path, everything: dict[str, bytes], checksum: str | No
         (partial / path).parent.mkdir(parents=True, exist_ok=True)
         (partial / path).write_bytes(body)
     listed = {path: sha256(body) for path, body in sorted(kept.items())}
-    (partial / CHECKSUM).write_bytes(json.dumps({"files": listed, "package": checksum}, separators=(",", ":")).encode())
+    # What the package carries and these rules left out, so a check can tell a file left out on purpose from one lost.
+    dropped = sorted(set(everything) - set(files))
+    (partial / CHECKSUM).write_bytes(json.dumps({"files": listed, "package": checksum, "dropped": dropped}, separators=(",", ":")).encode())
     shutil.rmtree(target, ignore_errors=True)
     partial.rename(target)
 
@@ -1380,7 +1423,9 @@ def sync_crates(deps_dir: Path, lock: Lock, template: str, jobs: int, folder: st
     for name in sorted(set(tree.dirs) - set(wanted)):
         shutil.rmtree(crates / name)
         changes.append(f"removed {name}")
-    stale = {n for n, (c, r) in wanted.items() if package_problems(tree, n, c, r) or untrimmed(crates, tree, n)}
+    stale = {
+        n for n, (c, r) in wanted.items() if package_problems(tree, n, c, r) or "dropped" not in tree.sums[n] or untrimmed(crates, tree, n)
+    }
     crate_jobs = [c for c in lock.crates if c.dir in stale]
     repo_jobs = [(r, p) for r, p in lock.repos.items() if any(f"{n}-{v}" in stale for n, v in p)]
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
@@ -1413,7 +1458,7 @@ SCHEMA["deps"] = Key(
                 "bin": Key("str", "", "The binary an `item` installs; empty: the row's name."),
             },
         ),
-        "checkout": Key("str", "", "Where the deps branch is checked out; the environment variables of checkout_env and BUILD_DEPS win. Empty: a detached worktree beside the repository, named REPO-deps."),
+        "checkout": Key("str", "", "Where the deps branch is checked out; the environment variables of checkout_env and BUILD_DEPS win. Empty: a worktree on the deps branch, named REPO-deps beside the main checkout."),
         "checkout_env": Key("strs", [], "Environment variables read, in order, before BUILD_DEPS: the first one that is set names the deps checkout (for a repository whose scripts already use another name)."),
         "allow": Key("strs", [], "Files a scan lets through, as GLOB:KIND (for example cdn/www.gstatic.com/flutter-canvaskit/*:wasm)."),
         "jobs": Key("int", 8, "Packages fetched at once."),
@@ -1443,11 +1488,54 @@ def short(commit: str) -> str:
     return commit[:8]
 
 
+def main_checkout(root: Path) -> Path:
+    """The main checkout of the repository when `root` is a linked worktree of it, else `root`."""
+    if not git_ok("rev-parse", "--git-dir", cwd=root):
+        return root
+    own, common, top = run_git("rev-parse", "--git-dir", "--git-common-dir", "--show-toplevel", cwd=root).splitlines()
+    own_dir, common_dir = (root / own).resolve(), (root / common).resolve()
+    # A common directory not named .git (a submodule, a bare repository) has no main checkout to go by.
+    if own_dir == common_dir or common_dir.name != ".git" or Path(top).resolve() != root.resolve():
+        return root
+    return common_dir.parent
+
+
+def default_deps(root: Path) -> Path:
+    main = main_checkout(root)
+    return main.with_name(main.name + "-deps")
+
+
+def branch_worktree(root: Path, branch: str) -> Path | None:
+    """The worktree that has `branch` checked out."""
+    path = None
+    for line in run_git("worktree", "list", "--porcelain", cwd=root).splitlines():
+        if line.startswith("worktree "):
+            path = Path(line.removeprefix("worktree "))
+        elif line == f"branch refs/heads/{branch}" and path and path.is_dir():
+            return path
+    return None
+
+
+def track_branch(root: Path, branch: str) -> None:
+    """A local `branch` tracking origin's: made or fast-forwarded, and left as it is when it has commits of its own."""
+    remote = f"refs/remotes/origin/{branch}"
+    if not git_ok("rev-parse", "--verify", "-q", remote, cwd=root):
+        return
+    if not git_ok("rev-parse", "--verify", "-q", f"refs/heads/{branch}", cwd=root):
+        run_git("branch", "--no-track", branch, remote, cwd=root)
+    elif git_ok("merge-base", "--is-ancestor", f"refs/heads/{branch}", remote, cwd=root):
+        run_git("branch", "-f", branch, remote, cwd=root)
+    if not git_ok("config", "--get", f"branch.{branch}.merge", cwd=root):
+        # A clone whose refspec does not cover the branch cannot track it; the branch serves without.
+        git_ok("branch", f"--set-upstream-to=origin/{branch}", branch, cwd=root)
+
+
 def find_deps(ctx: Ctx, given: Path | None = None) -> Path:
     """The deps checkout: --deps, the `[deps] checkout_env` variables, $BUILD_DEPS, `[deps] checkout`, else a worktree beside the repository.
 
-    The worktree is added detached at origin/deps (or deps) when missing, and moved to that
-    branch's tip when it is detached; one on a branch is its owner's and is left alone.
+    That worktree is REPO-deps beside the main checkout. When it is missing, the worktree that has
+    the deps branch is used, else REPO-deps is added on a local deps branch. A checkout on that branch
+    is fast-forwarded to origin's; a detached one is moved to origin/deps (or deps).
     """
     if given is not None:
         return given.resolve()
@@ -1461,12 +1549,19 @@ def find_deps(ctx: Ctx, given: Path | None = None) -> Path:
     ref = next((r for r in (f"origin/{cfg.branch}", cfg.branch) if git_ok("rev-parse", "--verify", "-q", r, cwd=ctx.root)), None)
     if ref is None:
         raise Problem(f"no deps checkout: pass --deps, set BUILD_DEPS or [deps] checkout, or fetch the branch (git fetch origin {cfg.branch})")
-    path = ctx.root.with_name(ctx.root.name + "-deps")
-    if path.is_dir():
-        if not git_ok("symbolic-ref", "-q", "HEAD", cwd=path):
-            run_git("checkout", "-q", "--detach", ref, cwd=path)
-    else:
-        run_git("worktree", "add", "--detach", str(path), ref, cwd=ctx.root)
+    path = default_deps(ctx.root)
+    if not path.is_dir():
+        held = branch_worktree(ctx.root, cfg.branch)
+        if held is None:
+            track_branch(ctx.root, cfg.branch)
+            run_git("worktree", "add", str(path), cfg.branch, cwd=ctx.root)
+            return path
+        path = held
+    if not git_ok("symbolic-ref", "-q", "HEAD", cwd=path):
+        run_git("checkout", "-q", "--detach", ref, cwd=path)
+    elif run_git("symbolic-ref", "HEAD", cwd=path) == f"refs/heads/{cfg.branch}":
+        # git keeps local commits and changes: a merge that would lose them does not happen.
+        git_ok("merge", "-q", "--ff-only", f"refs/remotes/origin/{cfg.branch}", cwd=path)
     return path
 
 
@@ -1484,6 +1579,17 @@ class DirView:
         target = self.path / rel
         return target.read_bytes() if target.is_file() else None
 
+    def digest(self, rel: str) -> str | None:
+        """The SHA-256 of a file, read in pieces, or None when it is not there."""
+        target = self.path / rel
+        if not target.is_file():
+            return None
+        whole = hashlib.sha256()
+        with target.open("rb") as handle:
+            while piece := handle.read(1 << 20):
+                whole.update(piece)
+        return whole.hexdigest()
+
     def files(self, rel: str) -> list[str]:
         """The files below a folder, as paths relative to it."""
         base = self.path / rel
@@ -1491,23 +1597,85 @@ class DirView:
 
 
 class RefView:
-    """A commit of the repository, for the same checks."""
+    """A commit of the repository, for the same checks: one git lists it and one answers every read, because a
+    process per file costs minutes on a branch of thousands. A context manager; closing it ends the reader."""
 
     def __init__(self, root: Path, commit: str) -> None:
         self.root, self.commit = root, commit
         self.label = f"deps at {commit[:12]}"
+        self._reader: subprocess.Popen[bytes] | None = None
+
+    def __enter__(self) -> RefView:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        reader, self._reader = self._reader, None
+        if reader:
+            reader.kill()
+            reader.wait()
+            reader.stdin.close()
+            reader.stdout.close()
+
+    @functools.cached_property
+    def _entries(self) -> dict[str, tuple[str, str]]:
+        """{path: (kind, object id)} of the commit's folders and files."""
+        done = subprocess.run(
+            ["git", "-C", str(self.root), "ls-tree", "-r", "-t", "-z", "--full-tree", self.commit], capture_output=True
+        )
+        if done.returncode != 0:
+            raise Problem(f"commit {self.commit} is not in {self.root}")
+        entries = {}
+        for entry in done.stdout.split(b"\0"):
+            if entry:
+                meta, _, raw = entry.partition(b"\t")
+                _, kind, sha = meta.decode().split()
+                entries[raw.decode("utf-8", "surrogateescape")] = (kind, sha)
+        return entries
+
+    def _pieces(self, rel: str) -> Iterator[bytes] | None:
+        """A file's bytes in pieces, to be read to the end before the next file; None when it is not there."""
+        kind, sha = self._entries.get(rel.rstrip("/"), ("", ""))
+        if kind != "blob":
+            return None
+        if self._reader is None:
+            self._reader = subprocess.Popen(
+                ["git", "-C", str(self.root), "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+            )
+        self._reader.stdin.write(sha.encode() + b"\n")
+        self._reader.stdin.flush()
+        header = self._reader.stdout.readline().split()
+        if len(header) != 3:
+            raise Problem(f"{rel}: object {sha} of commit {self.commit} is not in {self.root}")
+        return self._body(self._reader, rel, int(header[2]))
+
+    def _body(self, reader: subprocess.Popen[bytes], rel: str, left: int) -> Iterator[bytes]:
+        while left:
+            piece = reader.stdout.read(min(left, 1 << 20))
+            if not piece:
+                raise Problem(f"{rel}: git stopped while reading it from commit {self.commit}")
+            left -= len(piece)
+            yield piece
+        reader.stdout.read(1)
 
     def exists(self, rel: str) -> bool:
-        return git_ok("cat-file", "-e", f"{self.commit}:{rel}", cwd=self.root)
+        return self._entries.get(rel.rstrip("/"), ("", ""))[0] in ("blob", "tree")
 
     def read(self, rel: str) -> bytes | None:
-        done = subprocess.run(["git", "-C", str(self.root), "show", f"{self.commit}:{rel}"], capture_output=True)
-        return done.stdout if done.returncode == 0 else None
+        pieces = self._pieces(rel)
+        return None if pieces is None else b"".join(pieces)
+
+    def digest(self, rel: str) -> str | None:
+        pieces = self._pieces(rel)
+        if pieces is None:
+            return None
+        whole = hashlib.sha256()
+        for piece in pieces:
+            whole.update(piece)
+        return whole.hexdigest()
 
     def files(self, rel: str) -> list[str]:
-        done = subprocess.run(["git", "-C", str(self.root), "ls-tree", "-r", "--name-only", "-z", self.commit, "--", rel], capture_output=True)
-        names = done.stdout.decode("utf-8", "surrogateescape").split("\0") if done.returncode == 0 else []
-        return sorted(n.removeprefix(rel.rstrip("/") + "/") for n in names if n)
+        base = rel.rstrip("/") + "/"
+        return sorted(n.removeprefix(base) for n, (kind, _) in self._entries.items() if kind != "tree" and n.startswith(base))
 
 
 # Extra coverage checks and sync steps, added by the sections below (pub, CDN).
@@ -1630,7 +1798,14 @@ def vendor_problems(
         except Problem as problem:
             found.append(str(problem))
             continue
-        found += problems(locks[vendor.folder][0], tree_of(vendor.folder), deep, vendor.folder)
+        tree = tree_of(vendor.folder)
+        found += problems(locks[vendor.folder][0], tree, deep, vendor.folder)
+        unlisted = sorted(n for n in tree.dirs if tree.sums.get(n) and "dropped" not in tree.sums[n])
+        if deep and unlisted:
+            notes.append(
+                f"{vendor.folder}: {len(unlisted)} packages ({unlisted[0]}, ...) do not record the files they left out, so their "
+                f"completeness is not checked; `deps sync` records them"
+            )
     return found, locks
 
 
@@ -1831,19 +2006,19 @@ def ref_coverage(
     if scan is None:
         return [f"deps at {commit[:12]} is not here: git fetch --depth 1 origin {commit}"], [], {}
     label = f"deps at {commit[:12]}"
-    view = RefView(ctx.root, commit)
     notes: list[str] = []
-    covered, locks = vendor_problems(ctx, view, lambda folder: scan.trees[folder], overrides, True, vendors, notes)
-    found = [f"{label}: {line}" for line in covered]
-    found += [f"{label}: {line}; the branch holds no such file" for line in scan.flagged]
-    more, more_notes = manifest_problems(view.read(MANIFEST), ctx, locks, vendors)
-    found += [f"{label}: {line}" for line in more]
-    notes += more_notes
-    primary = locks[vendors[0].folder][0] if vendors[0].folder in locks else Lock([], {}, {})
-    for check in DEPS_CHECKS:
-        extra, extra_notes = check(ctx, view, primary)
-        found += [f"{label}: {line}" for line in extra]
-        notes += extra_notes
+    with RefView(ctx.root, commit) as view:
+        covered, locks = vendor_problems(ctx, view, lambda folder: scan.trees[folder], overrides, True, vendors, notes)
+        found = [f"{label}: {line}" for line in covered]
+        found += [f"{label}: {line}; the branch holds no such file" for line in scan.flagged]
+        more, more_notes = manifest_problems(view.read(MANIFEST), ctx, locks, vendors)
+        found += [f"{label}: {line}" for line in more]
+        notes += more_notes
+        primary = locks[vendors[0].folder][0] if vendors[0].folder in locks else Lock([], {}, {})
+        for check in DEPS_CHECKS:
+            extra, extra_notes = check(ctx, view, primary)
+            found += [f"{label}: {line}" for line in extra]
+            notes += extra_notes
     return found, notes, locks
 
 
@@ -1984,7 +2159,7 @@ def deps_refresh(ctx: Ctx, args: argparse.Namespace) -> int:
     deps = find_deps(ctx, args.deps)
     if not git_ok("symbolic-ref", "-q", "HEAD", cwd=deps):
         raise Problem(f"{deps} is not on a branch; `deps init` makes one, or git -C {deps} checkout -B {cfg.branch} origin/{cfg.branch}")
-    generated = [*folders, "pub", "cdn", *[t.path for t in ctx.cfg.deps.tree], MANIFEST]
+    generated = [*folders, "pub", "cdn", *[t.path for t in ctx.cfg.deps.tree], *([cfg.engine.folder] if cfg.engine.folder else []), MANIFEST]
     dirty = run_git("status", "--porcelain", "--", ".", *[f":!{g}" for g in generated], cwd=deps)
     if dirty:
         raise Problem(f"{deps} has changes outside {', '.join(generated)}: {dirty.splitlines()[0]}")
@@ -1992,7 +2167,8 @@ def deps_refresh(ctx: Ctx, args: argparse.Namespace) -> int:
     for change in changes:
         print(change)
     source = run_git("rev-parse", "--short=8", "HEAD", cwd=ctx.root)
-    run_git("add", "-A", "--", *[g for g in generated if (deps / g).exists()], cwd=deps)
+    # -f: a vendored crate's own .gitignore must not leave out a file its checksums list.
+    run_git("add", "-A", "-f", "--", *[g for g in generated if (deps / g).exists()], cwd=deps)
     committed = bool(run_git("diff", "--cached", "--name-only", cwd=deps))
     if committed:
         body = "\n".join(changes) if len(changes) <= 40 else f"{len(changes)} files changed."
@@ -2004,7 +2180,8 @@ def deps_refresh(ctx: Ctx, args: argparse.Namespace) -> int:
         pinned = pin_row(text, cfg.pin.item)[2]
         scan = scan_ref(ctx.root, pinned, Allow(cfg.allow), folders) if has_commit(ctx.root, pinned) else None
         if not committed and scan is not None and not scan.flagged:
-            held, _ = vendor_problems(ctx, RefView(ctx.root, pinned), lambda folder: scan.trees[folder], overrides, True, vendors, [])
+            with RefView(ctx.root, pinned) as view:
+                held, _ = vendor_problems(ctx, view, lambda folder: scan.trees[folder], overrides, True, vendors, [])
             if not held:
                 print(f"current: deps {pinned} covers {covers}")
                 return 0
@@ -2056,7 +2233,7 @@ as text.
 
 def deps_init(ctx: Ctx, args: argparse.Namespace) -> int:
     cfg = ctx.cfg.deps
-    path = (args.path or ctx.root.with_name(ctx.root.name + "-deps")).resolve()
+    path = (args.path or default_deps(ctx.root)).resolve()
     if path.exists() and any(path.iterdir()):
         raise Problem(f"{path} exists and is not empty")
     if any(git_ok("rev-parse", "--verify", "-q", f"{prefix}{cfg.branch}", cwd=ctx.root) for prefix in ("", "origin/")):
@@ -2101,6 +2278,31 @@ def report_scan(found: dict[str, list[tuple[str, int, str]]], scanned: int, note
     return 1 if flagged else 0
 
 
+def paths_by_blob(root: Path) -> dict[str, set[str]]:
+    """Every path each object has had in any ref's history.
+
+    `rev-list --objects` lists an object once, under one of its paths, which would hide a blob that
+    `deps.allow` permits there and that also lies elsewhere; the commits' own changes name them all.
+    """
+    names: dict[str, set[str]] = collections.defaultdict(set)
+    for line in run_git("rev-list", "--objects", "--all", cwd=root, binary=True).decode("utf-8", "replace").splitlines():
+        sha, _, path = line.partition(" ")
+        if path:
+            names[sha].add(path)
+    log = run_git(
+        *("-c", "core.quotePath=off", "-c", "log.showRoot=true", "log", "--all"),
+        *("--raw", "-c", "--no-renames", "--no-abbrev", "--format="),
+        cwd=root,
+        binary=True,
+    )
+    for line in log.decode("utf-8", "replace").splitlines():
+        if line.startswith(":"):
+            meta, _, path = line.partition("\t")
+            parents = len(meta) - len(meta.lstrip(":"))
+            names[meta.lstrip(":").split(" ")[2 * parents + 1]].add(path.strip('"'))
+    return names
+
+
 def scan_command(ctx: Ctx, args: argparse.Namespace) -> int:
     """`blob_scan.py`'s contract: what is flagged, then `PASS|FAIL: N flagged, M paths scanned`."""
     allow = Allow(ctx.cfg.deps.allow)
@@ -2132,12 +2334,7 @@ def scan_command(ctx: Ctx, args: argparse.Namespace) -> int:
                     notes.append((sha256(body), len(body), rel))
         return report_scan(found, scanned, notes)
     if args.all_refs:
-        names: dict[str, set[str]] = collections.defaultdict(set)
-        listing = run_git("rev-list", "--objects", "--all", cwd=ctx.root, binary=True).decode("utf-8", "replace")
-        for line in listing.splitlines():
-            sha, _, path = line.partition(" ")
-            if path:
-                names[sha].add(path)
+        names = paths_by_blob(ctx.root)
         shas = list(names)
         kinds = {}
         if shas:
@@ -2207,14 +2404,14 @@ def add_deps(sub: argparse._SubParsersAction) -> None:
     use.set_defaults(run=deps_use)
     refresh = commands.add_parser("refresh", parents=[common, pub_cache], help="sync, commit on the deps branch, repin, then pin the commit on main")
     refresh.set_defaults(run=deps_refresh)
-    where = commands.add_parser("path", parents=[common], help="print the deps checkout, adding the worktree when it is missing")
+    where = commands.add_parser("path", parents=[common], help="print the deps checkout; when missing, reuse or add a worktree on the deps branch")
     where.set_defaults(run=deps_path)
     pinning = commands.add_parser("tree-pin", help="point a [[deps.tree]] pin file at a commit: fetch it and write its commit and every file's SHA-256")
     pinning.add_argument("name", help="the [[deps.tree]] name")
     pinning.add_argument("commit", help="a 40-hex commit of the tree's repository (a branch would float)")
     pinning.set_defaults(run=deps_tree_pin)
     init = commands.add_parser("init", help="make the orphan deps branch in a new worktree")
-    init.add_argument("--path", type=Path, metavar="DIR", help="the worktree (default: REPO-deps beside the repository)")
+    init.add_argument("--path", type=Path, metavar="DIR", help="the worktree (default: REPO-deps beside the main checkout)")
     init.set_defaults(run=deps_init)
 
 
@@ -2304,6 +2501,15 @@ SCHEMA["deps"].keys["tree"] = Key(
         "url": Key("str", "https://codeload.github.com/{repo}/tar.gz/{commit}", "Where the archive of the commit is fetched, over {repo} and {commit}; a mirror may replace it."),
     },
 )
+SCHEMA["deps"].keys["engine"] = Key(
+    "table",
+    None,
+    "The pinned Flutter engine's release on the deps branch, so `sdk install` precaches with no network (off when `folder` is empty).",
+    {
+        "folder": Key("str", "", "The folder of the deps branch, for example engine: `ENGINE/` below it holds MANIFEST.txt and the assets of the release `[flutter] engine_release` names, for the engine `[flutter] engine_item` pins. One engine at a time."),
+        "include": Key("strs", [], "Only the manifest paths matching one of these globs (`fnmatch`, for example `*/windows-x64/*`); empty: every file of the release. The MANIFEST.txt on the branch lists the files carried."),
+    },
+)
 SCHEMA["flutter"] = Key(
     "table",
     None,
@@ -2315,9 +2521,13 @@ SCHEMA["flutter"] = Key(
         "dart_item": Key("str", "app dart", "The lock row naming the Dart version."),
         "commit_items": Key("strs", [], "Lock rows (`GROUP NAME`) whose VERSION `precache-check` accepts as the checkout's commit (the mirror's and the upstream commit it mirrors). Empty: the commit is not checked."),
         "sdk_item": Key("str", "", "The git row (`GROUP NAME`) that is the Flutter SDK: `sdk install` checks it out on `branch` with its tags and precaches it."),
-        "engine_release": Key("str", "", "Where `sdk install` precaches from: the URL of the directory holding MANIFEST.txt and the assets of the engine's release, `{engine}` being the engine_item row's version (for example https://github.com/OWNER/flutter/releases/download/engine-{engine}). Empty: no precache; nothing falls back to Google's storage."),
+        "engine_image": Key("strmap", "", "Where `sdk install` takes the engine's cache from: an image reference (`REGISTRY/NAME:TAG` or `@sha256:...`, any registry that speaks the OCI distribution protocol) whose file system holds a precached Flutter SDK, for every Linux platform; or a table of images by platform (`windows-x64`, `linux-x64`, `linux-arm64`, ...), a platform with no entry having none. Its `engine_image_path` is pulled (`oci pull`) into the checkout's bin/cache; nothing is fetched from Flutter's storage."),
+        "engine_image_path": Key("strmap", "bin/cache", "The folder of the image that holds the Flutter SDK's cache, as a path in the image (for example opt/flutter/bin/cache): one string, or a table by platform as for `engine_image`. A Windows image's paths are those of its file system without the `Files/` prefix its layers carry."),
+        "engine_image_platform": Key("str", "", "OS/ARCH of the image to take from an index; empty: the install platform's (`windows/amd64` for windows-x64, `linux/arm64` for linux-arm64)."),
+        "engine_release": Key("str", "", "Only when `engine_image` is empty: the URL of a plain directory holding MANIFEST.txt and the assets of the engine's release, `{engine}` being the engine_item row's version, which is fetched over HTTP instead. Empty: no precache; nothing falls back to Google's storage. Not the usual way: prefer `engine_image`, which names no host's API."),
         "precache": Key("strs", ["web"], "The platforms `sdk install` precaches (`flutter precache --P`) and holds the checkout to: web, windows, linux, macos."),
         "branch": Key("str", "main", "The branch the SDK's clone is checked out on (Flutter names its channel from it)."),
+        "tools_lock": Key("str", "", "A pubspec.lock for the SDK's `packages/flutter_tools` (Flutter commits none), relative to the repository: `sdk install` copies it there and builds the tool from exactly its packages, read from the deps branch. Empty: pub resolves offline from the machine's pub cache."),
     },
 )
 SCHEMA["flutter"].keys["fonts"] = Key(
@@ -2424,6 +2634,30 @@ def pubspec_lock_of(ctx: Ctx) -> Path | None:
     return ctx.root / ctx.cfg.deps.pub.lock if ctx.cfg.deps.pub.lock else None
 
 
+def pub_packages(ctx: Ctx) -> list[Package]:
+    """The packages the deps branch carries: those of `[deps.pub] lock` and of `[flutter] tools_lock`, once each.
+
+    The tools lock is Flutter's own tool: the offline SDK install reads its packages from the branch.
+    """
+    packages: list[Package] = []
+    seen: set[tuple[str, str, str]] = set()
+    paths = [pubspec_lock_of(ctx)]
+    given = ctx.cfg.flutter.tools_lock
+    if given:
+        tools = ctx.root / given
+        if not tools.is_file():
+            raise Problem(f"[flutter] tools_lock: {given} is not a file")
+        paths.append(tools)
+    for path in paths:
+        if path is None:
+            continue
+        for p in parse_pubspec_lock(path.read_text(encoding="utf-8")):
+            if (p.source, p.key, p.path) not in seen:
+                seen.add((p.source, p.key, p.path))
+                packages.append(p)
+    return packages
+
+
 def cdn_files(ctx: Ctx) -> list[dict]:
     """The entries of the CDN index, with each path checked: absolute, no `..`."""
     cfg = ctx.cfg.deps.cdn
@@ -2479,9 +2713,9 @@ def pub_folder(path: str) -> str:
 def sync_pub(ctx: Ctx, deps_dir: Path, args: Any) -> tuple[list[str], dict]:
     cfg = ctx.cfg.deps.pub
     lock_path = pubspec_lock_of(ctx)
-    if lock_path is None:
+    if lock_path is None and not ctx.cfg.flutter.tools_lock:
         return [], {}
-    packages = [p for p in parse_pubspec_lock(lock_path.read_text(encoding="utf-8")) if p.source in ("hosted", "git")]
+    packages = [p for p in pub_packages(ctx) if p.source in ("hosted", "git")]
     chosen = getattr(args, "pub_cache", None)
     cache = Path(chosen) if chosen else Path(cfg.cache) if cfg.cache else default_pub_cache(os.environ)
     allow = Allow(ctx.cfg.deps.allow)
@@ -2611,12 +2845,13 @@ def pub_check(ctx: Ctx, view: Any, lock: Lock) -> tuple[list[str], list[str]]:
     """
     cfg = ctx.cfg.deps.pub
     lock_path = pubspec_lock_of(ctx)
-    if lock_path is None:
+    if lock_path is None and not ctx.cfg.flutter.tools_lock:
         return [], []
     found: list[str] = []
-    packages = parse_pubspec_lock(lock_path.read_text(encoding="utf-8"))
+    packages = pub_packages(ctx)
+    lock_name = lock_path.name if lock_path else Path(ctx.cfg.flutter.tools_lock).name
     if not packages:
-        found.append(f"{lock_path.name} names no package")
+        found.append(f"{lock_name} names no package")
     manifest = json.loads(view.read(MANIFEST) or b"{}") if cfg.git == "record" else {}
     recorded = {(g.get("package"), g.get("ref")) for g in manifest.get("pub", {}).get("gitDependencies", [])}
     for package in packages:
@@ -2633,9 +2868,9 @@ def pub_check(ctx: Ctx, view: Any, lock: Lock) -> tuple[list[str], list[str]]:
         else:
             continue
         if not have:
-            found.append(f"{lock_path.name} names {package.name} {package.version}, but there is no {where}; refresh the deps branch")
+            found.append(f"{lock_name} names {package.name} {package.version}, but there is no {where}; refresh the deps branch")
     hosted_names = {p.name for p in packages if p.source == "hosted"}
-    found += [f"required package {name} is not in {lock_path.name}" for name in cfg.require if name not in hosted_names]
+    found += [f"required package {name} is not in {lock_name}" for name in cfg.require if name not in hosted_names]
     return found, []
 
 
@@ -2809,6 +3044,129 @@ def tree_check(ctx: Ctx, view: Any, lock: Lock) -> tuple[list[str], list[str]]:
     return found, notes
 
 
+def engine_source(ctx: Ctx) -> tuple[str, str]:
+    """(the engine revision, the address of its release) that `[deps.engine]` mirrors."""
+    cfg = ctx.cfg.flutter
+    engine = next((i.version for i in read_sdk_lock(ctx) if f"{i.group} {i.name}" == cfg.engine_item), None)
+    if engine is None:
+        raise Problem(f"[deps.engine]: {ctx.cfg.sdk.lock} has no `{cfg.engine_item}` row, the engine to mirror")
+    if not cfg.engine_release:
+        raise Problem("[deps.engine]: [flutter] engine_release names the release to mirror and is not set")
+    return engine, cfg.engine_release.replace("{engine}", engine).rstrip("/")
+
+
+def engine_entries(ctx: Ctx, entries: dict[str, tuple[str, int, str]]) -> dict[str, tuple[str, int, str]]:
+    """The release's files `[deps.engine] include` keeps."""
+    globs = ctx.cfg.deps.engine.include
+    return {p: e for p, e in entries.items() if not globs or any(fnmatch.fnmatchcase(p, g) for g in globs)}
+
+
+def engine_manifest_text(entries: dict[str, tuple[str, int, str]], engine: str) -> str:
+    lines = [f"# Flutter engine {engine}: the files of its release that this branch carries, unchanged.", "# path\tsha256\tsize\tasset"]
+    lines += [f"{path}\t{digest}\t{size}\t{asset}" for path, (digest, size, asset) in sorted(entries.items())]
+    return "\n".join(lines) + "\n"
+
+
+def sync_engine(ctx: Ctx, deps_dir: Path, args: Any) -> tuple[list[str], dict]:
+    """`ENGINE/` of the engine folder equal to the release's manifest (minus `include`), each file checked by its hash."""
+    cfg = ctx.cfg.deps.engine
+    if not cfg.folder:
+        return [], {}
+    engine, base = engine_source(ctx)
+    allow = Allow(ctx.cfg.deps.allow)
+    wanted = engine_entries(ctx, engine_manifest(fetch(f"{base}/MANIFEST.txt").decode("utf-8")))
+    if not wanted:
+        raise Problem(f"{base}/MANIFEST.txt lists no file that [deps.engine] include keeps")
+    folder = deps_dir / cfg.folder / engine
+    changes: list[str] = []
+
+    def copy(item: tuple[str, tuple[str, int, str]]) -> str | None:
+        path, (digest, size, asset) = item
+        target = folder / asset
+        body = target.read_bytes() if target.is_file() else None
+        fetched = body is None or len(body) != size or sha256(body) != digest
+        if fetched:
+            body = fetch(f"{base}/{urllib.parse.quote(asset)}")
+            if len(body) != size or sha256(body) != digest:
+                raise Problem(f"refused {base}/{asset}: {len(body)} bytes with SHA-256 {sha256(body)}, MANIFEST.txt says {size} and {digest}")
+        assert body is not None
+        kind = flagged_kind(body, asset)
+        if kind and not allow.permits(f"{cfg.folder}/{engine}/{asset}", kind):
+            raise Problem(f"{cfg.folder}/{engine}/{asset}: {kind}, which the scanner would refuse; [deps] allow lets a kind through one path: {cfg.folder}/*:{kind}")
+        if not fetched:
+            return None
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".partial")
+        partial.write_bytes(body)
+        os.replace(partial, target)
+        return f"added {cfg.folder}/{engine}/{asset}"
+
+    with ThreadPoolExecutor(max_workers=max(1, ctx.cfg.deps.jobs)) as pool:
+        changes += [line for line in pool.map(copy, sorted(wanted.items())) if line]
+    text = engine_manifest_text(wanted, engine)
+    listing = folder / "MANIFEST.txt"
+    if not listing.is_file() or listing.read_text(encoding="utf-8") != text:
+        listing.write_bytes(text.encode("utf-8"))
+        changes.append(f"wrote {cfg.folder}/{engine}/MANIFEST.txt")
+    keep = {(folder / a).resolve() for _, _, a in wanted.values()} | {listing.resolve()}
+    root = deps_dir / cfg.folder
+    for file in sorted(f for f in root.rglob("*") if f.is_file()):
+        if file.resolve() not in keep:
+            file.unlink()
+            changes.append(f"removed {cfg.folder}/{file.relative_to(root).as_posix()}")
+    for directory in sorted((d for d in root.rglob("*") if d.is_dir()), key=lambda d: len(d.parts), reverse=True):
+        if not any(directory.iterdir()):
+            directory.rmdir()
+    record = {
+        "engine": engine,
+        "release": base,
+        "folder": f"{cfg.folder}/{engine}",
+        "files": [{"path": p, "asset": a, "sha256": d, "bytes": n} for p, (d, n, a) in sorted(wanted.items())],
+    }
+    return changes, {"engine": record}
+
+
+def engine_check(ctx: Ctx, view: Any, lock: Lock) -> tuple[list[str], list[str]]:
+    """The engine mirror is the pinned engine's: its manifest, every file it lists (by hash unless quick) and nothing else."""
+    cfg = ctx.cfg.deps.engine
+    if not cfg.folder:
+        return [], []
+    try:
+        engine, _ = engine_source(ctx)
+    except Problem as problem:
+        return [str(problem)], []
+    folder = f"{cfg.folder}/{engine}"
+    listing = view.read(f"{folder}/MANIFEST.txt")
+    if listing is None:
+        return [f"{folder}/MANIFEST.txt: missing, the engine {engine[:12]} is not mirrored; refresh the deps branch"], []
+    try:
+        wanted = engine_manifest(listing.decode("utf-8"))
+    except (Problem, UnicodeDecodeError) as error:
+        return [f"{folder}/MANIFEST.txt: {error}"], []
+    found: list[str] = []
+    deep = not getattr(ctx, "quick", False)
+    for path, (digest, size, asset) in sorted(wanted.items()):
+        where = f"{folder}/{asset}"
+        if not view.exists(where):
+            found.append(f"{where}: missing, {folder}/MANIFEST.txt names it")
+        elif deep and view.digest(where) != digest:
+            found.append(f"{where}: SHA-256 is not the manifest's {digest}")
+    have = set(view.files(cfg.folder))
+    listed = {f"{engine}/{a}" for _, _, a in wanted.values()} | {f"{engine}/MANIFEST.txt"}
+    found += [f"{cfg.folder}/{rel}: not in {folder}/MANIFEST.txt" for rel in sorted(have - listed)]
+    try:
+        manifest = json.loads(view.read(MANIFEST) or b"{}")
+    except ValueError:
+        manifest = {}
+    recorded = manifest.get("engine") if isinstance(manifest, dict) else None
+    notes = []
+    if not isinstance(recorded, dict):
+        notes.append(f"{MANIFEST} records no engine")
+    elif recorded.get("engine") != engine:
+        found.append(f"{MANIFEST}: engine is {recorded.get('engine')}, the lock pins {engine}")
+    return found, notes
+
+
 def deps_tree_pin(ctx: Ctx, args: argparse.Namespace) -> int:
     """Points a tree's pin file at a commit: fetches it and writes its `commit` and every file's SHA-256."""
     tree = next((t for t in ctx.cfg.deps.tree if t.name == args.name), None)
@@ -2831,8 +3189,8 @@ def deps_tree_pin(ctx: Ctx, args: argparse.Namespace) -> int:
     return 0
 
 
-DEPS_SYNCS.extend([sync_pub, sync_cdn, sync_trees])
-DEPS_CHECKS.extend([pub_check, cdn_check, tree_check])
+DEPS_SYNCS.extend([sync_pub, sync_cdn, sync_trees, sync_engine])
+DEPS_CHECKS.extend([pub_check, cdn_check, tree_check, engine_check])
 
 
 # --- offline plan: what an offline build of the repository needs -----------------------------------------------
@@ -3030,6 +3388,18 @@ def offline_env_command(ctx: Ctx, args: argparse.Namespace) -> int:
     return 0
 
 
+def with_cargo_config(command: list[str], config: Path) -> list[str]:
+    """A cargo command with CONFIG on its command line, which outranks every configuration file.
+
+    CARGO_HOME alone ranks below the `.cargo/config.toml` of each directory above the working directory,
+    such as the user's own, whose source replacement would then win. Other programs are returned as they are.
+    """
+    if Path(command[0]).stem.lower() != "cargo":
+        return command
+    at = 2 if len(command) > 1 and command[1].startswith("+") else 1
+    return [*command[:at], "--config", str(config), *command[at:]]
+
+
 def offline_run_command(ctx: Ctx, args: argparse.Namespace) -> int:
     command = list(args.cmd)
     if command[:1] == ["--"]:
@@ -3045,6 +3415,8 @@ def offline_run_command(ctx: Ctx, args: argparse.Namespace) -> int:
             env.pop(key, None)
         else:
             env[key] = value
+    if plan["cargo_home"]:
+        command = with_cargo_config(command, Path(plan["cargo_home"]) / "config.toml")
     program = shutil.which(command[0], path=env.get("PATH")) or command[0]
     try:
         return subprocess.run([program, *command[1:]], env=env).returncode
@@ -3152,6 +3524,39 @@ def precache_missing(root: Path, platforms: list[str], arch: str, engine: str | 
     return missing
 
 
+def flutter_tool_stamp(root: Path, windows: bool, tool_args: str = "") -> str:
+    """What `bin/internal/shared.{sh,bat}` writes to `bin/cache/flutter_tools.stamp`: the revision and FLUTTER_TOOL_ARGS.
+
+    The batch launcher keeps the quotes of its `SET compilekey="..."`; the shell one writes the bare text.
+    """
+    key = f"{run_git('rev-parse', 'HEAD', cwd=root)}:{tool_args}"
+    return f'"{key}"' if windows else key
+
+
+def flutter_tool_stale(root: Path, tool_args: str = "") -> str | None:
+    """Why Flutter's launcher would build its tool again (and run `pub upgrade`, which dials pub.dev), or None when it would not.
+
+    The stamp is accepted in either launcher's form: the revision matters, not which launcher wrote it.
+    """
+    cache = root / "bin" / "cache"
+    tools = root / "packages" / "flutter_tools"
+    if not (cache / "flutter_tools.snapshot").is_file():
+        return "bin/cache/flutter_tools.snapshot is missing"
+    stamp = cache / "flutter_tools.stamp"
+    got = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() else ""
+    if not got:
+        return "bin/cache/flutter_tools.stamp is missing or empty"
+    if not git_ok("rev-parse", "HEAD", cwd=root):
+        return f"{root} is not a git checkout, so the tool's revision is unknown"
+    bare = flutter_tool_stamp(root, False, tool_args)
+    if got not in (bare, f'"{bare}"'):
+        return f"bin/cache/flutter_tools.stamp says {got}, the checkout is at {bare}"
+    yaml, lock = tools / "pubspec.yaml", tools / "pubspec.lock"
+    if yaml.is_file() and lock.is_file() and yaml.stat().st_mtime > lock.stat().st_mtime:
+        return "packages/flutter_tools/pubspec.yaml is newer than its pubspec.lock"
+    return None
+
+
 def flutter_precache_check(ctx: Ctx, args: argparse.Namespace) -> int:
     """What Flutter reports about itself, against what the lock expects of that commit."""
     cfg = ctx.cfg.flutter
@@ -3173,20 +3578,30 @@ def flutter_precache_check(ctx: Ctx, args: argparse.Namespace) -> int:
         raise Problem(f"{root}: no bin/cache/flutter.version.json or engine.stamp; run `flutter precache` there")
     text = version_file.read_text(encoding="utf-8")
     found = []
+    head = ""
+    if cfg.commit_items:
+        head = run_git("rev-parse", "HEAD", cwd=root) if git_ok("rev-parse", "HEAD", cwd=root) else ""
+        accepted = [want(row) for row in cfg.commit_items]
+        if head not in accepted:
+            found.append(f"flutter is at {head or 'no commit'}, the lock accepts " + " or ".join(f"{a} ({row})" for a, row in zip(accepted, cfg.commit_items)))
+            head = ""
     got = json_field(text, "frameworkVersion")
     if got != want(cfg.version_item):
-        found.append(f"flutter reports version {got}, the lock says {want(cfg.version_item)}")
+        # Off a release, Flutter names its version after the newest tag the checkout has fetched, so a commit the lock
+        # accepts reports another version once newer tags arrive; only an unchecked commit fails on it.
+        if head:
+            print(f"note: flutter reports version {got} at {head[:12]}, the lock says {want(cfg.version_item)} (the newest fetched tag decides it)", file=sys.stderr)
+        else:
+            found.append(f"flutter reports version {got}, the lock says {want(cfg.version_item)}")
     got = stamp.read_text(encoding="utf-8").strip()
     if got != want(cfg.engine_item):
         found.append(f"flutter's engine is {got}, the lock says {want(cfg.engine_item)}")
     got = json_field(text, "dartSdkVersion")
     if want(cfg.dart_item) not in got:
         found.append(f"flutter's Dart is {got}, the lock says {want(cfg.dart_item)}")
-    if cfg.commit_items:
-        head = run_git("rev-parse", "HEAD", cwd=root) if git_ok("rev-parse", "HEAD", cwd=root) else ""
-        accepted = [want(row) for row in cfg.commit_items]
-        if head not in accepted:
-            found.append(f"flutter is at {head or 'no commit'}, the lock accepts " + " or ".join(f"{a} ({row})" for a, row in zip(accepted, cfg.commit_items)))
+    why = flutter_tool_stale(root, os.environ.get("FLUTTER_TOOL_ARGS", ""))
+    if why:
+        found.append(f"flutter's tool is not built: {why}; its first command would run `pub upgrade` and need the network (`build.py sdk install` builds it ahead)")
     platforms = [p for p in (args.platform or "").split(",") if p]
     for name, where in precache_missing(root, platforms, host_platform().split("-", 1)[1]).items():
         if name != "engine.stamp":
@@ -3610,13 +4025,26 @@ def engine_manifest(text: str) -> dict[str, tuple[str, int, str]]:
     return entries
 
 
-def fetch_engine_tree(base: str, tree: Path) -> int:
+def fetch_engine_tree(base: str | Path, tree: Path) -> int:
     """Puts the assets of an engine release back in the layout Flutter's storage has, below `tree`; returns how many were fetched.
 
-    A file already there with the manifest's size and SHA-256 is kept. A download that is not what the manifest says is refused.
+    BASE is the release's address, or a folder holding its MANIFEST.txt and assets (the deps branch's mirror), which is read
+    with no network. A file already there with the manifest's size and SHA-256 is kept. A file that is not what the manifest
+    says is refused.
     """
-    base = base.rstrip("/")
-    entries = engine_manifest(fetch(f"{base}/MANIFEST.txt").decode("utf-8"))
+    if isinstance(base, Path):
+        def get(name: str) -> bytes:
+            try:
+                return (base / name).read_bytes()
+            except OSError as error:
+                raise Problem(f"{base / name}: {error}") from error
+    else:
+        base = base.rstrip("/")
+
+        def get(name: str) -> bytes:
+            return fetch(f"{base}/{urllib.parse.quote(name) if name != 'MANIFEST.txt' else name}")
+
+    entries = engine_manifest(get("MANIFEST.txt").decode("utf-8"))
     if not entries:
         raise Problem(f"{base}/MANIFEST.txt lists nothing")
     fetched = 0
@@ -3624,7 +4052,7 @@ def fetch_engine_tree(base: str, tree: Path) -> int:
         target = tree / path
         if target.is_file() and target.stat().st_size == size and sha256(target.read_bytes()) == digest:
             continue
-        data = fetch(f"{base}/{urllib.parse.quote(asset)}")
+        data = get(asset)
         if len(data) != size or sha256(data) != digest:
             raise Problem(f"refused {base}/{asset}: {len(data)} bytes with SHA-256 {sha256(data)}, MANIFEST.txt says {size} and {digest}")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -3662,6 +4090,451 @@ def serve_tree(tree: Path) -> Iterator[tuple[int, list[str]]]:
         server.shutdown()
         server.server_close()
         thread.join(30)
+
+
+# --- oci: pull an image's files from any registry the way podman and docker do ------------------------------------
+
+OCI_MANIFEST_TYPES = (
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+)
+OCI_INDEX_TYPES = {OCI_MANIFEST_TYPES[0], OCI_MANIFEST_TYPES[1]}
+OCI_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+# What a registry that is not given a name on the command line is asked for, as docker does.
+OCI_DEFAULT_REGISTRY = "docker.io"
+OCI_DOCKER_HUB_HOST = "registry-1.docker.io"
+OCI_LOOPBACK = re.compile(r"^(localhost|127(\.\d+){3}|\[::1\])(:\d+)?$")
+OCI_BLOCK = 1 << 20
+
+
+class OciRef(NamedTuple):
+    """An image reference: the registry's host (with a port if any), the repository name, a tag or a digest."""
+
+    registry: str
+    name: str
+    tag: str
+    digest: str
+
+    @property
+    def reference(self) -> str:
+        return self.digest or self.tag
+
+
+def parse_oci_reference(text: str) -> OciRef:
+    """`[REGISTRY/]NAME[:TAG][@sha256:DIGEST]`, read as docker reads it: the first part names a registry when it holds a
+    dot or a colon or is `localhost`; a name with no registry is Docker Hub's, and a Hub name with no slash is `library/NAME`."""
+    original = text
+    text = text.removeprefix("docker://")
+    digest = ""
+    if "@" in text:
+        text, _, digest = text.partition("@")
+        if not OCI_DIGEST.match(digest):
+            raise Problem(f"{original}: the digest must be sha256: and 64 hex digits")
+    first, slash, rest = text.partition("/")
+    if slash and ("." in first or ":" in first or first == "localhost"):
+        registry, path = first, rest
+    else:
+        registry, path = OCI_DEFAULT_REGISTRY, text
+    tag = ""
+    last = path.rsplit("/", 1)[-1]
+    if ":" in last:
+        path, _, tag = path.rpartition(":")
+        if not tag:
+            raise Problem(f"{original}: the tag after : is empty")
+    if not path or path.startswith("/") or path.endswith("/") or "//" in path or ".." in path.split("/"):
+        raise Problem(f"{original}: not an image reference")
+    if registry in (OCI_DEFAULT_REGISTRY, "index.docker.io"):
+        registry = OCI_DOCKER_HUB_HOST
+        if "/" not in path:
+            path = f"library/{path}"
+    if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*", path):
+        raise Problem(f"{original}: {path!r} is not a repository name (lower case letters, digits, . _ - and /)")
+    if tag and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag):
+        raise Problem(f"{original}: {tag!r} is not a tag")
+    return OciRef(registry, path, tag or ("" if digest else "latest"), digest)
+
+
+def oci_host_platform() -> str:
+    """The OS/ARCH of images this machine runs: Linux images for the machine's architecture, as docker pulls for a Linux VM."""
+    arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64", "armv7l": "arm", "i386": "386", "i686": "386"}
+    return f"linux/{arch.get(platform.machine().lower(), platform.machine().lower())}"
+
+
+OCI_USER_ENV, OCI_PASSWORD_ENV = "BUILD_OCI_USER", "BUILD_OCI_PASSWORD"
+
+
+def oci_auth_files() -> list[Path]:
+    """The files docker and podman keep logins in, first the one an environment variable names."""
+    home = Path.home()
+    files = [Path(os.environ["REGISTRY_AUTH_FILE"])] if os.environ.get("REGISTRY_AUTH_FILE") else []
+    if os.environ.get("XDG_RUNTIME_DIR"):
+        files.append(Path(os.environ["XDG_RUNTIME_DIR"]) / "containers" / "auth.json")
+    files.append(home / ".config" / "containers" / "auth.json")
+    files.append(Path(os.environ.get("DOCKER_CONFIG") or home / ".docker") / "config.json")
+    return files
+
+
+def oci_credentials(registry: str) -> tuple[str, str] | None:
+    """(user, password) for a registry: BUILD_OCI_USER and BUILD_OCI_PASSWORD, else its entry in the auth files of docker or podman
+    (`auths`, `auth` being base64 of `user:password`). Anonymous (None) when there is none. A credential helper is never run."""
+    if os.environ.get(OCI_USER_ENV) and os.environ.get(OCI_PASSWORD_ENV):
+        return os.environ[OCI_USER_ENV], os.environ[OCI_PASSWORD_ENV]
+    names = {registry}
+    if registry == OCI_DOCKER_HUB_HOST:
+        names |= {OCI_DEFAULT_REGISTRY, "index.docker.io", "registry.hub.docker.com"}
+    for path in oci_auth_files():
+        try:
+            auths = json.loads(path.read_text(encoding="utf-8")).get("auths", {})
+        except (OSError, ValueError, AttributeError):
+            continue
+        for key, entry in auths.items() if isinstance(auths, dict) else []:
+            host = urllib.parse.urlsplit(key if "//" in key else f"//{key}").netloc
+            if host not in names or not isinstance(entry, dict):
+                continue
+            try:
+                if entry.get("auth"):
+                    user, _, password = base64.b64decode(entry["auth"]).decode("utf-8").partition(":")
+                    return user, password
+                if entry.get("username") and entry.get("password"):
+                    return entry["username"], entry["password"]
+            except (ValueError, UnicodeDecodeError):
+                continue
+    return None
+
+
+class OciDropAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+    """A blob's redirect to a storage host is followed without the registry's token, which that host did not issue."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            new.headers.pop("Authorization", None)
+            new.unredirected_hdrs.pop("Authorization", None)
+        return new
+
+
+class OciClient:
+    """One registry, read anonymously: a request refused with a Bearer challenge is repeated with the token the challenge names."""
+
+    def __init__(self, ref: OciRef, insecure: bool = False) -> None:
+        self.ref = ref
+        self.base = f"{'http' if insecure or OCI_LOOPBACK.match(ref.registry) else 'https'}://{ref.registry}"
+        self.auth = ""
+        self.opener = urllib.request.build_opener(OciDropAuthOnRedirect)
+
+    def _open(self, url: str, headers: dict[str, str]):
+        request = urllib.request.Request(url, headers={"User-Agent": NET["user_agent"], **headers})
+        failure: Exception | None = None
+        for _ in range(max(1, NET["retries"])):
+            try:
+                return self.opener.open(request, timeout=NET["timeout"])
+            except urllib.error.HTTPError as error:
+                if error.code < 500:
+                    return error
+                failure = error
+            except OSError as error:
+                failure = error
+        raise Problem(f"{url}: {failure}")
+
+    def _authorization(self, challenge: str) -> str:
+        """The Authorization header a challenge asks for: `Basic` from the credentials found for this registry, or `Bearer` with
+        the token its service gives (asked with those credentials when there are some, anonymously when not)."""
+        scheme = challenge.split(" ", 1)[0].lower()
+        found = oci_credentials(self.ref.registry)
+        basic = "Basic " + base64.b64encode(f"{found[0]}:{found[1]}".encode()).decode() if found else ""
+        if scheme == "basic":
+            if not basic:
+                raise Problem(f"{self.base} asks for a login and none was found: set {OCI_USER_ENV} and {OCI_PASSWORD_ENV}, or log in with docker or podman")
+            return basic
+        fields = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+        realm = fields.get("realm")
+        if scheme != "bearer" or not realm:
+            raise Problem(f"{self.base} asks for {scheme or 'something'} authentication, which is not supported (Basic and Bearer are)")
+        query = {k: v for k, v in (("service", fields.get("service")), ("scope", fields.get("scope") or f"repository:{self.ref.name}:pull")) if v}
+        url = realm + ("&" if "?" in realm else "?") + urllib.parse.urlencode(query)
+        response = self._open(url, {"Authorization": basic} if basic else {})
+        if getattr(response, "code", 0) != 200:
+            raise Problem(f"{realm}: the token service answered {getattr(response, 'code', '?')}" + ("" if basic else " to an anonymous request"))
+        try:
+            data = json.loads(response.read())
+            return "Bearer " + (data.get("token") or data["access_token"])
+        except (ValueError, KeyError, AttributeError) as error:
+            raise Problem(f"{realm}: no token in the answer") from error
+
+    def get(self, path: str, accept: tuple[str, ...] = ()):
+        """The open response for PATH below /v2/NAME/ (an HTTP error status is a Problem)."""
+        url = f"{self.base}/v2/{self.ref.name}/{path}"
+        headers = {"Accept": ", ".join(accept)} if accept else {}
+        if self.auth:
+            headers["Authorization"] = self.auth
+        response = self._open(url, headers)
+        if getattr(response, "code", 200) == 401:
+            self.auth = self._authorization(response.headers.get("WWW-Authenticate", ""))
+            response = self._open(url, {**headers, "Authorization": self.auth})
+        code = getattr(response, "code", 200)
+        if code != 200:
+            raise Problem(f"{url}: HTTP {code}")
+        return response
+
+    def manifest(self, reference: str) -> tuple[dict, bytes]:
+        """A manifest or index by tag or digest; a digest is checked against the bytes."""
+        with self.get(f"manifests/{urllib.parse.quote(reference, safe=':')}", OCI_MANIFEST_TYPES) as response:
+            body = response.read()
+        if reference.startswith("sha256:") and "sha256:" + sha256(body) != reference:
+            raise Problem(f"refused {self.ref.name} manifest {reference}: its bytes are sha256:{sha256(body)}")
+        try:
+            data = json.loads(body)
+        except ValueError as error:
+            raise Problem(f"{self.ref.name} manifest {reference} is not JSON") from error
+        if not isinstance(data, dict):
+            raise Problem(f"{self.ref.name} manifest {reference} is not an object")
+        return data, body
+
+    def blob(self, digest: str, into: Path) -> int:
+        """Streams a blob to INTO, refusing (and removing) one whose SHA-256 is not DIGEST; returns its size."""
+        if not OCI_DIGEST.match(digest):
+            raise Problem(f"{digest!r} is not a sha256 digest")
+        whole, size = hashlib.sha256(), 0
+        with self.get(f"blobs/{digest}") as response, into.open("wb") as out:
+            while piece := response.read(OCI_BLOCK):
+                whole.update(piece)
+                size += len(piece)
+                out.write(piece)
+        if "sha256:" + whole.hexdigest() != digest:
+            into.unlink(missing_ok=True)
+            raise Problem(f"refused blob {digest} of {self.ref.name}: its bytes are sha256:{whole.hexdigest()}")
+        return size
+
+
+def oci_version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", version))
+
+
+def oci_pick(index: dict, wanted: str, name: str) -> str:
+    """The digest of the manifest of an image index for OS/ARCH[/VARIANT], read from each entry's `os`, `architecture` and `variant`.
+
+    For `windows` the third part is an `os.version` prefix instead (`windows/amd64/10.0.20348`); with none, the entry with the
+    highest `os.version` is taken, since a Windows layer holds the same files whatever the build it was made for.
+    """
+    parts = wanted.split("/")
+    if len(parts) not in (2, 3) or not all(parts):
+        raise Usage(f"--platform {wanted!r} is not OS/ARCH or OS/ARCH/VARIANT")
+    seen, matches = [], []
+    for entry in index.get("manifests", []):
+        found = entry.get("platform") or {}
+        version = found.get("os.version", "")
+        label = "/".join(p for p in (found.get("os"), found.get("architecture"), found.get("variant") or version) if p)
+        seen.append(label or "?")
+        if found.get("os") != parts[0] or found.get("architecture") != parts[1]:
+            continue
+        if len(parts) == 3 and not (found.get("variant") == parts[2] or (parts[0] == "windows" and version.startswith(parts[2]))):
+            continue
+        matches.append((oci_version_key(version), entry["digest"]))
+    if not matches:
+        raise Problem(f"{name} has no image for {wanted}; it has {', '.join(seen) or 'none'}")
+    return max(matches, key=lambda m: m[0])[1]
+
+
+def oci_foreign(layer: dict) -> bool:
+    """A layer the registry does not hold: a foreign or non-distributable media type, or a descriptor with `urls`."""
+    media = layer.get("mediaType", "")
+    return "foreign" in media or "nondistributable" in media or bool(layer.get("urls"))
+
+
+def oci_layer_kind(media_type: str, head: bytes) -> str:
+    """`tar`, `gzip` or a refusal, from the layer's media type and its first bytes."""
+    if head.startswith(b"\x28\xb5\x2f\xfd") or media_type.endswith("zstd"):
+        raise Problem("a layer is compressed with zstd, which this tool cannot read (standard library only); pull an image whose layers are gzip")
+    if head.startswith(b"\x1f\x8b"):
+        return "gzip"
+    return "tar"
+
+
+def oci_selected(path: str, chosen: list[str]) -> bool:
+    return not chosen or any(path == c or path.startswith(c + "/") for c in chosen)
+
+
+def oci_inside(root: Path, target: Path) -> bool:
+    real, base = os.path.realpath(target), os.path.realpath(root)
+    return real == base or real.startswith(base + os.sep)
+
+
+def oci_remove(target: Path) -> None:
+    if target.is_symlink() or target.is_file():
+        target.unlink()
+    elif target.is_dir():
+        shutil.rmtree(target)
+
+
+def oci_windows_name(name: str) -> str | None:
+    """A member of a Windows container layer as a path of the image's file system: what is under `Files/`; `Hives/` and the rest are not files."""
+    return name[len("Files/"):] if name.startswith("Files/") else None
+
+
+def oci_apply_layer(archive: Path, dest: Path, chosen: list[str], notes: list[str], windows: bool = False) -> int:
+    """Applies one layer below DEST for the chosen paths: whiteouts remove what lower layers wrote, then the members are written.
+
+    Returns the number of files written. Nothing is written outside DEST: a name that climbs out is refused, and a path
+    that passes through a link leading out is too.
+    """
+    with tarfile.open(archive, "r:*") as tar:
+        names = []
+        for member in tar:
+            name = posixpath.normpath(member.name.replace("\\", "/")).lstrip("/")
+            if name == ".." or name.startswith("../") or re.match(r"^[A-Za-z]:", name):
+                raise Problem(f"layer member {member.name!r} leaves the destination")
+            if windows:
+                inner = oci_windows_name(name)
+                if inner is None:
+                    continue
+                name = posixpath.normpath(inner)
+            names.append(name)
+    whiteouts, opaque = [], []
+    for name in names:
+        base = posixpath.basename(name)
+        if base == ".wh..wh..opq":
+            opaque.append(posixpath.dirname(name))
+        elif base.startswith(".wh."):
+            whiteouts.append(posixpath.join(posixpath.dirname(name), base[4:]))
+    for directory in opaque:
+        target = dest / directory
+        if directory and oci_inside(dest, target) and target.is_dir():
+            for child in list(target.iterdir()):
+                oci_remove(child)
+    for path in whiteouts:
+        target = dest / path
+        if oci_inside(dest, target.parent) and (target.exists() or target.is_symlink()):
+            oci_remove(target)
+    written = 0
+    with tarfile.open(archive, "r:*") as tar:
+        for member in tar:
+            name = posixpath.normpath(member.name.replace("\\", "/")).lstrip("/")
+            if windows:
+                inner = oci_windows_name(name)
+                if inner is None:
+                    continue
+                name = posixpath.normpath(inner)
+            if name in ("", ".") or posixpath.basename(name).startswith(".wh.") or not oci_selected(name, chosen):
+                continue
+            target = dest / name
+            if not oci_inside(dest, target.parent):
+                raise Problem(f"layer member {member.name!r} passes through a link that leaves the destination")
+            if member.isdir():
+                if target.exists() and not target.is_dir():
+                    oci_remove(target)
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists() or target.is_symlink():
+                oci_remove(target)
+            if member.isreg():
+                source = tar.extractfile(member)
+                assert source is not None
+                with target.open("wb") as out:
+                    shutil.copyfileobj(source, out, OCI_BLOCK)
+                os.chmod(target, (member.mode & 0o777) | 0o600)
+                written += 1
+            elif member.issym():
+                link = member.linkname.replace("\\", "/")
+                resolved = posixpath.normpath(link.lstrip("/")) if link.startswith("/") else posixpath.normpath(posixpath.join(posixpath.dirname(name), link))
+                if resolved == ".." or resolved.startswith("../"):
+                    raise Problem(f"layer link {member.name!r} points to {member.linkname!r}, outside the destination")
+                try:
+                    os.symlink(os.path.relpath(dest / resolved, target.parent), target)
+                except OSError as error:
+                    notes.append(f"link {name} -> {link} was not made: {error}")
+                else:
+                    written += 1
+            elif member.islnk():
+                target_name = posixpath.normpath(member.linkname.replace("\\", "/")).lstrip("/")
+                if windows:
+                    target_name = oci_windows_name(target_name) or target_name
+                source_path = dest / target_name
+                if not oci_inside(dest, source_path) or not source_path.is_file():
+                    raise Problem(f"layer hard link {member.name!r} names {member.linkname!r}, which was not extracted; name its folder in --path too")
+                shutil.copyfile(source_path, target)
+                written += 1
+    return written
+
+
+def oci_pull(text: str, out: Path, platform_name: str | None = None, paths: list[str] | None = None, insecure: bool = False, report: Callable[[str], None] = print) -> dict:
+    """Pulls an image's layers from its registry and writes the chosen paths of the merged file system below OUT.
+
+    The paths keep their place in the image (`/opt/flutter/bin/cache` is OUT/opt/flutter/bin/cache); none named: every file.
+    Every blob is checked against its digest before it is read, and a manifest named by digest against its bytes.
+    """
+    ref = parse_oci_reference(text)
+    chosen = []
+    for path in paths or []:
+        clean = posixpath.normpath(path.replace("\\", "/")).strip("/")
+        if clean in ("", ".") or clean == ".." or clean.startswith("../"):
+            raise Usage(f"--path {path!r} is not a path inside the image")
+        chosen.append(clean)
+    wanted = platform_name or oci_host_platform()
+    client = OciClient(ref, insecure)
+    manifest, _ = client.manifest(ref.reference)
+    shown = f"{ref.registry}/{ref.name}"
+    if manifest.get("mediaType") in OCI_INDEX_TYPES or ("manifests" in manifest and "layers" not in manifest):
+        digest = oci_pick(manifest, wanted, shown)
+        report(f"oci pull {shown}: {wanted} is {digest}")
+        manifest, _ = client.manifest(digest)
+    layers = manifest.get("layers")
+    config = manifest.get("config") or {}
+    if not isinstance(layers, list) or not config.get("digest"):
+        raise Problem(f"{shown}: not an image manifest (it has no config and layers)")
+    with tempfile.TemporaryDirectory(prefix="oci-") as scratch:
+        one = Path(scratch) / "blob"
+        client.blob(config["digest"], one)
+        try:
+            info = json.loads(one.read_bytes())
+        except ValueError as error:
+            raise Problem(f"{shown}: its config is not JSON") from error
+        have = f"{info.get('os', '?')}/{info.get('architecture', '?')}"
+        if have.split("/") != wanted.split("/")[:2]:
+            raise Problem(f"{shown} is an image for {have}, not {wanted}")
+        out.mkdir(parents=True, exist_ok=True)
+        notes: list[str] = []
+        written = 0
+        windows = info.get("os") == "windows"
+        skipped = 0
+        for number, layer in enumerate(layers, 1):
+            digest = layer.get("digest", "")
+            if oci_foreign(layer):
+                skipped += 1
+                notes.append(f"layer {number}/{len(layers)} {digest[:19]} is {layer.get('mediaType', 'a layer')} held at another address: skipped, not fetched")
+                continue
+            size = client.blob(digest, one)
+            with one.open("rb") as handle:
+                head = handle.read(8)
+            kind = oci_layer_kind(layer.get("mediaType", ""), head)
+            report(f"oci pull {shown}: layer {number}/{len(layers)} {digest[:19]} ({size} bytes, {kind})")
+            written += oci_apply_layer(one, out, chosen, notes, windows)
+    for note in notes:
+        report(f"oci pull {shown}: {note}")
+    return {"image": shown, "platform": wanted, "layers": len(layers), "skipped": skipped, "files": written, "config": info}
+
+
+def oci_command(ctx: Ctx, args: argparse.Namespace) -> int:
+    result = oci_pull(args.ref, args.out, args.platform, args.path, args.insecure)
+    print(f"ok: {result['files']} files from {result['layers']} layers of {result['image']} ({result['platform']}) below {args.out}")
+    return 0
+
+
+def add_oci(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("oci", help="pull an image's files from any registry (the distribution protocol podman and docker use)")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    pull = commands.add_parser("pull", help="write the chosen paths of an image's file system below a folder")
+    pull.add_argument("ref", metavar="REF", help="[REGISTRY/]NAME[:TAG][@sha256:DIGEST], for example registry.example/org/image:tag")
+    pull.add_argument("--out", type=Path, required=True, metavar="DIR", help="where the files go, each at its path in the image")
+    pull.add_argument("--platform", metavar="OS/ARCH", help="the image of an index to take (default: linux and this machine's architecture)")
+    pull.add_argument("--path", action="append", default=[], metavar="PATH", help="a file or folder of the image to write, repeatable (default: all of it)")
+    pull.add_argument("--insecure", action="store_true", help="speak plain HTTP to the registry (a loopback address already does)")
+    pull.set_defaults(run=oci_command)
+
+
+SECTIONS.append(add_oci)
 
 
 class Installer:
@@ -3962,28 +4835,195 @@ class Installer:
             self.paths.append(str(directory / "bin" if (directory / "bin").is_dir() else directory))
 
     # git items
+    def flutter_dart(self, directory: Path) -> Path:
+        return directory / "bin" / "cache" / "dart-sdk" / "bin" / f"dart{self.exe}"
+
+    def flutter_dart_ready(self, directory: Path) -> bool:
+        cache = directory / "bin" / "cache"
+        stamp, engine = cache / "engine-dart-sdk.stamp", cache / "engine.stamp"
+        return self.flutter_dart(directory).is_file() and stamp.is_file() and engine.is_file() and stamp.read_text(encoding="utf-8").strip() == engine.read_text(encoding="utf-8").strip()
+
+    def flutter_tool_cache(self, directory: Path) -> tuple[Path, bool]:
+        """(the pub cache the tool's packages are read from, whether a lock holds them to its versions).
+
+        Flutter commits no pubspec.lock for its tool. With `[flutter] tools_lock` the repository's lock is put in the
+        checkout and the cache is seeded from its packages (the deps branch first, the machine's pub cache second); without
+        one pub resolves offline from the machine's pub cache. The cache is kept for as long as the snapshot is: its
+        package_config names it.
+        """
+        tools = directory / "packages" / "flutter_tools"
+        if not (tools / "pubspec.yaml").is_file():
+            raise Problem(f"{tools / 'pubspec.yaml'} is missing: this is not a Flutter checkout")
+        lock = tools / "pubspec.lock"
+        given = self.ctx.cfg.flutter.tools_lock
+        if given:
+            source = self.ctx.root / given
+            if not source.is_file():
+                raise Problem(f"[flutter] tools_lock: {given} is not a file")
+            shutil.copyfile(source, lock)
+        if not lock.is_file():
+            return default_pub_cache(os.environ), False
+        cache = self.prefix / "flutter-tools-pub-cache"
+        wanted = [p for p in parse_pubspec_lock(lock.read_text(encoding="utf-8")) if p.source == "hosted"]
+        if any(p.url != PUB_HOSTED_URL for p in wanted):
+            raise Problem(f"{lock} names a package from a host other than pub.dev")
+        deps, _ = self.deps_checkout()
+        sources = ([deps / "pub"] if deps else []) + [default_pub_cache(os.environ)]
+        absent = []
+        for p in wanted:
+            target = cache / "hosted" / p.host / p.key
+            if not target.is_dir():
+                found = next((s for s in sources if (s / "hosted" / p.host / p.key).is_dir()), None)
+                if found is None:
+                    absent.append(p.key)
+                    continue
+                shutil.copytree(found / "hosted" / p.host / p.key, target)
+                for rel in (Path("hosted-hashes") / p.host / f"{p.key}.sha256", Path("hosted") / p.host / ".cache" / f"{p.name}-versions.json"):
+                    if (found / rel).is_file():
+                        (cache / rel).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(found / rel, cache / rel)
+        if absent:
+            where = "the deps branch" if deps else "no deps checkout (pass --deps DIR)"
+            raise Problem(
+                f"the packages of Flutter's own tool ({given or 'packages/flutter_tools/pubspec.lock'}) are not in {where} or the pub cache: "
+                + ", ".join(absent[:6]) + (f" and {len(absent) - 6} more" if len(absent) > 6 else "")
+            )
+        return cache, True
+
+    def flutter_tool_build(self, directory: Path, env: dict[str, str]) -> None:
+        """Flutter's tool snapshot and stamp, made the way `bin/internal/shared.{sh,bat}` makes them but with `pub get --offline`.
+
+        The launcher runs `pub upgrade` whenever either is missing or stale, and nothing makes that step offline; this builds
+        both from the lock, so the first `flutter` command finds them current and reaches no network.
+        """
+        cache = directory / "bin" / "cache"
+        tools = directory / "packages" / "flutter_tools"
+        internal = directory / "bin" / "internal"
+        if not self.flutter_dart_ready(directory):
+            for name in ("update_engine_version", "update_dart_sdk"):
+                if self.windows:
+                    shell = shutil.which("pwsh") or shutil.which("powershell")
+                    if shell is None:
+                        raise Problem("PowerShell is needed to fetch Flutter's Dart SDK and was not found")
+                    run_tool([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(internal / f"{name}.ps1")], env, directory)
+                else:
+                    run_tool([str(internal / f"{name}.sh")], env, directory)
+        pub_cache, locked = self.flutter_tool_cache(directory)
+        dart = str(self.flutter_dart(directory))
+        pub_env = {**env, "PUB_CACHE": str(pub_cache), "PUB_SUMMARY_ONLY": "1", "PUB_ENVIRONMENT": (env.get("PUB_ENVIRONMENT", "") + ":flutter_install").lstrip(":")}
+        run_tool([dart, "pub", "get", "--offline", *(["--enforce-lockfile"] if locked else []), "--suppress-analytics"], pub_env, tools)
+        lock = tools / "pubspec.lock"
+        os.utime(lock)  # the launcher rebuilds when pubspec.yaml is newer than the lock
+        for stale in (directory / "version", cache / "flutter.version.json"):
+            stale.unlink(missing_ok=True)
+        (cache / ".dartignore").touch()
+        snapshot, stamp = cache / "flutter_tools.snapshot", cache / "flutter_tools.stamp"
+        tool_args = env.get("FLUTTER_TOOL_ARGS", "")
+        command = [dart, "--verbosity=error", *tool_args.split(), f"--snapshot={snapshot}", "--snapshot-kind=app-jit", f"--packages={tools / '.dart_tool' / 'package_config.json'}"]
+        if not tool_args:
+            command.append("--no-enable-mirrors")
+        command.append(str(tools / "bin" / "flutter_tools.dart"))
+        snapshot.unlink(missing_ok=True)
+        run_tool(command, env, directory)
+        stamp.write_bytes((flutter_tool_stamp(directory, self.windows, tool_args) + ("\r\n" if self.windows else "\n")).encode("utf-8"))
+
+    def engine_image(self) -> tuple[str, str, str] | None:
+        """(image, path in it, OS/ARCH) of the engine cache for this platform, or None when `[flutter] engine_image` names none.
+
+        A string is for every Linux platform; a table names an image for each platform (`windows-x64`, `linux-arm64`, ...).
+        `engine_image_path` is a string for all or a table by platform (default `bin/cache`).
+        """
+        cfg = self.ctx.cfg.flutter
+        image = cfg.engine_image
+        if isinstance(image, str):
+            image = image if self.plat.startswith("linux") else ""
+        else:
+            image = image.get(self.plat, "")
+        if not image:
+            return None
+        path = cfg.engine_image_path
+        path = path if isinstance(path, str) else path.get(self.plat, "")
+        arch = "amd64" if self.plat.endswith("x64") else self.plat.split("-", 1)[1]
+        return image, path or "bin/cache", cfg.engine_image_platform or f"{self.plat.split('-', 1)[0] if not self.plat.startswith('macos') else 'darwin'}/{arch}"
+
+    def engine_from_image(self, directory: Path) -> None:
+        """Pulls the engine cache folder of this platform's image into the checkout's bin/cache."""
+        chosen = self.engine_image()
+        assert chosen is not None
+        image, path, wanted = chosen
+        pulled = self.prefix / "flutter-image"
+        shutil.rmtree(pulled, ignore_errors=True)
+        oci_pull(image, pulled, wanted, [path], report=lambda line: self.report("flutter precache", line))
+        source = pulled / path.strip("/")
+        if not source.is_dir():
+            raise Problem(f"the image {image} has no folder {path}")
+        shutil.copytree(source, directory / "bin" / "cache", dirs_exist_ok=True, symlinks=True)
+        shutil.rmtree(pulled, ignore_errors=True)
+        self.report("flutter precache", f"cache copied from {image}")
+
+    def engine_mirror(self, engine: str) -> Path | None:
+        """The deps checkout's copy of the engine's release (`[deps.engine]`), which the precache reads with no network; None when there is none."""
+        folder = self.ctx.cfg.deps.engine.folder
+        if not folder:
+            return None
+        deps, why = self.deps_checkout()
+        if deps is None:
+            self.report("flutter precache", f"no deps checkout for the engine mirror ({why}); using the release")
+            return None
+        mirror = deps / folder / engine
+        if not (mirror / "MANIFEST.txt").is_file():
+            self.report("flutter precache", f"{mirror} holds no engine mirror; using the release")
+            return None
+        return mirror
+
     def flutter_precache(self, directory: Path, url: str) -> None:
-        """The Flutter SDK precached for `[flutter] precache` from the engine's release, never from Google's storage."""
+        """The Flutter SDK precached for `[flutter] precache` from the engine's release, never from Google's storage.
+
+        Its tool is built here too, offline, so no later `flutter` command runs `pub upgrade`.
+        """
         cfg = self.ctx.cfg.flutter
         arch = self.plat.split("-", 1)[1]
         engine = next((i.version for i in self.items if f"{i.group} {i.name}" == cfg.engine_item), None)
-        if not cfg.engine_release:
-            self.report("flutter precache", "not configured ([flutter] engine_release)")
+        if not cfg.engine_release and not cfg.engine_image:
+            self.report("flutter precache", "not configured ([flutter] engine_image or engine_release)")
             return
         missing = precache_missing(directory, self.precache, arch, engine)
-        if self.check or not missing:
+        tool_args = os.environ.get("FLUTTER_TOOL_ARGS", "")
+        stale = flutter_tool_stale(directory, tool_args)
+        if self.check or (not missing and not stale):
             for name in self.precache:
                 if name in missing or "engine.stamp" in missing:
                     self.need(f"flutter precache {name}", f"missing, {missing.get(name) or missing['engine.stamp']}")
                 else:
                     self.report(f"flutter precache {name}", "ok")
+            if stale:
+                self.need("flutter tool", f"not built, {stale}")
+            else:
+                self.report("flutter tool", "ok")
             return
         if engine is None:
             raise Problem(f"[flutter] engine_item names no `{cfg.engine_item}` row to fill {{engine}} in engine_release with")
         base = cfg.engine_release.replace("{engine}", engine)
+        use_image = self.engine_image() is not None
+        if cfg.engine_image and not use_image and not cfg.engine_release:
+            raise Problem(f"[flutter] engine_image names no image for {self.plat} (a plain string is for the Linux platforms; a table names each platform); name one, or an engine_release")
+        mirror = None if use_image else self.engine_mirror(engine)
         tree = self.prefix / "flutter-artifacts"
-        self.report("flutter precache", f"fetching {base}")
-        self.report("flutter precache", f"{fetch_engine_tree(base, tree)} files fetched")
+        if use_image:
+            # The cache comes from the image whole; the address flutter is given then holds nothing, so a request it makes fails.
+            tree.mkdir(parents=True, exist_ok=True)
+            if missing or not self.flutter_dart_ready(directory):
+                self.engine_from_image(directory)
+                missing = precache_missing(directory, self.precache, arch, engine)
+                if missing:
+                    where = self.engine_image()
+                    assert where is not None
+                    raise Problem(f"the image {where[0]} holds no cache for " + ", ".join(f"{k} ({v})" for k, v in missing.items()) + f" at {where[1]}")
+        # Fetching the release is needed only for the commands that read its storage: a checkout whose Dart SDK is
+        # in place and whose engine files are all there needs none to build the tool.
+        elif missing or not self.flutter_dart_ready(directory):
+            self.report("flutter precache", f"reading {mirror}" if mirror else f"fetching {base}")
+            self.report("flutter precache", f"{fetch_engine_tree(mirror or base, tree)} files {'copied' if mirror else 'fetched'}")
         flutter = str(directory / "bin" / ("flutter.bat" if self.windows else "flutter"))
         with serve_tree(tree) as (port, misses):
             env = {
@@ -3996,14 +5036,22 @@ class Installer:
                 "FLUTTER_SUPPRESS_ANALYTICS": "true",
                 "DART_SUPPRESS_ANALYTICS": "true",
             }
-            run_tool([flutter, "config", "--no-analytics", "--no-cli-animations"], env, directory)
-            run_tool([flutter, "precache", *(f"--{p}" for p in self.precache)], env, directory)
-            run_tool([flutter, "--version"], env, directory)
+            if stale:
+                self.report("flutter tool", f"building ({stale})")
+                self.flutter_tool_build(directory, env)
+                self.report("flutter tool", "built")
+            if missing:
+                run_tool([flutter, "config", "--no-analytics", "--no-cli-animations"], env, directory)
+                run_tool([flutter, "precache", *(f"--{p}" for p in self.precache)], env, directory)
+                run_tool([flutter, "--version"], env, directory)
         if misses:
             raise Problem("flutter asked the engine release for files it does not hold:\n" + "\n".join(f"  {m}" for m in sorted(set(misses))))
         still = precache_missing(directory, self.precache, arch, engine)
         if still:
             raise Problem("flutter precache left " + ", ".join(f"{k} ({v})" for k, v in still.items()))
+        after = flutter_tool_stale(directory, tool_args)
+        if after:
+            raise Problem(f"flutter's tool is still not built: {after}")
         self.report("flutter precache", "installed")
 
     def git_items(self) -> None:
@@ -5117,7 +6165,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.root is None:
-            if own_commit() is None and args.section != "help":
+            if own_commit() is None and args.section not in ("help", "oci"):
                 parser.error("this is the overlay's own copy: pass --root DIR to name the repository")
             args.root = Path(__file__).resolve().parent.parent
         return args.run(Ctx(args.root.resolve(), args.config.resolve() if args.config else None), args)
