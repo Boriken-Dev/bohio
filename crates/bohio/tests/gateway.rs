@@ -26,6 +26,7 @@ use bohio_client::{Error, Open};
 use bohio_proto::ErrorCode;
 use bohio_proto::exec::{Request, Signal, Stdin};
 use bohio_proto::fs::ReadRequest;
+use bohio_proto::gateway::{MAX_ENTRIES, MAX_TEXT};
 use cabuya::auth::{Identity, Method};
 use coqui_peer::PeerId;
 use coqui_transport::Failure;
@@ -594,12 +595,14 @@ fn a_list_whose_peer_left_ends_while_machines_change() {
 #[test]
 fn rows_as_large_as_they_may_be_all_arrive() {
     let test = begun();
+    // A little over every bound: all rows are in memory at once, twice.
+    let (text, entries) = (MAX_TEXT + 100, MAX_ENTRIES + 10);
     test.table.change(|table| {
         for at in 0..200 {
-            let mut row = Machine::new(format!("m{at:03}"), "n".repeat(10_000));
-            row.group = vec!["g".repeat(10_000); 1000];
-            row.acts = vec!["a".repeat(10_000); 1000];
-            row.reason = Some("r".repeat(10_000));
+            let mut row = Machine::new(format!("m{at:03}"), "n".repeat(text));
+            row.group = vec!["g".repeat(text); entries];
+            row.acts = vec!["a".repeat(text); entries];
+            row.reason = Some("r".repeat(text));
             let entry = Entry {
                 row: row.clone(),
                 stands: Ok(()),
