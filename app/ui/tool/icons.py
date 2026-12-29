@@ -1,4 +1,4 @@
-"""Draws Batey's icon at every size the app's platforms want.
+"""Draws the app's icon at every size the app's platforms want.
 
 A batey is the open plaza in the middle of a Taíno village, edged with stones, where people meet. The icon is one from above:
 the lit plaza, its stones, and the bohíos around it with their doors to the middle; together they make a sun. Where it is
@@ -170,7 +170,7 @@ def svg(plain: bool) -> str:
         for colour, points in shapes(plain)
     )
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIDE} {SIDE}" width="{SIDE}" height="{SIDE}">
-  <title>Batey</title>
+  <title>Bohío</title>
   <!-- Written by tool/icons.py: change the drawing there. -->
   <defs>
     <linearGradient id="tile" x2="0" y2="1"><stop stop-color="{TILE_TOP}"/><stop offset="1" stop-color="{TILE_FOOT}"/></linearGradient>
@@ -211,9 +211,9 @@ def _save(file: Path, image: Image.Image, **how: object) -> None:
 
 def main() -> None:
     icon = APP / "assets" / "icon"
-    _save(icon / "batey_icon_1024.png", draw(1024))
-    _write(icon / "batey.svg", svg(plain=False))
-    _write(icon / "batey_small.svg", svg(plain=True))
+    _save(icon / "bohio-app_icon_1024.png", draw(1024))
+    _write(icon / "bohio-app.svg", svg(plain=False))
+    _write(icon / "bohio-app_small.svg", svg(plain=True))
 
     if (APP / "windows").is_dir():
         sizes = (16, 20, 24, 32, 40, 48, 64, 256)
@@ -221,7 +221,7 @@ def main() -> None:
               sizes=[(n, n) for n in sizes], append_images=[draw(n) for n in sizes[:-1]])
 
     if (APP / "linux").is_dir():
-        _save(APP / "linux" / "runner" / "resources" / "batey.png", draw(256))
+        _save(APP / "linux" / "runner" / "resources" / "bohio-app.png", draw(256))
 
     if (APP / "android").is_dir():
         res = APP / "android" / "app" / "src" / "main" / "res"

@@ -1,6 +1,6 @@
 //! Where a node is.
 
-use batey_collection::{Typed, fragment, fragment_of};
+use bohio_app_collection::{Typed, fragment, fragment_of};
 use bohio_client::dial::Endpoint;
 use bohio_proto::gateway::is_id;
 

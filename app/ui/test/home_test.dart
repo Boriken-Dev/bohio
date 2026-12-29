@@ -3,21 +3,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show Display;
 
-import 'package:batey/main.dart';
-import 'package:batey/src/collection/shelf.dart';
-import 'package:batey/src/core/core.dart';
-import 'package:batey/src/core/protocols.g.dart';
-import 'package:batey/src/look.dart';
-import 'package:batey/src/screens/collection_tree.dart';
-import 'package:batey/src/screens/connect_form.dart';
-import 'package:batey/src/screens/home.dart';
-import 'package:batey/src/screens/question_view.dart';
-import 'package:batey/src/screens/settings_page.dart';
-import 'package:batey/src/sessions/reaches.dart';
-import 'package:batey/src/sessions/search.dart' show leadsTo;
-import 'package:batey/src/sessions/session.dart';
-import 'package:batey/src/sessions/sessions.dart';
-import 'package:batey/src/start.dart';
+import 'package:bohio_app/main.dart';
+import 'package:bohio_app/src/collection/shelf.dart';
+import 'package:bohio_app/src/core/core.dart';
+import 'package:bohio_app/src/core/protocols.g.dart';
+import 'package:bohio_app/src/look.dart';
+import 'package:bohio_app/src/screens/collection_tree.dart';
+import 'package:bohio_app/src/screens/connect_form.dart';
+import 'package:bohio_app/src/screens/home.dart';
+import 'package:bohio_app/src/screens/question_view.dart';
+import 'package:bohio_app/src/screens/settings_page.dart';
+import 'package:bohio_app/src/sessions/reaches.dart';
+import 'package:bohio_app/src/sessions/search.dart' show leadsTo;
+import 'package:bohio_app/src/sessions/session.dart';
+import 'package:bohio_app/src/sessions/sessions.dart';
+import 'package:bohio_app/src/start.dart';
 import 'package:caney/caney.dart';
 import 'package:caney/terminal.dart';
 import 'package:caney/testing.dart';
@@ -260,7 +260,7 @@ class PlayedCore implements Core {
       .add(NewsEventsItemEnded(session: _search, ending: ending, words: words));
 
   @override
-  BateySession? session(int id) =>
+  BohioAppSession? session(int id) =>
       over.contains(id) ? null : PlayedSession(this, id);
 
   @override
@@ -402,7 +402,7 @@ class PlayedCore implements Core {
   }
 }
 
-class PlayedSession implements BateySession {
+class PlayedSession implements BohioAppSession {
   PlayedSession(this.core, this.id);
   final PlayedCore core;
   final int id;
@@ -462,7 +462,7 @@ class PlayedFullscreen extends ValueNotifier<bool> implements WindowFullscreen {
 /// A window that keeps its name alone.
 class PlayedWindow extends Fake implements MainWindowHandle {
   @override
-  String title = 'Batey';
+  String title = 'Bohío';
 
   @override
   void setTitle(String title) => this.title = title;
@@ -481,12 +481,12 @@ void main() {
   /// The collection of the app's native file, which is empty.
   late Collection real;
   setUpAll(() async {
-    final folder = Directory.systemTemp.createTempSync('batey');
-    File('${folder.path}/batey.cfg').writeAsStringSync('');
+    final folder = Directory.systemTemp.createTempSync('bohio-app');
+    File('${folder.path}/bohio-app.cfg').writeAsStringSync('');
     final core = await NativeCore.start(
       '${folder.path}/client.key',
       collection: '${folder.path}/collection.sqlite3',
-      config: '${folder.path}/batey.cfg',
+      config: '${folder.path}/bohio-app.cfg',
     );
     real = core.collection();
     addTearDown(() async {
@@ -529,7 +529,7 @@ void main() {
     if (opens != null) sessions.open(opens);
     await tester.pumpWidget(
       WindowsHost.wrap(
-        BateyApp(sessions: sessions, layout: layout),
+        BohioUi(sessions: sessions, layout: layout),
         windows: InlineWindows(),
       ),
     );
@@ -835,7 +835,7 @@ void main() {
     await start(
       tester,
       size: wide,
-      first: (core) => core.nothingKept = 'batey.cfg: it does not read',
+      first: (core) => core.nothingKept = 'bohio-app.cfg: it does not read',
     );
     await openTo(tester, 'there', 'Terminal');
     core.isOpen();
@@ -906,7 +906,7 @@ void main() {
     core.isOpen();
     await tester.pumpAndSettle();
     expect(sessions.shown!.focus.hasFocus, isTrue);
-    expect(window.title, 'there - Batey');
+    expect(window.title, 'there - Bohío');
     final before = tester.state(find.byType(DesktopView));
     final small = tester.getSize(find.byType(DesktopView));
 
@@ -2455,9 +2455,9 @@ void main() {
     await start(
       tester,
       size: wide,
-      first: (core) => core.nothingKept = 'batey.cfg: it does not read',
+      first: (core) => core.nothingKept = 'bohio-app.cfg: it does not read',
     );
-    expect(find.text('batey.cfg: it does not read'), findsOne);
+    expect(find.text('bohio-app.cfg: it does not read'), findsOne);
     expect(find.text('Keep'), findsNothing);
     await openTo(tester, 'there', 'Terminal');
     expect(core.opened, hasLength(1));
@@ -2608,11 +2608,11 @@ void main() {
         find.text('Let other apps use what you share with them'),
       );
       await tester.pumpAndSettle();
-      expect(core.asked, ['serve pipe://batey']);
-      expect(find.textContaining('pipe://batey\nthe-client'), findsOne);
+      expect(core.asked, ['serve pipe://bohio-app']);
+      expect(find.textContaining('pipe://bohio-app\nthe-client'), findsOne);
       await tester.tap(find.text('Also from other computers'));
       await tester.pumpAndSettle();
-      expect(core.asked.last, 'serve pipe://batey tcp://0.0.0.0:7630');
+      expect(core.asked.last, 'serve pipe://bohio-app tcp://0.0.0.0:7630');
       await tester.tap(
         find.text('Let other apps use what you share with them'),
       );
@@ -2629,14 +2629,14 @@ void main() {
         size: wide,
         first: (core) => core
           ..servesNobody = 'the name is taken'
-          ..kept.chosen = const Choices(shareAt: ['pipe://batey']),
+          ..kept.chosen = const Choices(shareAt: ['pipe://bohio-app']),
       );
       await toSharing(tester);
       expect(find.text('the name is taken'), findsOne);
       core.servesNobody = null;
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
-      expect(core.asked, ['serve pipe://batey']);
+      expect(core.asked, ['serve pipe://bohio-app']);
       expect(find.text('the name is taken'), findsNothing);
     });
 

@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use batey_collection::import::{self, Import};
-use batey_collection::{Collection, Kind, Leftover, Record, Shelf};
+use bohio_app_collection::import::{self, Import};
+use bohio_app_collection::{Collection, Kind, Leftover, Record, Shelf};
 use coqui_db::Location;
 use guatiao::{Map, ToValue, Value};
 use guatiao_serde::Presentation;
@@ -465,11 +465,11 @@ fn json_and_yaml_read_the_same() {
     assert!(import::text(b"= broken", "config.toml").is_err());
 }
 
-/// The file named by `BATEY_IMPORT`, for a look at a real one: it prints what was left over, never a value.
+/// The file named by `BOHIO_APP_IMPORT`, for a look at a real one: it prints what was left over, never a value.
 #[test]
 #[ignore = "needs a file of the person's own"]
 fn a_real_file_is_taken_over() {
-    let path = std::env::var_os("BATEY_IMPORT").expect("BATEY_IMPORT names the file");
+    let path = std::env::var_os("BOHIO_APP_IMPORT").expect("BOHIO_APP_IMPORT names the file");
     let import = import::file(path.as_ref()).expect("it reads");
     let collection = Collection::open(Location::memory()).expect("a collection");
     let new = collection.take_over(&import).expect("taken over");

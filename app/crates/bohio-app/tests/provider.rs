@@ -2,11 +2,11 @@
 
 mod common;
 
-use batey_collection::Record;
-use batey_core::CoreProvider;
-use batey_core::kinds::Core;
-use batey_core::model::{Event, Found, News, Open, Tool};
 use bohio::policy::Permission;
+use bohio_app::CoreProvider;
+use bohio_app::kinds::Core;
+use bohio_app::model::{Event, Found, News, Open, Tool};
+use bohio_app_collection::Record;
 use guatiao::library::Registry;
 use guatiao::{FromValue, ToValue};
 
@@ -19,10 +19,10 @@ fn two_instances_with_the_same_settings_are_one_core() {
     node.admit(&app, [Permission::Shell]);
     let mut registry = Registry::new("test", "1");
     registry
-        .register_local("the core", batey_local::library)
+        .register_local("the core", app_local::library)
         .expect("it registers");
     let offer = registry
-        .offer::<dyn Core>("batey_core")
+        .offer::<dyn Core>("bohio_app_core")
         .expect("it is offered")
         .expect("its table fits");
     let settings = app.settings.to_value().unwrap();
@@ -91,10 +91,10 @@ fn another_tools_file_is_looked_at_and_then_taken() {
     let app = App::new();
     let mut registry = Registry::new("test", "1");
     registry
-        .register_local("the core", batey_local::library)
+        .register_local("the core", app_local::library)
         .expect("it registers");
     let offer = registry
-        .offer::<dyn Core>("batey_core")
+        .offer::<dyn Core>("bohio_app_core")
         .expect("it is offered")
         .expect("its table fits");
     let core = offer
@@ -143,7 +143,7 @@ fn another_tools_file_is_looked_at_and_then_taken() {
         .expect_err("there is no such file");
 }
 
-mod batey_local {
+mod app_local {
     use super::CoreProvider;
     guatiao::local_providers!(CoreProvider);
 }

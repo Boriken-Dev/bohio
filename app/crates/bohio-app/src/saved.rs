@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use batey_collection::{Connection, Kind, RecordForm, Resolved, Stated, Typed, new_id};
+use bohio_app_collection::{Connection, Kind, RecordForm, Resolved, Stated, Typed, new_id};
 use guatiao::{FromValue, Map, Schema, ToValue, Value};
 use guatiao_intake::Form;
 
 use crate::address;
-use crate::batey::Error;
+use crate::app::Error;
 use crate::here;
 use crate::model::{Forms, Open, Surface};
 
@@ -106,7 +106,7 @@ pub(crate) fn request(resolved: &Resolved) -> Result<Open, String> {
     let own = here::opens(&resolved.scheme);
     if resolved.scheme != SCHEME && !own {
         return Err(format!(
-            "this version of Batey does not open {} connections",
+            "this version of Bohío does not open {} connections",
             resolved.scheme
         ));
     }
@@ -115,7 +115,7 @@ pub(crate) fn request(resolved: &Resolved) -> Result<Open, String> {
         let asked = asked.as_ref().map(|asked| asked.value.clone());
         asked.filter(|asked| !asked.is_empty())
     };
-    let refused = |what| Err(format!("this version of Batey does not open one {what}"));
+    let refused = |what| Err(format!("this version of Bohío does not open one {what}"));
     if stated(&resolved.via).is_some() {
         return refused("through a relay");
     }
@@ -256,7 +256,7 @@ fn name_of(carrier: Carrier) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use batey_collection::{Record, Shelf};
+    use bohio_app_collection::{Record, Shelf};
 
     use super::*;
 
@@ -346,7 +346,7 @@ mod tests {
         let records: Vec<Record> = [&reg[..], xml, remmina]
             .into_iter()
             .flat_map(|file| {
-                let found = batey_collection::others::read(file, "x").expect("it reads");
+                let found = bohio_app_collection::others::read(file, "x").expect("it reads");
                 assert!(found.leftovers.is_empty(), "{:?}", found.leftovers);
                 found.records
             })
@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn a_record_of_an_earlier_version_opens() {
-        let import = batey_collection::import::text(
+        let import = bohio_app_collection::import::text(
             br#"
 [[connections]]
 id = "line"

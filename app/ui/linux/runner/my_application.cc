@@ -33,7 +33,7 @@ static void my_application_activate(GApplication* application) {
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
-  gtk_window_set_title(window, "Batey");
+  gtk_window_set_title(window, "Bohío");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -99,7 +99,7 @@ static void my_application_startup(GApplication* application) {
   if (program != nullptr) {
     g_autofree gchar* folder = g_path_get_dirname(program);
     g_autofree gchar* icon =
-        g_build_filename(folder, "data", "batey.png", nullptr);
+        g_build_filename(folder, "data", "bohio-app.png", nullptr);
     if (!gtk_window_set_default_icon_from_file(icon, &error)) {
       g_warning("The window's icon cannot be read: %s", error->message);
     }

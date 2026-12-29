@@ -30,7 +30,7 @@ val upload = Properties()
 rootProject.file("key.local.properties").takeIf { it.exists() }?.inputStream()?.use { upload.load(it) }
 
 android {
-    namespace = "dev.boriken.batey"
+    namespace = "dev.boriken.bohio"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -40,7 +40,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.boriken.batey"
+        applicationId = "dev.boriken.bohio"
         // Android 8, the first with AAudio, which sound is played through.
         minSdk = maxOf(26, flutter.minSdkVersion)
         targetSdk = flutter.targetSdkVersion

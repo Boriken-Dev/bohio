@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:batey/src/screens/about.dart';
+import 'package:bohio_app/src/screens/about.dart';
 import 'package:caney/caney.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +10,7 @@ void main() {
   test('what is said of the app names no machine and nobody', () {
     TestWidgetsFlutterBinding.ensureInitialized();
     final about = aboutText();
-    expect(about, startsWith('Batey'));
+    expect(about, startsWith('Bohío'));
     expect(about, contains('debug build'));
     expect(about, isNot(contains(Platform.localHostname)));
   });

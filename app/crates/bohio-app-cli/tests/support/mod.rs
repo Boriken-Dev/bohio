@@ -1,11 +1,11 @@
-//! A `BATEY_HOME` of the test's own, the command line run over it, and a person who answers as told.
+//! A `BOHIO_APP_HOME` of the test's own, the command line run over it, and a person who answers as told.
 
 #![allow(dead_code)]
 
 pub mod node;
-#[path = "../../../batey-core/tests/common/sftp.rs"]
+#[path = "../../../bohio-app/tests/common/sftp.rs"]
 pub mod sftp;
-#[path = "../../../batey-core/tests/common/ssh.rs"]
+#[path = "../../../bohio-app/tests/common/ssh.rs"]
 pub mod ssh;
 
 use std::collections::VecDeque;
@@ -17,14 +17,14 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use batey_cli::{Ask, Cli, Input, Places, World};
-use batey_collection::{Collection, Connection, Folder, Host, Record, Setup};
+use bohio_app_cli::{Ask, Cli, Input, Places, World};
+use bohio_app_collection::{Collection, Connection, Folder, Host, Record, Setup};
 use clap::Parser;
 use guatiao::Value;
 
 pub const WAIT: Duration = Duration::from_secs(30);
 
-/// A folder that is `BATEY_HOME`, gone with the test.
+/// A folder that is `BOHIO_APP_HOME`, gone with the test.
 pub struct Home {
     pub folder: tempfile::TempDir,
 }
@@ -46,7 +46,10 @@ impl Home {
 
     pub fn places(&self) -> Places {
         let home = self.path().as_os_str().to_owned();
-        Places::find(None, |name| (name == "BATEY_HOME").then(|| home.clone())).expect("places")
+        Places::find(None, |name| {
+            (name == "BOHIO_APP_HOME").then(|| home.clone())
+        })
+        .expect("places")
     }
 
     /// The collection in it, made when there is none.
@@ -72,12 +75,12 @@ impl Home {
     /// The binary over this folder, with no environment of whoever runs the test that changes what it does, and no
     /// console of theirs.
     pub fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_batey-cli"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bohio-app-cli"));
         command
             .args(args)
-            .env("BATEY_HOME", self.path())
-            .env_remove("BATEY_CONFIG")
-            .env_remove("BATEY_LOG")
+            .env("BOHIO_APP_HOME", self.path())
+            .env_remove("BOHIO_APP_CONFIG")
+            .env_remove("BOHIO_APP_LOG")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -214,7 +217,8 @@ pub fn run_until(
     input: Input,
     stop: &Arc<AtomicBool>,
 ) -> Said {
-    let cli = Cli::try_parse_from(std::iter::once(&"batey-cli").chain(args)).expect("it parses");
+    let cli =
+        Cli::try_parse_from(std::iter::once(&"bohio-app-cli").chain(args)).expect("it parses");
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let (over, ended) = mpsc::channel::<()>();
     let late = Arc::clone(stop);
@@ -226,7 +230,7 @@ pub fn run_until(
             false
         }
     });
-    let status = batey_cli::run(
+    let status = bohio_app_cli::run(
         &cli,
         &home.places(),
         World {

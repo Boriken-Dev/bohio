@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub use batey_collection::others::{Found, Tool};
-use batey_collection::{Leftover, Opening, RecordForm, Trusted};
 pub use bohio_api::ask::{Identity, Question};
+pub use bohio_app_collection::others::{Found, Tool};
+use bohio_app_collection::{Leftover, Opening, RecordForm, Trusted};
 use guatiao::{Bytes, FromValue, Schema, ToValue, Value};
 
 /// What the core is built from.
@@ -14,9 +14,9 @@ use guatiao::{Bytes, FromValue, Schema, ToValue, Value};
 pub struct Settings {
     /// The file with the key this app proves itself with to a node, made on first use.
     pub key_file: PathBuf,
-    /// The file the collection is in, unless `batey.cfg` names another place. Without one nothing is kept.
+    /// The file the collection is in, unless `bohio-app.cfg` names another place. Without one nothing is kept.
     pub collection: Option<PathBuf>,
-    /// The `batey.cfg` to read in place of the system's and the user's.
+    /// The `bohio-app.cfg` to read in place of the system's and the user's.
     pub config: Option<PathBuf>,
     /// Whether passwords are read from and kept in the person's vaults, the ones of the Guácara app.
     #[map(default)]
@@ -46,7 +46,7 @@ impl Settings {
         self
     }
 
-    /// This, with a collection in `file` unless `config`, or without one the system's and the user's `batey.cfg`, names
+    /// This, with a collection in `file` unless `config`, or without one the system's and the user's `bohio-app.cfg`, names
     /// another place.
     #[must_use]
     pub fn collection(mut self, file: impl Into<PathBuf>, config: Option<PathBuf>) -> Self {

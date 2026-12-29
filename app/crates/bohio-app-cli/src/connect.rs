@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
-use batey_collection::{Connection, Shelf, Typed};
-use batey_core::model::{Ending, Event, Open, Question, Reply, Surface};
-use batey_core::{Batey, Error, Session};
+use bohio_app::model::{Ending, Event, Open, Question, Reply, Surface};
+use bohio_app::{BohioApp, Error, Session};
+use bohio_app_collection::{Connection, Shelf, Typed};
 
 use crate::console::{self, Keyboard, Output, Raw};
 use crate::editor::{Asked, Editor, Escapes, Line};
@@ -41,7 +41,7 @@ pub(crate) fn connect(
     }
     let target = find(places, args, world)?;
     places.prepare()?;
-    let core = Batey::new(&places.settings()).map_err(Failure::failed)?;
+    let core = BohioApp::new(&places.settings()).map_err(Failure::failed)?;
     let size = console.then(console::size).flatten();
     let (id, address) = match target {
         Target::Saved { id, surface } => {
@@ -84,7 +84,10 @@ fn find(places: &Places, args: &ConnectArgs, world: &mut World<'_>) -> Result<Ta
         // An address opens without what is kept.
         Err(failure) if args.id.is_none() => {
             let why = text::clean(&failure.words);
-            writeln!(world.err, "batey-cli: what is kept cannot be read: {why}")?;
+            writeln!(
+                world.err,
+                "bohio-app-cli: what is kept cannot be read: {why}"
+            )?;
             Shelf::default()
         }
         Err(failure) => return Err(failure),
@@ -145,7 +148,7 @@ fn find(places: &Places, args: &ConnectArgs, world: &mut World<'_>) -> Result<Ta
         let words = format!("no connection is named {}", quoted(&address));
         return Err(Failure::usage(words));
     }
-    if matches!(batey_core::usual_surface(&address), Surface::Desktop { .. }) {
+    if matches!(bohio_app::usual_surface(&address), Surface::Desktop { .. }) {
         return Err(screen(&quoted(&address)));
     }
     Ok(Target::Address(address))
@@ -153,7 +156,7 @@ fn find(places: &Places, args: &ConnectArgs, world: &mut World<'_>) -> Result<Ta
 
 fn saved(shelf: &Shelf, connection: &Connection, any: bool) -> Result<Target, Failure> {
     let resolved = shelf.resolve(connection);
-    let request = batey_core::request_of(&resolved).map_err(Failure::failed)?;
+    let request = bohio_app::request_of(&resolved).map_err(Failure::failed)?;
     let surface = match request.surface {
         // A node has a terminal whatever its connection is set to show.
         Surface::Desktop { .. } if any && resolved.scheme == "bohio" => terminal(),
@@ -168,7 +171,7 @@ fn saved(shelf: &Shelf, connection: &Connection, any: bool) -> Result<Target, Fa
 
 fn screen(what: &str) -> Failure {
     Failure::failed(format!(
-        "{what} opens a screen, which the command line does not show; use the Batey app"
+        "{what} opens a screen, which the command line does not show; use the Bohío app"
     ))
 }
 
@@ -296,7 +299,7 @@ impl Ask for Midway<'_> {
 
 /// One session, followed to its end.
 struct Run<'a> {
-    core: &'a Batey,
+    core: &'a BohioApp,
     id: u64,
     escape: Option<u8>,
     console: bool,
@@ -407,7 +410,7 @@ impl Run<'_> {
                         let (aside, asks) = (Arc::clone(&aside), asks.clone());
                         let escaped = Arc::clone(&escaped);
                         thread::Builder::new()
-                            .name("batey-input".to_owned())
+                            .name("app-input".to_owned())
                             .spawn(move || {
                                 let read = source.reader();
                                 pass(&session, read, escape, &aside, &asks, &escaped);
@@ -422,7 +425,7 @@ impl Run<'_> {
                     }
                     Event::Notice { words, .. } => {
                         let end = if raw.is_some() { "\r\n" } else { "\n" };
-                        write!(world.err, "batey-cli: {}{end}", text::clean(&words))?;
+                        write!(world.err, "bohio-app-cli: {}{end}", text::clean(&words))?;
                         world.err.flush()?;
                     }
                     Event::Ended {
@@ -518,7 +521,7 @@ fn conclude(
         Ending::Closed => return Ok(0),
         Ending::Exited => {
             if !words.is_empty() {
-                writeln!(err, "batey-cli: {words}")?;
+                writeln!(err, "bohio-app-cli: {words}")?;
             }
             return Ok(match ended.code {
                 Some(code) => u8::try_from(code).unwrap_or(1),

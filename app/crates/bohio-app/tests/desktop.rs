@@ -5,11 +5,11 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use batey_core::Error;
-use batey_core::model::{Area, Clip, Ending};
 use bohio::gui::{Changes, Pointer};
 use bohio::policy::Permission;
 use bohio_api::{ClipboardItem, Notice};
+use bohio_app::Error;
+use bohio_app::model::{Area, Clip, Ending};
 use bohio_proto::gui::{InputEvent, KeyAction, Rect};
 
 use common::*;

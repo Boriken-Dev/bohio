@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, UdpSocket};
 
-use batey_collection::{Folder, Record};
-use batey_core::Error;
-use batey_core::model::{Ending, Open, Question, Reply, Surface};
+use bohio_app::Error;
+use bohio_app::model::{Ending, Open, Question, Reply, Surface};
+use bohio_app_collection::{Folder, Record};
 use guatiao::Value;
 
 use common::ssh::{FakeSsh, LEAVE, PASSWORD, USER};

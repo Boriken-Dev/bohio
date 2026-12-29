@@ -1,4 +1,4 @@
-name: batey
+name: bohio_app
 description: Terminals and screens of other machines.
 publish_to: none
 version: 0.2.0+1
@@ -57,4 +57,4 @@ flutter:
 hooks:
   user_defines:
     guatiao:
-      crate: ../crates/batey-native
+      crate: ../crates/bohio-app-native

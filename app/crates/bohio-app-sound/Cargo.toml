@@ -1,5 +1,5 @@
 [package]
-name = "batey-sound"
+name = "bohio-app-sound"
 description = "Plays the sound of a remote desktop on this computer"
 version.workspace = true
 edition.workspace = true

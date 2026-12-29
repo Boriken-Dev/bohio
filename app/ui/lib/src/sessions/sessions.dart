@@ -40,7 +40,11 @@ class Sessions extends ChangeNotifier {
       },
       onError: (Object error, StackTrace stack) {
         FlutterError.reportError(
-          FlutterErrorDetails(exception: error, stack: stack, library: 'batey'),
+          FlutterErrorDetails(
+            exception: error,
+            stack: stack,
+            library: 'bohio_app',
+          ),
         );
       },
     );

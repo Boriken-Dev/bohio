@@ -1,4 +1,4 @@
-import 'package:batey/src/core/core.dart';
+import 'package:bohio_app/src/core/core.dart';
 import 'package:guatiao/guatiao.dart' show BadValue;
 
 /// A collection the test plays, held in memory. It refuses what the test says.

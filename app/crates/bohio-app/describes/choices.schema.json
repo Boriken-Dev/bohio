@@ -73,7 +73,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Where other apps are let in while the app runs, as `pipe://batey`; absent, nowhere."
+      "description": "Where other apps are let in while the app runs, as `pipe://bohio-app`; absent, nowhere."
     },
     "shortcuts": {
       "type": [

@@ -3,8 +3,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use batey_collection::RecordForm;
 use bohio_api::ask::{Identity as Shown, Question};
+use bohio_app_collection::RecordForm;
 use bohio_client::Error;
 use bohio_client::connect::Connection;
 use bohio_client::gateway::{self, Change, Reached, Watch};
@@ -16,7 +16,7 @@ use guatiao::{FromValue, Schema, ToValue, Value};
 use guatiao_intake::Form;
 
 use crate::address;
-use crate::batey::Session;
+use crate::app::Session;
 use crate::link::{self, Over, Reach};
 use crate::model::{Ending, Event, Machine, Open, Surface, Way};
 use crate::queue::Queue;
@@ -38,7 +38,7 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(150);
 #[derive(ToValue, FromValue, Schema, Form, Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct GatewayOptions {
-    /// The host and the port, as in `hut.lan:7630`, where another Batey listens, or a whole address such as
+    /// The host and the port, as in `hut.lan:7630`, where another Bohío app listens, or a whole address such as
     /// `wss://hut.lan/bohio`
     #[schema(title = "Address", min_length = 1)]
     pub address: String,

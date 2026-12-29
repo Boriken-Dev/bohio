@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use batey_collection::{Collection, Guest, Share, Shelf};
+use bohio_app_collection::{Collection, Guest, Share, Shelf};
 use coqui_peer::PeerId;
 use guatiao::Timestamp;
 

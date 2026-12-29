@@ -3,9 +3,9 @@
 
 mod common;
 
-use batey_collection::{Record, Shelf};
-use batey_core::model::{Reply, Surface};
-use batey_core::{request_of, usual_surface};
+use bohio_app::model::{Reply, Surface};
+use bohio_app::{request_of, usual_surface};
+use bohio_app_collection::{Record, Shelf};
 use guatiao::Value;
 
 use common::kept::{connection, keep, ssh};

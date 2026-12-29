@@ -4,7 +4,7 @@ mod support;
 
 use std::collections::BTreeMap;
 
-use batey_collection::{Record, Trusted};
+use bohio_app_collection::{Record, Trusted};
 use coqui_peer::PeerId;
 use guatiao::{Timestamp, Value};
 
@@ -50,7 +50,7 @@ fn a_folder_that_is_not_there_is_not_made() {
     let gone = home.file("gone");
     let said = home
         .command(&["list"])
-        .env("BATEY_HOME", &gone)
+        .env("BOHIO_APP_HOME", &gone)
         .output()
         .expect("it runs");
     assert!(said.status.success());
@@ -70,14 +70,14 @@ fn wrong_use_is_two_and_about_says_the_build_only() {
     }
     let help = home.binary(&["--help"]);
     assert_eq!(help.status, 0);
-    assert!(help.out.contains("BATEY_HOME"), "{help:?}");
+    assert!(help.out.contains("BOHIO_APP_HOME"), "{help:?}");
 
     let about = home.binary(&["about"]);
     assert_eq!(about.status, 0);
     assert!(
         about
             .out
-            .starts_with(concat!("batey-cli ", env!("CARGO_PKG_VERSION")))
+            .starts_with(concat!("bohio-app-cli ", env!("CARGO_PKG_VERSION")))
     );
     assert!(about.out.contains(std::env::consts::ARCH));
     let here = home.path().to_str().expect("a path");

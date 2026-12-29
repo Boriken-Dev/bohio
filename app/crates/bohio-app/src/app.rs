@@ -9,11 +9,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use batey_collection::{Collection, Kind, Opening, Resolved, Setup, Share, Shelf, Trusted};
-use batey_sound::Plays;
-use batey_video::Decoders;
 use bohio_api::ask::{Identity as Shown, Question};
 use bohio_api::vocab::ask as word;
+use bohio_app_collection::{Collection, Kind, Opening, Resolved, Setup, Share, Shelf, Trusted};
+use bohio_app_sound::Plays;
+use bohio_app_video::Decoders;
 use bohio_client::connect::Connection;
 use cabuya::auth::Identity;
 use coqui_peer::PeerId;
@@ -86,7 +86,7 @@ type Sessions = Arc<Mutex<HashMap<u64, Arc<Session>>>>;
 /// The core of one app: its key, its sessions, and the queue of what happens in them.
 ///
 /// Dropping it ends every session.
-pub struct Batey {
+pub struct BohioApp {
     identity: Identity,
     maker: Maker,
     sessions: Sessions,
@@ -152,7 +152,7 @@ impl Maker {
     }
 }
 
-impl Batey {
+impl BohioApp {
     /// A core that proves itself with the key `settings` names.
     ///
     /// # Errors
@@ -169,7 +169,7 @@ impl Batey {
                     .vaults
                     .then(|| Arc::new(Vaults::new(settings.vaults_file.clone()))),
                 speakers: sound::own(),
-                videos: Arc::new(batey_video::Own::default()),
+                videos: Arc::new(bohio_app_video::Own::default()),
             },
             sessions: Sessions::default(),
             collection: collection(settings),
@@ -217,16 +217,16 @@ impl Batey {
     ///
     /// # Errors
     ///
-    /// As [`Batey::open`], and [`Error::BadRequest`] too when there is no such connection or this version cannot open it.
+    /// As [`BohioApp::open`], and [`Error::BadRequest`] too when there is no such connection or this version cannot open it.
     pub fn open_saved(&self, id: &str) -> Result<u64, Error> {
         self.open_kept(id, None)
     }
 
-    /// As [`Batey::open_saved`], showing `surface` in place of what the connection would.
+    /// As [`BohioApp::open_saved`], showing `surface` in place of what the connection would.
     ///
     /// # Errors
     ///
-    /// As [`Batey::open_saved`], and [`Error::BadRequest`] too when its machine does not show `surface`.
+    /// As [`BohioApp::open_saved`], and [`Error::BadRequest`] too when its machine does not show `surface`.
     pub fn open_saved_showing(&self, id: &str, surface: Surface) -> Result<u64, Error> {
         self.open_kept(id, Some(surface))
     }
@@ -251,8 +251,8 @@ impl Batey {
     ///
     /// # Errors
     ///
-    /// As [`Batey::open`], and [`Error::BadRequest`] too when this version cannot open it.
-    pub fn open_once(&self, connection: &batey_collection::Connection) -> Result<u64, Error> {
+    /// As [`BohioApp::open`], and [`Error::BadRequest`] too when this version cannot open it.
+    pub fn open_once(&self, connection: &bohio_app_collection::Connection) -> Result<u64, Error> {
         let contents = self.collection()?.contents().map_err(no_collection)?;
         let resolved = Shelf::from(contents).resolve(connection);
         self.open(saved::request(&resolved).map_err(Error::BadRequest)?)
@@ -263,7 +263,7 @@ impl Batey {
     /// # Errors
     ///
     /// [`Error::BadRequest`] when its address does not read.
-    pub fn connection_of(&self, request: &Open) -> Result<batey_collection::Connection, Error> {
+    pub fn connection_of(&self, request: &Open) -> Result<bohio_app_collection::Connection, Error> {
         saved::connection(request).map_err(Error::BadRequest)
     }
 
@@ -280,7 +280,7 @@ impl Batey {
     fn begin(
         &self,
         request: Open,
-        kept: Option<(&batey_collection::Connection, &Resolved)>,
+        kept: Option<(&bohio_app_collection::Connection, &Resolved)>,
     ) -> Result<u64, Error> {
         let job = Job::new(request, self.identity.clone())?;
         let memory = self.collection.as_ref().ok().map(|collection| {
@@ -302,7 +302,7 @@ impl Batey {
         let session = self.maker.number(&self.sessions, memory, keeper);
         let id = session.id;
         let sessions = Arc::clone(&self.sessions);
-        let started = spawn("batey-session", move || {
+        let started = spawn("bohio-app-session", move || {
             session.remember(Memory::begun);
             let (over, held) = match session.run(&job) {
                 Ok((over, held)) => (over, Some(held)),
@@ -336,11 +336,11 @@ impl Batey {
         )
     }
 
-    /// Begins to look with the source `id` that is kept, as [`Batey::search`] does.
+    /// Begins to look with the source `id` that is kept, as [`BohioApp::search`] does.
     ///
     /// # Errors
     ///
-    /// As [`Batey::search`], and [`Error::BadRequest`] too when there is no such source or a setting of it is none.
+    /// As [`BohioApp::search`], and [`Error::BadRequest`] too when there is no such source or a setting of it is none.
     pub fn search_saved(&self, id: &str, watch: bool) -> Result<u64, Error> {
         let contents = self.collection()?.contents().map_err(no_collection)?;
         let source = Shelf::from(contents)
@@ -379,7 +379,7 @@ impl Batey {
         Ok(served)
     }
 
-    /// Ends what [`Batey::serve`] began, and all that other apps have open.
+    /// Ends what [`BohioApp::serve`] began, and all that other apps have open.
     pub fn stop_serving(&self) {
         let _one = lock(&self.turning);
         self.end_serving();
@@ -392,7 +392,7 @@ impl Batey {
         // From here on no app may do anything. What still waits for a machine ends in a thread of its own.
         open.close();
         let (tell, ended) = mpsc::channel::<()>();
-        let waits = spawn("batey-gate-end", move || {
+        let waits = spawn("app-gate-end", move || {
             drop(open);
             drop(tell);
         });
@@ -415,7 +415,7 @@ impl Batey {
     pub fn share(&self, share: &Share) -> Result<(), Error> {
         gate::check(share).map_err(Error::BadRequest)?;
         self.collection()?.share(share).map_err(|why| match why {
-            batey_collection::Error::Database(why) => Error::NoCollection(why.to_string()),
+            bohio_app_collection::Error::Database(why) => Error::NoCollection(why.to_string()),
             why => Error::BadRequest(why.to_string()),
         })
     }
@@ -429,7 +429,7 @@ impl Batey {
         // What it trusts is remembered. That it was made is not: the history is of what was opened.
         let memory = self.collection.as_ref().ok();
         let memory = memory.map(|collection| Memory::new(collection, job.provider(), "", None));
-        self.aside("batey-search", memory, keeper, move |asking| {
+        self.aside("app-search", memory, keeper, move |asking| {
             job.run(asking, watch)
         })
     }
@@ -468,11 +468,11 @@ impl Batey {
     pub fn check(&self, ids: Vec<String>) -> Result<u64, Error> {
         let contents = self.collection()?.contents().map_err(no_collection)?;
         let check = Check::new(&Shelf::from(contents), ids);
-        self.aside("batey-check", None, None, move |asking| check.run(asking))
+        self.aside("app-check", None, None, move |asking| check.run(asking))
     }
 
     /// Begins to read the password of the kept connection `id`, and answers a number. The person may be asked to unlock
-    /// its vault, as in a search. Once that ends as [`Ending::Exited`], [`Batey::take_address`] has the whole address.
+    /// its vault, as in a search. Once that ends as [`Ending::Exited`], [`BohioApp::take_address`] has the whole address.
     ///
     /// # Errors
     ///
@@ -499,7 +499,7 @@ impl Batey {
         let named = (kept.id.as_str(), kept.name.as_str());
         let keeper = Keeper::of_connection(vaults, collection, named, &resolved, &address);
         let held_out = Arc::clone(&self.held_out);
-        self.aside("batey-address", None, Some(keeper), move |asking| {
+        self.aside("app-address", None, Some(keeper), move |asking| {
             let read = asking
                 .keeper
                 .as_ref()
@@ -517,7 +517,7 @@ impl Batey {
         })
     }
 
-    /// The address that `number` of [`Batey::address_with_password`] was for. It is given once.
+    /// The address that `number` of [`BohioApp::address_with_password`] was for. It is given once.
     ///
     /// # Errors
     ///
@@ -556,7 +556,7 @@ impl Batey {
     }
 }
 
-impl Drop for Batey {
+impl Drop for BohioApp {
     fn drop(&mut self) {
         self.stop_serving();
         let sessions: Vec<_> = lock(&self.sessions).values().cloned().collect();
@@ -567,9 +567,9 @@ impl Drop for Batey {
     }
 }
 
-impl fmt::Debug for Batey {
+impl fmt::Debug for BohioApp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Batey")
+        f.debug_struct("BohioApp")
             .field("client_id", &self.client_id())
             .finish_non_exhaustive()
     }
@@ -741,7 +741,7 @@ impl Memory {
         collection: &Arc<Collection>,
         scheme: &str,
         address: &str,
-        kept: Option<&batey_collection::Connection>,
+        kept: Option<&bohio_app_collection::Connection>,
     ) -> Self {
         let now = now();
         let mut opening = Opening::new(scheme, address, now);
@@ -760,14 +760,14 @@ impl Memory {
         self.opening.connection.is_some()
     }
 
-    fn begun(&self) -> Result<(), batey_collection::Error> {
+    fn begun(&self) -> Result<(), bohio_app_collection::Error> {
         if !self.is_told() {
             return Ok(());
         }
         self.collection.opened(&self.opening)
     }
 
-    fn went(&self, how: &str) -> Result<(), batey_collection::Error> {
+    fn went(&self, how: &str) -> Result<(), bohio_app_collection::Error> {
         if !self.is_told() {
             return Ok(());
         }
@@ -791,7 +791,7 @@ impl Memory {
         })
     }
 
-    fn trust(&self, shown: &Shown) -> Result<(), batey_collection::Error> {
+    fn trust(&self, shown: &Shown) -> Result<(), bohio_app_collection::Error> {
         let machine = self.name_of(&shown.machine);
         self.collection.trust(&Trusted::new(
             machine,
@@ -1082,7 +1082,7 @@ impl Session {
     }
 
     /// Has the collection remember this session. That it cannot is no reason to end the session.
-    fn remember(&self, what: impl FnOnce(&Memory) -> Result<(), batey_collection::Error>) {
+    fn remember(&self, what: impl FnOnce(&Memory) -> Result<(), bohio_app_collection::Error>) {
         if let Some(Err(error)) = self.memory.as_ref().map(what) {
             tracing::warn!(session = self.id, %error, "the history was not kept");
         }
@@ -1141,7 +1141,7 @@ impl Session {
     /// Looks for the answer to `question` in the vaults; the person is asked when it is not there.
     fn look_up(&self, number: u64, question: Question) {
         let session = self.me.clone();
-        let looked = spawn("batey-vault", move || {
+        let looked = spawn("app-vault", move || {
             if let Some(session) = session.upgrade()
                 && let Some(keeper) = &session.keeper
             {
@@ -1187,7 +1187,7 @@ impl Session {
         let Some(session) = self.me.upgrade().filter(|me| me.keeper.is_some()) else {
             return;
         };
-        let kept = spawn("batey-vault", move || {
+        let kept = spawn("app-vault", move || {
             if let Some(keeper) = &session.keeper {
                 vault::keep_typed(&session, keeper);
             }
@@ -1503,7 +1503,7 @@ impl Session {
 
     fn run_terminal(&self, node: Option<PeerId>, terminal: &Arc<Tty>) -> Over {
         let (input, given) = sync_channel(WAITING_INPUTS);
-        let writer = spawn("batey-terminal", {
+        let writer = spawn("app-terminal", {
             let terminal = Arc::clone(terminal);
             move || terminal.write(&given)
         });
@@ -1528,7 +1528,7 @@ impl Session {
 
     fn run_desktop(self: &Arc<Self>, node: Option<PeerId>, desktop: &Arc<Desktop>) -> Over {
         let (commands, given) = desktop::commands();
-        let writer = spawn("batey-desktop", {
+        let writer = spawn("app-desktop", {
             let (session, desktop) = (Arc::clone(self), Arc::clone(desktop));
             move || desktop.work(&given, &session.speakers, |said| session.said(said))
         });

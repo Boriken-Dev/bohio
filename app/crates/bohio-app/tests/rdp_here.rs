@@ -6,7 +6,7 @@ mod machine;
 
 use std::time::{Duration, Instant};
 
-use batey_core::model::{Ending, Open, Reply};
+use bohio_app::model::{Ending, Open, Reply};
 use guatiao::Value;
 
 use common::*;

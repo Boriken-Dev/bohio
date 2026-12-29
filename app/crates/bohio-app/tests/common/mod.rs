@@ -14,10 +14,6 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use batey_core::model::{
-    Area, Clip, Ending, Event, Locks, Open, Question, Reply, Settings, Surface,
-};
-use batey_core::{Batey, Session};
 use bohio::config::{GuiConfig, LinkConfig, ListenConfig, NodeConfig, Span};
 use bohio::gui::{Capabilities, Changes, Desktop, DesktopState, Frame, GuiError, Pointer};
 use bohio::listen::Listening;
@@ -29,6 +25,10 @@ use bohio_api::sound::{SoundFormat, SoundHeard, SoundPacket, SoundSession, Sound
 use bohio_api::video::{VideoFormat, VideoPacket, VideoSeen, VideoSession, VideoWanted};
 use bohio_api::vocab;
 use bohio_api::{ClipboardContents, ClipboardFormat, ClipboardFormats, ClipboardItem};
+use bohio_app::model::{
+    Area, Clip, Ending, Event, Locks, Open, Question, Reply, Settings, Surface,
+};
+use bohio_app::{BohioApp, Session};
 use bohio_proto::gui::{Display, DisplayId, InputEvent, Rect};
 use cabuya::auth::{Identity, Method};
 use coqui_peer::PeerId;
@@ -150,7 +150,7 @@ impl Drop for TestNode {
 
 /// An app: a core with a key of its own, in a folder that goes with the test.
 pub struct App {
-    pub core: Batey,
+    pub core: BohioApp,
     pub settings: Settings,
     /// The samples it has played, which reach no loudspeaker.
     pub played: Arc<Mutex<Vec<u8>>>,
@@ -159,7 +159,7 @@ pub struct App {
 
 struct Played(Arc<Mutex<Vec<u8>>>);
 
-impl batey_sound::Plays for Played {
+impl bohio_app_sound::Plays for Played {
     fn play(&mut self, samples: &[u8]) {
         self.0.lock().expect("whole").extend(samples);
     }
@@ -173,15 +173,15 @@ impl batey_sound::Plays for Played {
 
 /// Decodes [`Film`]s, which are not coded at all.
 struct Plain {
-    pictures: Vec<batey_video::Picture>,
+    pictures: Vec<bohio_app_video::Picture>,
 }
 
-impl batey_video::Decoders for Plain {
+impl bohio_app_video::Decoders for Plain {
     fn codecs(&self) -> Vec<String> {
         vec![PLAIN.to_owned()]
     }
 
-    fn open(&self, format: &VideoFormat) -> Result<Box<dyn batey_video::Decodes>, String> {
+    fn open(&self, format: &VideoFormat) -> Result<Box<dyn bohio_app_video::Decodes>, String> {
         assert_eq!(format.codec, PLAIN);
         Ok(Box::new(Plain {
             pictures: Vec::new(),
@@ -189,13 +189,13 @@ impl batey_video::Decoders for Plain {
     }
 }
 
-impl batey_video::Decodes for Plain {
+impl bohio_app_video::Decodes for Plain {
     fn give(&mut self, packet: VideoPacket) -> Result<(), String> {
         let [width, height, blue, green, red] = packet.data.0[..] else {
             return Err("it is torn".to_owned());
         };
         let pixels = usize::from(width) * usize::from(height);
-        self.pictures.push(batey_video::Picture {
+        self.pictures.push(bohio_app_video::Picture {
             width: width.into(),
             height: height.into(),
             bgra: [blue, green, red, 255].repeat(pixels),
@@ -203,7 +203,7 @@ impl batey_video::Decodes for Plain {
         Ok(())
     }
 
-    fn newest(&mut self, _wait: Duration) -> Result<Option<batey_video::Picture>, String> {
+    fn newest(&mut self, _wait: Duration) -> Result<Option<bohio_app_video::Picture>, String> {
         let newest = self.pictures.pop();
         self.pictures.clear();
         Ok(newest)
@@ -228,25 +228,25 @@ impl App {
     }
 
     /// One that decodes video with `videos`, in place of the test's own codec.
-    pub fn decoding(videos: impl batey_video::Decoders + 'static) -> Self {
+    pub fn decoding(videos: impl bohio_app_video::Decoders + 'static) -> Self {
         Self::made(videos, |_, settings| settings)
     }
 
     fn made(
-        videos: impl batey_video::Decoders + 'static,
+        videos: impl bohio_app_video::Decoders + 'static,
         set: impl FnOnce(&Path, Settings) -> Settings,
     ) -> Self {
         let folder = tempfile::tempdir().expect("a folder");
         let key: PathBuf = folder.path().join("made").join("bohio.key");
         // A file of its own, or the one of whoever runs the test would count.
-        let config = folder.path().join("batey.cfg");
+        let config = folder.path().join("bohio-app.cfg");
         std::fs::write(&config, "").expect("written");
         let settings =
             Settings::new(key).collection(folder.path().join("collection.sqlite3"), Some(config));
         let settings = set(folder.path(), settings);
         let played = Arc::<Mutex<Vec<u8>>>::default();
         let heard = Arc::clone(&played);
-        let core = Batey::new(&settings).expect("a core");
+        let core = BohioApp::new(&settings).expect("a core");
         Self {
             core: core.videos(videos).speakers(move |rate, channels| {
                 assert_eq!((rate, channels), (48_000, 2));

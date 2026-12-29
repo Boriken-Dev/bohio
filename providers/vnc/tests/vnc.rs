@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use bohio_api::ask::Nobody;
 use bohio_api::contract::{ContractSettings, desktop};
-use bohio_api::guatiao::{Secret, Status};
 use bohio_api::guatiao::library::{Object, ProviderError};
+use bohio_api::guatiao::{Secret, Status};
 use bohio_api::model::{DesktopNews, DesktopOpen, InputModel};
 use bohio_api::testing::{FakeAnswer, FakeAsker};
 use bohio_api::{Asker, DesktopSession, DesktopSource, Interval, SoundWanted};

@@ -1,7 +1,7 @@
 {
   "kinds": [
     {
-      "name": "batey_core",
+      "name": "bohio_app_core",
       "floor_hash": 917144910,
       "object": false,
       "doc": "The core of one app: its key, its sessions and what happens in them.",
@@ -192,7 +192,7 @@
           "args": [],
           "answer": {
             "type": "object",
-            "kind": "batey_collection"
+            "kind": "bohio_app_collection"
           },
           "doc": "What the person keeps. Refused with the reason when it cannot be used, while sessions open all the same."
         },
@@ -269,14 +269,14 @@
           ],
           "answer": {
             "type": "object",
-            "kind": "batey_session"
+            "kind": "bohio_app_session"
           },
           "doc": "The session `id`, to act on. Letting go of it leaves the session open."
         }
       ]
     },
     {
-      "name": "batey_collection",
+      "name": "bohio_app_collection",
       "floor_hash": 3834623117,
       "object": true,
       "doc": "What the person keeps: connections, hosts, folders, profiles and sources, and what was opened.",
@@ -569,7 +569,7 @@
       ]
     },
     {
-      "name": "batey_session",
+      "name": "bohio_app_session",
       "floor_hash": 2684542511,
       "object": true,
       "doc": "One session, open or on its way. No call waits for the node.",

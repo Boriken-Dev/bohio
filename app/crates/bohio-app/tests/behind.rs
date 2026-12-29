@@ -4,9 +4,9 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use batey_collection::{Connection, Guest, Record, Share, Source, Trusted};
-use batey_core::model::{Ending, Event, Machine, Open, Surface};
 use bohio::policy::Permission;
+use bohio_app::model::{Ending, Event, Machine, Open, Surface};
+use bohio_app_collection::{Connection, Guest, Record, Share, Source, Trusted};
 use guatiao::Timestamp;
 
 use common::kept::*;
@@ -50,7 +50,7 @@ fn heard(app: &App, id: u64, done: impl Fn(&Event) -> bool) -> Vec<Event> {
             } = &event
             {
                 let shown = question.identity.as_ref().expect("only whom to trust");
-                let reply = batey_core::model::Reply::trusting(&shown.fingerprint, true);
+                let reply = bohio_app::model::Reply::trusting(&shown.fingerprint, true);
                 app.core
                     .session(id)
                     .unwrap()
@@ -80,7 +80,7 @@ fn finds(me: &App, address: &str) -> Vec<Machine> {
 }
 
 fn way(machine: &Machine, name: &str) -> Open {
-    let named = |way: &&batey_core::model::Way| way.name.as_deref() == Some(name);
+    let named = |way: &&bohio_app::model::Way| way.name.as_deref() == Some(name);
     let way = machine.ways.iter().find(named).expect(name);
     way.open.clone().expect("it opens")
 }
@@ -279,7 +279,7 @@ fn what_cannot_be_opened_says_why() {
     it.until("it asks", |heard| !heard.asked.is_empty());
     let number = it.heard.asked[0].0;
     it.session
-        .answer(number, batey_core::model::Reply::declined())
+        .answer(number, bohio_app::model::Reply::declined())
         .expect("it waits");
     assert_eq!(it.ended().0, Ending::NotTrusted);
     assert!(server.tried.lock().unwrap().is_empty());

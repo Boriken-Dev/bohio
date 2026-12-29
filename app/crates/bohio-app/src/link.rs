@@ -152,7 +152,7 @@ fn refusal(error: &Error, node: &PeerId, client: &PeerId, needs: &str) -> Over {
         Error::Transport(Failure::Permission) => Over::new(
             Ending::Refused,
             format!(
-                "the node {node} does not allow this client to do that. Allow it there: in Batey under Sharing, or with \
+                "the node {node} does not allow this client to do that. Allow it there: in Bohío under Sharing, or with \
                  bohio peer approve {client} --add --allow {needs}"
             ),
         ),
@@ -160,7 +160,7 @@ fn refusal(error: &Error, node: &PeerId, client: &PeerId, needs: &str) -> Over {
             Ending::Refused,
             format!(
                 "the node {node} ended the link, which it does without a word to a client it has \
-                 not accepted. Approve this one there: in Batey under Sharing, or with \
+                 not accepted. Approve this one there: in Bohío under Sharing, or with \
                  bohio peer approve {client} --allow {needs}"
             ),
         ),

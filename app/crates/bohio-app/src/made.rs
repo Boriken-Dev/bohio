@@ -20,7 +20,7 @@ use bohio_ssh::{Ssh, SshSettings};
 use guatiao::library::{Instance, Object, ProviderError};
 use guatiao::{FromValue, Map, Status, Value};
 
-use crate::batey::Session;
+use crate::app::Session;
 use crate::here::{Target, What};
 use crate::questions::{Person, Put};
 

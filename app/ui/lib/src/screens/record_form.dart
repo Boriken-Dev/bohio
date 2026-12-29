@@ -369,7 +369,7 @@ class _RecordFormState extends State<_RecordForm> {
                 scheme.isNotEmpty &&
                 !_draft.opens(scheme))
               'scheme':
-                  'This version of Batey does not open $scheme. The '
+                  'This version of Bohío does not open $scheme. The '
                   'connection is kept all the same.',
           },
           choicesFor: _choicesFor,
@@ -397,13 +397,13 @@ class _RecordFormState extends State<_RecordForm> {
   FieldChoices? _choicesFor(FormFieldSlot slot) {
     final shelf = _draft.shelf;
     switch (slot.format) {
-      case 'batey-parent':
+      case 'bohio-app-parent':
         final places = placesFor(shelf, _draft.record);
         return FieldChoices(
           [for (final place in places) place.id],
           labels: {for (final place in places) place.id: shelf.pathOf(place)},
         );
-      case 'batey-scheme':
+      case 'bohio-app-scheme':
         return FieldChoices(
           {
             ..._draft.schemes,
@@ -412,7 +412,7 @@ class _RecordFormState extends State<_RecordForm> {
           }.toList(),
           open: true,
         );
-      case 'batey-provider':
+      case 'bohio-app-provider':
         return FieldChoices(_draft.providers.toList(), open: true);
       default:
         return null;

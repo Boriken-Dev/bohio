@@ -3,17 +3,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use batey_collection::{Kind, RecordForm, Resolved};
 use bohio_api::Asker;
 use bohio_api::discovery::{DiscoverySource, Found, Reachable, Search, SearchWanted};
 use bohio_api::vocab;
+use bohio_app_collection::{Kind, RecordForm, Resolved};
 use cabuya::auth::Identity;
 use guatiao::library::{Instance, Object, Offer};
 use guatiao::schema::SchemaRef;
 use guatiao::{Map, Schema, Value};
 
 use crate::address;
-use crate::batey::Session;
+use crate::app::Session;
 use crate::behind::{self, GatewayOptions, Look};
 use crate::here;
 use crate::link::Over;
@@ -256,7 +256,7 @@ mod tests {
     use guatiao::library::{ProviderError, Registry};
     use guatiao::{FromValue, Provider, Schema, ToValue};
 
-    use crate::Batey;
+    use crate::BohioApp;
     use crate::model::{Reply, Settings};
 
     use super::*;
@@ -310,7 +310,7 @@ mod tests {
     }
 
     fn curious() -> Job {
-        let mut all = Registry::new("batey", "0");
+        let mut all = Registry::new("bohio-app", "0");
         all.register_local("curious", library).unwrap();
         Job::Offered(Box::new(Offered {
             offer: all
@@ -322,7 +322,7 @@ mod tests {
     }
 
     /// The events of a search that is asked, up to its end, each question answered as `answer` says.
-    fn heard(core: &Batey, answer: impl Fn(&Question) -> Reply) -> Vec<Event> {
+    fn heard(core: &BohioApp, answer: impl Fn(&Question) -> Reply) -> Vec<Event> {
         let id = core.look(curious(), false, None).unwrap();
         let until = Instant::now() + Duration::from_secs(20);
         let mut heard = Vec::new();
@@ -351,11 +351,11 @@ mod tests {
     #[test]
     fn a_search_asks_as_a_session_does_and_remembers_whom_to_trust() {
         let folder = tempfile::tempdir().unwrap();
-        let config = folder.path().join("batey.cfg");
+        let config = folder.path().join("bohio-app.cfg");
         std::fs::write(&config, "").unwrap();
         let settings = Settings::new(folder.path().join("bohio.key"))
             .collection(folder.path().join("collection.sqlite3"), Some(config));
-        let core = Batey::new(&settings).unwrap();
+        let core = BohioApp::new(&settings).unwrap();
 
         let no = heard(&core, |_| Reply::declined());
         assert_eq!(questions(&no), 1, "{no:?}");
@@ -412,7 +412,7 @@ mod tests {
         let mut said = Map::new();
         for (name, value) in [
             ("host", "Pve.example"),
-            ("user", "me@pam!batey"),
+            ("user", "me@pam!app"),
             ("fingerprint", &print),
         ] {
             said.set(name, Value::from(value));
@@ -436,7 +436,7 @@ mod tests {
             );
         let opens = job.machine(found).ways.into_iter();
         let opens: Vec<Open> = opens.map(|way| way.open.unwrap()).collect();
-        assert_eq!(opens[0].username.as_deref(), Some("me@pam!batey"));
+        assert_eq!(opens[0].username.as_deref(), Some("me@pam!app"));
         assert_eq!(
             opens[0].settings.keys().collect::<Vec<_>>(),
             ["fingerprint"]

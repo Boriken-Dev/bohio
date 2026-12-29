@@ -1,4 +1,4 @@
-//! `batey-cli`: reads the arguments and the environment, and gives the library this process's streams and signals.
+//! `bohio-app-cli`: reads the arguments and the environment, and gives the library this process's streams and signals.
 
 #![forbid(unsafe_code)]
 
@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use batey_cli::{Ask, Cli, Command, Device, Input, Places, World, run};
+use bohio_app_cli::{Ask, Cli, Command, Device, Input, Places, World, run};
 use clap::Parser;
 
 fn main() -> ExitCode {
@@ -17,7 +17,7 @@ fn main() -> ExitCode {
     let places = match Places::find(cli.config.as_deref(), |name| std::env::var_os(name)) {
         Ok(places) => places,
         Err(why) => {
-            eprintln!("batey-cli: {why}");
+            eprintln!("bohio-app-cli: {why}");
             return ExitCode::FAILURE;
         }
     };
@@ -26,7 +26,7 @@ fn main() -> ExitCode {
     if matches!(cli.command, Command::Connect(_) | Command::Serve(_)) {
         let stopped = Arc::clone(&stop);
         if let Err(error) = ctrlc::set_handler(move || stopped.store(true, Ordering::SeqCst)) {
-            eprintln!("batey-cli: the signals cannot be taken: {error}");
+            eprintln!("bohio-app-cli: the signals cannot be taken: {error}");
             return ExitCode::FAILURE;
         }
     }
@@ -35,7 +35,7 @@ fn main() -> ExitCode {
         Command::Serve(_) => tracing::Level::INFO,
         _ => tracing::Level::ERROR,
     };
-    log::start(std::env::var("BATEY_LOG").ok().as_deref(), usual);
+    log::start(std::env::var("BOHIO_APP_LOG").ok().as_deref(), usual);
     let mut device = match cli.command {
         Command::Connect(_) => Device::open(),
         _ => None,

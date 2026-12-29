@@ -1,6 +1,6 @@
 [package]
-name = "batey-collection"
-description = "What Batey keeps: connections, hosts, folders, profiles, sources and what was opened"
+name = "bohio-app-collection"
+description = "What the Bohío app keeps: connections, hosts, folders, profiles, sources and what was opened"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

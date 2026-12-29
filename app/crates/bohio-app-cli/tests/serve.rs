@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
-use batey_cli::{Cli, Input, World};
-use batey_collection::Record;
+use bohio_app_cli::{Cli, Input, World};
+use bohio_app_collection::Record;
 use bohio_client::Error as Refused;
 use bohio_client::connect::Connection as Link;
 use bohio_client::dial::Endpoint;
@@ -110,7 +110,7 @@ impl Serving {
     fn start(home: &Home) -> Self {
         let mut child = home
             .command(&["serve", "--at", "tcp://127.0.0.1:0"])
-            .env("BATEY_LOG", "debug")
+            .env("BOHIO_APP_LOG", "debug")
             .spawn()
             .expect("it starts");
         let (out, err) = (Shared::default(), Shared::default());
@@ -257,7 +257,7 @@ fn serve_listens_where_the_app_was_told_and_ends_in_order_when_asked_to() {
     choices.share_at = Some(vec!["tcp://127.0.0.1:0".to_owned()]);
     collection.choose(&choices).expect("chosen");
 
-    let cli = Cli::try_parse_from(["batey-cli", "serve"]).expect("it parses");
+    let cli = Cli::try_parse_from(["bohio-app-cli", "serve"]).expect("it parses");
     let (out, err) = (Shared::default(), Shared::default());
     let stop = Arc::new(AtomicBool::new(false));
     let places = home.places();
@@ -271,7 +271,7 @@ fn serve_listens_where_the_app_was_told_and_ends_in_order_when_asked_to() {
                 input: Input::Console,
                 stop,
             };
-            batey_cli::run(&cli, &places, world)
+            bohio_app_cli::run(&cli, &places, world)
         }
     });
     out.until("id: ");

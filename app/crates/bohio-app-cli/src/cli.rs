@@ -6,20 +6,20 @@ use std::str::FromStr;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 const AFTER: &str = "\
-Files: the app's own. BATEY_HOME names their folder; BATEY_CONFIG is --config.
-BATEY_LOG is how much is logged on standard error: off, error, warn, info, debug or trace.
+Files: the app's own. BOHIO_APP_HOME names their folder; BOHIO_APP_CONFIG is --config.
+BOHIO_APP_LOG is how much is logged on standard error: off, error, warn, info, debug or trace.
 Exit status: 0 done, 1 failed, 2 wrong use or an unknown name, 130 interrupted; `connect` gives the far program's own.";
 
-/// Opens terminals on other machines, and lets other apps in, over what Batey keeps.
+/// Opens terminals on other machines, and lets other apps in, over what the Bohío app keeps.
 #[derive(Debug, Parser)]
-#[command(name = "batey-cli", version, after_help = AFTER)]
+#[command(name = "bohio-app-cli", version, after_help = AFTER)]
 pub struct Cli {
-    /// The `batey.cfg` to read, in place of the system's and the user's
+    /// The `bohio-app.cfg` to read, in place of the system's and the user's
     #[arg(
         long,
         global = true,
         value_name = "FILE",
-        env = "BATEY_CONFIG",
+        env = "BOHIO_APP_CONFIG",
         hide_env_values = true
     )]
     pub config: Option<OsString>,
@@ -126,7 +126,7 @@ impl FromStr for Escape {
 /// Where `serve` listens.
 #[derive(Debug, Args)]
 pub struct ServeArgs {
-    /// Where to listen, as `tcp://127.0.0.1:7630` or `pipe://batey`; without one, where the app was told to
+    /// Where to listen, as `tcp://127.0.0.1:7630` or `pipe://bohio-app`; without one, where the app was told to
     #[arg(long = "at", value_name = "ENDPOINT")]
     pub at: Vec<String>,
 }
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn connect_needs_a_name_or_an_id() {
-        assert!(Cli::try_parse_from(["batey-cli", "connect"]).is_err());
-        assert!(Cli::try_parse_from(["batey-cli", "connect", "--id", "x"]).is_ok());
+        assert!(Cli::try_parse_from(["bohio-app-cli", "connect"]).is_err());
+        assert!(Cli::try_parse_from(["bohio-app-cli", "connect", "--id", "x"]).is_ok());
     }
 }

@@ -1,7 +1,7 @@
-import 'package:batey/src/collection/findings.dart';
-import 'package:batey/src/collection/shelf.dart';
-import 'package:batey/src/core/core.dart';
-import 'package:batey/src/screens/import_dialog.dart';
+import 'package:bohio_app/src/collection/findings.dart';
+import 'package:bohio_app/src/collection/shelf.dart';
+import 'package:bohio_app/src/core/core.dart';
+import 'package:bohio_app/src/screens/import_dialog.dart';
 import 'package:caney/shell.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -274,7 +274,7 @@ void main() {
     ], ours: true);
     await open(tester, const Size(1200, 800));
     final dialog = tester.state<ImportDialogState>(find.byType(ImportDialog));
-    dialog.look([('batey.json', 'all')]);
+    dialog.look([('bohio-app.json', 'all')]);
     await tester.pumpAndSettle();
     final words = find.text(
       'Also one profile, which applies to every connection it matches, and '

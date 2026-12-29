@@ -32,12 +32,13 @@ Contributor guidance for this checkout. Each crate has an `AGENTS.md` API header
 
 ## Layout
 
-One Cargo workspace (`Cargo.toml`, one committed `Cargo.lock`: the repository builds a binary).
+One Cargo workspace (`Cargo.toml`, one committed `Cargo.lock`: the repository builds a binary), and a second one in `app/`.
 
 | Path | What |
 | --- | --- |
 | `.github/actions/sdk/` | the composite action that installs the SDKs of `tools/sdk.lock` for a job |
 | `.github/workflows/` | `test.yml`, `release.yml`, `docs.yml` and `bench.yml` (below) |
+| `app/` | the desktop and phone app over these crates, in Rust and Flutter: a Cargo workspace of its own that no build, vendored dependency or minimum Rust version of the node takes part in; its `AGENTS.md` says how it is built |
 | `benchmarks/` | `README.md` (schema, scenarios, reproduce), `netem.sh` (emulated links), `scenarios.sh`, `summarize.py`, committed `results/` |
 | `crates/bohio/` | host library (engines, `platform`, configuration, grants, `link`, `peer`, `serve`) and the `bohio` binary behind feature `cli` |
 | `crates/bohio/examples/support/painted.rs` | the in-memory desktop the GUI tests paint on (included with `#[path]`; no screen is touched) |

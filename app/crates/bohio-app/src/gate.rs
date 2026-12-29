@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use batey_collection::{Collection, Resolved, Share, Shared, Shelf};
 use bohio::config::{ListenConfig, NodeConfig};
 use bohio::gateway::rights::{self, Acl, Allowed, Child, Entry, Inherit, Person, Roles, Subject};
 use bohio::gateway::{Gateway, Machine, MadeFor, NoWay, Way};
@@ -21,12 +20,13 @@ use bohio::link::{GrantsError, Keys, NodeEvent, NodeEvents};
 use bohio::listen::Listening;
 use bohio::node::{Grants, Node};
 use bohio::{Grant, Permission};
+use bohio_app_collection::{Collection, Resolved, Share, Shared, Shelf};
 use cabuya::auth::Identity;
 use coqui_peer::{KeyMaterial, PeerId};
 use sha2::{Digest as _, Sha256};
 
 use crate::address;
-use crate::batey::{Error, Maker, Memory, Session};
+use crate::app::{Error, Maker, Memory, Session};
 use crate::here::{self, Target};
 use crate::link;
 use crate::made::{self, Asks};
@@ -110,7 +110,7 @@ struct Gate {
 
 impl Gate {
     fn view(&self) -> Result<Arc<View>, String> {
-        let said = |why: batey_collection::Error| {
+        let said = |why: bohio_app_collection::Error| {
             tracing::warn!(%why, "what is shared cannot be read");
             "what is shared here cannot be read now".to_owned()
         };
@@ -606,7 +606,7 @@ impl Open {
             closed: AtomicBool::new(false),
         });
         let config = NodeConfig {
-            name: "batey".to_owned(),
+            name: "bohio-app".to_owned(),
             ..NodeConfig::default()
         };
         let settings = config.link.settings();
@@ -649,14 +649,14 @@ impl Open {
         };
         for (listening, bound) in listening {
             let (node, stop) = (Arc::clone(&node), Arc::clone(&open.stop));
-            open.spawn("batey-gate", move || {
+            open.spawn("app-gate", move || {
                 if let Err(why) = node.serve_listening(&listening, &stop) {
                     tracing::warn!(%bound, %why, "nothing is served there any more");
                 }
             })?;
         }
         let (gate, stop) = (Arc::downgrade(&open.gate), Arc::clone(&open.stop));
-        open.spawn("batey-gate-tidy", move || {
+        open.spawn("app-gate-tidy", move || {
             while !stop.load(Ordering::SeqCst) {
                 thread::park_timeout(TIDY);
                 let Some(gate) = gate.upgrade() else { break };

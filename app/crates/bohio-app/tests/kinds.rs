@@ -2,13 +2,13 @@
 
 use std::path::Path;
 
-use batey_collection::{Choices, Contents, Resolved, Shared, Typed};
-use batey_core::NodeOptions;
-use batey_core::kinds::KINDS;
-use batey_core::model::{
+use bohio_app::NodeOptions;
+use bohio_app::kinds::KINDS;
+use bohio_app::model::{
     Forms, Found, History, Imported, News, Open, Protocols, Reply, Served, Serving, Settings,
     TrustedMachines,
 };
+use bohio_app_collection::{Choices, Contents, Resolved, Shared, Typed};
 use guatiao::library::kind::kind_document;
 use guatiao::{Alloc, Schema, Value};
 use guatiao_serde::Presentation;
@@ -27,7 +27,7 @@ fn held(name: &str, value: &Value) {
     assert!(
         committed.replace("\r\n", "\n") == fresh,
         "{name} is not what this build describes. Write it again, and the app's code from it:\n  \
-         GUATIAO_WRITE_HEADER=1 cargo test -p batey-core --test kinds\n  \
+         GUATIAO_WRITE_HEADER=1 cargo test -p bohio-app --test kinds\n  \
          dart run tool/generate.dart (in app)"
     );
 }
@@ -40,7 +40,7 @@ fn schema<T: Schema>() -> Value {
 fn the_committed_documents_are_what_this_build_describes() {
     let kinds = json::from_str(&kind_document(KINDS), Alloc::rust(), Presentation::new())
         .expect("a description is JSON");
-    held("batey.kinds.json", &kinds);
+    held("bohio_app.kinds.json", &kinds);
     held("settings.schema.json", &schema::<Settings>());
     held("open.schema.json", &schema::<Open>());
     held("news.schema.json", &schema::<News>());

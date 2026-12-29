@@ -1,7 +1,7 @@
 //! What other tools keep, read into records and kept.
 
-use batey_collection::others::{self, Error, Found, Tool};
-use batey_collection::{
+use bohio_app_collection::others::{self, Error, Found, Tool};
+use bohio_app_collection::{
     Collection, Connection, Folder, Host, Leftover, Profile, Record, Shelf, Source,
 };
 use coqui_db::Location;
@@ -768,7 +768,7 @@ fn what_was_found_is_kept_as_one() {
     // Taking them again would make nothing new, and says so.
     let again = collection.take(&found.records);
     assert!(
-        matches!(again, Err(batey_collection::Error::Taken)),
+        matches!(again, Err(bohio_app_collection::Error::Taken)),
         "{again:?}"
     );
     assert_eq!(collection.take(&read(MREMOTE).records).expect("kept"), 3);
@@ -842,15 +842,18 @@ fn all_of_them_are_kept_or_none() {
         error
     };
     let circle = refused(&[folder("a", "b"), folder("b", "c"), folder("c", "a")]);
-    assert!(matches!(circle, batey_collection::Error::BadRecord(_)));
+    assert!(matches!(circle, bohio_app_collection::Error::BadRecord(_)));
     let nameless = refused(&[Record::Folder(Folder::default())]);
-    assert!(matches!(nameless, batey_collection::Error::BadRecord(_)));
+    assert!(matches!(
+        nameless,
+        bohio_app_collection::Error::BadRecord(_)
+    ));
     let mut host = Host::default();
     host.id = "a".to_owned();
     let shared = refused(&[folder("a", "z"), Record::Host(host)]);
-    assert!(matches!(shared, batey_collection::Error::Taken));
+    assert!(matches!(shared, bohio_app_collection::Error::Taken));
     let twice = refused(&[folder("a", "z"), folder("a", "z")]);
-    assert!(matches!(twice, batey_collection::Error::Taken));
+    assert!(matches!(twice, bohio_app_collection::Error::Taken));
     assert_eq!(collection.take(&[]).expect("nothing"), 0);
 }
 
@@ -897,7 +900,7 @@ fn what_is_exported_is_kept_the_same_elsewhere() {
     here.take(&all_kinds()).expect("they are kept");
     let text = others::export(here.contents().expect("it reads")).expect("it is written");
     let found = read(&text);
-    assert_eq!(found.tool, Tool::Batey);
+    assert_eq!(found.tool, Tool::App);
     assert!(found.leftovers.is_empty(), "{:?}", found.leftovers);
     // The folder `aa` is in `zz` and comes after it.
     assert_eq!(found.records, all_kinds());
@@ -937,7 +940,7 @@ fn a_secret_written_by_hand_is_not_exported() {
 #[test]
 fn a_file_of_somebody_else_runs_nothing_here() {
     let found = read(
-        r#"{"batey": 1, "later": true, "records": [
+        r#"{"bohio-app": 1, "later": true, "records": [
             {"kind": "connection", "id": "c", "name": "Shell\n", "scheme": "ssh", "options": {
                 "agent": true, "ssh_program": "calc.exe", "ssh_args": ["-oProxyCommand=calc"],
                 "identity": "\\\\evil\\share\\key"}},
@@ -970,12 +973,12 @@ fn a_file_of_somebody_else_runs_nothing_here() {
 fn a_file_that_is_no_export_says_so() {
     let error = |text: &str| others::read(text.as_bytes(), "a.json").expect_err(text);
     assert!(matches!(error("{\"a\": 1}"), Error::Unknown));
-    assert!(matches!(error("{\"batey\": 1}"), Error::Unknown));
+    assert!(matches!(error("{\"bohio-app\": 1}"), Error::Unknown));
     assert!(matches!(
-        error("{\"batey\": 2, \"records\": []}"),
+        error("{\"bohio-app\": 2, \"records\": []}"),
         Error::Newer
     ));
-    assert!(matches!(error("{\"batey\": 1,"), Error::Damaged { .. }));
-    let deep = format!("{{\"batey\": 1, \"records\": {}", "[".repeat(200_000));
+    assert!(matches!(error("{\"bohio-app\": 1,"), Error::Damaged { .. }));
+    let deep = format!("{{\"bohio-app\": 1, \"records\": {}", "[".repeat(200_000));
     assert!(matches!(error(&deep), Error::Damaged { .. }));
 }

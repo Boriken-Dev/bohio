@@ -24,10 +24,14 @@ pub(crate) fn about(world: &mut World<'_>) -> Result<u8, Failure> {
     } else {
         "release"
     };
-    writeln!(world.out, "batey-cli {}", env!("CARGO_PKG_VERSION"))?;
+    writeln!(world.out, "bohio-app-cli {}", env!("CARGO_PKG_VERSION"))?;
     writeln!(world.out, "system:    {OS}")?;
     writeln!(world.out, "processor: {ARCH}")?;
-    writeln!(world.out, "build:     {build}, {}", env!("BATEY_TARGET"))?;
+    writeln!(
+        world.out,
+        "build:     {build}, {}",
+        env!("BOHIO_APP_TARGET")
+    )?;
     Ok(0)
 }
 

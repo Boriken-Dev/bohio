@@ -11,14 +11,14 @@
         "string",
         "null"
       ],
-      "description": "The file the collection is in, unless `batey.cfg` names another place. Without one nothing is kept."
+      "description": "The file the collection is in, unless `bohio-app.cfg` names another place. Without one nothing is kept."
     },
     "config": {
       "type": [
         "string",
         "null"
       ],
-      "description": "The `batey.cfg` to read in place of the system's and the user's."
+      "description": "The `bohio-app.cfg` to read in place of the system's and the user's."
     },
     "vaults": {
       "type": "boolean",

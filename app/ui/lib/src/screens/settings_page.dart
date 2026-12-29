@@ -140,7 +140,7 @@ class SettingsPage extends StatelessWidget {
                   children: [
                     SettingsRow(
                       title: 'Import connections',
-                      description: 'From PuTTY, mRemoteNG, Remmina, a Remote Desktop file or another Batey. You choose what is kept.',
+                      description: 'From PuTTY, mRemoteNG, Remmina, a Remote Desktop file or another Bohío app. You choose what is kept.',
                       control: OutlinedButton(
                         onPressed: () =>
                             unawaited(importInto(context, shelf, null)),
@@ -149,7 +149,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                     SettingsRow(
                       title: 'Export all that is kept',
-                      description: 'To a file that Batey imports on another computer. Passwords are not in it, but where they are kept is.',
+                      description: 'To a file that Bohío imports on another computer. Passwords are not in it, but where they are kept is.',
                       control: OutlinedButton(
                         onPressed: shelf.all.isEmpty
                             ? null
@@ -158,7 +158,7 @@ class SettingsPage extends StatelessWidget {
                       ),
                     ),
                     SettingsRow(
-                      title: 'Take over the connections of an earlier Batey',
+                      title: 'Take over the connections of Batey',
                       description: 'From its config.toml. The file is only read, and stays as it is.',
                       control: OutlinedButton(
                         onPressed: () => _import(context),
@@ -219,7 +219,7 @@ class SettingsPage extends StatelessWidget {
     if (!tryIt(context, () => text = sessions.shelf.exported())) return;
     final saved = await saveFile(
       context,
-      name: 'batey.json',
+      name: 'bohio-app.json',
       bytes: utf8.encode(text!),
       mimeType: 'application/json',
     );
@@ -309,7 +309,7 @@ class _TerminalSettings extends StatelessWidget {
   }
 }
 
-/// Takes over the file of an earlier Batey and says what came of it, and what did not.
+/// Takes over the file of Batey, this app under its earlier name, and says what came of it, and what did not.
 Future<void> takeOver(
   BuildContext context,
   Sessions sessions,

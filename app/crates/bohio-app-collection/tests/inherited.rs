@@ -1,6 +1,6 @@
 //! What a connection opens with: its own statements, its source's, its host's and folders', and those of profiles.
 
-use batey_collection::{
+use bohio_app_collection::{
     Connection, Folder, Host, Kind, Match, Profile, Record, Resolved, Shelf, Source, Stated,
 };
 use guatiao::Value;

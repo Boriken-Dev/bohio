@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bohio_api::guatiao::{Secret, Status};
 use bohio_api::guatiao::library::{Object, ProviderError};
+use bohio_api::guatiao::{Secret, Status};
 use bohio_api::model::{DesktopOpen, InputModel};
 use bohio_api::testing::{FakeAnswer, FakeAsker, Questions};
 use bohio_api::{Asker, DesktopSession, DesktopSource, Interval};

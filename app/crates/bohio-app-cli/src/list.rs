@@ -1,7 +1,7 @@
 //! What is kept, and what each of it will really use. A secret is never read or shown, only that there is one.
 
-use batey_collection::{Connection, Kind, Layer, Resolved, Shelf, Stated, Typed, may_be_shown};
-use batey_core::model::Surface;
+use bohio_app::model::Surface;
+use bohio_app_collection::{Connection, Kind, Layer, Resolved, Shelf, Stated, Typed, may_be_shown};
 use guatiao::{ToValue, Value};
 use guatiao_serde::Presentation;
 use guatiao_serde::text::json;
@@ -135,7 +135,7 @@ pub(crate) fn address(resolved: &Resolved) -> String {
     let shown = resolved.uri().unwrap_or_default();
     // A node is reached by its carrier's address, which says more than the collection's own.
     let carried = (resolved.scheme == "bohio")
-        .then(|| batey_core::request_of(resolved).ok())
+        .then(|| bohio_app::request_of(resolved).ok())
         .flatten()
         .map(|request| request.address)
         .filter(|address| Typed::read(address).is_ok_and(|typed| typed.left_out.is_empty()));
@@ -143,7 +143,7 @@ pub(crate) fn address(resolved: &Resolved) -> String {
 }
 
 fn uses(shelf: &Shelf, resolved: &Resolved) -> Uses {
-    let (opens, why_not) = match batey_core::request_of(resolved) {
+    let (opens, why_not) = match bohio_app::request_of(resolved) {
         Ok(request) => {
             let screen = matches!(request.surface, Surface::Desktop { .. });
             (Some(if screen { "screen" } else { "terminal" }), None)

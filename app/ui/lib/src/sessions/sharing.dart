@@ -6,7 +6,7 @@ import '../core/core.dart';
 import 'asking.dart';
 
 /// Where this computer's other apps reach this one.
-const hereOnly = 'pipe://batey';
+const hereOnly = 'pipe://bohio-app';
 
 /// Where other computers do.
 const fromAnywhere = 'tcp://0.0.0.0:7630';

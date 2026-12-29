@@ -19,7 +19,7 @@ pub struct Folder {
     #[schema(title = "Name", min_length = 1)]
     pub name: String,
     /// The folder it is in.
-    #[schema(title = "In", format = "batey-parent")]
+    #[schema(title = "In", format = "bohio-app-parent")]
     pub parent: Option<String>,
     /// The user name. Empty says there is none, and that none is inherited.
     #[schema(title = "User name", section = "account")]
@@ -57,7 +57,7 @@ pub struct Host {
     #[schema(title = "Address", section = "where")]
     pub address: Option<String>,
     /// The folder it is in.
-    #[schema(title = "In", format = "batey-parent")]
+    #[schema(title = "In", format = "bohio-app-parent")]
     pub parent: Option<String>,
     /// What a person or a profile finds it by.
     #[map(default)]
@@ -99,7 +99,7 @@ pub struct Connection {
     #[schema(
         title = "Protocol",
         section = "where",
-        format = "batey-scheme",
+        format = "bohio-app-scheme",
         min_length = 1
     )]
     pub scheme: String,
@@ -113,7 +113,7 @@ pub struct Connection {
     #[schema(title = "Path", section = "where")]
     pub path: Option<String>,
     /// The host or the folder it is in.
-    #[schema(title = "In", format = "batey-parent")]
+    #[schema(title = "In", format = "bohio-app-parent")]
     pub parent: Option<String>,
     /// What a person or a profile finds it by.
     #[map(default)]
@@ -154,7 +154,7 @@ pub struct Source {
     #[schema(title = "Name", min_length = 1)]
     pub name: String,
     /// The provider that does the finding.
-    #[schema(title = "Provider", format = "batey-provider", min_length = 1)]
+    #[schema(title = "Provider", format = "bohio-app-provider", min_length = 1)]
     pub provider: String,
     /// What a profile finds it by.
     #[map(default)]
@@ -187,7 +187,7 @@ pub struct Profile {
     #[schema(title = "Name", min_length = 1)]
     pub name: String,
     /// The protocol whose settings it was written with. It changes no connection's protocol.
-    #[schema(title = "Protocol", format = "batey-scheme")]
+    #[schema(title = "Protocol", format = "bohio-app-scheme")]
     pub scheme: Option<String>,
     /// Its rank: a connection's own statements are at 256, its source's at 192, its host's and folders' at 128.
     #[map(default)]
@@ -240,7 +240,7 @@ pub struct Match {
     #[schema(title = "Host")]
     pub host: Option<String>,
     /// The protocol or, for a source, the provider, with the same `*` and `?`.
-    #[schema(title = "Protocol", format = "batey-scheme")]
+    #[schema(title = "Protocol", format = "bohio-app-scheme")]
     pub scheme: Option<String>,
     /// The kind of record.
     #[schema(title = "Kind")]
@@ -433,7 +433,7 @@ pub struct Choices {
     pub mode: Option<String>,
     /// The language the app speaks, as `es` or `pt-BR`; absent, the system's.
     pub language: Option<String>,
-    /// Where other apps are let in while the app runs, as `pipe://batey`; absent, nowhere.
+    /// Where other apps are let in while the app runs, as `pipe://bohio-app`; absent, nowhere.
     pub share_at: Option<Vec<String>>,
     /// The keys of the app's shortcuts that are not the standard ones, as `Ctrl+Alt+K`, by the shortcut's id; `none` for
     /// one that has no keys.

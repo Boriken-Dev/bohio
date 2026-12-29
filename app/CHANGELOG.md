@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Machines with a Bohío node, and machines without one: ssh, telnet, serial lines, VNC, RDP, Android phones over adb, IPMI's
   serial console, the virtual machines of Proxmox VE and the console of a Dell iDRAC9.
 - Search on the local network, in Proxmox VE, behind a Redfish controller, among phones and behind other nodes.
-- Batey as a gateway: another app or Bohío node may be let in, and reaches what Batey reaches.
+- The app as a gateway: another app or Bohío node may be let in, and reaches what this one reaches.
 - Passwords in the person's own vaults, through Guácara: a connection holds only the reference.
-- Import from PuTTY, mRemoteNG, Remmina, `.rdp` files, another Batey's export and an earlier Batey's `config.toml`. Passwords are
+- Import from PuTTY, mRemoteNG, Remmina, `.rdp` files, this app's own export and the `config.toml` of Batey, as the app was called before. Passwords are
   never taken over.
-- `batey-cli`: the same connections in a console, and a gateway without a window.
+- `bohio-app-cli`: the same connections in a console, and a gateway without a window.

@@ -9,14 +9,14 @@
         "mremoteng",
         "remmina",
         "remotedesktop",
-        "batey"
+        "app"
       ],
       "x-enum-labels": {
         "putty": "PuTTY",
         "mremoteng": "mRemoteNG",
         "remmina": "Remmina",
         "remotedesktop": "Remote Desktop",
-        "batey": "Batey"
+        "app": "The Bohío app"
       },
       "description": "The tool."
     },
@@ -47,7 +47,7 @@
                   "string",
                   "null"
                 ],
-                "format": "batey-parent",
+                "format": "bohio-app-parent",
                 "title": "In",
                 "description": "The folder it is in."
               },
@@ -134,7 +134,7 @@
                   "string",
                   "null"
                 ],
-                "format": "batey-parent",
+                "format": "bohio-app-parent",
                 "title": "In",
                 "description": "The folder it is in."
               },
@@ -220,7 +220,7 @@
               "scheme": {
                 "type": "string",
                 "minLength": 1,
-                "format": "batey-scheme",
+                "format": "bohio-app-scheme",
                 "title": "Protocol",
                 "description": "The protocol: `ssh`, `vnc`, `bohio` and so on.",
                 "x-section": "where"
@@ -259,7 +259,7 @@
                   "string",
                   "null"
                 ],
-                "format": "batey-parent",
+                "format": "bohio-app-parent",
                 "title": "In",
                 "description": "The host or the folder it is in."
               },
@@ -362,7 +362,7 @@
                   "string",
                   "null"
                 ],
-                "format": "batey-scheme",
+                "format": "bohio-app-scheme",
                 "title": "Protocol",
                 "description": "The protocol whose settings it was written with. It changes no connection's protocol."
               },
@@ -407,7 +407,7 @@
                       "string",
                       "null"
                     ],
-                    "format": "batey-scheme",
+                    "format": "bohio-app-scheme",
                     "title": "Protocol",
                     "description": "The protocol or, for a source, the provider, with the same `*` and `?`."
                   },
@@ -547,7 +547,7 @@
               "provider": {
                 "type": "string",
                 "minLength": 1,
-                "format": "batey-provider",
+                "format": "bohio-app-provider",
                 "title": "Provider",
                 "description": "The provider that does the finding."
               },
@@ -597,7 +597,7 @@
           }
         ]
       },
-      "description": "The connections and the folders they are in, none of them kept yet. Another Batey's are records of every kind with the ids they have there."
+      "description": "The connections and the folders they are in, none of them kept yet. Another Bohío app's are records of every kind with the ids they have there."
     },
     "leftovers": {
       "type": "array",

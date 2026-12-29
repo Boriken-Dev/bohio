@@ -27,10 +27,7 @@ Future<void> main(List<String> arguments) async {
   if (requestOf(arguments) case final request?) sessions.open(request);
   final phone = Platform.isAndroid || Platform.isIOS;
   WindowsHost.run(
-    BateyApp(
-      sessions: sessions,
-      layout: fileLayoutStore('$folder/layout.json'),
-    ),
+    BohioUi(sessions: sessions, layout: fileLayoutStore('$folder/layout.json')),
     mainWindow: phone
         ? null
         : MainWindow(size: const Size(1200, 800), title: brand.name),
@@ -38,24 +35,24 @@ Future<void> main(List<String> arguments) async {
   );
 }
 
-/// The folder the app keeps what is its own in, and the `batey.cfg` and the `guacara.cfg` it reads in place of the system's
+/// The folder the app keeps what is its own in, and the `bohio-app.cfg` and the `guacara.cfg` it reads in place of the system's
 /// and the user's.
 ///
-/// `BATEY_HOME` names the folder, and then nothing outside of it is read. `BATEY_CONFIG` names the `batey.cfg`.
+/// `BOHIO_APP_HOME` names the folder, and then nothing outside of it is read. `BOHIO_APP_CONFIG` names the `bohio-app.cfg`.
 Future<(String, String?, String?)> _places() async {
   String? said(String name) => switch (Platform.environment[name]) {
     null || '' => null,
     final text => text,
   };
-  final home = said('BATEY_HOME');
+  final home = said('BOHIO_APP_HOME');
   final folder =
       await (home == null
               ? await getApplicationSupportDirectory()
               : Directory(home))
           .create(recursive: true);
-  var config = said('BATEY_CONFIG');
+  var config = said('BOHIO_APP_CONFIG');
   if (config == null && home != null) {
-    final own = File('${folder.path}/batey.cfg');
+    final own = File('${folder.path}/bohio-app.cfg');
     if (!own.existsSync()) {
       own.writeAsStringSync("# collection = 'collection.sqlite3'\n");
     }
@@ -65,8 +62,8 @@ Future<(String, String?, String?)> _places() async {
   return (folder.path, config, vaults);
 }
 
-class BateyApp extends StatefulWidget {
-  const BateyApp({super.key, required this.sessions, this.layout});
+class BohioUi extends StatefulWidget {
+  const BohioUi({super.key, required this.sessions, this.layout});
 
   final Sessions sessions;
 
@@ -74,10 +71,10 @@ class BateyApp extends StatefulWidget {
   final LayoutStore? layout;
 
   @override
-  State<BateyApp> createState() => _BateyAppState();
+  State<BohioUi> createState() => _BohioUiState();
 }
 
-class _BateyAppState extends State<BateyApp> {
+class _BohioUiState extends State<BohioUi> {
   late final _layout = ShellLayout(store: widget.layout ?? MemoryLayoutStore());
   final _notices = ShellNotices();
   late final _appearance = Appearance(

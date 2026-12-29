@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "Boriken Dev" "\0"
-            VALUE "FileDescription", "Batey" "\0"
+            VALUE "FileDescription", "Bohio" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "Batey" "\0"
+            VALUE "InternalName", "Bohio" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Boriken Dev" "\0"
-            VALUE "OriginalFilename", "batey.exe" "\0"
-            VALUE "ProductName", "Batey" "\0"
+            VALUE "OriginalFilename", "bohio-app.exe" "\0"
+            VALUE "ProductName", "Bohio" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

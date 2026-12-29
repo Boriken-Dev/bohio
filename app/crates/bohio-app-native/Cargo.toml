@@ -1,6 +1,6 @@
 [package]
-name = "batey-native"
-description = "The one native file Batey's app ships: the core and guatiao's C surface"
+name = "bohio-app-native"
+description = "The one native file the app ships: the core and guatiao's C surface"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,11 +10,11 @@ publish.workspace = true
 
 # Only a cdylib: it exports the entry a registry loads it by.
 [lib]
-name = "batey"
+name = "bohio_app_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-batey-core.workspace = true
+bohio-app.workspace = true
 guatiao = { workspace = true, features = ["load"] }
 guatiao-intake.workspace = true
 

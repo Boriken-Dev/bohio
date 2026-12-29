@@ -6,10 +6,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use batey_video::Picture;
 use bohio_api::model::{DesktopNews, KeyLocks, PointerModel, RectModel, StateModel};
 use bohio_api::video::{VideoSession, VideoWanted};
 use bohio_api::{ClipboardItem, DesktopSession, DesktopSource, SoundSession, SoundWanted, vocab};
+use bohio_app_video::Picture;
 use bohio_client::Error;
 use bohio_client::connect::Connection;
 use bohio_client::gui::{Gui, ToldInfo, Watch, WatchEvent};

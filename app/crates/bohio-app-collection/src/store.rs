@@ -158,7 +158,7 @@ impl Tables {
     }
 
     fn schema(&self) -> Result<RecordSchema, coqui_db::Error> {
-        let mut schema = RecordSchema::builder("batey_collection", 4);
+        let mut schema = RecordSchema::builder("bohio_app_collection", 4);
         for column in [
             "terminal_size",
             "ctrl_v_typed",
@@ -221,7 +221,7 @@ impl Collection {
     ///
     /// # Errors
     ///
-    /// [`Error::File`], and [`Error::Database`] when it cannot be read, is no collection, or was made by a newer Batey.
+    /// [`Error::File`], and [`Error::Database`] when it cannot be read, is no collection, or was made by a newer Bohío app.
     pub fn open(location: Location) -> Result<Self, Error> {
         crate::setup::make_private(&location)?;
         let tables = Tables::new();
@@ -970,7 +970,7 @@ mod tests {
         let place = || Location::file(&folder.path().join("collection.sqlite3"));
         let tables = Tables::new();
         let first = Table::new::<First>("choices").key_column("only", ColumnKind::Int);
-        let schema = RecordSchema::builder("batey_collection", 1)
+        let schema = RecordSchema::builder("bohio_app_collection", 1)
             .table(&tables.folders)
             .table(&tables.hosts)
             .table(&tables.connections)

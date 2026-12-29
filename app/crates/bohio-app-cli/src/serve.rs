@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
 
-use batey_core::Batey;
-use batey_core::model::{Event, Reply, Serving};
+use bohio_app::BohioApp;
+use bohio_app::model::{Event, Reply, Serving};
 use guatiao::Timestamp;
 
 use crate::connect::how;
@@ -22,7 +22,7 @@ pub(crate) fn serve(
 ) -> Result<u8, Failure> {
     let endpoints = endpoints(places, args)?;
     places.prepare()?;
-    let core = Batey::new(&places.settings()).map_err(Failure::failed)?;
+    let core = BohioApp::new(&places.settings()).map_err(Failure::failed)?;
     let served = core
         .serve(&Serving::at(endpoints))
         .map_err(Failure::failed)?;
@@ -63,13 +63,13 @@ fn endpoints(places: &Places, args: &ServeArgs) -> Result<Vec<String>, Failure> 
         .ok_or_else(|| {
             Failure::usage(
                 "nothing says where to listen: give --at, as --at tcp://127.0.0.1:7630 for this computer's \
-                 programs, or --at pipe://batey",
+                 programs, or --at pipe://bohio-app",
             )
         })
 }
 
 struct Log<'a, 'w> {
-    core: &'a Batey,
+    core: &'a BohioApp,
     places: &'a Places,
     world: &'a mut World<'w>,
     /// Who has what open, by the number its events come under.
@@ -100,7 +100,7 @@ impl Log<'_, '_> {
                 let config = config.unwrap_or_default();
                 self.line(&format!(
                     "an app that is not let in came{from}, with the id {app}; to let it in: \
-                     batey-cli{config} guests allow {app} --name NAME"
+                     bohio-app-cli{config} guests allow {app} --name NAME"
                 ))
             }
             Event::Visited {
@@ -131,7 +131,7 @@ impl Log<'_, '_> {
                 let who = self.who(session);
                 let asked = questions::said(&question);
                 self.line(&format!(
-                    "{who}: declined, as nobody is asked here: {asked}. Open it once with batey-cli connect, or keep \
+                    "{who}: declined, as nobody is asked here: {asked}. Open it once with bohio-app-cli connect, or keep \
                      what it asks"
                 ))
             }

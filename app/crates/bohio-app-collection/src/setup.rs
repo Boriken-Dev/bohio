@@ -1,4 +1,4 @@
-//! `batey.cfg`: what is set beside the collection, because it says where that is.
+//! `bohio-app.cfg`: what is set beside the collection, because it says where that is.
 
 use std::fs;
 use std::io;
@@ -10,18 +10,18 @@ use guatiao::{FromValue, Schema, ToValue, Value};
 use guatiao_serde::Presentation;
 
 /// The file, beneath the system's and the user's folder for settings.
-const NAME: &str = "batey/batey.cfg";
+const NAME: &str = "bohio-app/bohio-app.cfg";
 
-/// What `batey.cfg` sets. It is TOML, or what its first line names: `#!json`, `#!yaml`.
+/// What `bohio-app.cfg` sets. It is TOML, or what its first line names: `#!json`, `#!yaml`.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Default)]
 #[map(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct Setup {
-    /// Where the collection is: a file, or a location such as `postgres://…`. A relative file is beside `batey.cfg`.
+    /// Where the collection is: a file, or a location such as `postgres://…`. A relative file is beside `bohio-app.cfg`.
     pub collection: Option<String>,
 }
 
-/// Why `batey.cfg` was not used.
+/// Why `bohio-app.cfg` was not used.
 #[derive(Debug, thiserror::Error)]
 #[error("{}: {words}", file.display())]
 pub struct Error {
@@ -32,7 +32,7 @@ pub struct Error {
 }
 
 impl Setup {
-    /// What the system's `batey.cfg` sets, and the user's over it. Neither has to be there.
+    /// What the system's `bohio-app.cfg` sets, and the user's over it. Neither has to be there.
     ///
     /// # Errors
     ///

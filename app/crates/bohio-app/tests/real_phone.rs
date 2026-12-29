@@ -7,10 +7,10 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use batey_video::{Decoders, Decodes, Own};
 use bohio_api::video::VideoFormat;
+use bohio_app_video::{Decoders, Decodes, Own};
 
-use batey_core::model::{Open, Surface};
+use bohio_app::model::{Open, Surface};
 
 use common::*;
 

@@ -1,6 +1,6 @@
 //! The collection, opened as the app opens it.
 
-use batey_collection::{Collection, Contents, Folder, Shelf};
+use bohio_app_collection::{Collection, Contents, Folder, Shelf};
 
 use crate::{Failure, Places};
 

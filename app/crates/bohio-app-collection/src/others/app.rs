@@ -1,4 +1,4 @@
-//! All that a person keeps in one file, to be taken to another computer: JSON with `batey`, the version of the file, and
+//! All that a person keeps in one file, to be taken to another computer: JSON with `bohio-app`, the version of the file, and
 //! `records`, each as [`Record`] has it.
 //!
 //! A file can come from anybody, and a setting may name a program that runs when a connection is opened, or a file on
@@ -39,7 +39,7 @@ pub(crate) fn write(records: impl IntoIterator<Item = Record>) -> Result<String,
         })
         .collect();
     let mut file = Map::new();
-    file.set("batey", Value::from(VERSION));
+    file.set("bohio-app", Value::from(VERSION));
     file.set(
         "records",
         records.to_value().map_err(|error| error.to_string())?,
@@ -55,7 +55,7 @@ pub(super) fn read(text: &str) -> Result<Found, Error> {
     let value = json::from_str(text, Alloc::rust(), Presentation::new())
         .map_err(|_| Error::Damaged { line: 1 })?;
     let file = Map::try_from(value).map_err(|_| Error::Unknown)?;
-    let version = file.get("batey").ok_or(Error::Unknown)?;
+    let version = file.get("bohio-app").ok_or(Error::Unknown)?;
     if u32::try_from(version).map_err(|_| Error::Unknown)? > VERSION {
         return Err(Error::Newer);
     }
@@ -88,7 +88,7 @@ pub(super) fn read(text: &str) -> Result<Found, Error> {
         taking.room()?;
     }
     taking.records = in_order(taking.records);
-    taking.done(Tool::Batey)
+    taking.done(Tool::App)
 }
 
 fn id_of(record: &Record) -> &str {

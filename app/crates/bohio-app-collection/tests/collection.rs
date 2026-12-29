@@ -1,6 +1,6 @@
 //! What the collection keeps, refuses and gives back.
 
-use batey_collection::{
+use bohio_app_collection::{
     Choices, Collection, Connection, Error, Folder, Guest, Host, Kind, Opening, Record, Share,
     Shelf, Trusted,
 };

@@ -7,10 +7,10 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use batey_collection::{Folder, Guest, Host, Kind, Record, Share, Trusted};
-use batey_core::Error;
-use batey_core::model::{Event, Serving};
 use bohio::policy::Permission;
+use bohio_app::Error;
+use bohio_app::model::{Event, Serving};
+use bohio_app_collection::{Folder, Guest, Host, Kind, Record, Share, Trusted};
 use bohio_client::Error as Refused;
 use bohio_client::connect::Connection as Link;
 use bohio_client::control::Control;

@@ -1,4 +1,4 @@
-//! What other tools keep, read into records: PuTTY, mRemoteNG, Remmina and Microsoft's Remote Desktop. And what another Batey exported.
+//! What other tools keep, read into records: PuTTY, mRemoteNG, Remmina and Microsoft's Remote Desktop. And what another Bohío app exported.
 //!
 //! Reading changes and keeps nothing. Each connection and folder of another tool is new, every such connection has the
 //! tag `imported`, and what none takes is in [`Found::leftovers`]: an entry that does not read costs only itself. A leftover's `section` is
@@ -7,7 +7,7 @@
 //!
 //! Text is UTF-8, or UTF-16 with its mark; other bytes are read as Latin-1.
 
-mod batey;
+mod app;
 mod mremoteng;
 mod putty;
 pub(crate) mod rdp;
@@ -51,17 +51,17 @@ pub enum Tool {
     Remmina,
     /// Remote Desktop
     RemoteDesktop,
-    /// Batey
-    Batey,
+    /// The Bohío app
+    App,
 }
 
-/// What another tool, or another Batey, holds.
+/// What another tool, or another Bohío app, holds.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Found {
     /// The tool.
     pub tool: Tool,
-    /// The connections and the folders they are in, none of them kept yet. Another Batey's are records of every kind with
+    /// The connections and the folders they are in, none of them kept yet. Another Bohío app's are records of every kind with
     /// the ids they have there.
     pub records: Vec<Record>,
     /// What no record took, and why.
@@ -85,10 +85,10 @@ pub enum Error {
     #[error("its folders are inside one another more deeply than is read")]
     TooDeep,
     /// No tool that is read wrote it.
-    #[error("it is no file of PuTTY, mRemoteNG, Remmina, Remote Desktop or Batey")]
+    #[error("it is no file of PuTTY, mRemoteNG, Remmina, Remote Desktop or the Bohío app")]
     Unknown,
-    /// A newer Batey wrote it.
-    #[error("a newer version of Batey wrote the file")]
+    /// A newer Bohío app wrote it.
+    #[error("a newer version of the Bohío app wrote the file")]
     Newer,
     /// mRemoteNG encrypted all of it.
     #[error("the whole file is encrypted: export it from mRemoteNG without full file encryption")]
@@ -131,7 +131,7 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Found, Error> {
     if start.starts_with('<') {
         mremoteng::read(&text)
     } else if start.starts_with('{') {
-        batey::read(start)
+        app::read(start)
     } else if putty::is_export(start) {
         putty::export(start)
     } else if remmina::is_file(start) {
@@ -149,7 +149,7 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Found, Error> {
 ///
 /// Why it cannot be written.
 pub fn export(contents: Contents) -> Result<String, String> {
-    batey::write(contents.records.into_iter().map(|kept| kept.record))
+    app::write(contents.records.into_iter().map(|kept| kept.record))
 }
 
 /// The sessions PuTTY keeps on this machine for this user: in the registry on Windows, elsewhere in

@@ -4,14 +4,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use batey_collection::{Connection, Record};
-use batey_core::model::{Event, Reply, Serving};
+use bohio_app::model::{Event, Reply, Serving};
+use bohio_app_collection::{Connection, Record};
 use guatiao::Value;
 
 use super::ssh::{FakeSsh, USER};
 use super::{App, WAIT};
 
-pub fn serve(app: &App) -> batey_core::model::Served {
+pub fn serve(app: &App) -> bohio_app::model::Served {
     app.core
         .serve(&Serving::at(["tcp://127.0.0.1:0"]))
         .expect("it serves")

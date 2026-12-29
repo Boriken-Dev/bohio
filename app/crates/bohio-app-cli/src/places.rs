@@ -4,28 +4,28 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use batey_collection::{Setup, SetupError};
-use batey_core::model::Settings;
+use bohio_app::model::Settings;
+use bohio_app_collection::{Setup, SetupError};
 
 // What the app's runners are built with, which its folder is named after.
 const COMPANY: &str = "Boriken Dev";
-const PRODUCT: &str = "Batey";
-const APPLICATION: &str = "dev.boriken.batey";
-const BINARY: &str = "batey";
+const PRODUCT: &str = "Bohio";
+const APPLICATION: &str = "dev.boriken.bohio";
+const BINARY: &str = "bohio-app";
 
 /// The folder with the collection and the app's key, and the files in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Places {
     /// The folder.
     pub folder: PathBuf,
-    /// The `batey.cfg` that was named, in place of any other.
+    /// The `bohio-app.cfg` that was named, in place of any other.
     pub config: Option<PathBuf>,
-    /// Whether `BATEY_HOME` named the folder, which then has its own `batey.cfg` and `guacara.cfg`.
+    /// Whether `BOHIO_APP_HOME` named the folder, which then has its own `bohio-app.cfg` and `guacara.cfg`.
     pub home: bool,
 }
 
 impl Places {
-    /// The places for `--config` or `BATEY_CONFIG` as `config`, with the environment read through `var`.
+    /// The places for `--config` or `BOHIO_APP_CONFIG` as `config`, with the environment read through `var`.
     ///
     /// # Errors
     ///
@@ -35,7 +35,7 @@ impl Places {
         var: impl Fn(&str) -> Option<OsString>,
     ) -> Result<Self, String> {
         let set = |name: &str| var(name).filter(|value| !value.is_empty());
-        let home = set("BATEY_HOME").map(PathBuf::from);
+        let home = set("BOHIO_APP_HOME").map(PathBuf::from);
         let config = config.filter(|file| !file.is_empty()).map(PathBuf::from);
         Ok(Self {
             home: home.is_some(),
@@ -47,17 +47,17 @@ impl Places {
         })
     }
 
-    /// The file the collection is in when no `batey.cfg` names another place.
+    /// The file the collection is in when no `bohio-app.cfg` names another place.
     #[must_use]
     pub fn collection_file(&self) -> PathBuf {
         self.folder.join("collection.sqlite3")
     }
 
     fn home_config(&self) -> PathBuf {
-        self.folder.join("batey.cfg")
+        self.folder.join("bohio-app.cfg")
     }
 
-    /// What `batey.cfg` sets, with nothing written.
+    /// What `bohio-app.cfg` sets, with nothing written.
     pub(crate) fn setup(&self) -> Result<Setup, SetupError> {
         match &self.config {
             Some(file) => Setup::read(file),
@@ -85,7 +85,7 @@ impl Places {
             .vaults(self.home.then(|| self.folder.join("guacara.cfg")))
     }
 
-    /// Makes the folder, and in a folder of `BATEY_HOME` the `batey.cfg` the app makes there.
+    /// Makes the folder, and in a folder of `BOHIO_APP_HOME` the `bohio-app.cfg` the app makes there.
     ///
     /// # Errors
     ///
@@ -108,7 +108,7 @@ fn usual(
     var: impl Fn(&str) -> Option<OsString>,
     is_dir: impl Fn(&Path) -> bool,
 ) -> Result<PathBuf, String> {
-    let nowhere = |name: &str| format!("{name} is not set; BATEY_HOME names the folder");
+    let nowhere = |name: &str| format!("{name} is not set; BOHIO_APP_HOME names the folder");
     if windows {
         let roaming = var("APPDATA").ok_or_else(|| nowhere("APPDATA"))?;
         return Ok(PathBuf::from(roaming).join(COMPANY).join(PRODUCT));
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn the_names_are_the_ones_the_app_is_built_with() {
-        let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app");
+        let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui");
         let read = |file: &str| fs::read_to_string(app.join(file)).expect(file);
         let windows = read("windows/runner/Runner.rc");
         assert!(windows.contains(&format!("\"CompanyName\", \"{COMPANY}\"")));
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn the_folder_is_the_apps_on_windows() {
         let folder = usual(true, env(&[("APPDATA", "roaming")]), |_| false);
-        let expected = Path::new("roaming").join("Boriken Dev").join("Batey");
+        let expected = Path::new("roaming").join("Boriken Dev").join("Bohio");
         assert_eq!(folder, Ok(expected));
         assert!(usual(true, env(&[]), |_| false).is_err());
     }
@@ -184,16 +184,19 @@ mod tests {
     }
 
     #[test]
-    fn batey_home_names_the_folder_and_a_named_config_is_the_only_one() {
-        let places = Places::find(None, env(&[("BATEY_HOME", "here")])).expect("found");
+    fn the_home_variable_names_the_folder_and_a_named_config_is_the_only_one() {
+        let places = Places::find(None, env(&[("BOHIO_APP_HOME", "here")])).expect("found");
         assert!(places.home);
         assert_eq!(places.folder, Path::new("here"));
         assert_eq!(
             places.settings().config,
-            Some(Path::new("here").join("batey.cfg"))
+            Some(Path::new("here").join("bohio-app.cfg"))
         );
-        let named = Places::find(Some(OsStr::new("my.cfg")), env(&[("BATEY_HOME", "here")]))
-            .expect("found");
+        let named = Places::find(
+            Some(OsStr::new("my.cfg")),
+            env(&[("BOHIO_APP_HOME", "here")]),
+        )
+        .expect("found");
         assert_eq!(named.settings().config, Some(PathBuf::from("my.cfg")));
     }
 }

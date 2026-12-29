@@ -10,7 +10,7 @@ use bohio_api::{Asked, Asker};
 use guatiao::Map;
 use guatiao::library::{Object, ProviderError};
 
-use crate::batey::Session;
+use crate::app::Session;
 use crate::model::Reply;
 
 /// The questions of one session.

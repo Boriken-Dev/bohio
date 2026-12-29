@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Writes assets/notices.json: the licence texts of the Rust packages in the app's native file, for the page of licences.
 
-    python app/tool/notices.py          writes it
-    python app/tool/notices.py --check  fails when it is not what Cargo.lock has now
+    python ui/tool/notices.py          writes it
+    python ui/tool/notices.py --check  fails when it is not what Cargo.lock has now
 
 Flutter adds those of the Dart packages itself. No versions are in it, so that it changes with a text and not with a version.
 """
@@ -20,18 +20,17 @@ OURS = re.compile(r"https://github\.com/(Boriken-Dev|jose-pr)/")
 
 
 def shipped(metadata: dict) -> list[dict]:
-    """The packages that the app's native file and batey-cli are built of, on any system; not those that only build or test."""
+    """The packages that the app's native file and bohio-app-cli are built of, on any system; not those that only build or test."""
     packages = {each["id"]: each for each in metadata["packages"]}
     needs = {each["id"]: each["deps"] for each in metadata["resolve"]["nodes"]}
-    todo = [id for id, each in packages.items() if each["name"] in ("batey-native", "batey-cli") and not each["source"]]
+    todo = [id for id, each in packages.items() if each["name"] in ("bohio-app-native", "bohio-app-cli") and not each["source"]]
     seen = set(todo)
     while todo:
         for need in needs[todo.pop()]:
             if need["pkg"] not in seen and any(kind["kind"] is None for kind in need["dep_kinds"]):
                 seen.add(need["pkg"])
                 todo.append(need["pkg"])
-    found = [packages[id] for id in seen if packages[id]["source"]]
-    return sorted(found, key=lambda each: (each["name"], each["version"]))
+    return sorted((packages[id] for id in seen), key=lambda each: (each["name"], each["version"]))
 
 
 def texts(package: dict) -> list[str]:
@@ -51,8 +50,9 @@ def texts(package: dict) -> list[str]:
         return said
     # A repository of ours has its one licence at its root, which a package of it does not carry.
     where = package["repository"] or package["homepage"]
-    if OURS.match(package["source"].removeprefix("git+")):
-        where = package["source"].removeprefix("git+").split("?")[0]
+    source = (package["source"] or "").removeprefix("git+")
+    if OURS.match(source):
+        where = source.split("?")[0]
         package = {**package, "license": package["license"] or "MPL-2.0"}
     return [f"{package['license'] or 'No licence is named.'}\n\n{where or ''}".strip()]
 
@@ -74,7 +74,7 @@ def main() -> int:
     wanted = notices().encode()
     if "--check" in sys.argv[1:]:
         same = TARGET.is_file() and TARGET.read_bytes() == wanted
-        print("notices.json is as Cargo.lock has it" if same else "notices.json is old: run app/tool/notices.py")
+        print("notices.json is as Cargo.lock has it" if same else "notices.json is old: run ui/tool/notices.py")
         return 0 if same else 1
     TARGET.write_bytes(wanted)
     print(f"{TARGET}: {len(wanted) // 1024} KB")

@@ -1,4 +1,4 @@
-//! What Batey keeps.
+//! What the Bohío app keeps.
 //!
 //! A [`Collection`] is a store of [`Connection`]s, [`Host`]s, [`Folder`]s, [`Profile`]s and [`Source`]s, of what was
 //! opened, of the machines the person trusts, and of the apps they share with ([`Guest`], [`Share`]). [`Shelf`] is all of it read at once, and says what a connection opens with once everything it inherits is

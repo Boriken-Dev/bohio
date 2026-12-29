@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 
-use batey_cli::{Ask, Cli, Input, World};
-use batey_collection::Record;
+use bohio_app_cli::{Ask, Cli, Input, World};
+use bohio_app_collection::Record;
 use clap::Parser;
 
 use support::node::TestNode;
@@ -42,7 +42,7 @@ struct Running {
 
 impl Running {
     fn start(home: &Home, args: &[&str], mut person: Person) -> Self {
-        let cli = Cli::try_parse_from([&["batey-cli"], args].concat()).expect("it parses");
+        let cli = Cli::try_parse_from([&["bohio-app-cli"], args].concat()).expect("it parses");
         let (keys, typed) = mpsc::channel();
         let (out, err) = (Shared::default(), Shared::default());
         let stop = Arc::new(AtomicBool::new(false));
@@ -58,7 +58,7 @@ impl Running {
                     input: Input::Pipe(Box::new(Keys { typed })),
                     stop,
                 };
-                (batey_cli::run(&cli, &places, world), person)
+                (bohio_app_cli::run(&cli, &places, world), person)
             }
         });
         Self {

@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use batey_collection::{RecordForm, Typed};
 use bohio_api::model::{DesktopOpen, EnvVar, ProgramSpec, TerminalOpen};
 use bohio_api::{Asker, DesktopSource, Terminal, TerminalSource};
+use bohio_app_collection::{RecordForm, Typed};
 use guatiao::library::registry::Registry;
 use guatiao::library::{Instance, InstantiateError, Object, Offer, ProviderError};
 use guatiao::schema::validate::read_text;
@@ -257,7 +257,7 @@ impl Protocol {
 pub(crate) fn providers() -> MutexGuard<'static, Registry> {
     static PROVIDERS: OnceLock<Mutex<Registry>> = OnceLock::new();
     let providers = PROVIDERS.get_or_init(|| {
-        let mut all = Registry::new("batey", env!("CARGO_PKG_VERSION"));
+        let mut all = Registry::new("bohio-app", env!("CARGO_PKG_VERSION"));
         all.register_local("bohio-ssh", bohio_ssh::library)
             .expect("the ssh provider registers");
         all.register_local("bohio-telnet", bohio_telnet::library)
@@ -475,14 +475,14 @@ impl Target {
         let offer = known.offer()?;
         let schema = offer.config_schema().and_then(SchemaRef::new);
         let follows = typed.path.as_deref().unwrap_or("");
-        let (path, said) = batey_collection::options_of(follows)?;
+        let (path, said) = bohio_app_collection::options_of(follows)?;
         for (name, _) in &said {
             // Of `tls.ca` or `tag[0]`, the setting it is in.
             let whole = name.split(['.', '[']).next().unwrap_or(name);
             setting(scheme, |name| known.is_place(name), schema, whole)?;
         }
         let mut settings = match schema {
-            Some(schema) => <&Map>::try_from(&batey_collection::settings_of(follows, schema)?)
+            Some(schema) => <&Map>::try_from(&bohio_app_collection::settings_of(follows, schema)?)
                 .map_err(|why| why.to_string())?
                 .clone(),
             None => Map::new(),

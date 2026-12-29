@@ -13,7 +13,7 @@ import '../core/core.dart';
 import 'record_actions.dart';
 import 'words.dart';
 
-/// Lets the person choose what to keep of the connections of another tool or another Batey, and keeps it in [folder] or at
+/// Lets the person choose what to keep of the connections of another tool or another Bohío app, and keeps it in [folder] or at
 /// the top.
 Future<void> importInto(
   BuildContext context,
@@ -194,7 +194,7 @@ class ImportDialogState extends State<ImportDialog> {
         title: 'In files',
         description:
             'A .reg export of PuTTY, the confCons.xml of mRemoteNG, .remmina '
-            'files, or the .json that Batey exports. They are only read.',
+            'files, or the .json that Bohío exports. They are only read.',
         control: OutlinedButton(
           onPressed: _choose,
           child: const Text('Choose files'),
@@ -349,7 +349,7 @@ class ImportDialogState extends State<ImportDialog> {
         final words = [
           if (findings.kept.contains(each.id)) 'You have this one already.',
           if (_opened.isNotEmpty && !_opened.contains(each.scheme))
-            'This version of Batey does not open ${each.scheme}. It is kept '
+            'This version of Bohío does not open ${each.scheme}. It is kept '
                 'all the same.',
         ];
         return words.isEmpty ? null : Text(words.join(' '), style: muted);

@@ -7,7 +7,7 @@ use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Level, Metadata, Subscriber};
 
-/// Logs what Batey's own code says at `said`, `BATEY_LOG`, or else at `usual`.
+/// Logs what the app's own code says at `said`, `BOHIO_APP_LOG`, or else at `usual`.
 pub(crate) fn start(said: Option<&str>, usual: Level) {
     let most = match said {
         None | Some("") => usual,
@@ -25,7 +25,7 @@ struct Lines {
 impl Subscriber for Lines {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
         // What the libraries under it log is theirs, and may say more than belongs in a log.
-        metadata.target().starts_with("batey") && *metadata.level() <= self.most
+        metadata.target().starts_with("bohio_app") && *metadata.level() <= self.most
     }
 
     fn new_span(&self, _: &Attributes<'_>) -> Id {

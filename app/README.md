@@ -1,12 +1,12 @@
-<img src="app/assets/icon/batey.svg" alt="Batey: a court with bohíos around it" width="96">
+<img src="ui/assets/icon/bohio-app.svg" alt="A court with bohíos around it" width="96">
 
-# Batey
+# The Bohío app
 
-[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/Boriken-Dev/batey/blob/main/LICENSE)
+[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/Boriken-Dev/bohio/blob/main/LICENSE)
 
-An app that **opens terminals and screens of other machines, and keeps the ways into them**. A batey is the court that a
-village's bohíos stand around: machines that run [Bohío](https://github.com/Boriken-Dev/bohio) are reached through it, and
-machines that do not are reached as they are.
+An app that **opens terminals and screens of other machines, and keeps the ways into them**. Machines that run
+[Bohío](https://github.com/Boriken-Dev/bohio) are reached through it, and machines that do not are reached as they are.
+Bohío itself is the library and the program in this repository; this app is one use of them. It was called Batey before.
 
 > **Status: before its first release.** It is built and tested on Windows and Linux. It does not run on Android yet, and has not been
 > tried on macOS. File formats and interfaces may still change.
@@ -19,37 +19,41 @@ machines that do not are reached as they are.
   mRemoteNG, Remmina and `.rdp` files.
 - Machines are found on the local network, in Proxmox VE, behind Redfish controllers, among phones, and behind other nodes.
 - A password stays in the person's own vault ([Guácara](https://github.com/Boriken-Dev/guacara)): a connection keeps a reference.
-- A gateway: another app or node that the person lets in reaches what Batey reaches, as far as its role goes.
+- A gateway: another app or node that the person lets in reaches what this app reaches, as far as its role goes.
 - Tabs, panes and windows of their own.
 
 ## Parts
 
-- `crates/batey-core`: opens sessions of [Bohío](https://github.com/Boriken-Dev/bohio) nodes and keeps what happens in
+- `crates/bohio-app`: opens sessions of [Bohío](https://github.com/Boriken-Dev/bohio) nodes and keeps what happens in
   them in one bounded queue. It never calls the app back.
-- `crates/batey-collection`: what the person keeps: connections, hosts, folders, profiles and what was opened, in a
+- `crates/bohio-app-collection`: what the person keeps: connections, hosts, folders, profiles and what was opened, in a
   [coqui-db](https://github.com/Boriken-Dev/coqui-db) database. It works out what a connection inherits, and takes over the
-  `config.toml` of an earlier Batey.
+  `config.toml` that Batey kept.
 - The ways to reach a machine are providers of [Bohío](https://github.com/Boriken-Dev/bohio), which the core opens in its own process,
   so no node is needed: `bohio-ssh`, `bohio-serial`, `bohio-telnet`, `bohio-vnc` (the console of a Dell server too), `bohio-rdp`,
   `bohio-android`, `bohio-ipmi`, `bohio-proxmox`, `bohio-redfish`, and `bohio-mdns` for what announces itself on the local network. A
   search asks as a session does, and what it needs besides is in the settings of a source. The app does not offer power and virtual
   media yet.
-- `crates/batey-video`: the video some machines send of their screen, such as a phone, made into pictures by the decoders of
+- `crates/bohio-app-video`: the video some machines send of their screen, such as a phone, made into pictures by the decoders of
   [cibucan](https://github.com/Boriken-Dev/cibucan). Where none of them can, the core shows the screen's pictures.
-- `crates/batey-native`: the one native file the app ships, the core and guatiao's C surface.
-- `crates/batey-sound`: the sound of another machine, played here.
-- `crates/batey-cli`: `batey-cli`, the same connections in a console: `list`, `connect`, `serve`, `guests`, `trusted`, `about` and
+- `crates/bohio-app-native`: the one native file the app ships, the core and guatiao's C surface.
+- `crates/bohio-app-sound`: the sound of another machine, played here.
+- `crates/bohio-app-cli`: `bohio-app-cli`, the same connections in a console: `list`, `connect`, `serve`, `guests`, `trusted`, `about` and
   `licences`.
-- `app`: the app, in Flutter on [caney](https://github.com/Boriken-Dev/caney). `lib/src/core` is written from
-  `crates/batey-core/describes` by `dart run tool/generate.dart`.
-- `app/packages/desktop_view`: a widget that shows the screen of another machine and takes the keyboard and the pointer for
-  it. It knows nothing of Batey.
+- `ui`: the app, in Flutter on [caney](https://github.com/Boriken-Dev/caney). `lib/src/core` is written from
+  `crates/bohio-app/describes` by `dart run tool/generate.dart`.
+- `ui/packages/desktop_view`: a widget that shows the screen of another machine and takes the keyboard and the pointer for
+  it. It knows nothing of the app.
 
 ## Building
 
+This folder is a Cargo workspace of its own, with its own lockfile, so Bohío builds without any of it. It uses the crates of
+the checkout it is in.
+
 ```sh
+cd app
 cargo test --workspace
-cargo build -p batey-native --release
+cargo build -p bohio-app-native --release
 ```
 
 The tests run a real node on loopback, in their own process.
@@ -59,30 +63,31 @@ The app needs Flutter 3.52.0-1.0.pre-447, which is `e54f9a8d5d2a7dacf7c004bc4f42
 
 ```sh
 export FLUTTER_WINDOWING=true
-cd app
+cd ui
 flutter test
 flutter build linux        # or windows
 ```
 
-After a change of `Cargo.lock`, `python app/tool/notices.py` gathers the licence texts that the app shows; with `--check` it
+After a change of `Cargo.lock`, `python ui/tool/notices.py` gathers the licence texts that the app shows; with `--check` it
 tells whether they are old.
 
-`batey [--screen] [--node ID] ADDRESS` starts it with a session.
+`bohio-app [--screen] [--node ID] ADDRESS` starts it with a session.
 
 ## Where things are kept
 
-The app's folder is the system's place for an app's files, or `BATEY_HOME`. It holds `client.key`, by which nodes know the app,
+The app's folder is the system's place for an app's files, or `BOHIO_APP_HOME`. It holds `client.key`, by which nodes know the app,
 `collection.sqlite3` and `layout.json`.
 
-`batey/batey.cfg` in the system's or the user's folder for settings may name another file for the collection; a relative one
-is beside `batey.cfg`. `BATEY_CONFIG` names another `batey.cfg`; with `BATEY_HOME` the one in that folder is read and no other.
+`bohio-app/bohio-app.cfg` in the system's or the user's folder for settings may name another file for the collection; a relative one
+is beside `bohio-app.cfg`. `BOHIO_APP_CONFIG` names another `bohio-app.cfg`; with `BOHIO_APP_HOME`
+the one in that folder is read and no other.
 
 ```toml
-collection = "D:/shared/batey.sqlite3"
+collection = "D:/shared/connections.sqlite3"
 ```
 
 Passwords are kept in the vaults of [Guácara](https://github.com/Boriken-Dev/guacara), the ones its `guacara.cfg` names; with
-`BATEY_HOME` the `guacara.cfg` in that folder is read and no other. A connection holds only where its password is, such as
+`BOHIO_APP_HOME` the `guacara.cfg` in that folder is read and no other. A connection holds only where its password is, such as
 `secret:home/box#password`, and is given one when a password that was typed is kept and lets the person in.
 
 - What is kept is given once, to the machine and the account the connection names. Where the machine proves who it is, as over SSH or
@@ -93,24 +98,24 @@ Passwords are kept in the vaults of [Guácara](https://github.com/Boriken-Dev/gu
 
 ## Machines that other apps use
 
-An app that speaks Bohío can open the person's machines through Batey while it runs (`Sharing` in the app, off at first). To it
-Batey is a node that leads to other machines: `bohio remote pipe://batey machines` lists them, and each opens like a node of
-its own.
+Another app that speaks Bohío can open the person's machines through this one while it runs (`Sharing` in the settings, off at
+first). To the other app this one is a node that leads to other machines: `bohio remote pipe://bohio-app machines` lists them, and
+each opens like a node of its own.
 
-- It listens on this computer only, at `pipe://batey`, and at `tcp://0.0.0.0:7630` too when the person wants it.
-- An app proves its key. One that is not let in hears nothing, and the person sees its id and lets it in or not. Being let in
+- It listens on this computer only, at `pipe://bohio-app`, and at `tcp://0.0.0.0:7630` too when the person wants it.
+- The other app proves its key. One that is not let in hears nothing, and the person sees its id and lets it in or not. Being let in
   gives it nothing yet: folders, hosts and connections are shared with it one by one, to watch, to use, or for single acts. What
   is nearer to a connection goes before what is further out, and may also deny.
-- What a machine asks (whether it is the right one, a password) is asked of the person in Batey, never of the app. The app hears that
-  a machine did not open; why, with its address and account, is told to the person.
-- A machine with Bohío proves itself to the app through Batey, which sees none of what they say, and decides itself what the app may
-  do. The person must have opened it once, so that Batey knows its id. For any other machine Batey stands in, and says so.
+- What a machine asks (whether it is the right one, a password) is asked of the person here, never of the other app. That one hears
+  that a machine did not open; why, with its address and account, is told to the person.
+- A machine with Bohío proves itself to the other app through this one, which sees none of what they say, and decides itself what
+  the other may do. The person must have opened it once, so that its id is known here. For any other machine this app stands in,
+  and says so.
 - Taking a share back, turning an app away, editing the connection or forgetting the machine's key ends what is open.
 
 ## Machines of another app
 
-The other way round, Batey opens what another app or node leads to: another Batey, or any that speaks Bohío's gateway. A source of
-the kind `Another app or node` says where that is, and lists its machines as they come and go. That app must let this one in first.
+The other way round, this app opens what another app or node leads to, whatever speaks Bohío's gateway. A source of the kind `Another app or node` says where that is, and lists its machines as they come and go. That app must let this one in first.
 
 - A machine there has an address of its own, `tcp://HOST:PORT#ID`, which can be typed, kept and copied like any other.
 - The person is asked once whether a machine is the one that is meant, and told whether the other app sees what is done there. If
@@ -120,11 +125,11 @@ the kind `Another app or node` says where that is, and lists its machines as the
 
 ## Trying it
 
-To try it, `cargo run -p batey-core --example node -- 7630 HOME/client.key` runs a node with a shell and a screen to draw on,
-which lets in the app started with `BATEY_HOME=HOME`. `app/tool/try_linux.sh` does so on a screen nobody sees, and keeps
+To try it, `cargo run -p bohio-app --example node -- 7630 HOME/client.key` runs a node with a shell and a screen to draw on,
+which lets in the app started with `BOHIO_APP_HOME=HOME`. `ui/tool/try_linux.sh` does so on a screen nobody sees, and keeps
 pictures.
 
 ## License
 
-MPL-2.0, see [LICENSE](https://github.com/Boriken-Dev/batey/blob/main/LICENSE). The licences of what it is built with are in the
-app, and `batey-cli licences` prints them.
+MPL-2.0, see [LICENSE](https://github.com/Boriken-Dev/bohio/blob/main/LICENSE). The licences of what it is built with are in the
+app, and `bohio-app-cli licences` prints them.

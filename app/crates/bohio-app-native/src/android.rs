@@ -10,7 +10,7 @@ static ONCE: Once = Once::new();
 
 /// `MainActivity.start(context)`, called with the application's context before anything else of this file is used.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_boriken_batey_MainActivity_start<'caller>(
+pub extern "system" fn Java_dev_boriken_bohio_MainActivity_start<'caller>(
     mut env: EnvUnowned<'caller>,
     _activity: JObject<'caller>,
     context: JObject<'caller>,

@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use batey_sound::{Plays, Speaker};
 use bohio_api::guatiao::library::ProviderError;
 use bohio_api::guatiao::{Bytes, Status};
 use bohio_api::model::Ending;
 use bohio_api::sound::{SoundFormat, SoundHeard, SoundPacket, SoundSession};
 use bohio_api::vocab;
+use bohio_app_sound::{Plays, Speaker};
 use bohio_client::Error;
 use bohio_client::gui::{Gui, SoundEvent};
 use bohio_proto::gui::SoundBegins;

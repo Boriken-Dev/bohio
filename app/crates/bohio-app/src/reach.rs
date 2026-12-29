@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use batey_collection::Shelf;
+use bohio_app_collection::Shelf;
 
 use crate::address::{self, Place};
-use crate::batey::Session;
+use crate::app::Session;
 use crate::link::Over;
 use crate::model::{Ending, Event, Reach};
 use crate::saved;
@@ -86,7 +86,7 @@ impl Check {
             for _ in 1..AT_ONCE.min(self.places.len()) {
                 // This thread does it all when there is no other.
                 let _ = thread::Builder::new()
-                    .name("batey-check".to_owned())
+                    .name("app-check".to_owned())
                     .spawn_scoped(scope, work);
             }
             work();

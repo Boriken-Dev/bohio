@@ -7,4 +7,4 @@ mod android;
 // Named so that its C surface is in the file.
 use guatiao_intake as _;
 
-guatiao::providers!(batey_core::CoreProvider);
+guatiao::providers!(bohio_app::CoreProvider);

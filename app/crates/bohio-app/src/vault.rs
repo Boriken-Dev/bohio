@@ -8,15 +8,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use batey_collection::{Collection, Kind, Record, Resolved};
 use bohio_api::ask::Question;
 use bohio_api::vocab::ask as word;
+use bohio_app_collection::{Collection, Kind, Record, Resolved};
 use guacara::guacara_api::question::{MAX_TEXT, plain};
 use guacara::guacara_api::{Caller, Field, Looking, Outcome, Reference, Writing};
 use guacara::{Ask, Asked, Asker, Guacara, field_of};
 use guatiao::{Map, Secret, ToValue, TryAsRef, Value};
 
-use crate::batey::Session;
+use crate::app::Session;
 use crate::model::Reply;
 
 /// How long an answer to a vault's own question is waited for before it is looked again.
@@ -244,7 +244,7 @@ impl Keeper {
     }
 
     fn caller(&self) -> Caller {
-        let mut caller = Caller::new("batey");
+        let mut caller = Caller::new("bohio-app");
         caller.attended = true;
         caller.purpose = Some(format!("to open {}", plain(&self.name, MAX_TEXT)));
         caller
@@ -508,11 +508,11 @@ mod tests {
 
     fn keeper(of: For) -> Keeper {
         let folder = tempfile::tempdir().unwrap();
-        let config = folder.path().join("batey.cfg");
+        let config = folder.path().join("bohio-app.cfg");
         std::fs::write(&config, "").unwrap();
         let settings = crate::model::Settings::new(folder.path().join("key"))
             .collection(folder.path().join("collection.sqlite3"), Some(config));
-        let core = crate::Batey::new(&settings).unwrap();
+        let core = crate::BohioApp::new(&settings).unwrap();
         let collection = Arc::clone(core.collection().unwrap());
         Keeper {
             vaults: Arc::new(Vaults::new(None)),
@@ -606,7 +606,7 @@ mod tests {
     fn what_a_vault_does_not_say_the_kind_of_is_not_given() {
         let keeper = keeper(For::Named(Vec::new()));
         let read = |kind: &str| {
-            let mut registry = Registry::new("batey", "0");
+            let mut registry = Registry::new("bohio-app", "0");
             registry.register_local("told", library).unwrap();
             let mut settings = guacara::Settings::default();
             let mut instance = guacara::InstanceSettings {

@@ -1,22 +1,22 @@
-//! The core of Batey.
+//! The core of the Bohío app.
 //!
-//! [`Batey`] opens sessions, each a terminal or the desktop of a Bohío node, or a terminal of a
+//! [`BohioApp`] opens sessions, each a terminal or the desktop of a Bohío node, or a terminal of a
 //! machine without Bohío that this program reaches itself, and keeps what happens in all of them in
 //! one bounded queue. An app opens, reads the queue with a wait, and acts on a session by its number; nothing here
 //! calls the app back.
 //!
-//! [`Batey::search`] looks for machines, and tells what it finds in the same queue.
+//! [`BohioApp::search`] looks for machines, and tells what it finds in the same queue.
 //!
-//! [`Batey::check`] looks whether the machines of kept connections answer, and tells it there too.
+//! [`BohioApp::check`] looks whether the machines of kept connections answer, and tells it there too.
 //!
-//! [`Batey::collection`] is what the person keeps: the connections to open, and what was opened.
+//! [`BohioApp::collection`] is what the person keeps: the connections to open, and what was opened.
 //!
 //! An app in another language reaches the same through guatiao: [`CoreProvider`] serves the kinds of [`kinds`].
 
 #![forbid(unsafe_code)]
 
 mod address;
-mod batey;
+mod app;
 mod behind;
 mod clip;
 mod desktop;
@@ -38,7 +38,7 @@ mod terminal;
 mod vault;
 mod video;
 
-pub use batey::{Batey, Error, Session};
+pub use app::{BohioApp, Error, Session};
 pub use behind::GatewayOptions;
 pub use provider::CoreProvider;
 pub use saved::{Carrier, NodeOptions, request_of};

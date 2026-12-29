@@ -1,6 +1,6 @@
 //! What only a person can answer, put to them in words.
 
-use batey_core::model::{Question, Reply};
+use bohio_app::model::{Question, Reply};
 use guatiao::Alloc;
 use guatiao::schema::SchemaRef;
 use guatiao::schema::validate::read_text;

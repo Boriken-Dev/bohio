@@ -221,7 +221,7 @@ class Shelf extends ChangeNotifier {
   /// All that is kept as the text of a file that [found] reads.
   String exported() => _there.export();
 
-  /// What a [file] of another tool or another Batey holds, or without one this computer's own PuTTY sessions. Keeps nothing.
+  /// What a [file] of another tool or another Bohío app holds, or without one this computer's own PuTTY sessions. Keeps nothing.
   Found found(String? file) => _there.look(file);
 
   /// Keeps all of these new [records], or none of them.

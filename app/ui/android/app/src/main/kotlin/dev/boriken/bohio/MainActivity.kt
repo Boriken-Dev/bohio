@@ -1,4 +1,4 @@
-package dev.boriken.batey
+package dev.boriken.bohio
 
 import android.content.Context
 import android.os.Bundle
@@ -10,7 +10,7 @@ class MainActivity : FlutterActivity() {
     private external fun start(context: Context)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        System.loadLibrary("batey")
+        System.loadLibrary("bohio_app_native")
         // Android gives an app no home folder. Settings, known machines and vaults are looked for there.
         Os.setenv("HOME", filesDir.path, true)
         start(applicationContext)

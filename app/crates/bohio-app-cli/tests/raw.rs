@@ -3,7 +3,7 @@
 
 mod support;
 
-use batey_collection::Record;
+use bohio_app_collection::Record;
 use bohio_client::connect::Connection as Link;
 use bohio_client::dial::Endpoint;
 use bohio_client::link::Settings;
@@ -37,14 +37,14 @@ impl Console {
         let endpoint = Endpoint::parse(&format!("tcp://{}", node.address)).expect("an endpoint");
         let link = Link::connect(&endpoint, WAIT, &proof, &Settings::default()).expect("a link");
         let mut request = Request::console(None);
-        let program = env!("CARGO_BIN_EXE_batey-cli").to_owned();
+        let program = env!("CARGO_BIN_EXE_bohio-app-cli").to_owned();
         let argv = std::iter::once(program)
             .chain(args.iter().map(|arg| (*arg).to_owned()))
             .collect();
         request.program = Program::Argv { argv };
         let home = home.path().to_str().expect("a path").to_owned();
-        request.env.set.insert("BATEY_HOME".to_owned(), home);
-        request.env.remove = vec!["BATEY_CONFIG".to_owned(), "BATEY_LOG".to_owned()];
+        request.env.set.insert("BOHIO_APP_HOME".to_owned(), home);
+        request.env.remove = vec!["BOHIO_APP_CONFIG".to_owned(), "BOHIO_APP_LOG".to_owned()];
         (request.cols, request.rows) = (100, 30);
         let shell = Shell::start(&link, &request, Some(WAIT)).expect("a terminal");
         Self {

@@ -1,4 +1,4 @@
-//! Batey's command line: what is kept, a terminal on a machine, and the gateway without a window, over the same core and
+//! The app's command line: what is kept, a terminal on a machine, and the gateway without a window, over the same core and
 //! the same files as the app.
 //!
 //! [`run`] does what a [`Cli`] says with what a [`World`] gives it: it prints nothing of its own, reads no environment and
@@ -88,8 +88,8 @@ impl From<std::io::Error> for Failure {
     }
 }
 
-impl From<batey_collection::Error> for Failure {
-    fn from(error: batey_collection::Error) -> Self {
+impl From<bohio_app_collection::Error> for Failure {
+    fn from(error: bohio_app_collection::Error) -> Self {
         Self::failed(error)
     }
 }
@@ -109,7 +109,7 @@ pub fn run(cli: &Cli, places: &Places, mut world: World<'_>) -> u8 {
         Ok(status) => status,
         Err(failure) => {
             // There is nowhere left to say that this could not be said.
-            let _ = writeln!(world.err, "batey-cli: {}", text::lines(&failure.words));
+            let _ = writeln!(world.err, "bohio-app-cli: {}", text::lines(&failure.words));
             failure.code
         }
     };

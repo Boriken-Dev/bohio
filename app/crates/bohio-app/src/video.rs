@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use batey_video::{Decoders, Picture};
 use bohio_api::guatiao::library::ProviderError;
 use bohio_api::guatiao::{Bytes, Status};
 use bohio_api::model::Ending;
 use bohio_api::video::{VideoFormat, VideoPacket, VideoSeen, VideoSession};
 use bohio_api::vocab;
+use bohio_app_video::{Decoders, Picture};
 use bohio_client::Error;
 use bohio_client::gui::{Gui, VideoEvent};
 use bohio_proto::gui::{DisplayId, VideoBegins};

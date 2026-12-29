@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use batey_video::testing::{Block, GREY, format, picture};
-use batey_video::{Decoders, Decodes, Own, Picture};
 use bohio_api::video::VideoFormat;
+use bohio_app_video::testing::{Block, GREY, format, picture};
+use bohio_app_video::{Decoders, Decodes, Own, Picture};
 
 const WAIT: Duration = Duration::from_secs(20);
 

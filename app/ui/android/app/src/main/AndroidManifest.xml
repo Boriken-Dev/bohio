@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- The private key and the passwords of the app stay on the device. -->
     <application
-        android:label="Batey"
+        android:label="Bohío"
         android:allowBackup="false"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

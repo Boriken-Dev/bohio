@@ -1,7 +1,7 @@
 //! A node to try the app with: a shell, and a screen in memory that the pointer draws on.
 //!
-//! `cargo run -p batey-core --example node -- PORT KEY_FILE` listens on loopback, and lets the app whose key is in KEY_FILE
-//! do everything there. The app starts with that key when `BATEY_HOME` is its folder. What is done to the screen is
+//! `cargo run -p bohio-app --example node -- PORT KEY_FILE` listens on loopback, and lets the app whose key is in KEY_FILE
+//! do everything there. The app starts with that key when `BOHIO_APP_HOME` is its folder. What is done to the screen is
 //! printed, a line for each event. On the port after it listens another node, which leads to the first as `sheet`.
 
 use std::path::PathBuf;
@@ -9,14 +9,14 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use batey_core::Batey;
-use batey_core::model::Settings;
 use bohio::config::{GuiConfig, ListenConfig, NodeConfig};
 use bohio::gateway::{Gateway, Machine, NoWay, Way};
 use bohio::gui::{Capabilities, Desktop, DesktopState, Frame, GuiError};
 use bohio::listen::Listening;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use bohio::policy::{Grant, Permission};
+use bohio_app::BohioApp;
+use bohio_app::model::Settings;
 use bohio_client::dial::Endpoint;
 use bohio_proto::gui::{Button, ButtonAction, Display, DisplayId, InputEvent, Rect};
 use cabuya::auth::{Identity, Method};
@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (Some(port), Some(key)) = (arguments.next(), arguments.next()) else {
         return Err("node PORT KEY_FILE".into());
     };
-    let app = Batey::new(&Settings::new(PathBuf::from(key)))?.client_id();
+    let app = BohioApp::new(&Settings::new(PathBuf::from(key)))?.client_id();
     let (keys, grants) = (Arc::new(MemoryKeys::new()), Arc::new(MemoryGrants::new()));
     keys.accept(app);
     grants.set(

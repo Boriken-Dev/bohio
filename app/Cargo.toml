@@ -1,42 +1,42 @@
 [workspace]
 resolver = "3"
-members = ["crates/batey-cli", "crates/batey-collection", "crates/batey-core", "crates/batey-native", "crates/batey-sound", "crates/batey-video"]
+members = ["crates/bohio-app-cli", "crates/bohio-app-collection", "crates/bohio-app", "crates/bohio-app-native", "crates/bohio-app-sound", "crates/bohio-app-video"]
 
 [workspace.package]
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.94"
 license = "MPL-2.0"
-repository = "https://github.com/Boriken-Dev/batey"
+repository = "https://github.com/Boriken-Dev/bohio"
 publish = false
 
 [workspace.dependencies]
-batey-collection = { path = "crates/batey-collection" }
-batey-core = { path = "crates/batey-core" }
-batey-sound = { path = "crates/batey-sound" }
-batey-video = { path = "crates/batey-video" }
-# The node's client and what it speaks.
-bohio-client = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7", features = ["screen"] }
-bohio-proto = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
+bohio-app-collection = { path = "crates/bohio-app-collection" }
+bohio-app = { path = "crates/bohio-app" }
+bohio-app-sound = { path = "crates/bohio-app-sound" }
+bohio-app-video = { path = "crates/bohio-app-video" }
+# The node's client and what it speaks, of this checkout.
+bohio-client = { path = "../crates/bohio-client", features = ["screen"] }
+bohio-proto = { path = "../crates/bohio-proto" }
 # What reaches a machine that has no Bohío, and what it asks the person.
-bohio-api = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-mdns = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-serial = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-android = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-ipmi = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-proxmox = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-rdp = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-redfish = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-telnet = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-vnc = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-ssh = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
-bohio-x11 = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7" }
+bohio-api = { path = "../crates/bohio-api" }
+bohio-mdns = { path = "../providers/mdns" }
+bohio-serial = { path = "../providers/terminal/serial" }
+bohio-android = { path = "../providers/android" }
+bohio-ipmi = { path = "../providers/ipmi" }
+bohio-proxmox = { path = "../providers/proxmox" }
+bohio-rdp = { path = "../providers/rdp" }
+bohio-redfish = { path = "../providers/redfish" }
+bohio-telnet = { path = "../providers/telnet" }
+bohio-vnc = { path = "../providers/vnc" }
+bohio-ssh = { path = "../providers/ssh" }
+bohio-x11 = { path = "../crates/bohio-x11" }
 # Decoders of video.
 cibucan = { git = "https://github.com/Boriken-Dev/cibucan", rev = "ae458198e6c86e20d307cfe9a805ee01eda3324c" }
 cibucan-media = { git = "https://github.com/Boriken-Dev/cibucan", rev = "ae458198e6c86e20d307cfe9a805ee01eda3324c" }
 cibucan-mf = { git = "https://github.com/Boriken-Dev/cibucan", rev = "ae458198e6c86e20d307cfe9a805ee01eda3324c" }
 # A real node, in a test's own process.
-bohio = { git = "https://github.com/Boriken-Dev/bohio", rev = "f6a132cdc65a28c2704a2ac69244109483641da7", default-features = false, features = ["gui", "node"] }
+bohio = { path = "../crates/bohio", default-features = false, features = ["gui", "node"] }
 # The link's proof and the ids it proves, at the revisions Bohío names, so one copy of each builds.
 cabuya = { git = "https://github.com/Boriken-Dev/cabuya", rev = "f4ed5d981644f96dcca03a896f8ebab29f660b82", features = ["sealed"] }
 coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "51447094f485bf2a715939d76c6d8c3d1cddaa9b" }

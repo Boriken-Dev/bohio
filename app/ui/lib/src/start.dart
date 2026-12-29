@@ -2,7 +2,7 @@ import 'core/core.dart';
 
 /// What the app is told to do as it starts.
 ///
-/// `batey [--screen] [--node ID] ADDRESS`: opens a terminal of the machine at ADDRESS, or its screen.
+/// `bohio-app [--screen] [--node ID] ADDRESS`: opens a terminal of the machine at ADDRESS, or its screen.
 Open? requestOf(List<String> arguments) {
   String? address, node;
   var screen = false;

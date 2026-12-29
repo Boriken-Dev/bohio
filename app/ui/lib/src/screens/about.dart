@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../look.dart';
 
-/// Which Batey this is and what it runs on, for a report of a fault: nothing of it names the machine or the person.
+/// Which version of the app this is and what it runs on, for a report of a fault: nothing of it names the machine or the person.
 String aboutText() {
   // The Flutter tool gives them, from the pubspec.
   const name = String.fromEnvironment('FLUTTER_BUILD_NAME');
@@ -69,7 +69,7 @@ class AboutSettings extends StatelessWidget {
         ),
         SettingsRow(
           title: 'Licences',
-          description: 'Of what others wrote that Batey is made of.',
+          description: 'Of what others wrote that the app is made of.',
           control: OutlinedButton(
             onPressed: () => _showLicences(context),
             child: const Text('Show'),

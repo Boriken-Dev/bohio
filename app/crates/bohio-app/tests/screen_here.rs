@@ -6,9 +6,9 @@ use std::io::Write;
 use std::net::Shutdown;
 use std::time::Duration;
 
-use batey_collection::Trusted;
-use batey_core::Error;
-use batey_core::model::{Area, Clip, Ending, Open, Reply};
+use bohio_app::Error;
+use bohio_app::model::{Area, Clip, Ending, Open, Reply};
+use bohio_app_collection::Trusted;
 use guatiao::{Timestamp, Value};
 
 use common::vnc::{COLOUR, Done, FakeVnc, HEIGHT, WIDTH};
@@ -242,7 +242,10 @@ fn a_kept_one_opens_its_screen() {
     assert!(kept.options.is_empty(), "the usual is not kept: {kept:?}");
     let collection = app.core.collection().expect("there is one");
     collection
-        .save(&batey_collection::Record::Connection(kept.clone()), None)
+        .save(
+            &bohio_app_collection::Record::Connection(kept.clone()),
+            None,
+        )
         .expect("it is kept");
     let id = app.core.open_saved(&kept.id).expect("it opens");
     let session = app.core.session(id).expect("it is there");

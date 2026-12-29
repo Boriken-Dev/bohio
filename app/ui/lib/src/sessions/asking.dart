@@ -53,7 +53,7 @@ mixin Asking on ChangeNotifier {
 
   /// Does [what] in the core, if this is still there. What ended meanwhile refuses, and its end is on its way.
   @protected
-  void act(void Function(BateySession session) what) {
+  void act(void Function(BohioAppSession session) what) {
     final id = this.id;
     if (id == null) return;
     final session = core.session(id);

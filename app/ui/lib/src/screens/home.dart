@@ -870,7 +870,7 @@ class _HomeState extends State<Home> {
     return await showShellDialog<bool>(
           context,
           builder: (context) => ShellDialog(
-            title: 'Close Batey?',
+            title: 'Close Bohío?',
             body: Text(
               open == 1
                   ? 'One session is open and ends with it.'

@@ -47,6 +47,11 @@ machines and containers. It is an application: the `coqui-*` names are reserved 
 The filesystem, interactive shells and the authenticated link are built, over TCP, a named pipe or Unix socket,
 a WebSocket (with TLS), WebTransport, a serial line and standard input and output (see the endpoints below).
 
+## The app
+
+[`app/`](https://github.com/Boriken-Dev/bohio/tree/main/app) is a desktop and phone app that opens terminals and screens of other
+machines and keeps the ways into them, with or without a node on the other side. It has a README and a changelog of its own.
+
 ## Installation
 
 The workspace builds from source; nothing is published yet.

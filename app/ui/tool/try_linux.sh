@@ -2,27 +2,27 @@
 # Runs the built app against a node of its own on a screen nobody sees (a headless sway), types and draws in it, and keeps
 # pictures of what it showed. Fails when a step cannot be seen in the picture, the node's log or the session's window.
 #
-#   app/tool/try_linux.sh BUNDLE NODE CANEY FOLDER
+#   ui/tool/try_linux.sh BUNDLE NODE CANEY FOLDER
 #
-# BUNDLE is build/linux/ARCH/release/bundle, NODE the example `node` of batey-core, CANEY a checkout of caney (its
+# BUNDLE is build/linux/ARCH/release/bundle, NODE the example `node` of bohio-app, CANEY a checkout of caney (its
 # tool/desktop_test has the virtual pointer and keyboard), FOLDER where the pictures and logs go.
 # Needs sway, grim, jq, dbus-run-session, wayland-scanner, cc and xkbcommon's headers.
 set -u
 [ $# -eq 4 ] || { echo "try_linux.sh BUNDLE NODE CANEY FOLDER" >&2; exit 2; }
-if [ -z "${BATEY_TRY_WORK:-}" ]; then
-  BATEY_TRY_WORK=$(mktemp -d)
-  export BATEY_TRY_WORK
+if [ -z "${BOHIO_APP_TRY_WORK:-}" ]; then
+  BOHIO_APP_TRY_WORK=$(mktemp -d)
+  export BOHIO_APP_TRY_WORK
   dbus-run-session --config-file="$3/tool/desktop_test/dbus_session.conf" -- bash "$0" "$@"
   ended=$?
-  rm -rf "${BATEY_TRY_WORK:?}"
+  rm -rf "${BOHIO_APP_TRY_WORK:?}"
   exit $ended
 fi
 bundle=$1 node=$2 helpers=$3/tool/desktop_test/linux_native folder=$4
-work=$BATEY_TRY_WORK
+work=$BOHIO_APP_TRY_WORK
 mkdir -p "$folder" "$work/bin" "$work/home"
 mkdir -m 700 "$work/run"
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK WAYLAND_SOCKET
-export XDG_RUNTIME_DIR=$work/run BATEY_HOME=$work/home
+export XDG_RUNTIME_DIR=$work/run BOHIO_APP_HOME=$work/home
 # Flutter's OpenGL renderer on Wayland can stop for good as its first window opens: its raster thread waits for a buffer with a
 # lock held that the main thread needs to go on. Its software renderer does not.
 export FLUTTER_LINUX_RENDERER=${FLUTTER_LINUX_RENDERER:-software}
@@ -75,7 +75,7 @@ exec 7>"$work/input"
 check "the pointer is there" grep -q ready "$folder/input.log" || exit 1
 
 port=7630
-"$node" $port "$BATEY_HOME/client.key" >"$folder/node.log" 2>&1 &
+"$node" $port "$BOHIO_APP_HOME/client.key" >"$folder/node.log" 2>&1 &
 pids+=($!)
 check "the node listens" grep -Eq '^listening [^ ]+ sha256:[0-9a-f]{64}$' "$folder/node.log" || exit 1
 id=$(sed -n 's/^listening [^ ]* //p' "$folder/node.log")
@@ -88,7 +88,7 @@ differs() { picture "$2" && ! cmp -s "$folder/$1.png" "$folder/$2.png" && { [ "$
 start() { # start NAME ARGUMENT...
   local name=$1
   shift
-  "$bundle/batey" "$@" >"$folder/app-$name.log" 2>&1 &
+  "$bundle/bohio-app" "$@" >"$folder/app-$name.log" 2>&1 &
   app=$!
   pids+=("$app")
   check "$name: a window opens" windows true

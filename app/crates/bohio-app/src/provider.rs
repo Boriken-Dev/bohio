@@ -4,14 +4,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use batey_collection::{
+use bohio_app_collection::{
     Choices, Collection, Connection, Contents, Guest, Kind, Record, Resolved, Share, Shared, Shelf,
     Typed, import, others,
 };
 use guatiao::library::{Object, ProviderError};
 use guatiao::{Provider, Secret};
 
-use crate::batey::{self, Batey, Error};
+use crate::app::{self, BohioApp, Error};
 use crate::kinds::{self, Core, Session};
 use crate::model::{
     Area, Clip, Forms, Found, History, Imported, News, Open, Protocols, Reply, Served, Serving,
@@ -23,13 +23,13 @@ use crate::saved;
 ///
 /// An app's isolates share no objects, so each builds a provider of its own; those with the same settings must be the
 /// same core, or one would never hear of the sessions of another.
-static CORES: Mutex<Option<HashMap<Settings, Weak<Batey>>>> = Mutex::new(None);
+static CORES: Mutex<Option<HashMap<Settings, Weak<BohioApp>>>> = Mutex::new(None);
 
 /// Serves [`Core`]. Instances with the same [`Settings`] in one process are one core, which ends with the last of them.
 #[derive(Provider)]
-#[provider(kinds(Core), id = "batey_core", name = "Batey", config = Settings)]
+#[provider(kinds(Core), id = "bohio_app_core", name = "Bohío", config = Settings)]
 pub struct CoreProvider {
-    core: Arc<Batey>,
+    core: Arc<BohioApp>,
 }
 
 impl TryFrom<Settings> for CoreProvider {
@@ -42,7 +42,7 @@ impl TryFrom<Settings> for CoreProvider {
         if let Some(core) = cores.get(&settings).and_then(Weak::upgrade) {
             return Ok(Self { core });
         }
-        let core = Arc::new(Batey::new(&settings)?);
+        let core = Arc::new(BohioApp::new(&settings)?);
         cores.insert(settings, Arc::downgrade(&core));
         Ok(Self { core })
     }
@@ -63,8 +63,8 @@ impl From<Error> for ProviderError {
     }
 }
 
-fn refusal(error: &batey_collection::Error) -> ProviderError {
-    use batey_collection::Error;
+fn refusal(error: &bohio_app_collection::Error) -> ProviderError {
+    use bohio_app_collection::Error;
     let words = error.to_string();
     match error {
         Error::BadRecord(_) | Error::Taken => ProviderError::bad_value(&words),
@@ -159,7 +159,7 @@ impl Core for CoreProvider {
 }
 
 /// A session held by an app.
-struct Handle(Arc<batey::Session>);
+struct Handle(Arc<app::Session>);
 
 impl Session for Handle {
     fn answer(&self, number: u64, reply: Reply) -> Result<(), ProviderError> {

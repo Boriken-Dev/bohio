@@ -15,7 +15,7 @@ import 'serving.g.dart';
 import 'settings.g.dart';
 
 export 'collection.dart';
-export 'kinds.g.dart' show BateySession;
+export 'kinds.g.dart' show BohioAppSession;
 export 'news.g.dart';
 export 'open.g.dart';
 export 'protocols.dart';
@@ -83,7 +83,7 @@ abstract interface class Core {
   void share(Share share);
 
   /// The session [id], to act on; null once it is over.
-  BateySession? session(int id);
+  BohioAppSession? session(int id);
 
   /// A part of the picture of session [id], in rows of BGRA with nothing between them; null when it has no such part any more.
   Future<Uint8List?> picture(int id, NewsEventsItemPictureChanged area);
@@ -106,7 +106,7 @@ class NativeCore implements Core {
       seekers = protocols.seekers ?? const [];
 
   /// The core whose key is in [keyFile], which is made on first use. What is kept is in the file [collection], unless the
-  /// `batey.cfg` in [config], or without it the system's and the user's, names another place.
+  /// `bohio-app.cfg` in [config], or without it the system's and the user's, names another place.
   ///
   /// With [vaults], passwords are read from and kept in the vaults that the `guacara.cfg` in [vaultsFile] names, or without
   /// it the person's own.
@@ -133,7 +133,7 @@ class NativeCore implements Core {
   final Settings _settings;
   final _news = StreamController<NewsEventsItem>();
   final _told = ReceivePort();
-  final _handles = <int, BateySessionRemote>{};
+  final _handles = <int, BohioAppSessionRemote>{};
   final _reads = <int, Completer<Uint8List?>>{};
   final _over = Completer<void>();
   late final SendPort _waiter, _reader;
@@ -149,7 +149,7 @@ class NativeCore implements Core {
   @override
   final List<ProtocolsSeekersItem> seekers;
 
-  static Protocols _protocolsOf(BateyCoreRemote core) {
+  static Protocols _protocolsOf(BohioAppCoreRemote core) {
     final answer = core.protocols();
     try {
       return Protocols.fromValue(answer);
@@ -250,7 +250,7 @@ class NativeCore implements Core {
     }
   }
 
-  BateyCollectionRemote? _collection;
+  BohioAppCollectionRemote? _collection;
 
   @override
   Collection collection() =>
@@ -273,7 +273,7 @@ class NativeCore implements Core {
   void share(Share share) => _opened.core.share(share.toDart());
 
   @override
-  BateySession? session(int id) {
+  BohioAppSession? session(int id) {
     if (_handles[id] case final held?) return held;
     try {
       return _handles[id] = _opened.core.session(id);
@@ -320,14 +320,14 @@ class _Opened {
   _Opened(Settings settings) {
     // The core is in the app's one native file, with guatiao.
     _registry.registerCore();
-    final key = _registry.best(BateyCore.kind.name)['key']! as String;
+    final key = _registry.best(BohioAppCore.kind.name)['key']! as String;
     _instance = _registry.create(key, settings.toDart());
-    core = _instance.bind(BateyCore.kind);
+    core = _instance.bind(BohioAppCore.kind);
   }
 
-  final _registry = Registry('batey', '0');
+  final _registry = Registry('bohio-app', '0');
   late final Instance _instance;
-  late final BateyCoreRemote core;
+  late final BohioAppCoreRemote core;
 
   void close() {
     _instance.close();
@@ -391,8 +391,8 @@ Future<void> _copy((Settings, SendPort) given) async {
   opened.close();
 }
 
-TransferableTypedData? _pixels(BateyCoreRemote core, _Read read) {
-  final BateySessionRemote session;
+TransferableTypedData? _pixels(BohioAppCoreRemote core, _Read read) {
+  final BohioAppSessionRemote session;
   try {
     session = core.session(read.session);
   } on GuatiaoException {

@@ -1,18 +1,18 @@
 // The app's own native file, reached as the app reaches it.
 import 'dart:io';
 
-import 'package:batey/src/collection/findings.dart';
-import 'package:batey/src/collection/shelf.dart';
-import 'package:batey/src/core/core.dart';
-import 'package:batey/src/sessions/reaches.dart';
-import 'package:batey/src/sessions/sessions.dart' show requestFor;
+import 'package:bohio_app/src/collection/findings.dart';
+import 'package:bohio_app/src/collection/shelf.dart';
+import 'package:bohio_app/src/core/core.dart';
+import 'package:bohio_app/src/sessions/reaches.dart';
+import 'package:bohio_app/src/sessions/sessions.dart' show requestFor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guatiao/guatiao.dart' show BadValue, GuatiaoException;
 
 void main() {
   late Directory folder;
 
-  setUp(() => folder = Directory.systemTemp.createTempSync('batey'));
+  setUp(() => folder = Directory.systemTemp.createTempSync('bohio-app'));
   tearDown(() => folder.deleteSync(recursive: true));
 
   test('what becomes of a session comes as news, and the id stays', () async {
@@ -51,7 +51,7 @@ void main() {
 
   test('what is kept is there the next time, and opens', () async {
     final home = folder.path;
-    final config = '$home/batey.cfg';
+    final config = '$home/bohio-app.cfg';
     File(config).writeAsStringSync('');
     Future<NativeCore> start() => NativeCore.start(
       '$home/client.key',
@@ -108,11 +108,11 @@ void main() {
   test('whether a kept machine answers comes as news', () async {
     final there = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(there.close);
-    File('${folder.path}/batey.cfg').writeAsStringSync('');
+    File('${folder.path}/bohio-app.cfg').writeAsStringSync('');
     final core = await NativeCore.start(
       '${folder.path}/client.key',
       collection: '${folder.path}/collection.sqlite3',
-      config: '${folder.path}/batey.cfg',
+      config: '${folder.path}/bohio-app.cfg',
     );
     addTearDown(core.close);
     Shelf(core).save(
@@ -136,11 +136,11 @@ void main() {
   });
 
   test('other apps are served, and what is shared with them is kept', () async {
-    File('${folder.path}/batey.cfg').writeAsStringSync('');
+    File('${folder.path}/bohio-app.cfg').writeAsStringSync('');
     Future<NativeCore> start() => NativeCore.start(
       '${folder.path}/client.key',
       collection: '${folder.path}/collection.sqlite3',
-      config: '${folder.path}/batey.cfg',
+      config: '${folder.path}/bohio-app.cfg',
     );
     var core = await start();
     var shelf = Shelf(core);
@@ -189,11 +189,11 @@ port = 2222
 username = "root"
 ''');
     final before = old.readAsStringSync();
-    File('${folder.path}/batey.cfg').writeAsStringSync('');
+    File('${folder.path}/bohio-app.cfg').writeAsStringSync('');
     final core = await NativeCore.start(
       '${folder.path}/client.key',
       collection: '${folder.path}/collection.sqlite3',
-      config: '${folder.path}/batey.cfg',
+      config: '${folder.path}/bohio-app.cfg',
     );
     final shelf = Shelf(core);
     final imported = shelf.import(old.path);
@@ -220,11 +220,11 @@ username = "root"
 </Node>
 </Connections>
 ''');
-      File('${folder.path}/batey.cfg').writeAsStringSync('');
+      File('${folder.path}/bohio-app.cfg').writeAsStringSync('');
       final core = await NativeCore.start(
         '${folder.path}/client.key',
         collection: '${folder.path}/collection.sqlite3',
-        config: '${folder.path}/batey.cfg',
+        config: '${folder.path}/bohio-app.cfg',
       );
       final shelf = Shelf(core);
       final found = shelf.found(file.path);
@@ -243,7 +243,7 @@ username = "root"
       expect(again.kept, hasLength(1));
       expect(again.chosen({again.connections.first.id}).single.parent, lab.id);
       expect(
-        () => shelf.found('${folder.path}/batey.cfg'),
+        () => shelf.found('${folder.path}/bohio-app.cfg'),
         throwsA(isA<GuatiaoException>()),
       );
       await core.close();

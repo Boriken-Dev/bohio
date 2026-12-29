@@ -2,10 +2,10 @@
 
 mod common;
 
-use batey_collection::{Collection, Folder, Profile, Record};
-use batey_core::model::{Ending, Open, Settings};
-use batey_core::{Batey, Error};
 use bohio::policy::Permission;
+use bohio_app::model::{Ending, Open, Settings};
+use bohio_app::{BohioApp, Error};
+use bohio_app_collection::{Collection, Folder, Profile, Record};
 
 use common::*;
 
@@ -105,15 +105,15 @@ fn what_is_kept_is_remembered_with_how_it_went_and_what_is_opened_once_is_not() 
 #[test]
 fn without_a_usable_collection_sessions_open_all_the_same() {
     let folder = tempfile::tempdir().expect("a folder");
-    let config = folder.path().join("batey.cfg");
+    let config = folder.path().join("bohio-app.cfg");
     std::fs::write(&config, "colection = 'x'").expect("written");
     let settings = Settings::new(folder.path().join("key"))
         .collection(folder.path().join("collection.sqlite3"), Some(config));
-    let core = Batey::new(&settings).expect("a core");
+    let core = BohioApp::new(&settings).expect("a core");
     let Err(Error::NoCollection(words)) = core.collection() else {
         panic!("a misspelled setting is told");
     };
-    assert!(words.contains("batey.cfg"), "{words}");
+    assert!(words.contains("bohio-app.cfg"), "{words}");
     assert!(matches!(core.open_saved("x"), Err(Error::NoCollection(_))));
     core.open(Open::new("127.0.0.1:1", terminal()))
         .expect("it begins");

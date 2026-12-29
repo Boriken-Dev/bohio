@@ -5,9 +5,9 @@ mod common;
 
 use std::path::Path;
 
-use batey_collection::{Connection, Profile, Record};
-use batey_core::Error;
-use batey_core::model::{Ending, Open, Question, Reply};
+use bohio_app::Error;
+use bohio_app::model::{Ending, Open, Question, Reply};
+use bohio_app_collection::{Connection, Profile, Record};
 use guacara::guacara_api::{Acting, Caller, Field, Writing};
 use guacara::{Guacara, Settings as Vaults};
 use guatiao::{Map, Value};

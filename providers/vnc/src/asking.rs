@@ -5,8 +5,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use bohio_api::ask::{Identity, text};
-use bohio_api::guatiao::{Map, Secret};
 use bohio_api::guatiao::library::Object;
+use bohio_api::guatiao::{Map, Secret};
 use bohio_api::vocab::ask as word;
 use bohio_api::{Asker, Question};
 use coqui_vnc::Credentials;

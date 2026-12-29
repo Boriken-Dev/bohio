@@ -5,9 +5,9 @@ mod common;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use batey_core::model::{Ending, Event, Open, Reply, Surface};
-use batey_core::{Batey, Error};
 use bohio::policy::Permission;
+use bohio_app::model::{Ending, Event, Open, Reply, Surface};
+use bohio_app::{BohioApp, Error};
 use bohio_client::connect::Connection;
 use bohio_client::dial::Endpoint;
 use bohio_client::link::Settings as LinkSettings;
@@ -289,7 +289,7 @@ fn a_request_that_makes_no_sense_is_refused_at_once() {
 #[test]
 fn the_key_is_made_once_and_kept() {
     let app = App::new();
-    let again = Batey::new(&app.settings).expect("a core");
+    let again = BohioApp::new(&app.settings).expect("a core");
     assert_eq!(app.core.client_id(), again.client_id());
 }
 

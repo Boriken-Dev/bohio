@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use batey_core::Batey;
 use bohio::config::{ListenConfig, NodeConfig};
 use bohio::listen::Listening;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use bohio::policy::{Grant, Permission};
+use bohio_app::BohioApp;
 use cabuya::auth::{Identity, Method};
 use coqui_peer::PeerId;
 
@@ -66,7 +66,9 @@ impl TestNode {
     pub fn admit(&self, home: &Home) {
         let places = home.places();
         places.prepare().expect("the folder");
-        let app = Batey::new(&places.settings()).expect("a core").client_id();
+        let app = BohioApp::new(&places.settings())
+            .expect("a core")
+            .client_id();
         self.admit_peer(app);
     }
 

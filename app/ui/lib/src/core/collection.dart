@@ -38,7 +38,7 @@ typedef Guest = SharedGuestsItem;
 /// What such an app may do with a folder, a host or a connection, or with everything.
 typedef Share = SharedSharesItem;
 
-/// What another tool holds, or [ours], another Batey, and what no record took of it. A folder or a host comes before what
+/// What another tool holds, or [ours], another Bohío app, and what no record took of it. A folder or a host comes before what
 /// is in it.
 typedef Found = ({
   bool ours,
@@ -116,7 +116,7 @@ abstract interface class Collection {
 class NativeCollection implements Collection {
   const NativeCollection(this._remote);
 
-  final BateyCollectionRemote _remote;
+  final BohioAppCollectionRemote _remote;
 
   @override
   List<ContentsRecordsItem> contents() =>
@@ -194,7 +194,7 @@ class NativeCollection implements Collection {
     final found = _read(_remote.look(file), g.Found.fromValue);
     // The same records and leftovers, which each schema has a type of its own for.
     return (
-      ours: found.tool == g.FoundTool.batey,
+      ours: found.tool == g.FoundTool.app,
       records: [
         for (final each in found.records) Record.fromDart(each.toDart()),
       ],

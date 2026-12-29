@@ -66,7 +66,7 @@ class SharingPage extends StatelessWidget {
         SettingsSwitch(
           title: 'Let other apps use what you share with them',
           description:
-              'While Batey runs, an app you let in opens your machines through it. Passwords stay here: what a machine asks is asked '
+              'While Bohío runs, an app you let in opens your machines through it. Passwords stay here: what a machine asks is asked '
               'of you.',
           value: _sharing.on,
           onChanged: (on) => tryIt(context, () => _sharing.turn(on: on)),
@@ -94,7 +94,7 @@ class SharingPage extends StatelessWidget {
             ),
           if (served != null)
             SettingsRow(
-              title: 'Where an app finds Batey, and the id Batey proves there',
+              title: 'Where an app finds Bohío, and the id Bohío proves there',
               content: SelectableText(
                 [...served.endpoints, served.id].join('\n'),
                 style: const TextStyle(fontFamily: 'monospace'),

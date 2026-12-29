@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The app, in `app/`: terminals and screens of other machines, with a workspace and a changelog of its own.
 - Seven providers, each with a library a node loads (`bohio-<name>-plugin`): `bohio-telnet` (`telnet`, `rfc2217`, `serial-tcp`), `bohio-ipmi`, `bohio-redfish`, `bohio-proxmox`, `bohio-vnc` (`vnc`, `idrac`), `bohio-rdp` (Rust 1.94) and `bohio-android` (`adb-shell`, `android`, `adb-phones`). The `bohio` program builds none of them in.
 - A node can lead to other machines. An application says which machines each peer has (`bohio::gateway::Gateway`, `Node::with_gateway`), and a peer that holds the new permission `machines` lists them with their news (`bohio-machines/1`) and gets a link of its own to one (`bohio-machine/1`): to a node elsewhere, sealed end to end, or to one the application made for a machine that runs no Bohío. `bohio_client::gateway` has `list`, `Watch` and `open`, `[gateway]` the bounds, and `info` says who `vouched` for a made node.
 - `bohio remote HOST machines [--watch]` lists the machines a host leads to and `--machine ID` uses one, with every action `remote` has; `[machine.<id>]` names the machines a `bohio serve` leads to.

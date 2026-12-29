@@ -147,7 +147,7 @@ class _CollectionTreeState extends State<CollectionTree> {
             ? const EmptyState(
                 icon: Icons.bookmark_border,
                 title: 'Nothing kept yet',
-                body: 'Open a machine and keep it, or import what another tool or an earlier Batey has: see the settings.',
+                body: 'Open a machine and keep it, or import what another tool has, or Batey, as this app was called: see the settings.',
               )
             : ItemTree<Record>(
                 label: 'Connections',

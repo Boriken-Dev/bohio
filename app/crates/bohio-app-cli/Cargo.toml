@@ -1,6 +1,6 @@
 [package]
-name = "batey-cli"
-description = "Batey's command line: what is kept, a terminal on a machine, and the gateway without a window"
+name = "bohio-app-cli"
+description = "the app's command line: what is kept, a terminal on a machine, and the gateway without a window"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,8 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-batey-collection.workspace = true
-batey-core.workspace = true
+bohio-app-collection.workspace = true
+bohio-app.workspace = true
 clap.workspace = true
 coqui-peer.workspace = true
 crossterm.workspace = true

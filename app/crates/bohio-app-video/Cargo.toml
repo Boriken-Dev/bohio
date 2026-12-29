@@ -1,5 +1,5 @@
 [package]
-name = "batey-video"
+name = "bohio-app-video"
 description = "Decodes the screen of another machine that comes as video"
 version.workspace = true
 edition.workspace = true
@@ -19,7 +19,7 @@ cibucan-media.workspace = true
 cibucan-mf.workspace = true
 
 [dev-dependencies]
-batey-video = { path = ".", features = ["testing"] }
+bohio-app-video = { path = ".", features = ["testing"] }
 
 [lints]
 workspace = true

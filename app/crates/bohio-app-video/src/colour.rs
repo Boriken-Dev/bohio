@@ -410,7 +410,7 @@ mod tests {
         assert!(!holds(&deep, 0, 0, 8, 4));
     }
 
-    /// `cargo test --release -p batey-video -- --ignored --nocapture` says how long a picture takes.
+    /// `cargo test --release -p bohio-app-video -- --ignored --nocapture` says how long a picture takes.
     #[test]
     #[ignore = "it measures"]
     fn how_long_a_picture_takes() {

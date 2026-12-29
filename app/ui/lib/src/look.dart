@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart' show Color;
 
 import 'core/core.dart';
 
-/// Batey's colours. Cyan is what is chosen, in focus or going on; terracotta needs attention and is no error.
+/// The app's colours. Cyan is what is chosen, in focus or going on; terracotta needs attention and is no error.
 const darkLook = LookTokens(
   bg: Color(0xFF08090A),
   surface: Color(0xFF0D0F11),
@@ -33,12 +33,12 @@ const lightLook = LookTokens(
 );
 
 /// What the app is called; a build may be given another name and accent.
-final brand = AppBrand.ofBuild(or: const AppBrand(name: 'Batey'));
+final brand = AppBrand.ofBuild(or: const AppBrand(name: 'Bohío'));
 
 /// The looks a person can choose from, the app's own first.
 final looks = [
   AppLook(
-    id: 'batey',
+    id: 'bohio',
     label: brand.name,
     light: const LookSide(tokens: lightLook),
     dark: const LookSide(tokens: darkLook),
@@ -52,7 +52,7 @@ final looks = [
 
 /// The app's own look with another accent, moved on each side as far as it takes to read there.
 AppLook _inAccent(String id, String name, String accent) => AppLook(
-  id: 'batey-$id',
+  id: 'bohio-$id',
   label: '${brand.name}, $name',
   light: const LookSide(tokens: lightLook),
   dark: const LookSide(tokens: darkLook),

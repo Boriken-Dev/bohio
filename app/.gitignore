@@ -1,8 +1,6 @@
-# Nothing that begins with a dot at the root is tracked but these.
+# Nothing that begins with a dot here is tracked but this file.
 /.*
 !/.gitignore
-!/.gitattributes
-!/.github/
 
 # Agent config and personal overrides, at any depth.
 .agents

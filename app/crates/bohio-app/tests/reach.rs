@@ -6,8 +6,8 @@ use std::io::Read;
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
-use batey_collection::{Connection, Record};
-use batey_core::model::{Ending, Event, Reach};
+use bohio_app::model::{Ending, Event, Reach};
+use bohio_app_collection::{Connection, Record};
 
 use common::*;
 

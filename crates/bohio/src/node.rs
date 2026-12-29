@@ -675,6 +675,9 @@ impl Node {
     /// Says how the references of sensitive source settings are read (`file:`, `credential:`): the library reads
     /// no file and no environment variable, so the embedder's resolver does. Sources that were waiting for it are built.
     ///
+    /// A reference is read once, when its source is built, and not at each opening: a secret replaced in its store is seen when
+    /// [`Sources::reconfigure`] is given a table of the source that differs, or when the node starts again.
+    ///
     /// # Errors
     ///
     /// [`NodeError::Config`] naming `source.<name>.<key>` for a reference the resolver refuses; the message never quotes it.

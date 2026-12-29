@@ -8,7 +8,7 @@ use guatiao::Secret;
 use guatiao::library::kind::{Describe, Kind};
 use guatiao::library::{Object, ProviderError};
 
-use batey_collection::{
+use bohio_app_collection::{
     Choices, Connection, Contents, Guest, Kind as RecordKind, Record, Resolved, Share, Shared,
     Typed,
 };
@@ -26,7 +26,7 @@ pub const KINDS: &[Describe] = &[
 ];
 
 /// The core of one app: its key, its sessions and what happens in them.
-#[guatiao::kind(name = "batey_core")]
+#[guatiao::kind(name = "bohio_app_core")]
 pub trait Core: Send + Sync {
     /// The id a node knows this app by, which a person approves there.
     fn client_id(&self) -> Result<String, ProviderError>;
@@ -94,7 +94,7 @@ pub trait Core: Send + Sync {
 }
 
 /// One session, open or on its way. No call waits for the node.
-#[guatiao::kind(object, name = "batey_session")]
+#[guatiao::kind(object, name = "bohio_app_session")]
 pub trait Session: Send + Sync {
     /// Answers the question `number`.
     fn answer(&self, number: u64, reply: Reply) -> Result<(), ProviderError>;
@@ -147,7 +147,7 @@ pub trait Session: Send + Sync {
 }
 
 /// What the person keeps: connections, hosts, folders, profiles and sources, and what was opened.
-#[guatiao::kind(object, name = "batey_collection")]
+#[guatiao::kind(object, name = "bohio_app_collection")]
 pub trait Collection: Send + Sync {
     /// Every record.
     fn contents(&self) -> Result<Contents, ProviderError>;
