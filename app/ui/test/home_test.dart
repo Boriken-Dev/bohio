@@ -22,6 +22,7 @@ import 'package:caney/caney.dart';
 import 'package:caney/terminal.dart';
 import 'package:caney/testing.dart';
 import 'package:desktop_view/desktop_view.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -571,6 +572,22 @@ void main() {
     }
     expect(screen.unread, 0);
   }
+
+  testWidgets(
+    'the address waits for typing only where that opens no keyboard',
+    (tester) async {
+      await start(tester);
+      await tester.pump();
+      expect(
+        tester.testTextInput.isVisible,
+        defaultTargetPlatform != TargetPlatform.android,
+      );
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets('a terminal opens after the person trusts the machine', (
     tester,

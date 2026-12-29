@@ -1,6 +1,7 @@
 import 'package:caney/command_line.dart';
 import 'package:caney/look.dart';
 import 'package:caney/shell.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/core.dart';
@@ -51,6 +52,14 @@ class _ConnectFormState extends State<ConnectForm> {
     act(Open(address: address, surface: surface));
   }
 
+  /// Where typing takes no part of the screen: on a phone or a television the focus alone brings up the keyboard over it.
+  static bool get _hasKeys => switch (defaultTargetPlatform) {
+    TargetPlatform.windows ||
+    TargetPlatform.linux ||
+    TargetPlatform.macOS => true,
+    _ => false,
+  };
+
   @override
   Widget build(BuildContext context) {
     final look = LookTokens.of(context);
@@ -69,7 +78,7 @@ class _ConnectFormState extends State<ConnectForm> {
               TextField(
                 key: const ValueKey('address'),
                 controller: _address,
-                autofocus: true,
+                autofocus: _hasKeys,
                 autocorrect: false,
                 enableSuggestions: false,
                 keyboardType: TextInputType.url,
