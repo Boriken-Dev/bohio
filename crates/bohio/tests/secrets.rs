@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use bohio::access::Sources;
+use bohio::access::{Capability, Sources};
 use bohio::config::{AccessConfig, SourceTables};
 use bohio::secret::{Secret, SecretError, SecretResolver};
 use bohio_api::guatiao::library::ProviderError;
@@ -187,4 +187,49 @@ fn a_node_without_a_resolver_leaves_such_a_source_out_until_it_has_one() {
         .set_secrets(Arc::new(Reads(Mutex::default())), 64)
         .expect("built once a resolver arrives");
     assert!(sources.power(Some("bmc")).is_ok());
+}
+
+#[test]
+fn a_waiting_source_keeps_its_place_in_the_access_lists() {
+    // A literal is built at once; the reference waits, though it is the default.
+    let mut both = tables("credential:bmc");
+    let mut spare = tables("a-literal");
+    both.insert(
+        "spare".to_owned(),
+        spare.remove("bmc").expect("the second table"),
+    );
+    let listed = AccessConfig {
+        power: vec!["bmc".to_owned(), "spare".to_owned()],
+        ..AccessConfig::default()
+    };
+    let sources = sources();
+    sources.set_allow_literal(true);
+    sources.defer_secrets();
+    sources
+        .reconfigure(&both, &listed)
+        .expect("`[access]` may name a source that waits");
+    assert_eq!(sources.names(Capability::Power), ["bmc", "spare"]);
+    assert!(
+        sources.power(None).is_err(),
+        "no other source is the default"
+    );
+    assert!(sources.power(Some("spare")).is_ok());
+    sources
+        .set_secrets(Arc::new(Reads(Mutex::default())), 64)
+        .expect("built once a resolver arrives");
+    assert!(sources.power(None).is_ok());
+}
+
+#[test]
+fn a_waiting_source_is_refused_for_what_its_provider_does_not_serve() {
+    let listed = AccessConfig {
+        terminal: Some(vec!["bmc".to_owned()]),
+        ..AccessConfig::default()
+    };
+    let sources = sources();
+    sources.defer_secrets();
+    let (key, _) = sources
+        .reconfigure(&tables("credential:bmc"), &listed)
+        .expect_err("the provider has no terminal");
+    assert_eq!(key, "access.terminal");
 }

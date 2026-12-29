@@ -295,6 +295,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A node starts when `[access]` names a source whose settings hold a secret reference (`password = "file:..."`). It was refused as a source that does not serve the capability, because it is built only once the node can read secrets. A program that embeds a node and gives it no `with_secrets` starts as well; the source then keeps its place and is not available.
 - On Windows `bohio remote ... shell`, `exec --pty` and `console` send the arrows, Home, End and the function keys to the host, a typed Ctrl-Z no longer ends the keyboard, and what a program prints is shown whole when it is not UTF-8.
 - On Windows a locked session is seen as locked while the lock screen shows only its picture. `info.gui` said `locked: false`, a snapshot was served and input was not refused until the password field was raised; now the terminal service is asked beside the input desktop, and both are refused.
 - `bohio remote ... gui snapshot` no longer ends with a panic: its `--image-format` shared its place with the global `--format`.

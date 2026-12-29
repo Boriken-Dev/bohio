@@ -162,6 +162,9 @@ impl<K: ?Sized> Source<K> {
     }
 }
 
+/// The sources left out for want of a secret resolver, each with what its provider serves: `[access]` may name one.
+type Waiting = BTreeMap<String, Vec<Capability>>;
+
 /// The sources of one capability, and the order `[access]` gave them.
 struct Table<K: ?Sized> {
     by_name: BTreeMap<String, Source<K>>,
@@ -530,7 +533,7 @@ impl Sources {
         let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
         let old = self.state.read().unwrap_or_else(PoisonError::into_inner);
         let mut fresh = State::empty();
-        let mut waiting: Vec<String> = Vec::new();
+        let mut waiting = Waiting::new();
         let mut tables = source.clone();
         tables.entry(NATIVE.to_owned()).or_default();
         for (name, table) in &tables {
@@ -544,8 +547,9 @@ impl Sources {
                 each_table!(kept);
                 continue;
             }
-            if !build(&registry, name, table, &mut fresh, mode)? {
-                waiting.push(name.clone());
+            let waits = build(&registry, name, table, &mut fresh, mode)?;
+            if !waits.is_empty() {
+                waiting.insert(name.clone(), waits);
             }
         }
         // What an embedder added stays.
@@ -559,26 +563,24 @@ impl Sources {
             };
         }
         each_table!(embedded);
-        fresh.terminal.order = order_of(
-            Capability::Terminal,
-            &access.terminals(),
-            &fresh.terminal.by_name,
-        )?;
-        fresh.desktop.order = order_of(
-            Capability::Desktop,
-            &access.desktops(),
-            &fresh.desktop.by_name,
-        )?;
-        fresh.power.order = order_of(Capability::Power, &access.power, &fresh.power.by_name)?;
-        fresh.media.order = order_of(Capability::Media, &access.media, &fresh.media.by_name)?;
-        fresh.exec.order = order_of(Capability::Exec, &access.execs(), &fresh.exec.by_name)?;
-        fresh.files.order = order_of(
-            Capability::Files,
-            &access.filesystems(),
-            &fresh.files.by_name,
-        )?;
+        macro_rules! ordered {
+            ($field:ident, $capability:ident, $names:expr) => {
+                fresh.$field.order = order_of(
+                    Capability::$capability,
+                    $names,
+                    &fresh.$field.by_name,
+                    &waiting,
+                )?;
+            };
+        }
+        ordered!(terminal, Terminal, &access.terminals());
+        ordered!(desktop, Desktop, &access.desktops());
+        ordered!(power, Power, &access.power);
+        ordered!(media, Media, &access.media);
+        ordered!(exec, Exec, &access.execs());
+        ordered!(files, Files, &access.filesystems());
         // A source left out for want of a secret resolver is built, not kept, when one arrives.
-        for name in &waiting {
+        for name in waiting.keys() {
             tables.remove(name);
         }
         fresh.tables = tables;
@@ -912,9 +914,14 @@ fn order_of<K: ?Sized>(
     capability: Capability,
     names: &[String],
     held: &BTreeMap<String, Source<K>>,
+    waiting: &Waiting,
 ) -> Result<Vec<String>, Refusal> {
+    // A name that waits keeps its place, so that no other source is the default in the meantime.
     for name in names {
-        if !held.contains_key(name) {
+        let waits = waiting
+            .get(name)
+            .is_some_and(|serves| serves.contains(&capability));
+        if !held.contains_key(name) && !waits {
             return Err((
                 format!("access.{}", capability.name()),
                 format!(
@@ -944,14 +951,15 @@ fn builtin_registry() -> Registry {
     registry
 }
 
-/// Builds `[source.<name>]` into `into`, one instance for each kind the provider serves.
+/// Builds `[source.<name>]` into `into`, one instance for each kind the provider serves. Answers the capabilities it left
+/// out for want of a secret resolver: none when the source is built.
 fn build(
     registry: &Registry,
     name: &str,
     table: &SourceTable,
     into: &mut State,
     mode: &Resolve<'_>,
-) -> Result<bool, Refusal> {
+) -> Result<Vec<Capability>, Refusal> {
     let key = |setting: &str| format!("source.{name}.{setting}");
     let provider = match (name == NATIVE, table.provider.as_deref()) {
         (true, None | Some(NATIVE)) => NATIVE,
@@ -975,8 +983,9 @@ fn build(
         provider
     };
     let mut served = 0_usize;
+    let mut waits = Vec::new();
     macro_rules! kind {
-        ($trait:ty, $field:ident) => {
+        ($trait:ty, $field:ident, $capability:ident) => {
             // A provider with no table for a kind simply does not serve it; a table that does not fit is a refusal.
             let offer = match registry.offer::<$trait>(id) {
                 None | Some(Err(KindMismatch::NoTable)) => None,
@@ -989,16 +998,16 @@ fn build(
                 }
             };
             if let Some(offer) = offer {
-                let instance: Arc<$trait> = if offer.builds_instances() {
-                    let Some(settings) = settings_of(name, &offer, table, mode)? else {
-                        // A secret this node cannot read yet: the source waits for its resolver.
-                        tracing::info!(source = name, "a source waits for a secret resolver");
-                        return Ok(false);
-                    };
-                    let instance = offer
-                        .instantiate(&settings)
-                        .map_err(|error| instantiate_refusal(name, &error))?;
-                    Arc::new(instance)
+                let instance: Option<Arc<$trait>> = if offer.builds_instances() {
+                    // `None`: a secret this node cannot read yet.
+                    match settings_of(name, &offer, table, mode)? {
+                        Some(settings) => Some(Arc::new(
+                            offer
+                                .instantiate(&settings)
+                                .map_err(|error| instantiate_refusal(name, &error))?,
+                        )),
+                        None => None,
+                    }
                 } else {
                     // A provider a program serves (or a library with no `create`) is its one instance: it is configured where
                     // it runs, so a setting named here has nowhere to go.
@@ -1008,26 +1017,31 @@ fn build(
                             "is not a setting of this provider: it is one instance and takes none here; configure it where it runs".to_owned(),
                         ));
                     }
-                    offer.shared().ok_or_else(|| {
+                    Some(offer.shared().ok_or_else(|| {
                         (
                             format!("source.{name}"),
                             format!("provider `{id}` cannot be used as it stands"),
                         )
-                    })?
+                    })?)
                 };
-                into.$field
-                    .by_name
-                    .insert(name.to_owned(), Source::new(name, instance, false));
+                match instance {
+                    Some(instance) => {
+                        into.$field
+                            .by_name
+                            .insert(name.to_owned(), Source::new(name, instance, false));
+                    }
+                    None => waits.push(Capability::$capability),
+                }
                 served += 1;
             }
         };
     }
-    kind!(dyn TerminalSource, terminal);
-    kind!(dyn DesktopSource, desktop);
-    kind!(dyn PowerSource, power);
-    kind!(dyn MediaSource, media);
-    kind!(dyn ExecSource, exec);
-    kind!(dyn FilesSource, files);
+    kind!(dyn TerminalSource, terminal, Terminal);
+    kind!(dyn DesktopSource, desktop, Desktop);
+    kind!(dyn PowerSource, power, Power);
+    kind!(dyn MediaSource, media, Media);
+    kind!(dyn ExecSource, exec, Exec);
+    kind!(dyn FilesSource, files, Files);
     if served == 0 {
         let known: Vec<&str> = registry.all().iter().map(|known| known.id()).collect();
         return Err((
@@ -1038,7 +1052,10 @@ fn build(
             ),
         ));
     }
-    Ok(true)
+    if !waits.is_empty() {
+        tracing::info!(source = name, "a source waits for a secret resolver");
+    }
+    Ok(waits)
 }
 
 fn instantiate_refusal(name: &str, error: &InstantiateError) -> Refusal {
