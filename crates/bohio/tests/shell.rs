@@ -631,11 +631,19 @@ fn first_number_line(output: &str) -> Option<u32> {
     let mut chars = output.chars();
     while let Some(c) = chars.next() {
         if c == '\u{1b}' {
-            // A control sequence ends at its first letter or `~`.
+            // A command such as a title (`ESC ]`) ends at BEL or `ESC \`, a control sequence at its first letter or `~`.
+            let command = chars.clone().next() == Some(']');
+            let mut last = c;
             for next in chars.by_ref() {
-                if next.is_ascii_alphabetic() || next == '~' {
+                let ends = if command {
+                    next == '\u{7}' || (last == '\u{1b}' && next == '\\')
+                } else {
+                    next.is_ascii_alphabetic() || next == '~'
+                };
+                if ends {
                     break;
                 }
+                last = next;
             }
         } else {
             plain.push(c);
@@ -645,6 +653,16 @@ fn first_number_line(output: &str) -> Option<u32> {
         .split_inclusive('\n')
         .filter(|line| line.ends_with('\n'))
         .find_map(|line| line.trim().parse().ok())
+}
+
+#[test]
+fn a_number_is_found_after_a_title_the_terminal_sets() {
+    for end in ["\u{7}", "\u{1b}\\"] {
+        let said = format!(
+            "\u{1b}[2J\u{1b}[m\u{1b}[H\u{1b}]0;C:\\tools\\helper.exe{end}\u{1b}[?25h34968\r\n"
+        );
+        assert_eq!(first_number_line(&said), Some(34968), "{said:?}");
+    }
 }
 
 /// A program that starts a child as its first act, many times over: the child must be in the program's tree
@@ -660,8 +678,8 @@ fn a_child_a_program_starts_at_once_is_ended_with_the_program_every_time() {
             if let Some(number) = first_number_line(&said) {
                 break number;
             }
-            match shell.next(WAIT).expect("events arrive") {
-                Some(Event::Data(bytes)) => said.push_str(&text(&bytes)),
+            match shell.next(WAIT) {
+                Ok(Some(Event::Data(bytes))) => said.push_str(&text(&bytes)),
                 other => panic!("round {round}: {other:?} before the child's id, said {said:?}"),
             }
         };
