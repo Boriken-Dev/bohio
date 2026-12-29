@@ -38,6 +38,12 @@ const KINDS: [&str; 6] = [
     <dyn bohio_api::FilesSource as Kind>::NAME,
 ];
 
+/// The kinds a scan maps libraries for, and the word its report calls them by.
+struct Wanted<'a> {
+    kinds: &'a [&'a str],
+    word: &'a str,
+}
+
 /// What became of one library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibraryState {
@@ -221,6 +227,39 @@ pub(super) fn load(
     registry: &mut Registry,
     config: &ProvidersConfig,
 ) -> (Report, Vec<super::program::Hosted>) {
+    let wanted = Wanted {
+        kinds: &KINDS,
+        word: "Bohío",
+    };
+    load_wanted(registry, config, &wanted)
+}
+
+/// Loads into `registry` the libraries of `config` that declare the kind of a provider of vaults, by the same checks and the same
+/// loader as those of sources, and answers what became of each. None runs in a process of its own.
+#[cfg(feature = "guacara")]
+pub(crate) fn load_vault_providers(registry: &mut Registry, config: &ProvidersConfig) -> Report {
+    let kind = <dyn guacara::guacara_api::SecretProvider as Kind>::NAME;
+    let wanted = Wanted {
+        kinds: &[kind],
+        word: "vault",
+    };
+    let (mut report, apart) = load_wanted(registry, config, &wanted);
+    for hosted in apart {
+        let library = &mut report.libraries[hosted.index];
+        library.state = LibraryState::Failed;
+        library.detail =
+            "a provider of vaults is not run in a process of its own: name it in `[providers] paths` with `isolate = false`"
+                .to_owned();
+        log(library);
+    }
+    report
+}
+
+fn load_wanted(
+    registry: &mut Registry,
+    config: &ProvidersConfig,
+    wanted: &Wanted<'_>,
+) -> (Report, Vec<super::program::Hosted>) {
     let mut report = Report {
         check_access: config.check_access,
         libraries: Vec::new(),
@@ -286,6 +325,7 @@ pub(super) fn load(
                 &mut checked,
                 isolate,
                 loader_advice,
+                wanted,
             );
             if run_apart {
                 hosted.push(super::program::Hosted {
@@ -323,7 +363,7 @@ fn candidates(path: &Path, report: &mut Report) -> Vec<PathBuf> {
 /// # Errors
 ///
 /// Why `path` names none: it is neither a file nor a directory, or cannot be listed.
-pub(crate) fn library_files(path: &Path) -> Result<Vec<PathBuf>, String> {
+fn library_files(path: &Path) -> Result<Vec<PathBuf>, String> {
     if path.is_dir() {
         match std::fs::read_dir(path) {
             Ok(entries) => {
@@ -363,6 +403,7 @@ fn load_one(
     checked: &mut ownership::Checked,
     isolate: bool,
     loader_advice: Option<&str>,
+    wanted: &Wanted<'_>,
 ) -> (Library, bool) {
     let mut library = Library {
         path: file.to_owned(),
@@ -392,13 +433,18 @@ fn load_one(
         library.digest = digest_of(file);
         return (library, false);
     }
-    if !probed.declared.kinds().any(|kind| KINDS.contains(&kind)) {
+    if !probed
+        .declared
+        .kinds()
+        .any(|kind| wanted.kinds.contains(&kind))
+    {
         let declared: Vec<&str> = probed.declared.kinds().collect();
         library.detail = if declared.is_empty() {
             "declares no kind, so it is not mapped".to_owned()
         } else {
             format!(
-                "declares no Bohío kind (it declares {}), so it is not mapped",
+                "declares no {} kind (it declares {}), so it is not mapped",
+                wanted.word,
                 declared.join(", ")
             )
         };

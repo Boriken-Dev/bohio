@@ -226,6 +226,7 @@ path = "/dev/ttyUSB0"
 
 - **A file or a directory.** A directory's `.so`, `.dll` or `.dylib` files are taken by name; each is read as data first (headers
   and the kinds it declares), and a file that is not a guatiao library, or declares no Bohío kind, is **skipped** and never mapped.
+  One that offers a provider of vaults is mapped only when a `[secrets.vault.<name>]` names a provider that is not built in.
   Paths are read once, at start; a reload of `bohio.cfg` builds sources again from the libraries already mapped and does not look
   at the paths.
 - **Reading the file maps nothing.** A `[source.<name>]` whose provider a library offers is known only once the library is

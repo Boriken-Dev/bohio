@@ -1,9 +1,9 @@
 //! The `bohio` command's way of reading the secret references of `bohio.cfg`: `file:PATH`, `credential:NAME`
-//! and `secret:INSTANCE/ITEM#FIELD`.
+//! and `secret:NAME/ITEM#FIELD`.
 //!
 //! A file is refused unless only its owner (and the administrators) may read it, the check the configuration layers get
 //! made on what they hold. `credential:NAME` is a file of the directory the service manager passes in
-//! (`$CREDENTIALS_DIRECTORY`, systemd's `LoadCredential`), whose name may not leave it. `secret:INSTANCE/ITEM#FIELD` is read
+//! (`$CREDENTIALS_DIRECTORY`, systemd's `LoadCredential`), whose name may not leave it. `secret:NAME/ITEM#FIELD` is read
 //! from a vault (`vaults`, feature `guacara`). None names the secret in an error or a log.
 
 use std::io::Read;
@@ -43,18 +43,9 @@ impl CommandSecrets {
         }
     }
 
-    /// Reads references as `config`'s `[secrets]` says, logging each setting off its default. `trust` names accounts, beside
-    /// `[service] trusted_owners`, whose ownership counts as the operator's.
-    pub(super) fn with_settings(mut self, config: &crate::Config, trust: &[String]) -> Self {
+    /// Reads references as `config`'s `[secrets]` says, logging each setting off its default.
+    pub(super) fn with_settings(mut self, config: &crate::Config) -> Self {
         let settings = &config.secrets;
-        #[cfg(feature = "guacara")]
-        {
-            let trusted = [trust, &config.service.trusted_owners].concat();
-            let vaults = super::vaults::Vaults::new(settings, &config.providers, trusted);
-            self.vaults = Some(std::sync::Arc::new(vaults));
-        }
-        #[cfg(not(feature = "guacara"))]
-        let _ = trust;
         self.check_access = settings.check_access;
         self.group_readable = settings.group_readable;
         if !self.check_access {
@@ -66,6 +57,11 @@ impl CommandSecrets {
             tracing::warn!(
                 "non-default: [secrets] group_readable is true: every member of a `file:` secret's group can read the secret"
             );
+        }
+        #[cfg(feature = "guacara")]
+        {
+            let vaults = super::vaults::Vaults::new(settings, &config.providers, self.clone());
+            self.vaults = Some(std::sync::Arc::new(vaults));
         }
         self
     }

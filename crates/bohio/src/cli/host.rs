@@ -76,7 +76,7 @@ fn node(
     )
     .map_err(|error| error.to_string())?
     .with_secrets(Arc::new(
-        super::secret::CommandSecrets::from_environment().with_settings(config, &found.trust),
+        super::secret::CommandSecrets::from_environment().with_settings(config),
     ))
     .map_err(|error| error.to_string())?
     .with_pairing(data.store().map_err(|error| error.to_string())?)

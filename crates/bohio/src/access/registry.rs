@@ -23,10 +23,12 @@ pub(in crate::access) mod value;
 use super::{NATIVE_ID, native};
 
 #[cfg(feature = "guacara")]
-pub(crate) use plugins::library_files;
+pub(crate) use plugins::load_vault_providers;
 pub use plugins::{Library, LibraryState, Report as ProvidersReport};
 pub use program::{Program, ProgramState};
 use programs::Programs;
+#[cfg(feature = "guacara")]
+pub(crate) use value::from_table;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1259,7 +1261,7 @@ fn settings_of<K: ?Sized + bohio_api::guatiao::library::Kind>(
             // Never quote what was written: it may be the secret itself.
             return Err((
                 at,
-                "is a secret and must name where it is kept (`file:PATH`, `credential:NAME` or `secret:INSTANCE/ITEM#FIELD`), never hold it (`[secrets] allow_literal = true` allows a literal)".to_owned(),
+                "is a secret and must name where it is kept (`file:PATH`, `credential:NAME` or `secret:NAME/ITEM#FIELD`), never hold it (`[secrets] allow_literal = true` allows a literal)".to_owned(),
             ));
         };
         let resolved = match mode {

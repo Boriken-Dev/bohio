@@ -52,7 +52,7 @@ impl SecretError {
     }
 }
 
-/// Turns a reference (`file:PATH`, `credential:NAME` or `secret:INSTANCE/ITEM#FIELD`) into its secret.
+/// Turns a reference (`file:PATH`, `credential:NAME` or `secret:NAME/ITEM#FIELD`) into its secret.
 pub trait SecretResolver: Send + Sync {
     /// The secret `reference` names, of at most `max_bytes` bytes (`[secrets] max_bytes`).
     ///

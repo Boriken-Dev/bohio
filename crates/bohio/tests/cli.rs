@@ -424,36 +424,34 @@ fn served(layers: &[&Path]) -> (Result<(), String>, String) {
     }
 }
 
-/// A source whose password a vault keeps is read through the file `[secrets] guacara` names, by a command built to; what is not
+/// A source whose password a vault keeps is read from the vaults of the configuration, by a command built to; a vault that is not
 /// there stops the start, naming the setting and the reference.
 #[cfg(feature = "ssh")]
 #[test]
-fn serve_reads_a_secret_reference_through_the_file_the_configuration_names() {
+fn serve_reads_a_secret_reference_from_the_vaults_of_the_configuration() {
     let directory = scratch("vault");
-    let vaults = directory.join("vaults.toml");
     let config = directory.join("host.cfg");
-    std::fs::write(&vaults, "").unwrap();
     std::fs::write(
         &config,
         format!(
-            "[service]\ndata_dir = '{}'\n[secrets]\nguacara = '{}'\n[source.far]\nprovider = \"ssh\"\n\
+            "[service]\ndata_dir = '{}'\n[secrets.vault.home]\nprovider = \"file\"\npath = '{}'\n[source.far]\nprovider = \"ssh\"\n\
              host = \"far.invalid\"\npassword = \"secret:lab/far#password\"\n",
             directory.join("data").display(),
-            vaults.display()
+            directory.join("home.sealed").display()
         ),
     )
     .unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        for (path, mode) in [(&config, 0o600), (&vaults, 0o600), (&directory, 0o700)] {
+        for (path, mode) in [(&config, 0o600), (&directory, 0o700)] {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
         }
     }
     let refused = serves(&[&config]).expect_err("there is no such vault");
     assert!(refused.contains("source.far.password"), "{refused}");
     let why = if cfg!(feature = "guacara") {
-        "secret:lab/far#password was not read: no instance named \"lab\""
+        "secret:lab/far#password was not read: there is no `[secrets.vault.lab]`"
     } else {
         "without the feature `guacara`"
     };
