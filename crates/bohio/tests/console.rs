@@ -3,6 +3,9 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "support/private_dir.rs"]
+mod private_dir;
+
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -49,6 +52,8 @@ struct World {
     link: PeerLink,
     /// The host's grants, to narrow while a stream runs.
     grants: Arc<MemoryGrants>,
+    keys: Arc<MemoryKeys>,
+    host_id: coqui_peer::PeerId,
     client_id: coqui_peer::PeerId,
     _wire: Wire,
 }
@@ -150,6 +155,8 @@ fn world_of(source_toml: &str, order: &[&str], grant: Grant, made_for: Option<Ma
         host,
         link,
         grants: host_grants,
+        keys: host_keys,
+        host_id,
         client_id,
         _wire: Wire {
             channels: [dial_end, answer_end],
@@ -912,4 +919,121 @@ fn the_default_console_is_named_by_the_host_not_guessed_by_the_client() {
         Shell::console_session(&world.link, Some("console"), Some(WAIT)).unwrap(),
         "console:console"
     );
+}
+
+/// Keys typed at the program in a terminal of its own, on a console over a real link. The terminal is one that a node in
+/// this process makes.
+#[cfg(feature = "cli")]
+mod at_a_terminal {
+    use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use bohio::config::ListenConfig;
+    use bohio::listen::Listening;
+    use bohio_proto::shell::Program;
+
+    use super::*;
+
+    /// Ends the node's listener with the test.
+    struct Served(Arc<AtomicBool>);
+
+    impl Drop for Served {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// `host` on a port of its own, and its address.
+    fn served(host: Arc<Node>) -> (Served, String) {
+        let entry = ListenConfig {
+            endpoint: "tcp://127.0.0.1:0".to_owned(),
+            ..ListenConfig::default()
+        };
+        let (listening, bound) =
+            Listening::bind(&entry, &Settings::default()).expect("the listener binds");
+        let stop = Arc::new(AtomicBool::new(false));
+        thread::spawn({
+            let stop = Arc::clone(&stop);
+            move || {
+                let _ = host.serve_listening(&listening, &stop);
+            }
+        });
+        (Served(stop), bound.to_string())
+    }
+
+    /// Waits until the program has printed `words`.
+    fn shows(terminal: &Shell, words: &str) {
+        let mut printed = Vec::new();
+        while !String::from_utf8_lossy(&printed).contains(words) {
+            match terminal.next(Some(WAIT)) {
+                Ok(Some(Event::Data(data))) => printed.extend(data),
+                Ok(Some(Event::Notice(_))) => {}
+                other => panic!(
+                    "{words:?} was not shown: {other:?}: {}",
+                    String::from_utf8_lossy(&printed)
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_reaches_the_console_and_the_escape_leaves_it() {
+        let link = testing::terminal_link("console-keys");
+        let world = world(&fake("console-keys"), granted());
+        let dir = private_dir::private_tempdir();
+        let config = dir.path().join("bohio.cfg");
+        let service = format!(
+            "[service]\ndata_dir = '{}'\n",
+            dir.path().join("data").display()
+        );
+        std::fs::write(&config, service).expect("written");
+        let config = config.to_string_lossy().into_owned();
+        let bohio = env!("CARGO_BIN_EXE_bohio");
+        let id = Command::new(bohio)
+            .args(["id", "--config", &config])
+            .env_remove("BOHIO_CONFIG")
+            .output()
+            .expect("the program runs");
+        let id = String::from_utf8_lossy(&id.stdout).trim().to_owned();
+        let id = id.parse().unwrap_or_else(|_| panic!("{id:?} is an id"));
+        world.keys.accept(id);
+        world.grants.set(id, granted());
+        let (_served, address) = served(world.host.clone());
+        let server = world.host_id.to_string();
+
+        let grant = Grant::allowing([Permission::Info, Permission::Shell, Permission::Exec]);
+        let terminals = world_with("[source]\n", &["native"], grant);
+        let mut request = Request::console(None);
+        let args = [
+            "remote", &address, "--server", &server, "--config", &config, "console",
+        ];
+        request.program = Program::Argv {
+            argv: std::iter::once(bohio)
+                .chain(args)
+                .map(str::to_owned)
+                .collect(),
+        };
+        request.env.remove = vec!["BOHIO_CONFIG".to_owned(), "BOHIO_LOG".to_owned()];
+        (request.cols, request.rows) = (100, 30);
+        let terminal =
+            Shell::start(&terminals.link, &request, Some(WAIT)).expect("a terminal opens");
+        shows(&terminal, "leaves it");
+        link.device_writes(b"login: ");
+        shows(&terminal, "login: ");
+
+        // An arrow, End, Ctrl-Z, Ctrl-C, Tab and a letter that is not ASCII, and nothing waits for a line.
+        for key in ["\u{1b}[A", "\u{1b}[F", "\u{1a}", "\u{3}", "\t", "\u{e9}"] {
+            terminal.write(key.as_bytes()).expect("typing");
+            let _ = link.typed_within(key.as_bytes(), WAIT);
+            assert_eq!(link.typed(), key.as_bytes(), "{key:?}");
+        }
+        // No UTF-8, and a character in two parts.
+        link.device_writes(b"[\xff");
+        link.device_writes(b"\xc3");
+        link.device_writes(b"\xa9]");
+        shows(&terminal, "\u{e9}]");
+        terminal.write(b"\x1dq").expect("typing");
+        let (_, exit) = terminal.wait(Some(WAIT)).expect("it ends");
+        assert_eq!(exit.code, Some(0));
+    }
 }

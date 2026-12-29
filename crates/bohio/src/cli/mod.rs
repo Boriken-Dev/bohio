@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod commands;
+mod console;
 mod gui;
 mod gui_helper;
 mod host;

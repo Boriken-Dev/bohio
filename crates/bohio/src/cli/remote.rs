@@ -34,6 +34,7 @@ use cabuya::auth::{Identity, Proof, Trust};
 use coqui_peer::PeerId;
 
 use super::commands::{print_info, source};
+use super::console::{Input, Output, Raw};
 use super::output;
 use super::{
     KeepArgs, OnFullArg, ParallelArgs, RemoteAction, RemoteArgs, RemoteAttachArgs,
@@ -2764,7 +2765,8 @@ fn drive_terminal(
     // Typed keys go to the host as they are, so the local terminal must not echo or edit them, and a typed Ctrl-C is the
     // byte the host's terminal turns into an interrupt. Without a terminal here, Ctrl-C is a signal of this process, which
     // goes to the program as an interrupt.
-    let raw = interactive && crossterm::terminal::enable_raw_mode().is_ok();
+    let console = interactive.then(Raw::enter).and_then(Result::ok);
+    let raw = console.is_some();
     if !raw {
         let shell = Arc::clone(shell);
         on_ctrl_c(
@@ -2778,17 +2780,16 @@ fn drive_terminal(
         // Detached: it is blocked reading this process's input when the shell ends.
         let shell = Arc::clone(shell);
         let leave = Arc::clone(&leave);
-        let chunk = client.input_chunk.max(1);
+        let chunk = client.input_chunk;
         thread::spawn(move || {
-            let mut buffer = vec![0_u8; chunk];
-            let mut input = std::io::stdin().lock();
+            let mut input = Input::new(raw, chunk);
             let mut escaped = false;
-            while let Ok(count) = input.read(&mut buffer) {
-                if count == 0 {
+            while let Ok(keys) = input.read() {
+                if keys.is_empty() {
                     break;
                 }
-                let mut typed = Vec::with_capacity(count + 1);
-                for &byte in &buffer[..count] {
+                let mut typed = Vec::with_capacity(keys.len() + 1);
+                for byte in keys {
                     if escape && escaped {
                         escaped = false;
                         if byte == b'q' {
@@ -2817,19 +2818,16 @@ fn drive_terminal(
             }
         });
     }
+    let mut output = Output::new();
     let result = loop {
         if leave.load(std::sync::atomic::Ordering::Acquire) {
-            if raw {
-                let _ = crossterm::terminal::disable_raw_mode();
-            }
+            drop(console);
             shell.close();
             return Ok(ExitCode::SUCCESS);
         }
         match shell.next(Some(client.poll)) {
             Ok(Some(ShellEvent::Data(bytes))) => {
-                let mut out = std::io::stdout().lock();
-                let _ = out.write_all(&bytes);
-                let _ = out.flush();
+                let _ = output.print(&bytes);
             }
             Ok(Some(ShellEvent::Exit(exit))) => break Ok(exit),
             Ok(Some(ShellEvent::Signalled(answer))) => report_undelivered(&answer),
@@ -2849,9 +2847,7 @@ fn drive_terminal(
             Err(error) => break Err(explain(&error)),
         }
     };
-    if raw {
-        let _ = crossterm::terminal::disable_raw_mode();
-    }
+    drop(console);
     let exit = result?;
     if output::json() {
         output::status(&serde_json::json!({ "done": { "exit": exit } }));

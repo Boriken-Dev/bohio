@@ -292,6 +292,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On Windows `bohio remote ... shell`, `exec --pty` and `console` send the arrows, Home, End and the function keys to the host, a typed Ctrl-Z no longer ends the keyboard, and what a program prints is shown whole when it is not UTF-8.
 - On Windows a locked session is seen as locked while the lock screen shows only its picture. `info.gui` said `locked: false`, a snapshot was served and input was not refused until the password field was raised; now the terminal service is asked beside the input desktop, and both are refused.
 - `bohio remote ... gui snapshot` no longer ends with a panic: its `--image-format` shared its place with the global `--format`.
 - On Windows about one TCP connection in fifty could not be ended through a copy of its socket, so the far side was not told and the reader waited on (coqui-transport c4b765e7, which cabuya 67235bae and the other transports now share).

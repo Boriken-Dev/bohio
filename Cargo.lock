@@ -403,6 +403,7 @@ dependencies = [
  "coqui-transport-pipe",
  "coqui-transport-web",
  "crossterm",
+ "crossterm_winapi",
  "ctrlc",
  "dispatch2",
  "enigo",
