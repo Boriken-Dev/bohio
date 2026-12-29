@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "providers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What a vault's `provider` names."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name for people."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether it can run here."
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it cannot, when it cannot."
+          },
+          "settings": {
+            "description": "The schema of its own settings, with no reference left in it, for a form."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "available"
+        ]
+      },
+      "description": "One each."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "providers"
+  ]
+}

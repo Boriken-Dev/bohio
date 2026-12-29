@@ -11,6 +11,8 @@
 //!
 //! [`BohioApp::collection`] is what the person keeps: the connections to open, and what was opened.
 //!
+//! [`BohioApp::vaults`] are the vaults their passwords are kept in.
+//!
 //! An app in another language reaches the same through guatiao: [`CoreProvider`] serves the kinds of [`kinds`].
 
 #![forbid(unsafe_code)]
@@ -42,6 +44,7 @@ pub use app::{BohioApp, Error, Session};
 pub use behind::GatewayOptions;
 pub use provider::CoreProvider;
 pub use saved::{Carrier, NodeOptions, request_of};
+pub use vault::{VaultError, Vaults};
 
 /// What an address a person typed shows when nothing else is said: a screen for a protocol whose machines show one, and
 /// a terminal for any other, a node too.

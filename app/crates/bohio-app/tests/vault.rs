@@ -1,16 +1,21 @@
 //! Passwords kept in a vault: given to the machine they are for in place of the person, and kept from what they type.
-//! The vault is an encrypted file in the test's own folder.
+//! And the vaults as an app lists, opens and changes them. The vaults are encrypted files in the test's own folder.
 
 mod common;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use bohio_app::Error;
-use bohio_app::model::{Ending, Open, Question, Reply};
+use bohio_app::kinds::Core;
+use bohio_app::model::{
+    Ending, Open, Question, Reply, VaultActing, VaultOutcome, VaultSaving, VaultState,
+    VaultUnlocking,
+};
+use bohio_app::{CoreProvider, Error, VaultError, Vaults as Managed};
 use bohio_app_collection::{Connection, Profile, Record};
 use guacara::guacara_api::{Acting, Caller, Field, Writing};
 use guacara::{Guacara, InstanceSettings, Settings as Vaults};
-use guatiao::{Map, Value};
+use guatiao::library::Registry;
+use guatiao::{Map, Secret, ToValue, TryAsRef, Value};
 
 use common::ssh::{FakeSsh, PASSWORD, USER};
 use common::*;
@@ -374,4 +379,344 @@ fn the_password_of_a_connection_is_given_out_in_its_address_once_and_an_inherite
     };
     assert!(why.contains("inherited"), "{why}");
     assert!(tried(&server).is_empty());
+}
+
+/// An app over a `bohio-app.cfg` that holds `text`, with the folder it is in.
+fn managing(text: &str) -> (App, tempfile::TempDir, PathBuf) {
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("bohio-app.cfg");
+    std::fs::write(&file, text).expect("written");
+    let config = file.clone();
+    let app = App::with(|_, mut settings| {
+        settings.config = Some(config);
+        settings.vaults()
+    });
+    (app, folder, file)
+}
+
+fn map(entries: &[(&str, &str)]) -> Value {
+    let mut map = Map::new();
+    for (key, value) in entries {
+        map.set(key, Value::from(*value));
+    }
+    map.into()
+}
+
+fn member<'a>(settings: &'a Value, key: &str) -> Option<&'a str> {
+    let map = TryAsRef::<Map>::try_as_ref(settings)?;
+    map.get(key).and_then(TryAsRef::<str>::try_as_ref)
+}
+
+/// The encrypted file `name` of `folder` as a vault's settings name it, made when it is not there.
+fn sealed(folder: &tempfile::TempDir, name: &str) -> Value {
+    let path = folder.path().join(name);
+    let mut settings = Map::new();
+    settings.set("path", Value::from(path.to_str().expect("a path")));
+    settings.set("create", Value::from(true));
+    settings.into()
+}
+
+/// A `file` vault to keep as `name`, in place of the one named `was`.
+fn saving(vaults: &Managed, was: Option<&str>, name: &str, settings: Value) -> VaultSaving {
+    let mut saving = VaultSaving::default();
+    saving.was = was.map(str::to_owned);
+    saving.name = name.to_owned();
+    saving.provider = "file".to_owned();
+    saving.settings = Some(settings);
+    saving.revision = vaults.list().expect("they are listed").revision;
+    saving
+}
+
+fn master(word: &str) -> VaultUnlocking {
+    let mut unlocking = VaultUnlocking::default();
+    unlocking.secret = Some(Secret::new(word.to_owned()));
+    unlocking
+}
+
+fn set_up(vaults: &Managed, name: &str) {
+    let mut acting = VaultActing::default();
+    acting.action = "set_up".to_owned();
+    acting.input = Some(map(&[("password", MASTER)]));
+    let made = vaults.act(name, acting).expect("answers");
+    assert_eq!(made.outcome, VaultOutcome::Done, "{:?}", made.why);
+    assert_eq!(made.vault.state, VaultState::Unlocked);
+}
+
+fn names(vaults: &Managed) -> Vec<(String, VaultState)> {
+    let listed = vaults.list().expect("they are listed").vaults;
+    listed
+        .into_iter()
+        .map(|row| (row.name, row.state))
+        .collect()
+}
+
+#[test]
+fn a_vault_is_added_opened_changed_renamed_and_removed() {
+    use VaultState::{Locked, Unlocked};
+    let (app, folder, file) = managing("# Kept by hand.\n");
+    let vaults = app.core.vaults().expect("they are used");
+    let providers = vaults.providers().expect("they are told").providers;
+    let provider = providers.iter().find(|each| each.id == "file");
+    let provider = provider.expect("the file provider");
+    assert!(provider.available && provider.settings.is_some());
+    let listed = vaults.list().expect("they are listed");
+    assert!(listed.vaults.is_empty() && listed.toml);
+    assert_eq!(Path::new(&listed.file), file);
+
+    let new = saving(vaults, None, "home", sealed(&folder, "home.sealed"));
+    vaults.check(&new).expect("it could be kept");
+    let written = std::fs::read_to_string(&file).expect("read");
+    assert_eq!(written, "# Kept by hand.\n", "checking writes nothing");
+    vaults.save(&new).expect("it is kept");
+
+    // Its store is not made yet, which an action does.
+    let row = vaults.vault("home").expect("it is there");
+    assert_eq!((row.state, row.takes_secret), (Locked, false), "{row:?}");
+    assert_eq!(row.actions[0].name, "set_up");
+    assert!(row.actions[0].form.is_some() && row.can_write && row.can_lock);
+    set_up(vaults, "home");
+
+    let row = vaults.lock("home").expect("it locks");
+    assert_eq!((row.state, row.takes_secret), (Locked, true), "{row:?}");
+    let wrong = vaults.unlock("home", master("not it")).expect("answers");
+    assert_eq!(wrong.outcome, VaultOutcome::Refused, "{:?}", wrong.why);
+    assert_eq!(wrong.vault.state, Locked);
+    let right = vaults.unlock("home", master(MASTER)).expect("answers");
+    assert_eq!(right.outcome, VaultOutcome::Done, "{:?}", right.why);
+    assert_eq!(right.vault.state, Unlocked);
+
+    // Another vault and a line written by hand leave it open.
+    let new = saving(vaults, None, "work", sealed(&folder, "work.sealed"));
+    vaults.save(&new).expect("it is kept");
+    let written = std::fs::read_to_string(&file).expect("read");
+    std::fs::write(&file, format!("{written}# And more.\n")).expect("written");
+    assert_eq!(
+        names(vaults),
+        [("home".to_owned(), Unlocked), ("work".to_owned(), Locked)]
+    );
+
+    // A change of its own table builds it again.
+    let form = vaults.settings("home").expect("a form");
+    assert_eq!(form.provider, "file");
+    let mut settings = form.settings.clone();
+    let map = guatiao::TryAsMut::<Map>::try_as_mut(&mut settings).expect("a map");
+    map.set("locks_after_secs", Value::from(600_i64));
+    let change = saving(vaults, Some("home"), "home", settings);
+    vaults.save(&change).expect("it is changed");
+    let written = std::fs::read_to_string(&file).expect("read");
+    assert!(written.contains("locks_after_secs = 600"), "{written}");
+    let kept = written.contains("# Kept by hand.") && written.contains("# And more.");
+    assert!(kept, "{written}");
+    assert_eq!(vaults.vault("home").expect("there").state, Locked);
+
+    let form = vaults.settings("home").expect("a form");
+    let rename = saving(vaults, Some("home"), "attic", form.settings);
+    vaults.save(&rename).expect("it is renamed");
+    assert_eq!(
+        names(vaults),
+        [("attic".to_owned(), Locked), ("work".to_owned(), Locked)]
+    );
+    assert!(matches!(vaults.vault("home"), Err(VaultError::NotThere(_))));
+
+    // What was read before a change no longer serves to make one.
+    assert!(matches!(vaults.save(&rename), Err(VaultError::Changed(_))));
+    let stale = vaults.remove("attic", &rename.revision, false);
+    assert!(matches!(stale, Err(VaultError::Changed(_))));
+    for name in ["attic", "work"] {
+        let revision = vaults.list().expect("listed").revision;
+        vaults
+            .remove(name, &revision, false)
+            .expect("it is removed");
+    }
+    assert!(names(vaults).is_empty());
+    let written = std::fs::read_to_string(&file).expect("read");
+    assert!(written.contains("# Kept by hand."), "{written}");
+    assert!(
+        folder.path().join("home.sealed").exists(),
+        "the store stays"
+    );
+}
+
+#[test]
+fn the_first_vault_makes_the_file() {
+    let (app, folder, file) = managing("");
+    std::fs::remove_file(&file).expect("removed");
+    let vaults = app.core.vaults().expect("they are used");
+    assert!(names(vaults).is_empty());
+    let new = saving(vaults, None, "home", sealed(&folder, "home.sealed"));
+    vaults.save(&new).expect("it is kept");
+    assert_eq!(names(vaults), [("home".to_owned(), VaultState::Locked)]);
+    assert!(file.exists());
+}
+
+#[test]
+fn no_secret_of_a_vaults_settings_is_answered_or_said() {
+    const WRITTEN: &str = "written-by-hand-99";
+    const PLAIN: &str = "typed-in-plain-77";
+    let (app, folder, file) = managing("");
+    let key = folder.path().join("key.txt");
+    let store = folder.path().join("home.sealed");
+    let text = format!(
+        "[vault.home]\nprovider = \"file\"\npath = '{}'\nkey = \"{WRITTEN}\"\nunlock_with = \"{WRITTEN}\"\n",
+        store.display()
+    );
+    std::fs::write(&file, &text).expect("written");
+    let vaults = app.core.vaults().expect("they are used");
+
+    let listed = vaults.list().expect("they are listed");
+    assert_eq!(listed.vaults[0].state, VaultState::Broken, "{listed:?}");
+    let form = vaults.settings("home").expect("a form");
+    assert_eq!(
+        member(&form.settings, "key"),
+        Some(form.placeholder.as_str())
+    );
+    assert_eq!(member(&form.settings, "path"), store.to_str());
+    assert_eq!(form.unlock_with.as_deref(), Some(form.placeholder.as_str()));
+    let unlocked = vaults.unlock("home", master(MASTER)).expect("answers");
+    assert_eq!(unlocked.outcome, VaultOutcome::Unavailable);
+    // The form as it is keeps what the file holds, which is still no way to keep it.
+    let mut back = saving(vaults, Some("home"), "home", form.settings.clone());
+    back.unlock_with = form.unlock_with.clone();
+    let kept = vaults.check(&back).expect_err("a secret in plain");
+    for said in [
+        format!("{listed:?}"),
+        format!("{form:?}"),
+        format!("{unlocked:?}"),
+        format!("{kept} {kept:?}"),
+    ] {
+        assert!(!said.contains(WRITTEN), "{said}");
+    }
+
+    let mut settings = Map::new();
+    settings.set("path", Value::from(store.to_str().expect("a path")));
+    settings.set("key", Value::from(PLAIN));
+    let plain = saving(vaults, Some("home"), "home", settings.clone().into());
+    let refused = vaults.save(&plain).expect_err("a secret in plain");
+    let said = format!("{refused}");
+    assert!(said.contains("key") && !said.contains(PLAIN), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), text);
+
+    // Where it is kept is no secret, and is shown.
+    std::fs::write(&key, "the key").expect("written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mine = std::fs::Permissions::from_mode(0o600);
+        std::fs::set_permissions(&key, mine).expect("mine alone");
+    }
+    let named = format!("file:{}", key.display());
+    settings.set("key", Value::from(named.as_str()));
+    let good = saving(vaults, Some("home"), "home", settings.into());
+    vaults.save(&good).expect("it is kept");
+    let form = vaults.settings("home").expect("a form");
+    assert_eq!(member(&form.settings, "key"), Some(named.as_str()));
+    let written = std::fs::read_to_string(&file).expect("read");
+    assert!(!written.contains(WRITTEN), "{written}");
+}
+
+#[test]
+fn a_table_that_cannot_be_used_costs_the_others_nothing() {
+    let (app, folder, file) = managing("");
+    let vaults = app.core.vaults().expect("they are used");
+    let new = saving(vaults, None, "home", sealed(&folder, "home.sealed"));
+    vaults.save(&new).expect("it is kept");
+    set_up(vaults, "home");
+    let written = std::fs::read_to_string(&file).expect("read");
+    let more = "\n[vault.odd]\nprovider = \"no-such\"\n";
+    std::fs::write(&file, format!("{written}{more}")).expect("written");
+    let listed = vaults.list().expect("they are listed").vaults;
+    assert_eq!(listed[0].state, VaultState::Unlocked, "{listed:?}");
+    assert_eq!(listed[1].state, VaultState::Broken);
+    assert!(listed[1].why.is_some());
+
+    let refused = |saving: &VaultSaving| {
+        let error = vaults.save(saving).expect_err("refused");
+        error.to_string()
+    };
+    for (name, word) in [("", "name"), ("a/b", "slash"), ("home", "already")] {
+        let new = saving(vaults, None, name, sealed(&folder, "x.sealed"));
+        let said = refused(&new);
+        assert!(said.contains(word), "{said}");
+    }
+    let gone = saving(
+        vaults,
+        Some("cellar"),
+        "cellar",
+        sealed(&folder, "x.sealed"),
+    );
+    assert!(matches!(vaults.save(&gone), Err(VaultError::NotThere(_))));
+    let mut own = saving(vaults, None, "attic", sealed(&folder, "x.sealed"));
+    own.unlock_with = Some("secret:attic/box#password".to_owned());
+    assert!(refused(&own).contains("itself"));
+
+    // Two that would need each other.
+    let mut first = saving(vaults, None, "attic", sealed(&folder, "x.sealed"));
+    first.unlock_with = Some("secret:cellar/box#password".to_owned());
+    vaults.save(&first).expect("it is kept");
+    let mut second = saving(vaults, None, "cellar", sealed(&folder, "y.sealed"));
+    second.unlock_with = Some("secret:attic/box#password".to_owned());
+    assert!(matches!(vaults.check(&second), Err(VaultError::Refused(_))));
+}
+
+#[test]
+fn a_file_that_is_not_toml_is_written_whole_only_when_the_person_says_so() {
+    let text = "#!json\n{\"vault\": {}}\n";
+    let (app, folder, file) = managing(text);
+    let vaults = app.core.vaults().expect("they are used");
+    assert!(!vaults.list().expect("listed").toml);
+    let mut new = saving(vaults, None, "home", sealed(&folder, "home.sealed"));
+    let said = vaults.save(&new).expect_err("refused").to_string();
+    assert!(said.contains("not TOML"), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), text);
+    new.write_whole = true;
+    vaults.save(&new).expect("it is written whole");
+    assert_eq!(names(vaults), [("home".to_owned(), VaultState::Locked)]);
+    let revision = vaults.list().expect("listed").revision;
+    assert!(vaults.remove("home", &revision, false).is_err());
+    vaults
+        .remove("home", &revision, true)
+        .expect("it is written whole");
+    assert!(names(vaults).is_empty());
+}
+
+#[test]
+fn an_app_in_another_language_reaches_the_vaults() {
+    let (app, folder, _file) = managing("");
+    let mut registry = Registry::new("test", "1");
+    registry
+        .register_local("the core", app_local::library)
+        .expect("it registers");
+    let offer = registry
+        .offer::<dyn Core>("bohio_app_core")
+        .expect("it is offered")
+        .expect("its table fits");
+    let core = offer
+        .instantiate(&app.settings.to_value().expect("settings"))
+        .expect("an instance");
+    let vaults = core.vaults().expect("the vaults");
+    assert!(!vaults.providers().expect("told").providers.is_empty());
+    let mut new = VaultSaving::default();
+    new.name = "home".to_owned();
+    new.provider = "file".to_owned();
+    new.settings = Some(sealed(&folder, "home.sealed"));
+    vaults.check(new.clone()).expect("it could be kept");
+    let late = vaults
+        .save(new.clone())
+        .expect_err("no revision of this file");
+    assert!(late.is_busy(), "{late}");
+    new.revision = vaults.list().expect("listed").revision;
+    vaults.save(new).expect("it is kept");
+    assert_eq!(vaults.vault("home").expect("there").provider, "file");
+    assert!(vaults.vault("cellar").expect_err("none").is_not_found());
+
+    let plain = bohio_app::model::Settings::new(folder.path().join("other-key"));
+    let core = offer
+        .instantiate(&plain.to_value().expect("settings"))
+        .expect("an instance");
+    assert!(core.vaults().is_err(), "a core that leaves them alone");
+}
+
+mod app_local {
+    use super::CoreProvider;
+    guatiao::local_providers!(CoreProvider);
 }

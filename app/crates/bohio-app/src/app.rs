@@ -209,6 +209,16 @@ impl BohioApp {
         self.collection.as_ref().map_err(Clone::clone)
     }
 
+    /// The vaults of `bohio-app.cfg`, to list, open and change.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BadRequest`] for a core whose settings leave the vaults alone.
+    pub fn vaults(&self) -> Result<&Arc<Vaults>, Error> {
+        let vaults = self.maker.vaults.as_ref();
+        vaults.ok_or_else(|| Error::BadRequest("the vaults are not used".to_owned()))
+    }
+
     /// The id a node knows this app by.
     #[must_use]
     pub fn client_id(&self) -> PeerId {

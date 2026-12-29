@@ -1,0 +1,673 @@
+//! What an app does with the vaults of `bohio-app.cfg`: lists, checks, opens and changes them. No secret leaves: a
+//! setting that may hold one is answered as [`PLACEHOLDER`], and no error says a value.
+
+use std::collections::BTreeMap;
+use std::fmt::Display;
+use std::path::Path;
+
+use bohio_app_collection::{NotToml, VaultChangeError, VaultFiles, VaultTable};
+use guacara::guacara_api::question::{MAX_TEXT, plain};
+use guacara::guacara_api::{self as api, Caller, LockState, Outcome, Reference, SettingUse};
+use guacara::{Guacara, InstanceSettings};
+use guatiao::schema::{SchemaRef, UnredactError, inline_refs, redact, unredact};
+use guatiao::{Alloc, FromValue, List, Map, TryAsMut, TryAsRef, Value};
+
+use super::{Built, Vaults, builder, instance, lock};
+use crate::model::{
+    VaultActing, VaultAction, VaultAnswer, VaultForm, VaultList, VaultOutcome, VaultProvider,
+    VaultProviders, VaultRow, VaultSaving, VaultState, VaultUnlocking,
+};
+
+/// What stands where a vault's settings may keep a secret.
+const PLACEHOLDER: &str = "\u{1}bohio-held\u{1}";
+
+/// Why a vault call did not do something.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum VaultError {
+    /// The request cannot be used as it is.
+    #[error("{0}")]
+    BadRequest(String),
+    /// No vault of that name.
+    #[error("{0}")]
+    NotThere(String),
+    /// The file changed since it was read.
+    #[error("{0}")]
+    Changed(String),
+    /// It is not done: the file, the provider or the system says no.
+    #[error("{0}")]
+    Refused(String),
+}
+
+impl From<VaultChangeError> for VaultError {
+    fn from(error: VaultChangeError) -> Self {
+        let words = error.to_string();
+        match error {
+            VaultChangeError::Changed(_) => Self::Changed(words),
+            VaultChangeError::Taken(_) => Self::BadRequest(words),
+            VaultChangeError::NotThere(_) => Self::NotThere(words),
+            _ => Self::Refused(words),
+        }
+    }
+}
+
+fn said(error: &impl Display) -> String {
+    plain(&error.to_string(), MAX_TEXT)
+}
+
+fn refused(error: impl Display) -> VaultError {
+    VaultError::Refused(said(&error))
+}
+
+fn not_there(name: &str) -> VaultError {
+    VaultError::NotThere(said(&format!("there is no vault named {name:?}")))
+}
+
+fn caller(attended: bool) -> Caller {
+    let mut caller = Caller::new("bohio-app");
+    caller.attended = attended;
+    caller
+}
+
+/// The tables in use by name, each with the system's file when it comes from there.
+type Tables = BTreeMap<String, (VaultTable, Option<String>)>;
+
+fn tables(files: &VaultFiles) -> Result<Tables, VaultError> {
+    let (system, own) = files.read().map_err(refused)?;
+    let from = files.system.as_deref().map(shown_path);
+    let system = system.vault.into_iter();
+    let mut tables: Tables = system
+        .map(|(name, table)| (name, (table, from.clone())))
+        .collect();
+    let own = own.vault.into_iter();
+    tables.extend(own.map(|(name, table)| (name, (table, None))));
+    Ok(tables)
+}
+
+fn shown_path(file: &Path) -> String {
+    file.display().to_string()
+}
+
+/// One vault as the file and the library hold it.
+struct One {
+    built: Built,
+    name: String,
+    table: VaultTable,
+    fixed: Option<String>,
+}
+
+impl One {
+    fn row(&self) -> VaultRow {
+        row(&self.built, &self.name, &self.table, self.fixed.clone())
+    }
+
+    /// The row of a vault the library took, else why it did not.
+    fn taken(&self) -> Result<(), String> {
+        match self.built.broken.get(&self.name) {
+            Some(why) => Err(why.clone()),
+            None => Ok(()),
+        }
+    }
+
+    fn answer(
+        &self,
+        outcome: VaultOutcome,
+        why: Option<String>,
+        form: Option<Value>,
+    ) -> VaultAnswer {
+        VaultAnswer {
+            outcome,
+            why,
+            form,
+            vault: self.row(),
+        }
+    }
+}
+
+/// How the vault `name` stands; nobody is asked anything for it.
+fn row(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>) -> VaultRow {
+    let library = &built.library;
+    let provider_name = library
+        .providers()
+        .into_iter()
+        .find(|entry| entry.id == table.provider)
+        .map_or_else(|| table.provider.clone(), |entry| entry.name);
+    let mut row = VaultRow {
+        name: name.to_owned(),
+        provider: table.provider.clone(),
+        provider_name,
+        title: None,
+        state: VaultState::Broken,
+        why: built.broken.get(name).cloned(),
+        takes_secret: false,
+        can_lock: false,
+        can_write: false,
+        locks_in: None,
+        actions: Vec::new(),
+        fixed,
+    };
+    if row.why.is_some() {
+        return row;
+    }
+    let caller = caller(false);
+    let info = match library.describe(name, &caller) {
+        Ok(info) => info,
+        Err(error) => {
+            row.why = Some(said(&error));
+            return row;
+        }
+    };
+    row.title = Some(plain(&info.title, MAX_TEXT));
+    row.can_lock = info.can_lock;
+    row.can_write = info.can_write;
+    match library.state(name, &caller) {
+        Ok(stands) => {
+            row.state = match stands.state {
+                LockState::Unlocked => VaultState::Unlocked,
+                LockState::Locked => VaultState::Locked,
+                LockState::Unavailable => VaultState::Unavailable,
+                _ => VaultState::Unknown,
+            };
+            row.why = stands.why.map(|why| plain(&why, MAX_TEXT));
+            row.takes_secret = stands.takes_secret;
+            row.locks_in = stands
+                .locks_in
+                .map(|seconds| u32::try_from(seconds).unwrap_or(u32::MAX));
+            row.actions = stands
+                .actions
+                .into_iter()
+                .map(|action| VaultAction {
+                    title: plain(action.title.as_deref().unwrap_or(&action.name), MAX_TEXT),
+                    name: action.name,
+                    form: action.form,
+                })
+                .collect();
+        }
+        Err(error) => {
+            row.state = VaultState::Unknown;
+            row.why = Some(said(&error));
+        }
+    }
+    row
+}
+
+fn outcome(outcome: &Outcome) -> VaultOutcome {
+    match outcome {
+        Outcome::Done => VaultOutcome::Done,
+        Outcome::Refused => VaultOutcome::Refused,
+        Outcome::NeedsInput => VaultOutcome::NeedsInput,
+        Outcome::Waiting => VaultOutcome::Waiting,
+        Outcome::Locked => VaultOutcome::Locked,
+        Outcome::Unavailable => VaultOutcome::Unavailable,
+        Outcome::Unreachable => VaultOutcome::Unreachable,
+        Outcome::Conflict => VaultOutcome::Conflict,
+        _ => VaultOutcome::Other,
+    }
+}
+
+/// Whether a provider of this schema is offered: a demonstration's is only in a build for development.
+fn offered(schema: Option<&Value>, development: bool) -> bool {
+    development || schema.is_none_or(|schema| SettingUse::DemonstrationItems.find(schema).is_none())
+}
+
+/// Whether `text` says where a secret is kept and so is none itself.
+fn names_a_secret(text: &str) -> bool {
+    text.parse::<Reference>().is_ok()
+        || text
+            .strip_prefix("file:")
+            .is_some_and(|path| Path::new(path).is_absolute())
+}
+
+/// Puts back, where `redacted` holds the placeholder, each setting of `stored` that names where a secret is kept.
+fn show_names(redacted: &mut Value, stored: &Value) {
+    if TryAsRef::<str>::try_as_ref(&*redacted) == Some(PLACEHOLDER) {
+        if let Some(text) = TryAsRef::<str>::try_as_ref(stored)
+            && names_a_secret(text)
+        {
+            *redacted = Value::from(text);
+        }
+        return;
+    }
+    if let (Some(map), Some(kept)) = (
+        TryAsMut::<Map>::try_as_mut(redacted),
+        TryAsRef::<Map>::try_as_ref(stored),
+    ) {
+        for (key, member) in map.iter_mut() {
+            if let Some(other) = kept.get(key) {
+                show_names(member, other);
+            }
+        }
+    } else if let (Some(list), Some(kept)) = (
+        TryAsMut::<List>::try_as_mut(redacted),
+        TryAsRef::<List>::try_as_ref(stored),
+    ) {
+        for (member, other) in list.iter_mut().zip(kept.iter()) {
+            show_names(member, other);
+        }
+    }
+}
+
+/// A copy of `settings` in memory that is wiped.
+fn copied(settings: &Map) -> Result<Value, VaultError> {
+    settings
+        .clone_in(Alloc::wiping())
+        .map(Value::from)
+        .map_err(|_| refused("the settings could not be copied"))
+}
+
+/// The provider's schema as a form reads it, with no reference left in it.
+fn inlined(library: &Guacara, provider: &str) -> Option<Value> {
+    let schema = library.settings_schema(provider)?;
+    inline_refs(&schema).ok()
+}
+
+/// The settings as a form shows them. With no schema to say which are secrets, none is shown.
+fn shown(schema: Option<&Value>, settings: &Map) -> Result<Value, VaultError> {
+    let Some(reader) = schema.and_then(SchemaRef::new) else {
+        return Ok(Value::from(Map::new()));
+    };
+    let value = copied(settings)?;
+    let mut redacted = redact(reader, &value, PLACEHOLDER)
+        .map_err(|_| refused("the settings could not be redacted"))?;
+    show_names(&mut redacted, &value);
+    Ok(redacted)
+}
+
+/// The table `saving` asks for, with what `stored` holds put back where the form left the placeholder.
+fn merged(
+    library: &Guacara,
+    stored: Option<&VaultTable>,
+    saving: &VaultSaving,
+) -> Result<VaultTable, VaultError> {
+    // What is kept for one provider is not another's.
+    let kept = stored.filter(|stored| stored.provider == saving.provider);
+    let kept = match kept {
+        Some(table) => copied(&table.settings)?,
+        None => Value::from(Map::new()),
+    };
+    let submitted = match &saving.settings {
+        Some(value) => value
+            .clone_in(Alloc::wiping())
+            .map_err(|_| refused("the settings could not be copied"))?,
+        None => Value::from(Map::new()),
+    };
+    let schema = inlined(library, &saving.provider);
+    let settings = match schema.as_ref().and_then(SchemaRef::new) {
+        Some(reader) => unredact(reader, &submitted, &kept, PLACEHOLDER)
+            .map_err(|error| VaultError::BadRequest(to_type_again(reader, &error)))?,
+        None => submitted,
+    };
+    let mut table = VaultTable::default();
+    table.provider.clone_from(&saving.provider);
+    table.settings = Map::from_value(&settings)
+        .map_err(|_| VaultError::BadRequest("the settings are not a map".to_owned()))?;
+    table.unlock_with = match saving.unlock_with.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(PLACEHOLDER) => stored.and_then(|stored| stored.unlock_with.clone()),
+        Some(text) => Some(text.to_owned()),
+    };
+    Ok(table)
+}
+
+/// Which secrets the form must bring again, by the titles the person sees: one kept for an address that changed is not
+/// sent to the new one.
+fn to_type_again(schema: SchemaRef<'_>, error: &UnredactError) -> String {
+    let title = |key: &str| match schema.find(key).map(|field| field.title()) {
+        Some(title) if !title.is_empty() => title.to_owned(),
+        _ => key.to_owned(),
+    };
+    let UnredactError::Refused(bound) = error else {
+        return "the settings could not be read".to_owned();
+    };
+    let each: Vec<String> = bound
+        .iter()
+        .map(|bound| match &bound.by {
+            Some(by) => format!("{} (because {} changed)", title(&bound.key), title(by)),
+            None => format!("{} (nothing is kept for it)", title(&bound.key)),
+        })
+        .collect();
+    format!("type these again: {}", each.join(", "))
+}
+
+/// The name a new or renamed vault can have: one a reference can say.
+fn usable_name(name: &str) -> Result<String, VaultError> {
+    let name = name.trim();
+    let bad = |why: &str| Err(VaultError::BadRequest(why.to_owned()));
+    if name.is_empty() {
+        return bad("a vault needs a name");
+    }
+    if name.contains('/') {
+        return bad("a vault's name cannot hold a slash");
+    }
+    let said = Reference::new(name, "item").ok();
+    let back = said.and_then(|said| said.to_string().parse::<Reference>().ok());
+    if back.is_none_or(|back| back.instance() != name) {
+        return bad("no reference could say that name");
+    }
+    Ok(name.to_owned())
+}
+
+/// What [`Vaults::checked`] found good: the table to write under `name`, in place of the one named `was`.
+struct Checked {
+    was: Option<String>,
+    name: String,
+    table: VaultTable,
+}
+
+impl Vaults {
+    fn files(&self) -> Result<VaultFiles, VaultError> {
+        VaultFiles::find(self.config.as_deref()).map_err(refused)
+    }
+
+    fn one(&self, name: &str) -> Result<One, VaultError> {
+        let (table, fixed) = tables(&self.files()?)?
+            .remove(name)
+            .ok_or_else(|| not_there(name))?;
+        Ok(One {
+            built: self.current().map_err(VaultError::Refused)?,
+            name: name.to_owned(),
+            table,
+            fixed,
+        })
+    }
+
+    /// The providers there are, each with the schema of its settings.
+    ///
+    /// # Errors
+    ///
+    /// [`VaultError::Refused`] when `bohio-app.cfg` cannot be read.
+    pub fn providers(&self) -> Result<VaultProviders, VaultError> {
+        let library = self.library().map_err(VaultError::Refused)?;
+        let providers = library
+            .providers()
+            .into_iter()
+            .filter(|entry| {
+                let schema = library.settings_schema(&entry.id);
+                offered(schema.as_ref(), cfg!(debug_assertions))
+            })
+            .map(|entry| VaultProvider {
+                settings: inlined(&library, &entry.id),
+                id: entry.id,
+                name: entry.name,
+                available: entry.available,
+                why: entry.why.map(|why| plain(&why, MAX_TEXT)),
+            })
+            .collect();
+        Ok(VaultProviders { providers })
+    }
+
+    /// The vaults and how each stands. Nobody is asked anything for it.
+    ///
+    /// # Errors
+    ///
+    /// [`VaultError::Refused`] when a file cannot be read; a vault that cannot be used is a row that says why.
+    pub fn list(&self) -> Result<VaultList, VaultError> {
+        let files = self.files()?;
+        // Read before the tables: a change in between is then refused, not overwritten.
+        let revision = files.revision().map_err(refused)?;
+        let tables = tables(&files)?;
+        let toml = files.is_toml().map_err(refused)?;
+        let built = self.current().map_err(VaultError::Refused)?;
+        let vaults = tables
+            .into_iter()
+            .map(|(name, (table, fixed))| row(&built, &name, &table, fixed))
+            .collect();
+        Ok(VaultList {
+            file: shown_path(&files.own),
+            revision,
+            toml,
+            vaults,
+        })
+    }
+
+    /// How the vault `name` stands now.
+    ///
+    /// # Errors
+    ///
+    /// [`VaultError::NotThere`] for a name no table has, [`VaultError::Refused`] when a file cannot be read.
+    pub fn vault(&self, name: &str) -> Result<VaultRow, VaultError> {
+        self.one(name).map(|one| one.row())
+    }
+
+    /// The settings of the vault `name` for a form, with what may be a secret left out.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vaults::vault`].
+    pub fn settings(&self, name: &str) -> Result<VaultForm, VaultError> {
+        let files = self.files()?;
+        let revision = files.revision().map_err(refused)?;
+        let (table, fixed) = tables(&files)?
+            .remove(name)
+            .ok_or_else(|| not_there(name))?;
+        let toml = files.is_toml().map_err(refused)?;
+        let library = self.library().map_err(VaultError::Refused)?;
+        let schema = inlined(&library, &table.provider);
+        let settings = shown(schema.as_ref(), &table.settings)?;
+        let unlock_with = table.unlock_with.map(|text| {
+            if names_a_secret(&text) {
+                text
+            } else {
+                PLACEHOLDER.to_owned()
+            }
+        });
+        Ok(VaultForm {
+            name: name.to_owned(),
+            provider: table.provider,
+            settings,
+            placeholder: PLACEHOLDER.to_owned(),
+            unlock_with,
+            revision,
+            toml,
+            fixed,
+        })
+    }
+
+    /// Whether `saving` could be kept. Nothing is written, built or asked.
+    ///
+    /// # Errors
+    ///
+    /// Why it could not.
+    pub fn check(&self, saving: &VaultSaving) -> Result<(), VaultError> {
+        self.checked(saving).map(drop)
+    }
+
+    fn checked(&self, saving: &VaultSaving) -> Result<Checked, VaultError> {
+        let name = usable_name(&saving.name)?;
+        let was = saving.was.clone().filter(|was| !was.is_empty());
+        let mut tables = tables(&self.files()?)?;
+        let stored = match &was {
+            None => None,
+            Some(was) => match tables.remove(was).ok_or_else(|| not_there(was))? {
+                (table, None) => Some(table),
+                (_, Some(file)) => {
+                    return Err(VaultError::Refused(said(&format!(
+                        "{file}: the vault {was:?} is the system's, and is changed in that file"
+                    ))));
+                }
+            },
+        };
+        if tables.contains_key(&name) {
+            return Err(VaultError::BadRequest(said(&format!(
+                "there is a vault named {name:?} already"
+            ))));
+        }
+        let built = self.current().map_err(VaultError::Refused)?;
+        let table = merged(&built.library, stored.as_ref(), saving)?;
+        let settings = instance(&name, &table).map_err(VaultError::BadRequest)?;
+        built
+            .library
+            .check_instance(&name, &settings)
+            .map_err(refused)?;
+        no_circle(built, was.as_deref(), &name, settings)?;
+        Ok(Checked { was, name, table })
+    }
+
+    /// Keeps `saving` in the written file, after [`Vaults::check`].
+    ///
+    /// # Errors
+    ///
+    /// [`VaultError::Changed`] when the file is not the one `saving` was made from, else what [`Vaults::check`] says or why
+    /// the file was not written. It is left as it was then.
+    pub fn save(&self, saving: &VaultSaving) -> Result<(), VaultError> {
+        let _one = lock(&self.writing);
+        let files = self.files()?;
+        // Looked at first: what else is wrong with a stale form would only mislead.
+        if files.revision().map_err(refused)? != saving.revision {
+            return Err(VaultChangeError::Changed(files.own).into());
+        }
+        let checked = self.checked(saving)?;
+        files.change(
+            &saving.revision,
+            checked.was.as_deref(),
+            Some((&checked.name, &checked.table)),
+            otherwise(saving.write_whole),
+        )?;
+        if let Some(was) = &checked.was {
+            self.forget_tokens(was);
+        }
+        self.forget_tokens(&checked.name);
+        Ok(())
+    }
+
+    /// Takes the vault `name` out of the written file. What the vault keeps stays where it is.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vaults::save`].
+    pub fn remove(&self, name: &str, revision: &str, write_whole: bool) -> Result<(), VaultError> {
+        let _one = lock(&self.writing);
+        self.files()?
+            .change(revision, Some(name), None, otherwise(write_whole))?;
+        self.forget_tokens(name);
+        Ok(())
+    }
+
+    /// Opens the vault `name` with what the person gave. An answer that needs input has a form to fill and give with
+    /// the next call.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vaults::vault`]. A vault that did not open says so in the answer.
+    pub fn unlock(&self, name: &str, unlocking: VaultUnlocking) -> Result<VaultAnswer, VaultError> {
+        let one = self.one(name)?;
+        if let Err(why) = one.taken() {
+            return Ok(one.answer(VaultOutcome::Unavailable, Some(why), None));
+        }
+        let key = (name.to_owned(), String::new());
+        let mut request = api::Unlocking::default();
+        request.secret = unlocking.secret;
+        request.input = unlocking.input;
+        request.token = lock(&self.held).remove(&key);
+        request.caller = caller(true);
+        Ok(match one.built.library.unlock(name, request) {
+            Ok(unlocked) => {
+                if let Some(token) = unlocked.token {
+                    lock(&self.held).insert(key, token);
+                }
+                let why = unlocked.why.map(|why| plain(&why, MAX_TEXT));
+                one.answer(outcome(&unlocked.outcome), why, unlocked.form)
+            }
+            Err(error) => one.answer(VaultOutcome::Unavailable, Some(said(&error)), None),
+        })
+    }
+
+    /// Does one of the actions the vault's row lists, such as making its store.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vaults::unlock`]; [`VaultError::BadRequest`] with no action named.
+    pub fn act(&self, name: &str, acting: VaultActing) -> Result<VaultAnswer, VaultError> {
+        if acting.action.is_empty() {
+            return Err(VaultError::BadRequest("no action is named".to_owned()));
+        }
+        let one = self.one(name)?;
+        if let Err(why) = one.taken() {
+            return Ok(one.answer(VaultOutcome::Unavailable, Some(why), None));
+        }
+        let key = (name.to_owned(), acting.action.clone());
+        let mut request = api::Acting::default();
+        request.action = acting.action;
+        request.input = acting.input;
+        request.token = lock(&self.held).remove(&key);
+        request.caller = caller(true);
+        Ok(match one.built.library.act(name, request, &caller(true)) {
+            Ok(acted) => {
+                if let Some(token) = acted.token {
+                    lock(&self.held).insert(key, token);
+                }
+                let why = acted.why.map(|why| plain(&why, MAX_TEXT));
+                one.answer(outcome(&acted.outcome), why, acted.form)
+            }
+            Err(error) => one.answer(VaultOutcome::Unavailable, Some(said(&error)), None),
+        })
+    }
+
+    /// Locks the vault `name` again.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vaults::vault`]; [`VaultError::Refused`] when it did not lock.
+    pub fn lock(&self, name: &str) -> Result<VaultRow, VaultError> {
+        let one = self.one(name)?;
+        one.taken().map_err(VaultError::Refused)?;
+        self.forget_tokens(name);
+        one.built
+            .library
+            .lock(name, &caller(true))
+            .map_err(refused)?;
+        Ok(one.row())
+    }
+}
+
+fn otherwise(write_whole: bool) -> NotToml {
+    if write_whole {
+        NotToml::WriteWhole
+    } else {
+        NotToml::Refuse
+    }
+}
+
+/// Refuses `settings` when the vaults would need each other in a circle with it.
+fn no_circle(
+    built: Built,
+    was: Option<&str>,
+    name: &str,
+    settings: InstanceSettings,
+) -> Result<(), VaultError> {
+    let mut instances = built.applied;
+    if let Some(was) = was {
+        instances.remove(was);
+    }
+    instances.insert(name.to_owned(), settings);
+    let all = guacara::Settings {
+        libraries: built.libraries,
+        instances,
+        ..guacara::Settings::default()
+    };
+    builder(all).build().map(drop).map_err(refused)
+}
+
+#[cfg(test)]
+mod tests {
+    use guatiao::Schema;
+
+    use super::*;
+
+    #[derive(Schema)]
+    #[expect(dead_code, reason = "only its schema is read")]
+    struct Shown {
+        /// Items to show the app with.
+        #[schema(annotate("x-guacara-use", SettingUse::DEMONSTRATION_ITEMS))]
+        items: Option<String>,
+    }
+
+    #[test]
+    fn a_demonstrations_provider_is_offered_to_development_alone() {
+        let schema = Shown::schema().unwrap();
+        assert!(SettingUse::DemonstrationItems.find(&schema).is_some());
+        assert!(offered(Some(&schema), true));
+        assert!(!offered(Some(&schema), false));
+        assert!(offered(None, false));
+    }
+}

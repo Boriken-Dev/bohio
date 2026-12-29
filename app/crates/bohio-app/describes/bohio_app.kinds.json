@@ -2,7 +2,7 @@
   "kinds": [
     {
       "name": "bohio_app_core",
-      "floor_hash": 917144910,
+      "floor_hash": 443140041,
       "object": false,
       "doc": "The core of one app: its key, its sessions and what happens in them.",
       "slots": [
@@ -195,6 +195,17 @@
             "kind": "bohio_app_collection"
           },
           "doc": "What the person keeps. Refused with the reason when it cannot be used, while sessions open all the same."
+        },
+        {
+          "name": "vaults",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "object",
+            "kind": "bohio_app_vaults"
+          },
+          "doc": "The vaults the passwords are kept in. Refused with the reason when this core leaves them alone."
         },
         {
           "name": "serve",
@@ -565,6 +576,165 @@
             "type": "u64"
           },
           "doc": "Keeps all of these new records, or none, and answers how many. A record whose folder is neither among them nor\nkept goes to the top."
+        }
+      ]
+    },
+    {
+      "name": "bohio_app_vaults",
+      "floor_hash": 2047882799,
+      "object": true,
+      "doc": "The `[vault.NAME]` tables of `bohio-app.cfg` and what they reach. No answer holds a secret. A call may wait for a\nvault that is far away.",
+      "slots": [
+        {
+          "name": "providers",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The providers there are, each with the schema of its settings."
+        },
+        {
+          "name": "list",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The vaults and how each stands, with the revision a change is made from. Nobody is asked anything for it."
+        },
+        {
+          "name": "vault",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "How the vault `name` stands now."
+        },
+        {
+          "name": "settings",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The settings of the vault `name` for a form, with a placeholder where one may be a secret."
+        },
+        {
+          "name": "check",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "saving",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Refused with the reason when `saving` could not be kept. Nothing is written, built or asked."
+        },
+        {
+          "name": "save",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "saving",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Keeps a new vault, or a change to one, under its new name when that differs. Refused as busy when the file is not\nthe one `saving` was made from."
+        },
+        {
+          "name": "remove",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            },
+            {
+              "name": "revision",
+              "type": "str"
+            },
+            {
+              "name": "write_whole",
+              "type": "bool"
+            }
+          ],
+          "doc": "Takes the vault `name` out of the file that was read at `revision`. What the vault keeps stays where it is. A file\nthat is not TOML is written whole only with `write_whole`."
+        },
+        {
+          "name": "unlock",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            },
+            {
+              "name": "unlocking",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Opens a vault. An answer that needs input has a form to fill and give with the next call."
+        },
+        {
+          "name": "act",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            },
+            {
+              "name": "acting",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Does one of the actions a vault's row lists, such as making its store."
+        },
+        {
+          "name": "lock",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Locks a vault again."
         }
       ]
     },

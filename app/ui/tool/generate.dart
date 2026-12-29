@@ -28,6 +28,14 @@ Future<void> main(List<String> arguments) async {
       ('shared', 'Shared'),
       ('serving', 'Serving'),
       ('served', 'Served'),
+      ('vault_providers', 'VaultProviders'),
+      ('vault_list', 'VaultList'),
+      ('vault_row', 'VaultRow'),
+      ('vault_form', 'VaultForm'),
+      ('vault_saving', 'VaultSaving'),
+      ('vault_unlocking', 'VaultUnlocking'),
+      ('vault_acting', 'VaultActing'),
+      ('vault_answer', 'VaultAnswer'),
     ])
       [
         'types',

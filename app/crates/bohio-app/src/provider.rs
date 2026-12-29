@@ -15,9 +15,11 @@ use crate::app::{self, BohioApp, Error};
 use crate::kinds::{self, Core, Session};
 use crate::model::{
     Area, Clip, Forms, Found, History, Imported, News, Open, Protocols, Reply, Served, Serving,
-    Settings, TrustedMachines,
+    Settings, TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders,
+    VaultRow, VaultSaving, VaultUnlocking,
 };
 use crate::saved;
+use crate::vault::{VaultError, Vaults};
 
 /// The cores in use, by their settings.
 ///
@@ -71,6 +73,18 @@ fn refusal(error: &bohio_app_collection::Error) -> ProviderError {
         Error::NotThere(_) => ProviderError::not_found(&words),
         Error::Changed => ProviderError::busy(&words),
         _ => ProviderError::refused(&words),
+    }
+}
+
+impl From<VaultError> for ProviderError {
+    fn from(error: VaultError) -> Self {
+        let words = error.to_string();
+        match error {
+            VaultError::BadRequest(_) => Self::bad_value(&words),
+            VaultError::NotThere(_) => Self::not_found(&words),
+            VaultError::Changed(_) => Self::busy(&words),
+            VaultError::Refused(_) => Self::refused(&words),
+        }
     }
 }
 
@@ -128,6 +142,11 @@ impl Core for CoreProvider {
         Ok(kinds::Collection::into_object(Keeper(Arc::clone(
             self.core.collection()?,
         ))))
+    }
+
+    fn vaults(&self) -> Result<Object<dyn kinds::Vaults>, ProviderError> {
+        let vaults = Arc::clone(self.core.vaults()?);
+        Ok(kinds::Vaults::into_object(Held(vaults)))
     }
 
     fn serve(&self, how: Serving) -> Result<Served, ProviderError> {
@@ -341,5 +360,50 @@ impl kinds::Collection for Keeper {
 
     fn take(&self, records: Vec<Record>) -> Result<u64, ProviderError> {
         self.0.take(&records).map_err(|error| refusal(&error))
+    }
+}
+
+/// The vaults held by an app.
+struct Held(Arc<Vaults>);
+
+impl kinds::Vaults for Held {
+    fn providers(&self) -> Result<VaultProviders, ProviderError> {
+        Ok(self.0.providers()?)
+    }
+
+    fn list(&self) -> Result<VaultList, ProviderError> {
+        Ok(self.0.list()?)
+    }
+
+    fn vault(&self, name: &str) -> Result<VaultRow, ProviderError> {
+        Ok(self.0.vault(name)?)
+    }
+
+    fn settings(&self, name: &str) -> Result<VaultForm, ProviderError> {
+        Ok(self.0.settings(name)?)
+    }
+
+    fn check(&self, saving: VaultSaving) -> Result<(), ProviderError> {
+        Ok(self.0.check(&saving)?)
+    }
+
+    fn save(&self, saving: VaultSaving) -> Result<(), ProviderError> {
+        Ok(self.0.save(&saving)?)
+    }
+
+    fn remove(&self, name: &str, revision: &str, write_whole: bool) -> Result<(), ProviderError> {
+        Ok(self.0.remove(name, revision, write_whole)?)
+    }
+
+    fn unlock(&self, name: &str, unlocking: VaultUnlocking) -> Result<VaultAnswer, ProviderError> {
+        Ok(self.0.unlock(name, unlocking)?)
+    }
+
+    fn act(&self, name: &str, acting: VaultActing) -> Result<VaultAnswer, ProviderError> {
+        Ok(self.0.act(name, acting)?)
+    }
+
+    fn lock(&self, name: &str) -> Result<VaultRow, ProviderError> {
+        Ok(self.0.lock(name)?)
     }
 }

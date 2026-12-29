@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "description": "The file a change is written to."
+    },
+    "revision": {
+      "type": "string",
+      "description": "Which content of it this is, to be handed back with a change."
+    },
+    "toml": {
+      "type": "boolean",
+      "description": "Whether it is TOML, and so changed in place. Another format is written whole only when the person says so, and loses its comments and layout."
+    },
+    "vaults": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name, as a reference says it."
+          },
+          "provider": {
+            "type": "string",
+            "description": "The provider its table names."
+          },
+          "provider_name": {
+            "type": "string",
+            "description": "The provider's name for people."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What its provider calls this one."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unlocked",
+              "locked",
+              "unavailable",
+              "unknown",
+              "broken"
+            ],
+            "x-enum-labels": {
+              "unlocked": "It answers.",
+              "locked": "It answers once it is opened.",
+              "unavailable": "It cannot answer here, and opening it would not change that.",
+              "unknown": "It says something this version does not know.",
+              "broken": "Its table cannot be used, or its provider failed: `why` says which."
+            },
+            "description": "How it stands."
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it does not answer, in words that hold no value."
+          },
+          "takes_secret": {
+            "type": "boolean",
+            "description": "Whether `unlock` takes a password. A locked vault that takes none is opened by an action, or outside this app."
+          },
+          "can_lock": {
+            "type": "boolean",
+            "description": "Whether `lock` does something."
+          },
+          "can_write": {
+            "type": "boolean",
+            "description": "Whether a password can be kept in it."
+          },
+          "locks_in": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "In how many seconds it locks itself, when it does."
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "What `act` is told."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Its name for people."
+                },
+                "form": {
+                  "description": "The schema of what it asks for, when it asks."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "title"
+              ]
+            },
+            "description": "What can be done to it now."
+          },
+          "fixed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The system's file it comes from, when it does: it is then changed there and not here."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "provider",
+          "provider_name",
+          "state",
+          "takes_secret",
+          "can_lock",
+          "can_write",
+          "actions"
+        ]
+      },
+      "description": "The vaults, by name."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "file",
+    "revision",
+    "toml",
+    "vaults"
+  ]
+}

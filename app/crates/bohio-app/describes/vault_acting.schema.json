@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "description": "The action, by its name.",
+      "default": ""
+    },
+    "input": {
+      "description": "What its form asked for.",
+      "x-sensitive": true,
+      "writeOnly": true
+    }
+  },
+  "additionalProperties": false
+}

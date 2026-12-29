@@ -6,7 +6,8 @@ use bohio_app::NodeOptions;
 use bohio_app::kinds::KINDS;
 use bohio_app::model::{
     Forms, Found, History, Imported, News, Open, Protocols, Reply, Served, Serving, Settings,
-    TrustedMachines,
+    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders, VaultRow,
+    VaultSaving, VaultUnlocking,
 };
 use bohio_app_collection::{Choices, Contents, Resolved, Shared, Typed};
 use guatiao::library::kind::kind_document;
@@ -59,4 +60,12 @@ fn the_committed_documents_are_what_this_build_describes() {
     held("serving.schema.json", &schema::<Serving>());
     held("served.schema.json", &schema::<Served>());
     held("node_options.schema.json", &schema::<NodeOptions>());
+    held("vault_providers.schema.json", &schema::<VaultProviders>());
+    held("vault_list.schema.json", &schema::<VaultList>());
+    held("vault_row.schema.json", &schema::<VaultRow>());
+    held("vault_form.schema.json", &schema::<VaultForm>());
+    held("vault_saving.schema.json", &schema::<VaultSaving>());
+    held("vault_unlocking.schema.json", &schema::<VaultUnlocking>());
+    held("vault_acting.schema.json", &schema::<VaultActing>());
+    held("vault_answer.schema.json", &schema::<VaultAnswer>());
 }

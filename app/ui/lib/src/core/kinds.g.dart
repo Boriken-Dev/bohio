@@ -70,6 +70,9 @@ abstract interface class BohioAppCore {
   /// What the person keeps. Refused with the reason when it cannot be used, while sessions open all the same.
   BohioAppCollection collection();
 
+  /// The vaults the passwords are kept in. Refused with the reason when this core leaves them alone.
+  BohioAppVaults vaults();
+
   /// Lets other apps see and open what is shared with them, where `how` says; what was served before ends first. An app
   /// that is not let in is told of in the news.
   Object? serve(Ref how);
@@ -377,6 +380,26 @@ final class BohioAppCoreRemote extends KindRemote implements BohioAppCore {
     }
   }
 
+  /// The vaults the passwords are kept in. Refused with the reason when this core leaves them alone.
+  @override
+  BohioAppVaultsRemote vaults() {
+    final c = CallScope();
+    try {
+      final out = c.objectOut();
+      final err = c.errorOut();
+      final fn = slot(13)
+          .cast<NativeFunction<_BohioAppCoreVaultsC>>()
+          .asFunction<_BohioAppCoreVaultsD>();
+      gateEnter();
+      final status = fn(ctx, out, err);
+      gateLeave();
+      c.check(status, err, 'vaults');
+      return c.objectAnswer(BohioAppVaults.kind, out);
+    } finally {
+      c.close();
+    }
+  }
+
   /// Lets other apps see and open what is shared with them, where `how` says; what was served before ends first. An app
   /// that is not let in is told of in the news.
   @override
@@ -386,7 +409,7 @@ final class BohioAppCoreRemote extends KindRemote implements BohioAppCore {
       final how$ = c.borrowValue(how);
       final out = c.valueOut();
       final err = c.errorOut();
-      final fn = slot(13)
+      final fn = slot(14)
           .cast<NativeFunction<_BohioAppCoreServeC>>()
           .asFunction<_BohioAppCoreServeD>();
       gateEnter();
@@ -405,7 +428,7 @@ final class BohioAppCoreRemote extends KindRemote implements BohioAppCore {
     final c = CallScope();
     try {
       final err = c.errorOut();
-      final fn = slot(14)
+      final fn = slot(15)
           .cast<NativeFunction<_BohioAppCoreStopServingC>>()
           .asFunction<_BohioAppCoreStopServingD>();
       gateEnter();
@@ -424,7 +447,7 @@ final class BohioAppCoreRemote extends KindRemote implements BohioAppCore {
     try {
       final out = c.valueOut();
       final err = c.errorOut();
-      final fn = slot(15)
+      final fn = slot(16)
           .cast<NativeFunction<_BohioAppCoreServedC>>()
           .asFunction<_BohioAppCoreServedD>();
       gateEnter();
@@ -445,7 +468,7 @@ final class BohioAppCoreRemote extends KindRemote implements BohioAppCore {
     try {
       final share$ = c.borrowValue(share);
       final err = c.errorOut();
-      final fn = slot(16)
+      final fn = slot(17)
           .cast<NativeFunction<_BohioAppCoreShareC>>()
           .asFunction<_BohioAppCoreShareD>();
       gateEnter();
@@ -466,7 +489,7 @@ final class BohioAppCoreRemote extends KindRemote implements BohioAppCore {
       final waitMs$ = waitMs;
       final out = c.valueOut();
       final err = c.errorOut();
-      final fn = slot(17)
+      final fn = slot(18)
           .cast<NativeFunction<_BohioAppCoreNewsC>>()
           .asFunction<_BohioAppCoreNewsD>();
       gateEnter();
@@ -487,7 +510,7 @@ final class BohioAppCoreRemote extends KindRemote implements BohioAppCore {
       final id$ = id;
       final out = c.objectOut();
       final err = c.errorOut();
-      final fn = slot(18)
+      final fn = slot(19)
           .cast<NativeFunction<_BohioAppCoreSessionC>>()
           .asFunction<_BohioAppCoreSessionD>();
       gateEnter();
@@ -506,7 +529,7 @@ final class BohioAppCoreKind extends Kind<BohioAppCoreRemote> {
   BohioAppCoreKind._()
     : super(
         name: 'bohio_app_core',
-        floorHash: 917144910,
+        floorHash: 443140041,
         isObject: false,
         slots: const [
           KindSlot('client_id', required: true, fallible: true),
@@ -522,6 +545,7 @@ final class BohioAppCoreKind extends Kind<BohioAppCoreRemote> {
           KindSlot('stop_search', required: true, fallible: true),
           KindSlot('connection_of', required: true, fallible: true),
           KindSlot('collection', required: true, fallible: true),
+          KindSlot('vaults', required: true, fallible: true),
           KindSlot('serve', required: true, fallible: true),
           KindSlot('stop_serving', required: true, fallible: true),
           KindSlot('served', required: true, fallible: true),
@@ -562,6 +586,7 @@ final class BohioAppCoreKind extends Kind<BohioAppCoreRemote> {
     16 => target is BohioAppCore,
     17 => target is BohioAppCore,
     18 => target is BohioAppCore,
+    19 => target is BohioAppCore,
     _ => false,
   };
 
@@ -586,6 +611,7 @@ final class BohioAppCoreKind extends Kind<BohioAppCoreRemote> {
     16 => <T>[] is List<BohioAppCore>,
     17 => <T>[] is List<BohioAppCore>,
     18 => <T>[] is List<BohioAppCore>,
+    19 => <T>[] is List<BohioAppCore>,
     _ => false,
   };
 
@@ -604,12 +630,13 @@ final class BohioAppCoreKind extends Kind<BohioAppCoreRemote> {
     10 => _serve_BohioAppCoreStopSearch.cast(),
     11 => _serve_BohioAppCoreConnectionOf.cast(),
     12 => _serve_BohioAppCoreCollection.cast(),
-    13 => _serve_BohioAppCoreServe.cast(),
-    14 => _serve_BohioAppCoreStopServing.cast(),
-    15 => _serve_BohioAppCoreServed.cast(),
-    16 => _serve_BohioAppCoreShare.cast(),
-    17 => _serve_BohioAppCoreNews.cast(),
-    18 => _serve_BohioAppCoreSession.cast(),
+    13 => _serve_BohioAppCoreVaults.cast(),
+    14 => _serve_BohioAppCoreServe.cast(),
+    15 => _serve_BohioAppCoreStopServing.cast(),
+    16 => _serve_BohioAppCoreServed.cast(),
+    17 => _serve_BohioAppCoreShare.cast(),
+    18 => _serve_BohioAppCoreNews.cast(),
+    19 => _serve_BohioAppCoreSession.cast(),
     _ => throw RangeError.index(index, slots),
   };
 
@@ -628,12 +655,13 @@ final class BohioAppCoreKind extends Kind<BohioAppCoreRemote> {
     10 => 'u(pgp)',
     11 => 'u(pppp)',
     12 => 'u(ppp)',
-    13 => 'u(pppp)',
-    14 => 'u(pp)',
-    15 => 'u(ppp)',
+    13 => 'u(ppp)',
+    14 => 'u(pppp)',
+    15 => 'u(pp)',
     16 => 'u(ppp)',
-    17 => 'u(pepp)',
-    18 => 'u(pgpp)',
+    17 => 'u(ppp)',
+    18 => 'u(pepp)',
+    19 => 'u(pgpp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -786,6 +814,16 @@ typedef _BohioAppCoreCollectionC = Uint32 Function(
   Pointer<guatiao_provider_error>,
 );
 typedef _BohioAppCoreCollectionD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_object>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreVaultsC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_object>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreVaultsD = int Function(
   Pointer<Void>,
   Pointer<guatiao_object>,
   Pointer<guatiao_provider_error>,
@@ -1171,6 +1209,29 @@ int _serve_BohioAppCoreCollectionBody(
     s.running();
     final result = target.collection();
     s.objectAnswer(BohioAppCollection.kind, out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppCoreVaultsC>> _serve_BohioAppCoreVaults =
+    Pointer.fromFunction<_BohioAppCoreVaultsC>(
+      _serve_BohioAppCoreVaultsBody,
+      100,
+    );
+
+int _serve_BohioAppCoreVaultsBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_object> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_core.vaults', err);
+  try {
+    final target = s.held<BohioAppCore>(ctx);
+    s.running();
+    final result = target.vaults();
+    s.objectAnswer(BohioAppVaults.kind, out, result);
   } on Object catch (e) {
     s.fail(e);
   }
@@ -2787,6 +2848,733 @@ int _serve_BohioAppCollectionTakeBody(
     s.running();
     final result = target.take(records$);
     out.value = result;
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+/// The `[vault.NAME]` tables of `bohio-app.cfg` and what they reach. No answer holds a secret. A call may wait for a
+/// vault that is far away.
+///
+/// The `bohio_app_vaults` kind: what an object of it implements.
+abstract interface class BohioAppVaults {
+  /// The kind: what a provider lists and a host binds with.
+  static final BohioAppVaultsKind kind = BohioAppVaultsKind._();
+
+  /// The providers there are, each with the schema of its settings.
+  Object? providers();
+
+  /// The vaults and how each stands, with the revision a change is made from. Nobody is asked anything for it.
+  Object? list();
+
+  /// How the vault `name` stands now.
+  Object? vault(String name);
+
+  /// The settings of the vault `name` for a form, with a placeholder where one may be a secret.
+  Object? settings(String name);
+
+  /// Refused with the reason when `saving` could not be kept. Nothing is written, built or asked.
+  void check(Ref saving);
+
+  /// Keeps a new vault, or a change to one, under its new name when that differs. Refused as busy when the file is not
+  /// the one `saving` was made from.
+  void save(Ref saving);
+
+  /// Takes the vault `name` out of the file that was read at `revision`. What the vault keeps stays where it is. A file
+  /// that is not TOML is written whole only with `write_whole`.
+  void remove(String name, String revision, bool writeWhole);
+
+  /// Opens a vault. An answer that needs input has a form to fill and give with the next call.
+  Object? unlock(String name, Ref unlocking);
+
+  /// Does one of the actions a vault's row lists, such as making its store.
+  Object? act(String name, Ref acting);
+
+  /// Locks a vault again.
+  Object? lock(String name);
+}
+
+/// A caller's handle on a `bohio_app_vaults` object: a method per slot.
+final class BohioAppVaultsRemote extends KindRemote implements BohioAppVaults {
+  BohioAppVaultsRemote._(
+    BohioAppVaultsKind super.kind,
+    super.table,
+    super.size,
+    super.ctx, {
+    super.scope,
+    super.owned,
+  });
+
+  /// The providers there are, each with the schema of its settings.
+  @override
+  Value providers() {
+    final c = CallScope();
+    try {
+      final out = c.valueOut();
+      final err = c.errorOut();
+      final fn = slot(0)
+          .cast<NativeFunction<_BohioAppVaultsProvidersC>>()
+          .asFunction<_BohioAppVaultsProvidersD>();
+      gateEnter();
+      final status = fn(ctx, out, err);
+      gateLeave();
+      c.check(status, err, 'providers');
+      return c.valueAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
+
+  /// The vaults and how each stands, with the revision a change is made from. Nobody is asked anything for it.
+  @override
+  Value list() {
+    final c = CallScope();
+    try {
+      final out = c.valueOut();
+      final err = c.errorOut();
+      final fn = slot(1)
+          .cast<NativeFunction<_BohioAppVaultsListC>>()
+          .asFunction<_BohioAppVaultsListD>();
+      gateEnter();
+      final status = fn(ctx, out, err);
+      gateLeave();
+      c.check(status, err, 'list');
+      return c.valueAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
+
+  /// How the vault `name` stands now.
+  @override
+  Value vault(String name) {
+    final c = CallScope();
+    try {
+      final name$ = c.str(name);
+      final out = c.valueOut();
+      final err = c.errorOut();
+      final fn = slot(2)
+          .cast<NativeFunction<_BohioAppVaultsVaultC>>()
+          .asFunction<_BohioAppVaultsVaultD>();
+      gateEnter();
+      final status = fn(ctx, name$, out, err);
+      gateLeave();
+      c.check(status, err, 'vault');
+      return c.valueAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
+
+  /// The settings of the vault `name` for a form, with a placeholder where one may be a secret.
+  @override
+  Value settings(String name) {
+    final c = CallScope();
+    try {
+      final name$ = c.str(name);
+      final out = c.valueOut();
+      final err = c.errorOut();
+      final fn = slot(3)
+          .cast<NativeFunction<_BohioAppVaultsSettingsC>>()
+          .asFunction<_BohioAppVaultsSettingsD>();
+      gateEnter();
+      final status = fn(ctx, name$, out, err);
+      gateLeave();
+      c.check(status, err, 'settings');
+      return c.valueAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
+
+  /// Refused with the reason when `saving` could not be kept. Nothing is written, built or asked.
+  @override
+  void check(Object? saving) {
+    final c = CallScope();
+    try {
+      final saving$ = c.borrowValue(saving);
+      final err = c.errorOut();
+      final fn = slot(4)
+          .cast<NativeFunction<_BohioAppVaultsCheckC>>()
+          .asFunction<_BohioAppVaultsCheckD>();
+      gateEnter();
+      final status = fn(ctx, saving$, err);
+      gateLeave();
+      c.check(status, err, 'check');
+    } finally {
+      c.close();
+    }
+  }
+
+  /// Keeps a new vault, or a change to one, under its new name when that differs. Refused as busy when the file is not
+  /// the one `saving` was made from.
+  @override
+  void save(Object? saving) {
+    final c = CallScope();
+    try {
+      final saving$ = c.borrowValue(saving);
+      final err = c.errorOut();
+      final fn = slot(5)
+          .cast<NativeFunction<_BohioAppVaultsSaveC>>()
+          .asFunction<_BohioAppVaultsSaveD>();
+      gateEnter();
+      final status = fn(ctx, saving$, err);
+      gateLeave();
+      c.check(status, err, 'save');
+    } finally {
+      c.close();
+    }
+  }
+
+  /// Takes the vault `name` out of the file that was read at `revision`. What the vault keeps stays where it is. A file
+  /// that is not TOML is written whole only with `write_whole`.
+  @override
+  void remove(String name, String revision, bool writeWhole) {
+    final c = CallScope();
+    try {
+      final name$ = c.str(name);
+      final revision$ = c.str(revision);
+      final writeWhole$ = writeWhole;
+      final err = c.errorOut();
+      final fn = slot(6)
+          .cast<NativeFunction<_BohioAppVaultsRemoveC>>()
+          .asFunction<_BohioAppVaultsRemoveD>();
+      gateEnter();
+      final status = fn(ctx, name$, revision$, writeWhole$, err);
+      gateLeave();
+      c.check(status, err, 'remove');
+    } finally {
+      c.close();
+    }
+  }
+
+  /// Opens a vault. An answer that needs input has a form to fill and give with the next call.
+  @override
+  Value unlock(String name, Object? unlocking) {
+    final c = CallScope();
+    try {
+      final name$ = c.str(name);
+      final unlocking$ = c.borrowValue(unlocking);
+      final out = c.valueOut();
+      final err = c.errorOut();
+      final fn = slot(7)
+          .cast<NativeFunction<_BohioAppVaultsUnlockC>>()
+          .asFunction<_BohioAppVaultsUnlockD>();
+      gateEnter();
+      final status = fn(ctx, name$, unlocking$, out, err);
+      gateLeave();
+      c.check(status, err, 'unlock');
+      return c.valueAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
+
+  /// Does one of the actions a vault's row lists, such as making its store.
+  @override
+  Value act(String name, Object? acting) {
+    final c = CallScope();
+    try {
+      final name$ = c.str(name);
+      final acting$ = c.borrowValue(acting);
+      final out = c.valueOut();
+      final err = c.errorOut();
+      final fn = slot(8)
+          .cast<NativeFunction<_BohioAppVaultsActC>>()
+          .asFunction<_BohioAppVaultsActD>();
+      gateEnter();
+      final status = fn(ctx, name$, acting$, out, err);
+      gateLeave();
+      c.check(status, err, 'act');
+      return c.valueAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
+
+  /// Locks a vault again.
+  @override
+  Value lock(String name) {
+    final c = CallScope();
+    try {
+      final name$ = c.str(name);
+      final out = c.valueOut();
+      final err = c.errorOut();
+      final fn = slot(9)
+          .cast<NativeFunction<_BohioAppVaultsLockC>>()
+          .asFunction<_BohioAppVaultsLockD>();
+      gateEnter();
+      final status = fn(ctx, name$, out, err);
+      gateLeave();
+      c.check(status, err, 'lock');
+      return c.valueAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
+}
+
+/// The `bohio_app_vaults` kind as data: its slots, and the glue that calls and serves them.
+final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
+  BohioAppVaultsKind._()
+    : super(
+        name: 'bohio_app_vaults',
+        floorHash: 2047882799,
+        isObject: true,
+        slots: const [
+          KindSlot('providers', required: true, fallible: true),
+          KindSlot('list', required: true, fallible: true),
+          KindSlot('vault', required: true, fallible: true),
+          KindSlot('settings', required: true, fallible: true),
+          KindSlot('check', required: true, fallible: true),
+          KindSlot('save', required: true, fallible: true),
+          KindSlot('remove', required: true, fallible: true),
+          KindSlot('unlock', required: true, fallible: true),
+          KindSlot('act', required: true, fallible: true),
+          KindSlot('lock', required: true, fallible: true),
+        ],
+      );
+
+  @override
+  BohioAppVaultsRemote remote(
+    Pointer<Void> table,
+    int size,
+    Pointer<Void> ctx, {
+    SlotCall? scope,
+    bool owned = false,
+  }) => BohioAppVaultsRemote._(
+    this,
+    table,
+    size,
+    ctx,
+    scope: scope,
+    owned: owned,
+  );
+
+  @override
+  bool slotServedBy(Object target, int index) => switch (index) {
+    0 => target is BohioAppVaults,
+    1 => target is BohioAppVaults,
+    2 => target is BohioAppVaults,
+    3 => target is BohioAppVaults,
+    4 => target is BohioAppVaults,
+    5 => target is BohioAppVaults,
+    6 => target is BohioAppVaults,
+    7 => target is BohioAppVaults,
+    8 => target is BohioAppVaults,
+    9 => target is BohioAppVaults,
+    _ => false,
+  };
+
+  @override
+  bool slotServedByType<T>(int index) => switch (index) {
+    0 => <T>[] is List<BohioAppVaults>,
+    1 => <T>[] is List<BohioAppVaults>,
+    2 => <T>[] is List<BohioAppVaults>,
+    3 => <T>[] is List<BohioAppVaults>,
+    4 => <T>[] is List<BohioAppVaults>,
+    5 => <T>[] is List<BohioAppVaults>,
+    6 => <T>[] is List<BohioAppVaults>,
+    7 => <T>[] is List<BohioAppVaults>,
+    8 => <T>[] is List<BohioAppVaults>,
+    9 => <T>[] is List<BohioAppVaults>,
+    _ => false,
+  };
+
+  @override
+  Pointer<Void> shim(int index) => switch (index) {
+    0 => _serve_BohioAppVaultsProviders.cast(),
+    1 => _serve_BohioAppVaultsList.cast(),
+    2 => _serve_BohioAppVaultsVault.cast(),
+    3 => _serve_BohioAppVaultsSettings.cast(),
+    4 => _serve_BohioAppVaultsCheck.cast(),
+    5 => _serve_BohioAppVaultsSave.cast(),
+    6 => _serve_BohioAppVaultsRemove.cast(),
+    7 => _serve_BohioAppVaultsUnlock.cast(),
+    8 => _serve_BohioAppVaultsAct.cast(),
+    9 => _serve_BohioAppVaultsLock.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(ppp)',
+    1 => 'u(ppp)',
+    2 => 'u(p{pz}pp)',
+    3 => 'u(p{pz}pp)',
+    4 => 'u(ppp)',
+    5 => 'u(ppp)',
+    6 => 'u(p{pz}{pz}ap)',
+    7 => 'u(p{pz}ppp)',
+    8 => 'u(p{pz}ppp)',
+    9 => 'u(p{pz}pp)',
+    _ => throw RangeError.index(index, slots),
+  };
+}
+
+typedef _BohioAppVaultsProvidersC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsProvidersD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsListC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsListD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsVaultC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsVaultD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsSettingsC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsSettingsD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsCheckC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsCheckD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsSaveC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsSaveD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsRemoveC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  guatiao_str,
+  Bool,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsRemoveD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  guatiao_str,
+  bool,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsUnlockC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsUnlockD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsActC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsActD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsLockC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsLockD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+
+final Pointer<NativeFunction<_BohioAppVaultsProvidersC>>
+_serve_BohioAppVaultsProviders =
+    Pointer.fromFunction<_BohioAppVaultsProvidersC>(
+      _serve_BohioAppVaultsProvidersBody,
+      100,
+    );
+
+int _serve_BohioAppVaultsProvidersBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.providers', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    s.running();
+    final result = target.providers();
+    s.valueAnswer(out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsListC>> _serve_BohioAppVaultsList =
+    Pointer.fromFunction<_BohioAppVaultsListC>(
+      _serve_BohioAppVaultsListBody,
+      100,
+    );
+
+int _serve_BohioAppVaultsListBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.list', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    s.running();
+    final result = target.list();
+    s.valueAnswer(out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsVaultC>>
+_serve_BohioAppVaultsVault = Pointer.fromFunction<_BohioAppVaultsVaultC>(
+  _serve_BohioAppVaultsVaultBody,
+  100,
+);
+
+int _serve_BohioAppVaultsVaultBody(
+  Pointer<Void> ctx,
+  guatiao_str name,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.vault', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    final name$ = s.str(name);
+    s.running();
+    final result = target.vault(name$);
+    s.valueAnswer(out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsSettingsC>>
+_serve_BohioAppVaultsSettings = Pointer.fromFunction<_BohioAppVaultsSettingsC>(
+  _serve_BohioAppVaultsSettingsBody,
+  100,
+);
+
+int _serve_BohioAppVaultsSettingsBody(
+  Pointer<Void> ctx,
+  guatiao_str name,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.settings', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    final name$ = s.str(name);
+    s.running();
+    final result = target.settings(name$);
+    s.valueAnswer(out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsCheckC>>
+_serve_BohioAppVaultsCheck = Pointer.fromFunction<_BohioAppVaultsCheckC>(
+  _serve_BohioAppVaultsCheckBody,
+  100,
+);
+
+int _serve_BohioAppVaultsCheckBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> saving,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.check', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    final saving$ = s.borrowedValue(saving)!;
+    s.running();
+    target.check(saving$);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsSaveC>> _serve_BohioAppVaultsSave =
+    Pointer.fromFunction<_BohioAppVaultsSaveC>(
+      _serve_BohioAppVaultsSaveBody,
+      100,
+    );
+
+int _serve_BohioAppVaultsSaveBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> saving,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.save', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    final saving$ = s.borrowedValue(saving)!;
+    s.running();
+    target.save(saving$);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsRemoveC>>
+_serve_BohioAppVaultsRemove = Pointer.fromFunction<_BohioAppVaultsRemoveC>(
+  _serve_BohioAppVaultsRemoveBody,
+  100,
+);
+
+int _serve_BohioAppVaultsRemoveBody(
+  Pointer<Void> ctx,
+  guatiao_str name,
+  guatiao_str revision,
+  bool writeWhole,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.remove', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    final name$ = s.str(name);
+    final revision$ = s.str(revision);
+    final writeWhole$ = writeWhole;
+    s.running();
+    target.remove(name$, revision$, writeWhole$);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsUnlockC>>
+_serve_BohioAppVaultsUnlock = Pointer.fromFunction<_BohioAppVaultsUnlockC>(
+  _serve_BohioAppVaultsUnlockBody,
+  100,
+);
+
+int _serve_BohioAppVaultsUnlockBody(
+  Pointer<Void> ctx,
+  guatiao_str name,
+  Pointer<guatiao_value> unlocking,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.unlock', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    final name$ = s.str(name);
+    final unlocking$ = s.borrowedValue(unlocking)!;
+    s.running();
+    final result = target.unlock(name$, unlocking$);
+    s.valueAnswer(out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsActC>> _serve_BohioAppVaultsAct =
+    Pointer.fromFunction<_BohioAppVaultsActC>(
+      _serve_BohioAppVaultsActBody,
+      100,
+    );
+
+int _serve_BohioAppVaultsActBody(
+  Pointer<Void> ctx,
+  guatiao_str name,
+  Pointer<guatiao_value> acting,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.act', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    final name$ = s.str(name);
+    final acting$ = s.borrowedValue(acting)!;
+    s.running();
+    final result = target.act(name$, acting$);
+    s.valueAnswer(out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsLockC>> _serve_BohioAppVaultsLock =
+    Pointer.fromFunction<_BohioAppVaultsLockC>(
+      _serve_BohioAppVaultsLockBody,
+      100,
+    );
+
+int _serve_BohioAppVaultsLockBody(
+  Pointer<Void> ctx,
+  guatiao_str name,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.lock', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    final name$ = s.str(name);
+    s.running();
+    final result = target.lock(name$);
+    s.valueAnswer(out, result);
   } on Object catch (e) {
     s.fail(e);
   }

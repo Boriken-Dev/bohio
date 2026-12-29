@@ -6,7 +6,7 @@ use std::path::PathBuf;
 pub use bohio_api::ask::{Identity, Question};
 pub use bohio_app_collection::others::{Found, Tool};
 use bohio_app_collection::{Leftover, Opening, RecordForm, Trusted};
-use guatiao::{Bytes, FromValue, Schema, ToValue, Value};
+use guatiao::{Bytes, FromValue, Schema, Secret, ToValue, Value};
 
 /// What the core is built from.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Hash)]
@@ -638,4 +638,209 @@ pub struct Imported {
     pub new: u64,
     /// What no record took, and why.
     pub leftovers: Vec<Leftover>,
+}
+
+/// What reaches a vault, and what it takes.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct VaultProvider {
+    /// What a vault's `provider` names.
+    pub id: String,
+    /// Its name for people.
+    pub name: String,
+    /// Whether it can run here.
+    pub available: bool,
+    /// Why it cannot, when it cannot.
+    pub why: Option<String>,
+    /// The schema of its own settings, with no reference left in it, for a form.
+    pub settings: Option<Value>,
+}
+
+/// The providers of vaults there are.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
+pub struct VaultProviders {
+    /// One each.
+    pub providers: Vec<VaultProvider>,
+}
+
+/// How a vault stands.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum VaultState {
+    /// It answers.
+    Unlocked,
+    /// It answers once it is opened.
+    Locked,
+    /// It cannot answer here, and opening it would not change that.
+    Unavailable,
+    /// It says something this version does not know.
+    Unknown,
+    /// Its table cannot be used, or its provider failed: `why` says which.
+    Broken,
+}
+
+/// Something that can be done to a vault now, such as making its store or changing its password.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct VaultAction {
+    /// What `act` is told.
+    pub name: String,
+    /// Its name for people.
+    pub title: String,
+    /// The schema of what it asks for, when it asks.
+    pub form: Option<Value>,
+}
+
+/// One vault, and how it stands.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct VaultRow {
+    /// Its name, as a reference says it.
+    pub name: String,
+    /// The provider its table names.
+    pub provider: String,
+    /// The provider's name for people.
+    pub provider_name: String,
+    /// What its provider calls this one.
+    pub title: Option<String>,
+    /// How it stands.
+    pub state: VaultState,
+    /// Why it does not answer, in words that hold no value.
+    pub why: Option<String>,
+    /// Whether `unlock` takes a password. A locked vault that takes none is opened by an action, or outside this app.
+    pub takes_secret: bool,
+    /// Whether `lock` does something.
+    pub can_lock: bool,
+    /// Whether a password can be kept in it.
+    pub can_write: bool,
+    /// In how many seconds it locks itself, when it does.
+    pub locks_in: Option<u32>,
+    /// What can be done to it now.
+    pub actions: Vec<VaultAction>,
+    /// The system's file it comes from, when it does: it is then changed there and not here.
+    pub fixed: Option<String>,
+}
+
+/// The vaults of `bohio-app.cfg`.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct VaultList {
+    /// The file a change is written to.
+    pub file: String,
+    /// Which content of it this is, to be handed back with a change.
+    pub revision: String,
+    /// Whether it is TOML, and so changed in place. Another format is written whole only when the person says so, and
+    /// loses its comments and layout.
+    pub toml: bool,
+    /// The vaults, by name.
+    pub vaults: Vec<VaultRow>,
+}
+
+/// One vault's settings, as a form shows them.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct VaultForm {
+    /// Its name.
+    pub name: String,
+    /// Its provider.
+    pub provider: String,
+    /// The provider's settings. Where one is a secret, or nothing says it is not, `placeholder` stands for it; a setting
+    /// that names where a secret is kept is shown.
+    pub settings: Value,
+    /// What stands for a secret. Handed back where it stands, what is kept is kept.
+    pub placeholder: String,
+    /// The secret of another vault that opens this one.
+    pub unlock_with: Option<String>,
+    /// Which content of the file this was read from, to be handed back with a change.
+    pub revision: String,
+    /// Whether the file is TOML, as [`VaultList::toml`] says.
+    pub toml: bool,
+    /// The system's file it comes from, when it does.
+    pub fixed: Option<String>,
+}
+
+/// A vault to check or to keep.
+#[derive(ToValue, FromValue, Schema, Clone, PartialEq, Default)]
+#[non_exhaustive]
+pub struct VaultSaving {
+    /// The name it has now; absent for a new one.
+    pub was: Option<String>,
+    /// The name it is to have. It holds no slash.
+    pub name: String,
+    /// Its provider.
+    pub provider: String,
+    /// The provider's settings. A secret is never one: it is `secret:NAME/ITEM#FIELD` or `file:PATH`.
+    #[schema(sensitive)]
+    pub settings: Option<Value>,
+    /// The secret of another vault that opens this one.
+    pub unlock_with: Option<String>,
+    /// The content of the file the change was made from.
+    pub revision: String,
+    /// Write a file that is not TOML whole, which loses its comments and layout.
+    #[map(default)]
+    pub write_whole: bool,
+}
+
+/// What opens a vault.
+#[derive(ToValue, FromValue, Schema, Clone, Default)]
+#[map(default)]
+#[non_exhaustive]
+pub struct VaultUnlocking {
+    /// Its password.
+    pub secret: Option<Secret<String>>,
+    /// What the form of an earlier answer asked for.
+    #[schema(sensitive)]
+    pub input: Option<Value>,
+}
+
+/// Something to do to a vault.
+#[derive(ToValue, FromValue, Schema, Clone, Default)]
+#[map(default)]
+#[non_exhaustive]
+pub struct VaultActing {
+    /// The action, by its name.
+    pub action: String,
+    /// What its form asked for.
+    #[schema(sensitive)]
+    pub input: Option<Value>,
+}
+
+/// How an `unlock` or an `act` ended.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum VaultOutcome {
+    /// It was done.
+    Done,
+    /// A password that is not the right one, or the vault's own rules say no.
+    Refused,
+    /// The vault asks for more: `form` says what, and the same call with it goes on.
+    NeedsInput,
+    /// Somebody else must act first, such as the person at a window of the system's.
+    Waiting,
+    /// It is still locked.
+    Locked,
+    /// It cannot be done here.
+    Unavailable,
+    /// The vault cannot be reached just now.
+    Unreachable,
+    /// What was to be done is done already, or cannot be done as it stands.
+    Conflict,
+    /// Another end, said in `why`.
+    Other,
+}
+
+/// What an `unlock` or an `act` answered.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct VaultAnswer {
+    /// How it ended.
+    pub outcome: VaultOutcome,
+    /// Why it was not done, in words that hold no value.
+    pub why: Option<String>,
+    /// When it needs input: the schema of what to give.
+    pub form: Option<Value>,
+    /// How the vault stands now.
+    pub vault: VaultRow,
 }

@@ -1,10 +1,12 @@
 //! Passwords a person keeps in vaults: a record holds a reference, and the vault it names holds the password. The vaults are
-//! the `[vault.NAME]` tables of `bohio-app.cfg`, reached with Guácara's library; no other program's file is read.
+//! the `[vault.NAME]` tables of `bohio-app.cfg`, reached with Guácara's library; no other program's file is read. An app
+//! lists, opens and changes them through [`Vaults`].
 //!
 //! What is kept answers one question of a session in place of the person: the password of the machine and the account the
 //! connection names, once, and never on that machine's own words. Everything else goes to the person.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -23,6 +25,10 @@ use zeroize::Zeroizing;
 use crate::app::{Session, setup};
 use crate::model::Reply;
 
+mod manage;
+
+pub use manage::VaultError;
+
 /// How long an answer to a vault's own question is waited for before it is looked again.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// The name of the field a vault's one secret is filled in under.
@@ -35,11 +41,34 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// The vaults of `bohio-app.cfg`, opened when they are first needed.
-pub(crate) struct Vaults {
+pub struct Vaults {
     /// The file; the system's and the user's when absent.
     config: Option<PathBuf>,
-    /// The library built last, and what from. It is kept so that a vault is unlocked once.
-    built: Mutex<Option<(guacara::Settings, Guacara)>>,
+    /// The library as it was built. It is kept so that a vault is unlocked once.
+    built: Mutex<Option<Built>>,
+    /// The tokens of answers that asked for more, by vault and action; an empty action is an unlock.
+    held: Mutex<BTreeMap<(String, String), Secret<String>>>,
+    /// One change of the file at a time.
+    writing: Mutex<()>,
+}
+
+/// The library, and what it was built from.
+#[derive(Clone)]
+struct Built {
+    libraries: Vec<PathBuf>,
+    /// The vaults it holds.
+    applied: BTreeMap<String, guacara::InstanceSettings>,
+    library: Guacara,
+    /// The vaults it does not take, and why. They are tried again each time.
+    broken: BTreeMap<String, String>,
+}
+
+impl fmt::Debug for Vaults {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Vaults")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Vaults {
@@ -47,30 +76,96 @@ impl Vaults {
         Self {
             config,
             built: Mutex::default(),
+            held: Mutex::default(),
+            writing: Mutex::default(),
         }
     }
 
     /// The library over `bohio-app.cfg` as it stands.
     fn library(&self) -> Result<Guacara, String> {
-        let said = |error: guacara::Error| plain(&error.to_string(), MAX_TEXT);
-        let setup =
-            setup(self.config.as_deref()).map_err(|error| plain(&error.to_string(), MAX_TEXT))?;
-        let settings = settings_of(setup)?;
-        let mut built = lock(&self.built);
-        if let Some((from, library)) = &*built
-            && *from == settings
-        {
-            return Ok(library.clone());
-        }
-        let library = Guacara::builder()
-            .libraries(guacara_providers::all())
-            .settings(settings.clone())
-            .reads_settings(own_setting)
-            .build()
-            .map_err(said)?;
-        *built = Some((settings, library.clone()));
-        Ok(library)
+        self.current().map(|built| built.library)
     }
+
+    /// Why the library does not hold the vault `name`, when the file names it.
+    fn why_not(&self, name: &str) -> Option<String> {
+        lock(&self.built).as_ref()?.broken.get(name).cloned()
+    }
+
+    /// The library brought up to `bohio-app.cfg`. A vault whose table did not change is left as it is, open or not; one
+    /// that cannot be used costs the others nothing.
+    fn current(&self) -> Result<Built, String> {
+        let setup = match &self.config {
+            // Not made yet: the first vault that is kept makes it.
+            Some(file) if matches!(file.try_exists(), Ok(false)) => Setup::default(),
+            config => {
+                setup(config.as_deref()).map_err(|error| plain(&error.to_string(), MAX_TEXT))?
+            }
+        };
+        let mut built = lock(&self.built);
+        let built = match &mut *built {
+            Some(built) if built.libraries == setup.vault_libraries => built,
+            other => other.insert(Built {
+                library: builder(guacara::Settings {
+                    libraries: setup.vault_libraries.clone(),
+                    ..guacara::Settings::default()
+                })
+                .build()
+                .map_err(|error| plain(&error.to_string(), MAX_TEXT))?,
+                libraries: setup.vault_libraries.clone(),
+                applied: BTreeMap::new(),
+                broken: BTreeMap::new(),
+            }),
+        };
+        let wanted: BTreeMap<String, Result<guacara::InstanceSettings, String>> = setup
+            .vault
+            .iter()
+            .map(|(name, table)| (name.clone(), instance(name, table)))
+            .collect();
+        let stale: Vec<String> = built
+            .applied
+            .iter()
+            .filter(|(name, held)| {
+                !matches!(wanted.get(*name), Some(Ok(settings)) if settings == *held)
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in stale {
+            built.applied.remove(&name);
+            // It is there, as `applied` says.
+            let _ = built.library.remove_instance(&name);
+            self.forget_tokens(&name);
+        }
+        built.broken.clear();
+        for (name, settings) in wanted {
+            let taken = settings.and_then(|settings| {
+                if built.applied.contains_key(&name) {
+                    return Ok(());
+                }
+                built
+                    .library
+                    .set_instance(&name, settings.clone())
+                    .map_err(|error| plain(&error.to_string(), MAX_TEXT))?;
+                built.applied.insert(name.clone(), settings);
+                Ok(())
+            });
+            if let Err(why) = taken {
+                built.broken.insert(name, why);
+            }
+        }
+        Ok(built.clone())
+    }
+
+    fn forget_tokens(&self, name: &str) {
+        lock(&self.held).retain(|(vault, _), _| vault != name);
+    }
+}
+
+/// The library over the providers built in and those of `settings`.
+fn builder(settings: guacara::Settings) -> guacara::Builder {
+    Guacara::builder()
+        .libraries(guacara_providers::all())
+        .settings(settings)
+        .reads_settings(own_setting)
 }
 
 /// The longest secret read from a file.
@@ -105,35 +200,19 @@ fn own_setting(text: &str) -> Result<Secret<String>, String> {
     Ok(Secret::new(read.trim_end_matches(['\r', '\n']).to_owned()))
 }
 
-/// What `setup` names, as the library's settings.
-fn settings_of(setup: Setup) -> Result<guacara::Settings, String> {
-    let mut settings = guacara::Settings {
-        libraries: setup.vault_libraries,
-        ..guacara::Settings::default()
+/// The table of the vault `name` as the library takes it.
+fn instance(name: &str, table: &VaultTable) -> Result<guacara::InstanceSettings, String> {
+    let mut instance = guacara::InstanceSettings {
+        provider: table.provider.clone(),
+        settings: table.settings.clone(),
+        ..guacara::InstanceSettings::default()
     };
-    for (
-        name,
-        VaultTable {
-            provider,
-            unlock_with,
-            settings: own,
-            ..
-        },
-    ) in setup.vault
-    {
-        let mut instance = guacara::InstanceSettings {
-            provider,
-            settings: own,
-            ..guacara::InstanceSettings::default()
-        };
-        if let Some(text) = unlock_with {
-            instance.unlock_with = Some(text.parse().map_err(|_| {
-                format!("what opens the vault {name} is not written secret:NAME/ITEM#FIELD")
-            })?);
-        }
-        settings.instances.insert(name, instance);
+    if let Some(text) = &table.unlock_with {
+        instance.unlock_with = Some(text.parse().map_err(|_| {
+            format!("what opens the vault {name} is not written secret:NAME/ITEM#FIELD")
+        })?);
     }
-    Ok(settings)
+    Ok(instance)
 }
 
 /// Which machine what is kept is for.
@@ -319,10 +398,12 @@ impl Keeper {
             .map_err(|_| "what the connection keeps is not a reference".to_owned())?;
         let mut caller = self.caller();
         let said = |error: guacara::Error| match error {
-            guacara::Error::UnknownInstance { name } => format!(
-                "bohio-app.cfg names no vault {}",
-                plain(&format!("{name:?}"), MAX_TEXT)
-            ),
+            guacara::Error::UnknownInstance { name } => {
+                self.vaults.why_not(&name).unwrap_or_else(|| {
+                    let name = plain(&format!("{name:?}"), MAX_TEXT);
+                    format!("bohio-app.cfg names no vault {name}")
+                })
+            }
             error => plain(&error.to_string(), MAX_TEXT),
         };
         let read = library.resolve(&reference, &caller).map_err(said)?;

@@ -15,7 +15,8 @@ use bohio_app_collection::{
 
 use crate::model::{
     Clip, Forms, Found, History, Imported, News, Open, Protocols, Reply, Served, Serving,
-    TrustedMachines,
+    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders, VaultRow,
+    VaultSaving, VaultUnlocking,
 };
 
 /// The kinds of this module, for `guatiao::library::kind_document`.
@@ -23,6 +24,7 @@ pub const KINDS: &[Describe] = &[
     <dyn Core as Kind>::describe,
     <dyn Session as Kind>::describe,
     <dyn Collection as Kind>::describe,
+    <dyn Vaults as Kind>::describe,
 ];
 
 /// The core of one app: its key, its sessions and what happens in them.
@@ -70,6 +72,9 @@ pub trait Core: Send + Sync {
 
     /// What the person keeps. Refused with the reason when it cannot be used, while sessions open all the same.
     fn collection(&self) -> Result<Object<dyn Collection>, ProviderError>;
+
+    /// The vaults the passwords are kept in. Refused with the reason when this core leaves them alone.
+    fn vaults(&self) -> Result<Object<dyn Vaults>, ProviderError>;
 
     /// Lets other apps see and open what is shared with them, where `how` says; what was served before ends first. An app
     /// that is not let in is told of in the news.
@@ -218,4 +223,41 @@ pub trait Collection: Send + Sync {
     /// Keeps all of these new records, or none, and answers how many. A record whose folder is neither among them nor
     /// kept goes to the top.
     fn take(&self, records: Vec<Record>) -> Result<u64, ProviderError>;
+}
+
+/// The `[vault.NAME]` tables of `bohio-app.cfg` and what they reach. No answer holds a secret. A call may wait for a
+/// vault that is far away.
+#[guatiao::kind(object, name = "bohio_app_vaults")]
+pub trait Vaults: Send + Sync {
+    /// The providers there are, each with the schema of its settings.
+    fn providers(&self) -> Result<VaultProviders, ProviderError>;
+
+    /// The vaults and how each stands, with the revision a change is made from. Nobody is asked anything for it.
+    fn list(&self) -> Result<VaultList, ProviderError>;
+
+    /// How the vault `name` stands now.
+    fn vault(&self, name: &str) -> Result<VaultRow, ProviderError>;
+
+    /// The settings of the vault `name` for a form, with a placeholder where one may be a secret.
+    fn settings(&self, name: &str) -> Result<VaultForm, ProviderError>;
+
+    /// Refused with the reason when `saving` could not be kept. Nothing is written, built or asked.
+    fn check(&self, saving: VaultSaving) -> Result<(), ProviderError>;
+
+    /// Keeps a new vault, or a change to one, under its new name when that differs. Refused as busy when the file is not
+    /// the one `saving` was made from.
+    fn save(&self, saving: VaultSaving) -> Result<(), ProviderError>;
+
+    /// Takes the vault `name` out of the file that was read at `revision`. What the vault keeps stays where it is. A file
+    /// that is not TOML is written whole only with `write_whole`.
+    fn remove(&self, name: &str, revision: &str, write_whole: bool) -> Result<(), ProviderError>;
+
+    /// Opens a vault. An answer that needs input has a form to fill and give with the next call.
+    fn unlock(&self, name: &str, unlocking: VaultUnlocking) -> Result<VaultAnswer, ProviderError>;
+
+    /// Does one of the actions a vault's row lists, such as making its store.
+    fn act(&self, name: &str, acting: VaultActing) -> Result<VaultAnswer, ProviderError>;
+
+    /// Locks a vault again.
+    fn lock(&self, name: &str) -> Result<VaultRow, ProviderError>;
 }
