@@ -1,4 +1,4 @@
-# guacara/providers/secrets/file at 6eb208aed04964f22be84f6786b74c8ae8bbb5f2, with what it inherits written out.
+# guacara/providers/secrets/file at 380b5e2dad1f227acb0316c12332277dedd04140, with what it inherits written out.
 [package]
 name = "guacara-secrets-file"
 description = "A Guácara provider that keeps its items in a sealed file, opened by a password or a key"
@@ -19,6 +19,9 @@ path = "crates/guacara-sealed"
 version = "0.22"
 default-features = false
 features = ["alloc"]
+[dependencies.getrandom]
+version = "0.4"
+default-features = false
 [dependencies.zeroize]
 version = "1"
 default-features = false

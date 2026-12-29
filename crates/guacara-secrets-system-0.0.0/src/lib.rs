@@ -14,7 +14,8 @@ use guacara_api::guatiao::{Provider, Value};
 use guacara_api::kept::{KeptItem, check_write, remove_conflict, write_conflict};
 use guacara_api::{
     Answer, Host, Listed, Listing, Lock, Looked, Looking, Outcome, ProviderInfo, Read, Reading,
-    Removing, SecretProvider, Stating, Unlocked, Unlocking, Writing, Written,
+    Removing, SecretProvider, Stating, Unlocked, Unlocking, VaultInfo, Vaulted, Vaulting, Writing,
+    Written,
 };
 use percent_encoding::utf8_percent_encode;
 
@@ -341,6 +342,7 @@ impl SecretProvider for System {
         info.can_write = true;
         // The system locks its store, not this provider: `unlock` asks the system to open it and `lock` is unsupported.
         info.can_lock = true;
+        info.can_tell_vaults = true;
         Ok(info)
     }
 
@@ -396,5 +398,18 @@ impl SecretProvider for System {
 
     fn remove(&self, request: Removing, _host: &dyn Host) -> Result<Written, ProviderError> {
         self.remove_item(&request)
+    }
+
+    /// One vault, with no `id`: nothing the system says tells this computer's store from another's for certain.
+    fn vaults(&self, request: Vaulting, host: &dyn Host) -> Result<Vaulted, ProviderError> {
+        let lock = self.state(Stating::new(request.caller), host)?;
+        let vault = VaultInfo::new("", lock.state).allowing([
+            VaultInfo::READ,
+            VaultInfo::USE,
+            VaultInfo::ADD,
+            VaultInfo::CHANGE,
+            VaultInfo::REMOVE,
+        ]);
+        Ok(Vaulted::of(vec![vault]))
     }
 }

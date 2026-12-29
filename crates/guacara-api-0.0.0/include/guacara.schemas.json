@@ -155,6 +155,11 @@
         "type": "boolean",
         "description": "Whether what it answers is another machine's, asked for in the name of this one. A host that serves other machines never passes such a provider's items on.",
         "default": false
+      },
+      "can_tell_vaults": {
+        "type": "boolean",
+        "description": "Whether `vaults` answers.",
+        "default": false
       }
     },
     "additionalProperties": false
@@ -2869,6 +2874,249 @@
         "type": "boolean",
         "description": "Whether only a person can do this: nothing the host could give would do. A locked provider that takes a secret (`Lock::takes_secret`) does not set it, because the host can supply the secret.",
         "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "Vaulting": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "VaultInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "How the provider's item ids begin for what it holds, before a `/`; empty for a provider that is one vault.",
+        "default": ""
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Its name for people, when it has another."
+      },
+      "state": {
+        "type": "string",
+        "examples": [
+          "unlocked",
+          "locked",
+          "unavailable"
+        ],
+        "x-enum-labels": {
+          "unlocked": "It answers.",
+          "locked": "It holds secrets and will answer once it is unlocked.",
+          "unavailable": "It cannot answer on this host, and unlocking would not change that: no store is there, a program it needs is missing, nobody is logged in to it."
+        },
+        "description": "Whether it can be read now."
+      },
+      "may": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What the caller may do there, as open words: [`READ`](Self::READ), [`USE`](Self::USE), [`ADD`](Self::ADD), [`CHANGE`](Self::CHANGE), [`REMOVE`](Self::REMOVE). A word that is not known allows nothing. It is told for a form to draw by; each request is decided where the vault is.",
+        "default": []
+      },
+      "id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What stays the same for this vault wherever it is kept and whoever reaches it, opaque. Absent when the provider cannot be sure: two rows are better than one that stands for two vaults."
+      },
+      "revision": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Which content it holds, opaque, and another one after every change: the same `id` with another revision is a copy that differs. A vault every way to it reads at one server answers one fixed word."
+      },
+      "changed_at": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "When it last changed, in seconds since 1970 UTC, when that is known."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "state"
+    ]
+  },
+  "Vaulted": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+        },
+        "description": "How the call ended: done, unavailable, unreachable or refused. A vault that is locked is listed as such."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "vaults": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "How the provider's item ids begin for what it holds, before a `/`; empty for a provider that is one vault.",
+              "default": ""
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Its name for people, when it has another."
+            },
+            "state": {
+              "type": "string",
+              "examples": [
+                "unlocked",
+                "locked",
+                "unavailable"
+              ],
+              "x-enum-labels": {
+                "unlocked": "It answers.",
+                "locked": "It holds secrets and will answer once it is unlocked.",
+                "unavailable": "It cannot answer on this host, and unlocking would not change that: no store is there, a program it needs is missing, nobody is logged in to it."
+              },
+              "description": "Whether it can be read now."
+            },
+            "may": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the caller may do there, as open words: [`READ`](Self::READ), [`USE`](Self::USE), [`ADD`](Self::ADD), [`CHANGE`](Self::CHANGE), [`REMOVE`](Self::REMOVE). A word that is not known allows nothing. It is told for a form to draw by; each request is decided where the vault is.",
+              "default": []
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What stays the same for this vault wherever it is kept and whoever reaches it, opaque. Absent when the provider cannot be sure: two rows are better than one that stands for two vaults."
+            },
+            "revision": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Which content it holds, opaque, and another one after every change: the same `id` with another revision is a copy that differs. A vault every way to it reads at one server answers one fixed word."
+            },
+            "changed_at": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "When it last changed, in seconds since 1970 UTC, when that is known."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ]
+        },
+        "description": "The vaults the caller may know of, each name once.",
+        "default": []
       }
     },
     "additionalProperties": false,

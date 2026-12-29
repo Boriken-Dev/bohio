@@ -5,7 +5,8 @@
       "floor_hash": 3050769312,
       "generations": [
         599644807,
-        2914243595
+        2914243595,
+        1338228883
       ],
       "object": false,
       "doc": "A provider of secrets. One instance is one configuration of one provider: one vault, one store.\n\nIts settings are a schema the provider declares; a setting that is itself a secret is marked sensitive, and a\nhost fills it from another instance. Every setting has a default, so a host can build an instance to describe\nthe provider before anyone has set it up.\n\nAn item is a record of named fields. No slot answers a whole store's values: a listing holds names, kinds and\nstates, and a read names one item.\n\nWhat is not a fault is an [`Outcome`](crate::Outcome) in the answer. A provider never opens a prompt of its\nown and never waits for a person: it says locked, waiting or refused, and the host decides who to ask.",
@@ -267,6 +268,29 @@
             "type": "value"
           },
           "doc": "Signs data with the private key of one item, which stays where the provider keeps it: for a provider whose\nkeys cannot be read out (a token, a remote signer). An algorithm the key does not have, and one whose hash\nis SHA-1, is answered `refused`. The default: unsupported, for a provider whose keys are read; its host\nsigns with the key's field instead."
+        },
+        {
+          "name": "vaults",
+          "required": false,
+          "fallible": true,
+          "since": 3,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "host",
+              "type": "object",
+              "kind": "guacara_host",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The vaults it reaches: what each is called, whether it can be read, what the caller may do there and, where the\nprovider can be sure, which vault it is wherever it is kept. Asked without opening anything and without a person. The\ndefault: unsupported, for a provider that is one vault and knows no more of it than `state` says."
         }
       ]
     },

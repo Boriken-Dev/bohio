@@ -1,0 +1,50 @@
+# guacara/crates/guacara-link at 380b5e2dad1f227acb0316c12332277dedd04140, with what it inherits written out.
+[package]
+name = "guacara-link"
+description = "The paired link between two Guácaras: who may connect, and the SSH agent protocol and questions about secrets over it"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+repository = "https://github.com/Boriken-Dev/guacara"
+license = "MPL-2.0"
+publish = false
+readme = "README.md"
+exclude = [".*", "*.local.*"]
+[dependencies]
+[dependencies.guacara-api]
+path = "crates/guacara-api"
+[dependencies.cabuya]
+git = "https://github.com/Boriken-Dev/cabuya"
+rev = "f4ed5d981644f96dcca03a896f8ebab29f660b82"
+default-features = false
+features = ["sealed"]
+[dependencies.coqui-transport]
+git = "https://github.com/Boriken-Dev/coqui-transport"
+rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
+default-features = false
+[dependencies.coqui-transport-pipe]
+git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
+rev = "407b50e4be0c5acb4ad786d4b7222da668b7d02c"
+features = ["channel"]
+[dependencies.coqui-peer]
+git = "https://github.com/Boriken-Dev/coqui-peer"
+rev = "51447094f485bf2a715939d76c6d8c3d1cddaa9b"
+[dependencies.anycfg]
+git = "https://github.com/jose-pr/anycfg-rs"
+rev = "bf71f7097a550037972a0651e8bd35747b8dcd11"
+[dependencies.tracing]
+version = "0.1"
+default-features = false
+features = ["std"]
+[dependencies.zeroize]
+version = "1"
+default-features = false
+features = ["alloc"]
+[lints]
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+[lints.clippy]
+std_instead_of_core = "warn"
+std_instead_of_alloc = "warn"

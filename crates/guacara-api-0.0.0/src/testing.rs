@@ -249,7 +249,8 @@ pub mod suite {
     use crate::model::{
         Acted, Acting, Caller, Field, ItemInfo, Listed, Listing, Lock, LockState, Locking, Looked,
         Looking, Outcome, PUBLIC_KEY, Place, Placed, Placing, ProviderInfo, Read, Reading,
-        Removing, Signed, Signing, Stating, USERNAME, Unlocked, Unlocking, Writing, Written,
+        Removing, Signed, Signing, Stating, USERNAME, Unlocked, Unlocking, Vaulted, Vaulting,
+        Writing, Written,
     };
 
     /// The provider under test, lent the setup's host in place of whatever host a call passes: every helper of the
@@ -305,6 +306,10 @@ pub mod suite {
         }
         fn sign(&self, request: Signing, _: &dyn Host) -> Result<Signed, ProviderError> {
             self.inner.sign(request, &*self.host)
+        }
+
+        fn vaults(&self, request: Vaulting, _: &dyn Host) -> Result<Vaulted, ProviderError> {
+            self.inner.vaults(request, &*self.host)
         }
     }
 
@@ -688,6 +693,8 @@ pub mod suite {
         agrees(info.can_place, "places", placed.as_ref().err());
         let signed = provider.sign(Signing::new(NOBODY, b"x", caller()), &NoHost);
         agrees(info.can_sign, "sign", signed.as_ref().err());
+        let told = provider.vaults(Vaulting::new(caller()), &NoHost);
+        agrees(info.can_tell_vaults, "vaults", told.as_ref().err());
         assert_eq!(
             info.can_place, setup.places,
             "describe says whether items sit in places as the setup does"
@@ -2312,6 +2319,12 @@ pub mod suite {
                 .sign(Signing::new(NOBODY, b"x", caller()), &NoHost)
                 .expect_err("it does not sign");
             assert!(is_unsupported(&error), "sign is unsupported");
+        }
+        if !info.can_tell_vaults {
+            let error = provider
+                .vaults(Vaulting::new(caller()), &NoHost)
+                .expect_err("it tells no vaults");
+            assert!(is_unsupported(&error), "vaults is unsupported");
         }
     }
 

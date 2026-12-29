@@ -52,6 +52,10 @@ base64. It touches no file.
   A read with a lease is `Refused`. Writes honour `create_only`, `expect` and `drop`, take a missing `kind` as
   `login` and a field's missing kind from its name; an item with no id is named `item-<n>`. Options are a bad value.
   Revisions are one counter for the whole file, so a revision is never repeated, even for a removed item.
+- **Vaults.** `vaults` answers one, as `state` stands, where every act is allowed. While open it has an `id`, random, kept with
+  the items from the first save on, so a copied, moved or re-keyed file has the same; a `revision`, random, new at every save;
+  and `changed_at`. Locked, or before the first save, it has none of the three. A build that does not know them drops them when
+  it saves, and the vault then gets another `id`.
 - **Places.** Kept with the item (`Place::tidy`d): a write's `places` absent leaves them, a list replaces them, an
   empty list moves the item to the top; `list` takes `under` and `deep`. `places` answers the folders the items make
   (`Placed::gathered`), each `folder`, writable, with the count of items directly in it. A folder is there only while

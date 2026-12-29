@@ -17,8 +17,8 @@ use guacara_api::guatiao::{Alloc, ToValue as _, TryAsRef, Value};
 use guacara_api::model::PRIVATE_KEY;
 use guacara_api::question::{MAX_LISTED, MAX_TEXT, first_few, plain, site};
 use guacara_api::{
-    Caller, Field, ItemInfo, Listed, Listing, Looked, Looking, Outcome, Read, Reading, Removing,
-    Writing, Written,
+    Caller, Field, ItemInfo, Listed, Listing, LockState, Looked, Looking, Outcome, Read, Reading,
+    Removing, VaultInfo, Vaulted, Writing, Written,
 };
 use guacara_link::{Asking, PeerId, Protocol, Serving};
 
@@ -244,6 +244,35 @@ impl PeerSettings {
 
     fn may_add(&self, instance: &str) -> bool {
         self.access >= Access::Modify || names_whole(&self.write, instance)
+    }
+
+    /// Whether it may know that the vault is there: it may do something with the whole of it or with an item in it.
+    fn may_know(&self, instance: &str) -> bool {
+        let within = |entry: &String| {
+            entry
+                .strip_prefix(instance)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
+        self.access >= Access::Read || self.secrets.iter().chain(&self.write).any(within)
+    }
+
+    /// Leaves of `vault`, this machine's own, what this peer may do with every item of it, and which vault and content it is
+    /// only when it may read them all.
+    fn limit(&self, instance: &str, vault: &mut VaultInfo) {
+        let reads = self.access >= Access::Read || names_whole(&self.secrets, instance);
+        let changes = self.may_add(instance);
+        vault.may.retain(|act| match act.as_str() {
+            VaultInfo::READ => reads,
+            VaultInfo::USE => self.access == Access::Full,
+            VaultInfo::ADD | VaultInfo::CHANGE => changes,
+            VaultInfo::REMOVE => self.access == Access::Full,
+            _ => false,
+        });
+        if !reads {
+            vault.id = None;
+            vault.revision = None;
+            vault.changed_at = None;
+        }
     }
 
     /// Whether it may know that the item is there.
@@ -867,6 +896,27 @@ impl Peers {
     }
 
     /// A page of what the peer may see.
+    /// The vaults the peer may know of, named as its items name them, each with what it may do there. A vault that is another
+    /// machine's is left out. One that cannot be asked is listed as unavailable.
+    fn vaults(&self, asked: &Asked<'_>) -> Vaulted {
+        let caller = self.asking_nobody(asked.name);
+        let told = vaults(&asked.library)
+            .filter(|name| asked.settings.may_know(name))
+            .filter(|name| !asked.library.is_relay(name, &caller))
+            .map(|name| {
+                let unavailable = || VaultInfo::new("", LockState::Unavailable);
+                let mut vault = match asked.library.vaults(&name, &caller) {
+                    Ok(told) if told.vaults.len() == 1 => told.vaults.into_iter().next(),
+                    _ => None,
+                }
+                .unwrap_or_else(unavailable);
+                asked.settings.limit(&name, &mut vault);
+                vault.name = name;
+                vault
+            });
+        Vaulted::of(told.collect())
+    }
+
     fn list(&self, asked: &Asked<'_>, mut listing: Listing) -> Listed {
         let own: Vec<String> = if asked.settings.access >= Access::Read {
             vaults(&asked.library).collect()
@@ -1049,6 +1099,7 @@ impl Serving for Peers {
                 read: None,
                 write: None,
                 remove: None,
+                vaults: None,
                 ..
             } => {
                 let mut listed = self.list(&asked, listing);
@@ -1064,6 +1115,7 @@ impl Serving for Peers {
                 read: None,
                 write: None,
                 remove: None,
+                vaults: None,
                 ..
             } => {
                 let mut looked = self.look(&asked, &looking);
@@ -1080,6 +1132,7 @@ impl Serving for Peers {
                 look: None,
                 read: None,
                 remove: None,
+                vaults: None,
                 ..
             } => {
                 let item = writing.item.clone().unwrap_or_default();
@@ -1094,6 +1147,7 @@ impl Serving for Peers {
                 look: None,
                 read: None,
                 write: None,
+                vaults: None,
                 ..
             } => {
                 let item = removing.item.clone();
@@ -1108,6 +1162,7 @@ impl Serving for Peers {
                 look: None,
                 write: None,
                 remove: None,
+                vaults: None,
                 ..
             } => {
                 let item = reading.item.clone();
@@ -1117,6 +1172,22 @@ impl Serving for Peers {
                 }
                 record(&asked, "read", &item, &read.outcome, read.why.as_deref());
                 read.to_value_in(Alloc::wiping())
+            }
+            Asking {
+                vaults: Some(_),
+                list: None,
+                look: None,
+                read: None,
+                write: None,
+                remove: None,
+                ..
+            } => {
+                let mut told = self.vaults(&asked);
+                if !self.stands(peer, &name, &settings) {
+                    told = Vaulted::not(Outcome::Refused, CHANGED);
+                }
+                record(&asked, "vaults", "", &told.outcome, told.why.as_deref());
+                told.to_value_in(Alloc::wiping())
             }
             _ => {
                 record(&asked, "unknown", "", &Outcome::Refused, None);

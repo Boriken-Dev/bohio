@@ -117,6 +117,8 @@ pub struct ProviderInfo {
     /// Whether what it answers is another machine's, asked for in the name of this one. A host that serves other
     /// machines never passes such a provider's items on.
     pub relays: bool,
+    /// Whether `vaults` answers.
+    pub can_tell_vaults: bool,
 }
 
 impl ProviderInfo {
@@ -970,6 +972,137 @@ impl Placed {
                 })
                 .collect(),
         )
+    }
+}
+
+/// What `vaults` is asked.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Default)]
+#[map(default)]
+#[non_exhaustive]
+pub struct Vaulting {
+    /// Who asks.
+    pub caller: Caller,
+}
+
+impl Vaulting {
+    /// The vaults, asked by `caller`.
+    #[must_use]
+    pub fn new(caller: Caller) -> Self {
+        Self { caller }
+    }
+}
+
+/// One vault a provider reaches, from [`SecretProvider::vaults`](crate::SecretProvider::vaults): what a host shows a person,
+/// and what tells it that two ways lead to the same vault.
+///
+/// `id` and `revision` are what the provider says, which another machine may have told it. They join rows for showing; a
+/// secret is read and written only over the way a person chose.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VaultInfo {
+    /// How the provider's item ids begin for what it holds, before a `/`; empty for a provider that is one vault.
+    #[map(default)]
+    pub name: String,
+    /// Its name for people, when it has another.
+    pub title: Option<String>,
+    /// Whether it can be read now.
+    pub state: LockState,
+    /// What the caller may do there, as open words: [`READ`](Self::READ), [`USE`](Self::USE), [`ADD`](Self::ADD),
+    /// [`CHANGE`](Self::CHANGE), [`REMOVE`](Self::REMOVE). A word that is not known allows nothing. It is told for a form to
+    /// draw by; each request is decided where the vault is.
+    #[map(default)]
+    pub may: Vec<String>,
+    /// What stays the same for this vault wherever it is kept and whoever reaches it, opaque. Absent when the provider
+    /// cannot be sure: two rows are better than one that stands for two vaults.
+    pub id: Option<String>,
+    /// Which content it holds, opaque, and another one after every change: the same `id` with another revision is a copy
+    /// that differs. A vault every way to it reads at one server answers one fixed word.
+    pub revision: Option<String>,
+    /// When it last changed, in seconds since 1970 UTC, when that is known.
+    pub changed_at: Option<u64>,
+}
+
+impl VaultInfo {
+    /// Read the values of what it holds.
+    pub const READ: &'static str = "read";
+    /// Use a secret without seeing it: sign with a key, or be asked for one field at a time.
+    pub const USE: &'static str = "use";
+    /// Add items.
+    pub const ADD: &'static str = "add";
+    /// Change the items there.
+    pub const CHANGE: &'static str = "change";
+    /// Remove items.
+    pub const REMOVE: &'static str = "remove";
+
+    /// The vault items name with `name`, standing as `state` says, where nothing is allowed.
+    #[must_use]
+    pub fn new(name: impl Into<String>, state: LockState) -> Self {
+        Self {
+            name: name.into(),
+            title: None,
+            state,
+            may: Vec::new(),
+            id: None,
+            revision: None,
+            changed_at: None,
+        }
+    }
+
+    /// This, where the caller may do `acts`.
+    #[must_use]
+    pub fn allowing<'a>(mut self, acts: impl IntoIterator<Item = &'a str>) -> Self {
+        self.may = acts.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Whether the caller may do `act`, as far as is told.
+    #[must_use]
+    pub fn allows(&self, act: &str) -> bool {
+        self.may.iter().any(|held| held == act)
+    }
+
+    /// Whether this and `other` are ways to one vault with one content. Two that do not both say an `id` and a `revision`
+    /// are not.
+    #[must_use]
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.id.is_some()
+            && self.revision.is_some()
+            && (&self.id, &self.revision) == (&other.id, &other.revision)
+    }
+}
+
+/// The vaults a provider reaches, as `vaults` answered.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Vaulted {
+    /// How the call ended: done, unavailable, unreachable or refused. A vault that is locked is listed as such.
+    pub outcome: Outcome,
+    /// Why it was not done, in words that hold no value.
+    pub why: Option<String>,
+    /// The vaults the caller may know of, each name once.
+    #[map(default)]
+    pub vaults: Vec<VaultInfo>,
+}
+
+impl Vaulted {
+    /// These vaults.
+    #[must_use]
+    pub fn of(vaults: Vec<VaultInfo>) -> Self {
+        Self {
+            outcome: Outcome::Done,
+            why: None,
+            vaults,
+        }
+    }
+
+    /// Not done, for `why`.
+    #[must_use]
+    pub fn not(outcome: Outcome, why: impl Into<String>) -> Self {
+        Self {
+            outcome,
+            why: Some(why.into()),
+            vaults: Vec::new(),
+        }
     }
 }
 

@@ -29,6 +29,7 @@ the first call that needs it.
 | `describe` | title `System store`; `can_look` and `can_write` true; `can_list` true where the system's store can name its entries (Windows, macOS, Linux with D-Bus) and false elsewhere; `can_lock` true (the system locks its store; see Locked) `can_act`, `can_place` and `can_write_places` false: an item sits at the top, and `places` and a write's `places` are unsupported and ignored. Never opens the store |
 | `state` | reads the lock first, by a call that never prompts (see Locked): `Locked` with `takes_secret: false` (also when there is no keyring yet); `Unlocked` when the store answers, or when the system gives no way to read its lock (macOS); `Unavailable` with a why when there is no store, the variable below is set, or it did not answer |
 | `read`, `look` | one item; `Missing` for one not there; `unless_revision` answers `unchanged` |
+| `vaults` | one, as `state` stands, where every act is allowed; no `id`, since nothing tells one computer's store from another's for certain |
 | `list` | items by id, a page at a time (default 100, most 1000), `query` loose over id, title, user name and hosts, `host` equal to one host without regard to case; unsupported when `can_list` is false |
 | `write` | makes or changes an item; `Written::item` is its id; a new id is `item-<32 hex digits>` |
 | `remove` | `Missing` for an item not there |

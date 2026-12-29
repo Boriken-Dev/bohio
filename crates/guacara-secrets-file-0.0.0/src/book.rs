@@ -4,14 +4,18 @@
 use alloc::collections::BTreeMap;
 use core::convert::Infallible;
 use core::ops::Bound;
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use guacara_api::error::internal;
 use guacara_api::guatiao::library::ProviderError;
 use guacara_api::guatiao::value::wire;
 use guacara_api::guatiao::{Alloc, FromValue, ToValue};
 use guacara_api::kept::{KeptItem, check_write, remove_conflict, write_conflict};
 use guacara_api::{
-    Listed, Listing, Looked, Outcome, Placed, Placing, Read, Reading, Removing, Writing, Written,
+    Listed, Listing, Looked, Outcome, Placed, Placing, Read, Reading, Removing, VaultInfo, Writing,
+    Written,
 };
 use zeroize::Zeroizing;
 
@@ -26,6 +30,13 @@ pub(crate) struct Book {
     made: u64,
     /// The items by id.
     items: BTreeMap<String, KeptItem>,
+    /// What this vault is called wherever the file is copied or moved to: random, made at the first save and never changed.
+    vault: String,
+    /// What this content is called: random, another at every save, so two copies that were changed apart never look alike as
+    /// their counters may.
+    content: String,
+    /// When it was last saved, in seconds since 1970 UTC; 0 when that is not known.
+    saved_at: u64,
 }
 
 /// What a change to the book answers, and whether the book changed.
@@ -63,6 +74,31 @@ impl Book {
         wire::to_bytes_exact(&value)
             .map(Zeroizing::new)
             .map_err(|_| internal("the items could not be encoded"))
+    }
+
+    /// Marks this content as a new one, about to be saved.
+    ///
+    /// # Errors
+    ///
+    /// A fault when the system gives no random numbers.
+    pub(crate) fn mark(&mut self) -> Result<(), ProviderError> {
+        if self.vault.is_empty() {
+            self.vault = random_mark()?;
+        }
+        self.content = random_mark()?;
+        self.saved_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        Ok(())
+    }
+
+    /// What `vault` says beyond how it stands: which vault this is, which content, and when it was saved.
+    pub(crate) fn told(&self, mut vault: VaultInfo) -> VaultInfo {
+        let some = |mark: &String| (!mark.is_empty()).then(|| mark.clone());
+        vault.id = some(&self.vault);
+        vault.revision = some(&self.content);
+        vault.changed_at = (self.saved_at > 0).then_some(self.saved_at);
+        vault
     }
 
     /// What `request` asks for, or why it cannot be had.
@@ -154,6 +190,13 @@ impl Book {
             }
         }
     }
+}
+
+/// 128 random bits as text.
+fn random_mark() -> Result<String, ProviderError> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| internal("the system gives no random numbers"))?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
 fn unchanged<T>(answer: T) -> Changed<T> {

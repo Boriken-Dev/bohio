@@ -17,7 +17,7 @@ use guacara_api::guatiao::{Provider, Value};
 use guacara_api::{
     Acted, Acting, Answer, Caller, Host, Listed, Listing, Lock, Locking, Looked, Looking, Outcome,
     Placed, Placing, ProviderInfo, Read, Reading, Removing, SecretProvider, Stating, Unlocked,
-    Unlocking, Writing, Written,
+    Unlocking, VaultInfo, Vaulted, Vaulting, Writing, Written,
 };
 use guacara_sealed::{DEFAULT_LOCK_TIMEOUT, Error as SealedError, Sealed};
 use zeroize::Zeroizing;
@@ -276,6 +276,7 @@ impl FileStore {
             if !changed {
                 return Ok(Ok(answer));
             }
+            book.mark()?;
             let bytes = book.encode()?;
             let Some(opened) = state.open.as_mut() else {
                 return Ok(Err(Closed::Locked));
@@ -322,6 +323,7 @@ impl SecretProvider for FileStore {
         info.can_act = true;
         info.can_place = true;
         info.can_write_places = true;
+        info.can_tell_vaults = true;
         Ok(info)
     }
 
@@ -336,6 +338,24 @@ impl SecretProvider for FileStore {
 
     fn state(&self, _request: Stating, _host: &dyn Host) -> Result<Lock, ProviderError> {
         self.standing(&mut self.state())
+    }
+
+    /// One vault. Which one it is, and which content, is told only while it is open: both are inside the sealed part.
+    fn vaults(&self, _request: Vaulting, _host: &dyn Host) -> Result<Vaulted, ProviderError> {
+        let mut state = self.state();
+        let lock = self.standing(&mut state)?;
+        let vault = VaultInfo::new("", lock.state).allowing([
+            VaultInfo::READ,
+            VaultInfo::USE,
+            VaultInfo::ADD,
+            VaultInfo::CHANGE,
+            VaultInfo::REMOVE,
+        ]);
+        let vault = match self.load(&mut state)? {
+            Ok(book) => book.told(vault),
+            Err(_) => vault,
+        };
+        Ok(Vaulted::of(vec![vault]))
     }
 
     fn unlock(&self, request: Unlocking, _host: &dyn Host) -> Result<Value, ProviderError> {

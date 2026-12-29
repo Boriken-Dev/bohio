@@ -9,13 +9,17 @@ use core::time::Duration;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use guacara_api::error::{bad_value, internal};
 use guacara_api::guatiao::library::ProviderError;
 use guacara_api::guatiao::{FromValue, Provider, Schema, Secret, Value};
 use guacara_api::{
     Answer, Field, Host, Listed, Listing, Lock, Locking, Looked, Looking, Outcome, Place, Placed,
-    Placing, ProviderInfo, Read, Reading, SecretProvider, Stating, Unlocked, Unlocking,
+    Placing, ProviderInfo, Read, Reading, SecretProvider, Stating, Unlocked, Unlocking, VaultInfo,
+    Vaulted, Vaulting,
 };
+use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
@@ -932,6 +936,7 @@ impl SecretProvider for Bitwarden {
         info.can_look = true;
         info.can_lock = true;
         info.can_place = true;
+        info.can_tell_vaults = true;
         Ok(info)
     }
 
@@ -1027,6 +1032,20 @@ impl SecretProvider for Bitwarden {
                 Ok(Listed::not(outcome, why))
             }
         }
+    }
+
+    /// One vault, which can be read. Once it is open it says which one it is: the account at its server, as a digest. Every way
+    /// to it reads the server's own content, so its revision is one fixed word.
+    fn vaults(&self, request: Vaulting, host: &dyn Host) -> Result<Vaulted, ProviderError> {
+        let lock = self.state(Stating::new(request.caller), host)?;
+        let open = lock.state.is_unlocked();
+        let mut vault = VaultInfo::new("", lock.state).allowing([VaultInfo::READ, VaultInfo::USE]);
+        if let Some(email) = self.account.email.as_deref().filter(|_| open) {
+            let account = format!("{}\n{}", self.endpoints.api, email.to_lowercase());
+            vault.id = Some(URL_SAFE_NO_PAD.encode(Sha256::digest(account)));
+            vault.revision = Some("live".to_owned());
+        }
+        Ok(Vaulted::of(vec![vault]))
     }
 
     fn places(&self, request: Placing, host: &dyn Host) -> Result<Placed, ProviderError> {

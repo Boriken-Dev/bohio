@@ -19,7 +19,7 @@ cargo add guacara-providers --git https://github.com/Boriken-Dev/guacara --featu
 | `file` | items in a sealed file, opened by a password or a key | `file` | off |
 | `system` | the system's own store (Credential Manager, Keychain, Secret Service) | `system` | off |
 | `bitwarden` | a Bitwarden or Vaultwarden vault through the server's API; the host must offer `fetch` (`guacara/http`) | `bitwarden` | off |
-| `remote` | another machine's Guácara | `remote` | off |
+| `remote` | another Guácara, of another machine or shared on this computer | `remote` | off |
 | `memory` | items in memory, for demonstrations and tests | `guacara_secrets_memory` | off |
 
 ## Quick start

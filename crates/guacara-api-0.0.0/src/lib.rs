@@ -28,7 +28,7 @@ pub use model::{
     Acted, Acting, ActionInfo, Caller, EnvVar, Fetch, Fetched, Field, FieldInfo, Header, ItemInfo,
     Listed, Listing, Lock, LockState, Locking, Looked, Looking, Outcome, Place, PlaceInfo, Placed,
     Placing, ProviderInfo, Ran, Read, Reading, Removing, Run, Signed, Signing, Stating, Unlocked,
-    Unlocking, Writing, Written,
+    Unlocking, VaultInfo, Vaulted, Vaulting, Writing, Written,
 };
 pub use reference::{Reference, ReferenceError};
 pub use setting::SettingUse;

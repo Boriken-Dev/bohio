@@ -68,6 +68,8 @@ pub trait SecretProvider: Send + Sync {
     fn places(&self, request: Placing, host: &dyn Host) -> Result<Placed, ProviderError>; // default: unsupported
     #[guatiao(since = 2)]
     fn sign(&self, request: Signing, host: &dyn Host) -> Result<Signed, ProviderError>; // default: unsupported; for a provider whose keys cannot be read
+    #[guatiao(since = 3)]
+    fn vaults(&self, request: Vaulting, host: &dyn Host) -> Result<Vaulted, ProviderError>; // default: unsupported; opens nothing, asks nobody
 }
 ```
 
@@ -114,7 +116,8 @@ Caller::new(who: impl Into<String>) -> Caller          // all of it is the host'
 pub struct ProviderInfo { pub title: String, pub description: Option<String>, pub can_list: bool, pub can_look: bool,
                           pub can_write: bool, pub can_lock: bool, pub can_act: bool, pub write_options: Option<Value>,
                           pub can_place: bool /* places answers */, pub can_write_places: bool /* Writing::places taken */,
-                          pub can_sign: bool /* sign answers */, pub relays: bool /* its answers are another machine's: never served on */ }
+                          pub can_sign: bool /* sign answers */, pub relays: bool /* its answers are another machine's: never served on */,
+                          pub can_tell_vaults: bool /* vaults answers */ }
 ProviderInfo::new(title: impl Into<String>) -> ProviderInfo      // reads only; write_options is the schema of Writing::options
 
 pub struct Lock { pub state: LockState /* required */, pub why: Option<String>, pub takes_secret: bool,
@@ -159,6 +162,17 @@ pub struct Placed  { pub outcome: Outcome, pub why: Option<String>, pub places: 
 Placed::of(Vec<PlaceInfo>);  Placed::not(outcome, why)
 Placed::gathered(&Placing, items: impl IntoIterator<Item = &[Place]>, known: impl IntoIterator<Item = Place>,
                  writable: bool) -> Placed            // folders from items' places and empty ones, parents included
+
+pub struct Vaulting { pub caller: Caller }            // Default; Vaulting::new(caller)
+pub struct VaultInfo { pub name: String /* item ids begin with it and a `/`; empty: the provider is one vault */,
+                       pub title: Option<String>, pub state: LockState, pub may: Vec<String> /* open words */,
+                       pub id: Option<String> /* the same wherever it is kept; absent when not sure */,
+                       pub revision: Option<String> /* another after every change */, pub changed_at: Option<u64> /* unix seconds */ }
+VaultInfo::new(name, state);  .allowing(acts);  .allows(act) -> bool;  .is_same(&VaultInfo) -> bool  // both say one id and one revision
+VaultInfo::{READ, USE, ADD, CHANGE, REMOVE}           // "read", "use" (without seeing it), "add", "change", "remove"; unknown: allows nothing
+pub struct Vaulted { pub outcome: Outcome, pub why: Option<String>, pub vaults: Vec<VaultInfo> }
+Vaulted::of(Vec<VaultInfo>);  Vaulted::not(outcome, why)
+// `may`, `id` and `revision` are told, not proven: a form is drawn and rows are joined by them, each request is decided where the vault is
 
 pub struct Listing { pub query: Option<String>, pub host: Option<String>, pub after: Option<String>,
                      pub limit: Option<u32>, pub caller: Caller, pub under: Option<Place>, pub deep: bool }

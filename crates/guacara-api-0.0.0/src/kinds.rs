@@ -10,7 +10,8 @@ use guatiao::library::ProviderError;
 use crate::error::unsupported;
 use crate::model::{
     Acting, Fetch, Listed, Listing, Lock, Locking, Looked, Looking, Placed, Placing, ProviderInfo,
-    Reading, Removing, Run, Signed, Signing, Stating, Unlocking, Writing, Written,
+    Reading, Removing, Run, Signed, Signing, Stating, Unlocking, Vaulted, Vaulting, Writing,
+    Written,
 };
 
 /// What a host lends a provider for the length of one call.
@@ -139,5 +140,14 @@ pub trait SecretProvider: Send + Sync {
     fn sign(&self, request: Signing, host: &dyn Host) -> Result<Signed, ProviderError> {
         let _ = (request, host);
         Err(unsupported("this provider does not sign"))
+    }
+
+    /// The vaults it reaches: what each is called, whether it can be read, what the caller may do there and, where the
+    /// provider can be sure, which vault it is wherever it is kept. Asked without opening anything and without a person. The
+    /// default: unsupported, for a provider that is one vault and knows no more of it than `state` says.
+    #[guatiao(since = 3)]
+    fn vaults(&self, request: Vaulting, host: &dyn Host) -> Result<Vaulted, ProviderError> {
+        let _ = (request, host);
+        Err(unsupported("this provider does not tell its vaults"))
     }
 }
