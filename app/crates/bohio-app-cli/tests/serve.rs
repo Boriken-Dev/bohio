@@ -21,29 +21,46 @@ use bohio_proto::shell::Request as Terminal;
 use cabuya::auth::{Identity, Method, Proof, Trust};
 use clap::Parser;
 use guacara::guacara_api::{Field, Writing};
-use guacara::{Guacara, Settings as Vaults};
+use guacara::{Guacara, InstanceSettings, Settings as Vaults};
 use guacara_sealed::NewSlot;
+use guatiao::Value;
 
 use support::ssh::{FakeSsh, LEAVE, PASSWORD};
 use support::*;
 
-/// Puts a vault in `home` that holds the password as the item `box`, and that a key in its settings opens, so that
-/// nobody has to.
+/// Puts a vault in `home` that holds the password as the item `box`, and that a key in a file opens, so that nobody has
+/// to.
 fn vault(home: &Home) {
     let sealed = home.file("vault.sealed");
     let key = [7; 32];
     guacara_sealed::create(&sealed, NewSlot::key("test", &key)).expect("a sealed file");
     // The same 32 bytes in base64.
     let base64 = format!("{}Bwc=", "BwcH".repeat(10));
-    let settings = home.file("guacara.cfg");
+    let key = home.file("vault.key");
+    std::fs::write(&key, &base64).expect("written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).expect("private");
+    }
     let text = format!(
-        "[instances.home]\nprovider = \"file\"\nsettings = {{ path = '{}', key = '{base64}' }}\n",
-        sealed.display()
+        "[vault.home]\nprovider = \"file\"\npath = '{}'\nkey = 'file:{}'\n",
+        sealed.display(),
+        key.display()
     );
-    std::fs::write(&settings, text).expect("written");
+    std::fs::write(home.file("bohio-app.cfg"), text).expect("written");
+    let mut instance = InstanceSettings {
+        provider: "file".to_owned(),
+        ..InstanceSettings::default()
+    };
+    let path = sealed.to_str().expect("a path");
+    instance.settings.set("path", Value::from(path));
+    instance.settings.set("key", Value::from(base64));
+    let mut settings = Vaults::default();
+    settings.instances.insert("home".to_owned(), instance);
     let vaults = Guacara::builder()
         .libraries(guacara_providers::all())
-        .settings(Vaults::from_file(&settings).expect("it reads"))
+        .settings(settings)
         .build()
         .expect("the library");
     let mut item = Writing::default();

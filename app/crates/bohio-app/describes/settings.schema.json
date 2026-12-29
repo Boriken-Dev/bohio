@@ -22,15 +22,8 @@
     },
     "vaults": {
       "type": "boolean",
-      "description": "Whether passwords are read from and kept in the person's vaults, the ones of the Guácara app.",
+      "description": "Whether passwords are read from and kept in the vaults `bohio-app.cfg` names.",
       "default": false
-    },
-    "vaults_file": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "The `guacara.cfg` that names the vaults, in place of the person's own."
     }
   },
   "additionalProperties": false,

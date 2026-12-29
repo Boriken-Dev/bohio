@@ -1,22 +1,26 @@
-//! Passwords a person keeps in Guácara: a record holds a reference, and the vault it names holds the password.
+//! Passwords a person keeps in vaults: a record holds a reference, and the vault it names holds the password. The vaults are
+//! the `[vault.NAME]` tables of `bohio-app.cfg`, reached with Guácara's library; no other program's file is read.
 //!
 //! What is kept answers one question of a session in place of the person: the password of the machine and the account the
 //! connection names, once, and never on that machine's own words. Everything else goes to the person.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::fs;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use bohio_api::ask::Question;
 use bohio_api::vocab::ask as word;
-use bohio_app_collection::{Collection, Kind, Record, Resolved};
+use bohio_app_collection::{Collection, Kind, Record, Resolved, Setup, VaultTable};
 use guacara::guacara_api::question::{MAX_TEXT, plain};
 use guacara::guacara_api::{Caller, Field, Looking, Outcome, Reference, Writing};
 use guacara::{Ask, Asked, Asker, Guacara, field_of};
 use guatiao::{Map, Secret, ToValue, TryAsRef, Value};
+use zeroize::Zeroizing;
 
-use crate::app::Session;
+use crate::app::{Session, setup};
 use crate::model::Reply;
 
 /// How long an answer to a vault's own question is waited for before it is looked again.
@@ -30,49 +34,106 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The vaults of a `guacara.cfg`, opened when they are first needed.
+/// The vaults of `bohio-app.cfg`, opened when they are first needed.
 pub(crate) struct Vaults {
-    /// The file; the person's own when absent.
-    file: Option<PathBuf>,
+    /// The file; the system's and the user's when absent.
+    config: Option<PathBuf>,
     /// The library built last, and what from. It is kept so that a vault is unlocked once.
     built: Mutex<Option<(guacara::Settings, Guacara)>>,
 }
 
 impl Vaults {
-    pub(crate) fn new(file: Option<PathBuf>) -> Self {
+    pub(crate) fn new(config: Option<PathBuf>) -> Self {
         Self {
-            file,
+            config,
             built: Mutex::default(),
         }
     }
 
-    /// The library over the file as it stands; `None` when there is no such file.
-    fn library(&self) -> Result<Option<Guacara>, String> {
+    /// The library over `bohio-app.cfg` as it stands.
+    fn library(&self) -> Result<Guacara, String> {
         let said = |error: guacara::Error| plain(&error.to_string(), MAX_TEXT);
-        let path = match &self.file {
-            Some(path) => path.clone(),
-            None => guacara::Settings::default_path().map_err(said)?,
-        };
-        if !path.is_file() {
-            return Ok(None);
-        }
-        let mut settings = guacara::Settings::from_file(&path).map_err(said)?;
-        // The copy on disk is the Guácara app's to write.
-        settings.cache.file = None;
+        let setup =
+            setup(self.config.as_deref()).map_err(|error| plain(&error.to_string(), MAX_TEXT))?;
+        let settings = settings_of(setup)?;
         let mut built = lock(&self.built);
         if let Some((from, library)) = &*built
             && *from == settings
         {
-            return Ok(Some(library.clone()));
+            return Ok(library.clone());
         }
         let library = Guacara::builder()
             .libraries(guacara_providers::all())
             .settings(settings.clone())
+            .reads_settings(own_setting)
             .build()
             .map_err(said)?;
         *built = Some((settings, library.clone()));
-        Ok(Some(library))
+        Ok(library)
     }
+}
+
+/// The longest secret read from a file.
+const LONGEST_SECRET: u64 = 64 * 1024;
+
+/// The secret that `text`, a vault's own setting, stands for: `file:PATH`. Anything else may be the secret itself, so it is
+/// refused and not quoted.
+fn own_setting(text: &str) -> Result<Secret<String>, String> {
+    let Some(path) = text.strip_prefix("file:").map(Path::new) else {
+        return Err("is a secret: name where it is kept, as secret:NAME/ITEM#FIELD or file:PATH, or leave it out".to_owned());
+    };
+    let refused = |why: &str| format!("names the file {}, which {why}", path.display());
+    let failed = |error: io::Error| refused(&format!("cannot be read: {error}"));
+    if !path.is_absolute() {
+        return Err(refused("is not a whole path"));
+    }
+    let file = fs::File::open(path).map_err(failed)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if file.metadata().map_err(failed)?.permissions().mode() & 0o077 != 0 {
+            return Err(refused("others can read: `chmod 600` it"));
+        }
+    }
+    let mut read = Zeroizing::new(String::new());
+    file.take(LONGEST_SECRET + 1)
+        .read_to_string(&mut read)
+        .map_err(failed)?;
+    if read.len() as u64 > LONGEST_SECRET {
+        return Err(refused("is too long"));
+    }
+    Ok(Secret::new(read.trim_end_matches(['\r', '\n']).to_owned()))
+}
+
+/// What `setup` names, as the library's settings.
+fn settings_of(setup: Setup) -> Result<guacara::Settings, String> {
+    let mut settings = guacara::Settings {
+        libraries: setup.vault_libraries,
+        ..guacara::Settings::default()
+    };
+    for (
+        name,
+        VaultTable {
+            provider,
+            unlock_with,
+            settings: own,
+            ..
+        },
+    ) in setup.vault
+    {
+        let mut instance = guacara::InstanceSettings {
+            provider,
+            settings: own,
+            ..guacara::InstanceSettings::default()
+        };
+        if let Some(text) = unlock_with {
+            instance.unlock_with = Some(text.parse().map_err(|_| {
+                format!("what opens the vault {name} is not written secret:NAME/ITEM#FIELD")
+            })?);
+        }
+        settings.instances.insert(name, instance);
+    }
+    Ok(settings)
 }
 
 /// Which machine what is kept is for.
@@ -257,7 +318,13 @@ impl Keeper {
             .parse()
             .map_err(|_| "what the connection keeps is not a reference".to_owned())?;
         let mut caller = self.caller();
-        let said = |error: guacara::Error| plain(&error.to_string(), MAX_TEXT);
+        let said = |error: guacara::Error| match error {
+            guacara::Error::UnknownInstance { name } => format!(
+                "bohio-app.cfg names no vault {}",
+                plain(&format!("{name:?}"), MAX_TEXT)
+            ),
+            error => plain(&error.to_string(), MAX_TEXT),
+        };
         let read = library.resolve(&reference, &caller).map_err(said)?;
         if !read.outcome.is_done() {
             let why = match read.outcome {
@@ -440,8 +507,7 @@ pub(crate) fn look_up(session: &Arc<Session>, keeper: &Keeper, number: u64, ques
         return session.hand_over(number, Vec::new());
     };
     let library = match keeper.vaults.library() {
-        Ok(Some(library)) => library.with_asker(Unlocks(Arc::downgrade(session), question.time_ms)),
-        Ok(None) => return session.hand_over(number, Vec::new()),
+        Ok(library) => library.with_asker(Unlocks(Arc::downgrade(session), question.time_ms)),
         Err(why) => {
             session.notice(format!("the vaults cannot be read: {why}"));
             return session.hand_over(number, Vec::new());
@@ -472,7 +538,6 @@ pub(crate) fn kept_password(
         .vaults
         .library()
         .map_err(|why| format!("the vaults cannot be read: {why}"))?
-        .ok_or("no vault is set up on this computer")?
         .with_asker(Unlocks(Arc::downgrade(session), None));
     let reference = keeper.references.get("password");
     keeper.read(&library, reference.ok_or("no password is kept for it")?)
@@ -485,8 +550,7 @@ pub(crate) fn keep_typed(session: &Arc<Session>, keeper: &Keeper) {
         return;
     }
     let library = match keeper.vaults.library() {
-        Ok(Some(library)) => library.with_asker(Unlocks(Arc::downgrade(session), None)),
-        Ok(None) => return,
+        Ok(library) => library.with_asker(Unlocks(Arc::downgrade(session), None)),
         Err(why) => return session.notice(format!("the password was not kept: {why}")),
     };
     for typed in &typed {
@@ -535,6 +599,27 @@ mod tests {
     ) -> Question {
         let question = Question::new(kind, "?").at(machine, account);
         question.filling(fields).unwrap()
+    }
+
+    #[test]
+    fn a_vaults_own_secret_is_read_from_a_file_and_never_taken_or_quoted_as_it_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("key");
+        std::fs::write(&file, "the key\n").unwrap();
+        let named = format!("file:{}", file.display());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode =
+                |mode| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode));
+            mode(0o644).unwrap();
+            assert!(own_setting(&named).unwrap_err().contains("others"));
+            mode(0o600).unwrap();
+        }
+        assert_eq!(own_setting(&named).unwrap().expose(), "the key");
+        assert!(!own_setting("hunter2").unwrap_err().contains("hunter2"));
+        assert!(own_setting("file:key").unwrap_err().contains("whole path"));
+        assert!(own_setting(&format!("{named}s")).is_err());
     }
 
     const ONE: &[(&str, &str, bool)] = &[("password", "Password", true)];

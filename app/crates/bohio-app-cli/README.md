@@ -61,7 +61,7 @@ The folder is the app's own:
 
 - Linux: `$XDG_DATA_HOME/dev.boriken.bohio`, else `~/.local/share/dev.boriken.bohio`
 - Windows: `%APPDATA%\Boriken Dev\Bohio`
-- or the folder `BOHIO_APP_HOME` names, which also has its own `bohio-app.cfg` and `guacara.cfg`
+- or the folder `BOHIO_APP_HOME` names, which also has its own `bohio-app.cfg`
 
 In it: `collection.sqlite3` (what is kept, unless `bohio-app.cfg` names another place), `client.key` (the key this program
 proves itself with) and `machines` (the keys of machines it serves). Keep the folder the user's alone. A command that

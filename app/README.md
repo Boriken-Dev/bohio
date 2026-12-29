@@ -86,8 +86,21 @@ the one in that folder is read and no other.
 collection = "D:/shared/connections.sqlite3"
 ```
 
-Passwords are kept in the vaults of [Guácara](https://github.com/Boriken-Dev/guacara), the ones its `guacara.cfg` names; with
-`BOHIO_APP_HOME` the `guacara.cfg` in that folder is read and no other. A connection holds only where its password is, such as
+Passwords are kept in vaults, which the app reaches with the library of [Guácara](https://github.com/Boriken-Dev/guacara) and names in
+its own `bohio-app.cfg`:
+
+```toml
+[vault.home]
+provider = "file"            # a sealed file; also "system" (this computer's own store) and "bitwarden"
+path = "D:/shared/home.sealed"
+
+[vault.guacara]
+provider = "remote"          # the vaults the Guácara app shares on this computer, once the person allows this app there
+```
+
+`vault_libraries` lists libraries with other providers. A setting that is a secret is never written there: it names where another
+vault keeps it (`secret:NAME/ITEM#FIELD`) or a file that this user alone can read (`file:PATH`), or is left out and the person is
+asked. A connection holds only where its password is, such as
 `secret:home/box#password`, and is given one when a password that was typed is kept and lets the person in.
 
 - What is kept is given once, to the machine and the account the connection names. Where the machine proves who it is, as over SSH or

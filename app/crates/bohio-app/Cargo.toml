@@ -33,6 +33,7 @@ coqui-transport.workspace = true
 guacara.workspace = true
 guacara-providers.workspace = true
 guatiao.workspace = true
+zeroize.workspace = true
 guatiao-intake = { workspace = true, features = ["derive"] }
 sha2.workspace = true
 thiserror.workspace = true

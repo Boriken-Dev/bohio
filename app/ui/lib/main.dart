@@ -15,13 +15,12 @@ import 'src/start.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
-  final (folder, config, vaults) = await _places();
+  final (folder, config) = await _places();
   final core = await NativeCore.start(
     '$folder/client.key',
     collection: '$folder/collection.sqlite3',
     config: config,
     vaults: true,
-    vaultsFile: vaults,
   );
   final sessions = Sessions(core);
   if (requestOf(arguments) case final request?) sessions.open(request);
@@ -35,11 +34,11 @@ Future<void> main(List<String> arguments) async {
   );
 }
 
-/// The folder the app keeps what is its own in, and the `bohio-app.cfg` and the `guacara.cfg` it reads in place of the system's
-/// and the user's.
+/// The folder the app keeps what is its own in, and the `bohio-app.cfg` it reads in place of the system's and the
+/// user's.
 ///
 /// `BOHIO_APP_HOME` names the folder, and then nothing outside of it is read. `BOHIO_APP_CONFIG` names the `bohio-app.cfg`.
-Future<(String, String?, String?)> _places() async {
+Future<(String, String?)> _places() async {
   String? said(String name) => switch (Platform.environment[name]) {
     null || '' => null,
     final text => text,
@@ -58,8 +57,7 @@ Future<(String, String?, String?)> _places() async {
     }
     config = own.path;
   }
-  final vaults = home == null ? null : '${folder.path}/guacara.cfg';
-  return (folder.path, config, vaults);
+  return (folder.path, config);
 }
 
 class BohioUi extends StatefulWidget {

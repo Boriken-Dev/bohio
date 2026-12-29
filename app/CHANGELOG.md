@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   serial console, the virtual machines of Proxmox VE and the console of a Dell iDRAC9.
 - Search on the local network, in Proxmox VE, behind a Redfish controller, among phones and behind other nodes.
 - The app as a gateway: another app or Bohío node may be let in, and reaches what this one reaches.
-- Passwords in the person's own vaults, through Guácara: a connection holds only the reference.
+- Passwords in the person's own vaults, the `[vault.NAME]` tables of `bohio-app.cfg`: a connection holds only the reference.
 - Import from PuTTY, mRemoteNG, Remmina, `.rdp` files, this app's own export and the `config.toml` of Batey, as the app was called before. Passwords are
   never taken over.
 - `bohio-app-cli`: the same connections in a console, and a gateway without a window.

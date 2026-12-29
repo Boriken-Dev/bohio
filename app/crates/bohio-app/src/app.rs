@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
@@ -11,7 +11,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bohio_api::ask::{Identity as Shown, Question};
 use bohio_api::vocab::ask as word;
-use bohio_app_collection::{Collection, Kind, Opening, Resolved, Setup, Share, Shelf, Trusted};
+use bohio_app_collection::{
+    Collection, Kind, Opening, Resolved, Setup, SetupError, Share, Shelf, Trusted,
+};
 use bohio_app_sound::Plays;
 use bohio_app_video::Decoders;
 use bohio_client::connect::Connection;
@@ -167,7 +169,7 @@ impl BohioApp {
                 asides: Sessions::default(),
                 vaults: settings
                     .vaults
-                    .then(|| Arc::new(Vaults::new(settings.vaults_file.clone()))),
+                    .then(|| Arc::new(Vaults::new(settings.config.clone()))),
                 speakers: sound::own(),
                 videos: Arc::new(bohio_app_video::Own::default()),
             },
@@ -580,16 +582,20 @@ fn collection(settings: &Settings) -> Result<Arc<Collection>, Error> {
     let Some(usual) = &settings.collection else {
         return Err(Error::NoCollection("nothing is kept".to_owned()));
     };
-    let setup = match &settings.config {
-        Some(file) => Setup::read(file),
-        None => Setup::find(),
-    };
-    let location = setup
+    let location = setup(settings.config.as_deref())
         .map_err(no_collection)?
         .collection(usual)
         .map_err(no_collection)?;
     let collection = Collection::open(location).map_err(no_collection)?;
     Ok(Arc::new(collection))
+}
+
+/// What `config` sets, or without one the system's and the user's `bohio-app.cfg`.
+pub(crate) fn setup(config: Option<&Path>) -> Result<Setup, SetupError> {
+    match config {
+        Some(file) => Setup::read(file),
+        None => Setup::find(),
+    }
 }
 
 fn no_collection(why: impl fmt::Display) -> Error {

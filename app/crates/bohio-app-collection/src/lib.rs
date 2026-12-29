@@ -24,7 +24,7 @@ pub use record::{
     Share, Source, Trusted,
 };
 pub use resolve::{Layer, Resolved, Stated};
-pub use setup::{Error as SetupError, Setup};
+pub use setup::{Error as SetupError, Setup, VaultTable};
 pub use store::{Collection, Contents, Error, Kept, Shared, Shelf};
 pub use typed::{Typed, fragment, fragment_of, may_be_shown, options_of, settings_of};
 

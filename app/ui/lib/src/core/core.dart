@@ -108,21 +108,18 @@ class NativeCore implements Core {
   /// The core whose key is in [keyFile], which is made on first use. What is kept is in the file [collection], unless the
   /// `bohio-app.cfg` in [config], or without it the system's and the user's, names another place.
   ///
-  /// With [vaults], passwords are read from and kept in the vaults that the `guacara.cfg` in [vaultsFile] names, or without
-  /// it the person's own.
+  /// With [vaults], passwords are read from and kept in the vaults `bohio-app.cfg` names.
   static Future<NativeCore> start(
     String keyFile, {
     String? collection,
     String? config,
     bool vaults = false,
-    String? vaultsFile,
   }) async {
     final settings = Settings(
       keyFile: keyFile,
       collection: collection,
       config: config,
       vaults: vaults,
-      vaultsFile: vaultsFile,
     );
     final core = NativeCore._(_Opened(settings), settings);
     await core._begin();

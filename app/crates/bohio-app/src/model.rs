@@ -18,11 +18,9 @@ pub struct Settings {
     pub collection: Option<PathBuf>,
     /// The `bohio-app.cfg` to read in place of the system's and the user's.
     pub config: Option<PathBuf>,
-    /// Whether passwords are read from and kept in the person's vaults, the ones of the Guácara app.
+    /// Whether passwords are read from and kept in the vaults `bohio-app.cfg` names.
     #[map(default)]
     pub vaults: bool,
-    /// The `guacara.cfg` that names the vaults, in place of the person's own.
-    pub vaults_file: Option<PathBuf>,
 }
 
 impl Settings {
@@ -34,15 +32,13 @@ impl Settings {
             collection: None,
             config: None,
             vaults: false,
-            vaults_file: None,
         }
     }
 
-    /// This, with the vaults the `guacara.cfg` in `file` names, or without one the person's own.
+    /// This, with the vaults `bohio-app.cfg` names.
     #[must_use]
-    pub fn vaults(mut self, file: Option<PathBuf>) -> Self {
+    pub const fn vaults(mut self) -> Self {
         self.vaults = true;
-        self.vaults_file = file;
         self
     }
 

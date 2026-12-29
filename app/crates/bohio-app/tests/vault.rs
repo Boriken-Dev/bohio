@@ -9,7 +9,7 @@ use bohio_app::Error;
 use bohio_app::model::{Ending, Open, Question, Reply};
 use bohio_app_collection::{Connection, Profile, Record};
 use guacara::guacara_api::{Acting, Caller, Field, Writing};
-use guacara::{Guacara, Settings as Vaults};
+use guacara::{Guacara, InstanceSettings, Settings as Vaults};
 use guatiao::{Map, Value};
 
 use common::ssh::{FakeSsh, PASSWORD, USER};
@@ -18,8 +18,16 @@ use common::*;
 const MASTER: &str = "the-vault's-own";
 const VAULT: &str = "home";
 
-fn library(folder: &Path) -> Guacara {
-    let settings = Vaults::from_file(&folder.join("guacara.cfg")).expect("the file reads");
+fn library(sealed: &Path) -> Guacara {
+    let mut instance = InstanceSettings {
+        provider: "file".to_owned(),
+        ..InstanceSettings::default()
+    };
+    let path = sealed.to_str().expect("a path");
+    instance.settings.set("path", Value::from(path));
+    instance.settings.set("create", Value::from(true));
+    let mut settings = Vaults::default();
+    settings.instances.insert(VAULT.to_owned(), instance);
     Guacara::builder()
         .libraries(guacara_providers::all())
         .settings(settings)
@@ -31,13 +39,13 @@ fn library(folder: &Path) -> Guacara {
 fn app_with(password: &str) -> (App, tempfile::TempDir) {
     let folder = tempfile::tempdir().expect("a folder");
     let sealed = folder.path().join("home.sealed");
-    let file = folder.path().join("guacara.cfg");
+    let file = folder.path().join("bohio-app.cfg");
     let text = format!(
-        "[instances.{VAULT}]\nprovider = \"file\"\nsettings = {{ path = '{}', create = true }}\n",
+        "[vault.{VAULT}]\nprovider = \"file\"\npath = '{}'\n",
         sealed.display()
     );
     std::fs::write(&file, text).expect("written");
-    let vaults = library(folder.path());
+    let vaults = library(&sealed);
     let caller = Caller::new("test");
     let mut master = Map::new();
     master.set("password", Value::from(MASTER));
@@ -51,7 +59,11 @@ fn app_with(password: &str) -> (App, tempfile::TempDir) {
     item.fields = vec![Field::new("password", password)];
     let written = vaults.write(VAULT, item).expect("answers");
     assert!(written.outcome.is_done(), "{:?}", written.why);
-    (App::with(|_, settings| settings.vaults(Some(file))), folder)
+    let app = App::with(|_, mut settings| {
+        settings.config = Some(file);
+        settings.vaults()
+    });
+    (app, folder)
 }
 
 /// Keeps the connection to `server`, with a reference to its password when there is one.
@@ -198,6 +210,22 @@ fn a_vault_that_stays_locked_or_holds_nothing_leaves_it_to_the_person() {
     let said = opened.heard.notices.join(" ");
     assert!(!said.is_empty() && !said.contains("hunter2"), "{said}");
     assert_eq!(tried(&server), [PASSWORD]);
+}
+
+#[test]
+fn a_vault_that_the_settings_do_not_name_is_said_and_the_person_is_asked() {
+    let server = FakeSsh::start();
+    let (app, _folder) = app_with(PASSWORD);
+    let id = keep(&app, &server, Some("secret:work/box#password"));
+    let mut opened = open(&app, &id);
+    trust(&mut opened);
+    let (_, question) = asked(&mut opened, 2);
+    assert_eq!(question.account.as_deref(), Some(USER));
+    let said = opened.heard.notices.join(" ");
+    assert!(
+        said.contains("bohio-app.cfg names no vault \"work\""),
+        "{said}"
+    );
 }
 
 #[test]

@@ -634,6 +634,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]
@@ -2614,14 +2615,12 @@ dependencies = [
 [[package]]
 name = "guacara"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=6eb208aed04964f22be84f6786b74c8ae8bbb5f2#6eb208aed04964f22be84f6786b74c8ae8bbb5f2"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=380b5e2dad1f227acb0316c12332277dedd04140#380b5e2dad1f227acb0316c12332277dedd04140"
 dependencies = [
- "anycfg",
  "coqui-syshttp",
  "coqui-transport",
  "guacara-api",
  "guatiao",
- "guatiao-serde",
  "rustls",
  "tracing",
  "ureq",
@@ -2630,7 +2629,7 @@ dependencies = [
 [[package]]
 name = "guacara-api"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=6eb208aed04964f22be84f6786b74c8ae8bbb5f2#6eb208aed04964f22be84f6786b74c8ae8bbb5f2"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=380b5e2dad1f227acb0316c12332277dedd04140#380b5e2dad1f227acb0316c12332277dedd04140"
 dependencies = [
  "guatiao",
  "percent-encoding",
@@ -2639,7 +2638,7 @@ dependencies = [
 [[package]]
 name = "guacara-link"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=6eb208aed04964f22be84f6786b74c8ae8bbb5f2#6eb208aed04964f22be84f6786b74c8ae8bbb5f2"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=380b5e2dad1f227acb0316c12332277dedd04140#380b5e2dad1f227acb0316c12332277dedd04140"
 dependencies = [
  "anycfg",
  "cabuya",
@@ -2654,7 +2653,7 @@ dependencies = [
 [[package]]
 name = "guacara-providers"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=6eb208aed04964f22be84f6786b74c8ae8bbb5f2#6eb208aed04964f22be84f6786b74c8ae8bbb5f2"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=380b5e2dad1f227acb0316c12332277dedd04140#380b5e2dad1f227acb0316c12332277dedd04140"
 dependencies = [
  "guacara-api",
  "guacara-secrets-bitwarden",
@@ -2666,7 +2665,7 @@ dependencies = [
 [[package]]
 name = "guacara-sealed"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=6eb208aed04964f22be84f6786b74c8ae8bbb5f2#6eb208aed04964f22be84f6786b74c8ae8bbb5f2"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=380b5e2dad1f227acb0316c12332277dedd04140#380b5e2dad1f227acb0316c12332277dedd04140"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -2680,7 +2679,7 @@ dependencies = [
 [[package]]
 name = "guacara-secrets-bitwarden"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=6eb208aed04964f22be84f6786b74c8ae8bbb5f2#6eb208aed04964f22be84f6786b74c8ae8bbb5f2"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=380b5e2dad1f227acb0316c12332277dedd04140#380b5e2dad1f227acb0316c12332277dedd04140"
 dependencies = [
  "aes 0.9.4",
  "argon2",
@@ -2704,9 +2703,10 @@ dependencies = [
 [[package]]
 name = "guacara-secrets-file"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=6eb208aed04964f22be84f6786b74c8ae8bbb5f2#6eb208aed04964f22be84f6786b74c8ae8bbb5f2"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=380b5e2dad1f227acb0316c12332277dedd04140#380b5e2dad1f227acb0316c12332277dedd04140"
 dependencies = [
  "base64 0.22.1",
+ "getrandom 0.4.4",
  "guacara-api",
  "guacara-sealed",
  "zeroize",
@@ -2715,7 +2715,7 @@ dependencies = [
 [[package]]
 name = "guacara-secrets-remote"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=6eb208aed04964f22be84f6786b74c8ae8bbb5f2#6eb208aed04964f22be84f6786b74c8ae8bbb5f2"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=380b5e2dad1f227acb0316c12332277dedd04140#380b5e2dad1f227acb0316c12332277dedd04140"
 dependencies = [
  "guacara-api",
  "guacara-link",
@@ -2724,7 +2724,7 @@ dependencies = [
 [[package]]
 name = "guacara-secrets-system"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=6eb208aed04964f22be84f6786b74c8ae8bbb5f2#6eb208aed04964f22be84f6786b74c8ae8bbb5f2"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=380b5e2dad1f227acb0316c12332277dedd04140#380b5e2dad1f227acb0316c12332277dedd04140"
 dependencies = [
  "apple-native-keyring-store",
  "futures-util",

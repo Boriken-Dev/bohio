@@ -12,7 +12,6 @@ final class Settings {
     this.collection,
     this.config,
     this.vaults,
-    this.vaultsFile,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -38,12 +37,6 @@ final class Settings {
         g.nullable(g.readString),
       ),
       vaults: g.optional(map, 'vaults', path, g.readBool),
-      vaultsFile: g.optional<String?>(
-        map,
-        'vaults_file',
-        path,
-        g.nullable(g.readString),
-      ),
     );
   }
 
@@ -56,11 +49,8 @@ final class Settings {
   /// The `bohio-app.cfg` to read in place of the system's and the user's.
   final String? config;
 
-  /// Whether passwords are read from and kept in the person's vaults, the ones of the Guácara app.
+  /// Whether passwords are read from and kept in the vaults `bohio-app.cfg` names.
   final bool? vaults;
-
-  /// The `guacara.cfg` that names the vaults, in place of the person's own.
-  final String? vaultsFile;
 
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
@@ -68,7 +58,6 @@ final class Settings {
     'collection': ?collection,
     'config': ?config,
     'vaults': ?vaults,
-    'vaults_file': ?vaultsFile,
   };
 
   /// This as a value.
@@ -81,8 +70,7 @@ final class Settings {
           g.equal(keyFile, other.keyFile) &&
           g.equal(collection, other.collection) &&
           g.equal(config, other.config) &&
-          g.equal(vaults, other.vaults) &&
-          g.equal(vaultsFile, other.vaultsFile);
+          g.equal(vaults, other.vaults);
 
   @override
   int get hashCode => g.hashAll([
@@ -91,7 +79,6 @@ final class Settings {
     collection,
     config,
     vaults,
-    vaultsFile,
   ]);
 
   @override
@@ -99,6 +86,5 @@ final class Settings {
       'Settings(keyFile: $keyFile, '
       'collection: $collection, '
       'config: $config, '
-      'vaults: $vaults, '
-      'vaultsFile: $vaultsFile)';
+      'vaults: $vaults)';
 }

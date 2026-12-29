@@ -1,4 +1,4 @@
-//! `bohio-app.cfg` says where the collection is.
+//! `bohio-app.cfg` says where the collection and the vaults are.
 
 use std::fs;
 
@@ -46,4 +46,29 @@ fn what_it_does_not_know_is_told_with_the_file() {
         let words = Setup::read(&file).expect_err(wrong).to_string();
         assert!(words.contains("bohio-app.cfg"), "{words}");
     }
+}
+
+#[test]
+fn it_names_vaults_with_what_their_providers_take_and_prints_none_of_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("bohio-app.cfg");
+    let text = "vault_libraries = ['more']\n\
+                [vault.home]\nprovider = 'file'\npath = 'home.sealed'\nunlock_with = 'secret:own/home#password'\n\
+                [vault.own]\nprovider = 'system'\n";
+    fs::write(&file, text).expect("written");
+    let setup = Setup::read(&file).expect("it reads");
+    assert_eq!(setup.vault_libraries, [folder.path().join("more")]);
+    assert_eq!(setup.vault.keys().collect::<Vec<_>>(), ["home", "own"]);
+    let home = &setup.vault["home"];
+    assert_eq!(home.provider, "file");
+    assert_eq!(
+        home.unlock_with.as_deref(),
+        Some("secret:own/home#password")
+    );
+    assert_eq!(home.settings.len(), 1);
+    assert!(home.settings.get("path").is_some());
+    assert!(!format!("{setup:?}").contains("home.sealed"));
+
+    fs::write(&file, "[vault.home]\npath = 'home.sealed'\n").expect("written");
+    assert!(Setup::read(&file).is_err(), "a vault without a provider");
 }

@@ -52,6 +52,8 @@ anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "bf71f7097a550037
 quick-xml = { version = "0.42", default-features = false }
 # This user's PuTTY sessions, which are in the registry.
 windows-registry = { version = "0.6", default-features = false, features = ["std"] }
+# Clears a secret from the memory it was read into.
+zeroize = "1"
 guamo = { git = "https://github.com/Boriken-Dev/guamo", rev = "d5a0e3377beaf42619d775ab3bf2adc1e77eb43b", features = ["guatiao"] }
 # A hash of a key, shown to a person.
 sha2 = { version = "0.11", default-features = false }
@@ -64,10 +66,10 @@ rand = { version = "0.10", default-features = false, features = ["std", "std_rng
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "io-util", "sync", "time"] }
 tempfile = "3"
 # The person's vaults, where a password is kept: a record holds only a reference to it.
-guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "6eb208aed04964f22be84f6786b74c8ae8bbb5f2", features = ["config-file", "http"] }
-guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "6eb208aed04964f22be84f6786b74c8ae8bbb5f2", features = ["file", "system", "bitwarden", "remote"] }
+guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "380b5e2dad1f227acb0316c12332277dedd04140", features = ["http"] }
+guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "380b5e2dad1f227acb0316c12332277dedd04140", features = ["file", "system", "bitwarden", "remote"] }
 # Makes the vault file a test opens with a key.
-guacara-sealed = { git = "https://github.com/Boriken-Dev/guacara", rev = "6eb208aed04964f22be84f6786b74c8ae8bbb5f2" }
+guacara-sealed = { git = "https://github.com/Boriken-Dev/guacara", rev = "380b5e2dad1f227acb0316c12332277dedd04140" }
 thiserror = "2"
 # The command line: its arguments, the console it takes over, and the signal that ends it.
 clap = { version = "4", features = ["derive", "env"] }

@@ -20,7 +20,7 @@ pub struct Places {
     pub folder: PathBuf,
     /// The `bohio-app.cfg` that was named, in place of any other.
     pub config: Option<PathBuf>,
-    /// Whether `BOHIO_APP_HOME` named the folder, which then has its own `bohio-app.cfg` and `guacara.cfg`.
+    /// Whether `BOHIO_APP_HOME` named the folder, which then has its own `bohio-app.cfg`.
     pub home: bool,
 }
 
@@ -82,7 +82,7 @@ impl Places {
             .or_else(|| self.home.then(|| self.home_config()));
         Settings::new(self.folder.join("client.key"))
             .collection(self.collection_file(), config)
-            .vaults(self.home.then(|| self.folder.join("guacara.cfg")))
+            .vaults()
     }
 
     /// Makes the folder, and in a folder of `BOHIO_APP_HOME` the `bohio-app.cfg` the app makes there.
