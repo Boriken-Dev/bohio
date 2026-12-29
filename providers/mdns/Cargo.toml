@@ -1,5 +1,5 @@
 [package]
-name = "bohio-provider-mdns"
+name = "bohio-mdns"
 description = "A Bohío discovery provider for the machines that announce themselves on the local network (mDNS, DNS-SD, Bonjour)"
 version.workspace = true
 edition.workspace = true

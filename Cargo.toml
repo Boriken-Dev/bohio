@@ -152,10 +152,10 @@ coqui-access-acl = { git = "https://github.com/Boriken-Dev/coqui-access", rev = 
 # Which of several routes to a machine is taken.
 coqui-route = { git = "https://github.com/Boriken-Dev/coqui-route", rev = "e89da61dd915d4cf1e19215d98806c8ae0705a4a" }
 bohio-api = { path = "crates/bohio-api" }
-bohio-provider-serial = { path = "providers/terminal/serial" }
-bohio-provider-serial-plugin = { path = "providers/terminal/serial/plugin" }
-bohio-provider-ssh = { path = "providers/ssh" }
-bohio-provider-ssh-plugin = { path = "providers/ssh/plugin" }
+bohio-serial = { path = "providers/terminal/serial" }
+bohio-serial-plugin = { path = "providers/terminal/serial/plugin" }
+bohio-ssh = { path = "providers/ssh" }
+bohio-ssh-plugin = { path = "providers/ssh/plugin" }
 bohio-proto = { path = "crates/bohio-proto" }
 bohio-x11 = { path = "crates/bohio-x11" }
 bohio-transfer = { path = "crates/bohio-transfer", default-features = false }

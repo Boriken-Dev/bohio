@@ -1,12 +1,12 @@
-# bohio-provider-serial-plugin
+# bohio-serial-plugin
 
-[![Version](https://img.shields.io/crates/v/bohio-provider-serial-plugin.svg)](https://crates.io/crates/bohio-provider-serial-plugin)
-[![Rust version](https://img.shields.io/crates/msrv/bohio-provider-serial-plugin.svg)](https://crates.io/crates/bohio-provider-serial-plugin)
+[![Version](https://img.shields.io/crates/v/bohio-serial-plugin.svg)](https://crates.io/crates/bohio-serial-plugin)
+[![Rust version](https://img.shields.io/crates/msrv/bohio-serial-plugin.svg)](https://crates.io/crates/bohio-serial-plugin)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/Boriken-Dev/bohio/blob/main/LICENSE)
-[![Docs](https://img.shields.io/docsrs/bohio-provider-serial-plugin)](https://boriken-dev.github.io/bohio/rust/bohio_provider_serial_plugin/)
+[![Docs](https://img.shields.io/docsrs/bohio-serial-plugin)](https://boriken-dev.github.io/bohio/rust/bohio_serial_plugin/)
 [![CI](https://img.shields.io/github/actions/workflow/status/Boriken-Dev/bohio/test.yml)](https://github.com/Boriken-Dev/bohio/actions/workflows/test.yml)
 
-The `serial` terminal provider of [Bohío](https://github.com/Boriken-Dev/bohio) (the console of a system reached through a serial line) **built as a library a node maps at start**: a `cdylib` and nothing else. Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_provider_serial_plugin/>.
+The `serial` terminal provider of [Bohío](https://github.com/Boriken-Dev/bohio) (the console of a system reached through a serial line) **built as a library a node maps at start**: a `cdylib` and nothing else. Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_serial_plugin/>.
 
 ## Features
 
@@ -19,7 +19,7 @@ The `serial` terminal provider of [Bohío](https://github.com/Boriken-Dev/bohio)
 Build the library from a checkout of the repository:
 
 ```text
-cargo build --release -p bohio-provider-serial-plugin
+cargo build --release -p bohio-serial-plugin
 ```
 
 The built library is a `.so`, `.dll` or `.dylib` in the target directory: copy it where the node's `[providers] paths` names.
@@ -45,9 +45,9 @@ None: this crate has no Rust API. It exports guatiao's entry symbol and declares
 
 ```text
 cargo fmt --all --check
-cargo clippy -p bohio-provider-serial-plugin --all-targets -- -D warnings
-cargo test -p bohio-provider-serial-plugin
-RUSTDOCFLAGS="-D warnings" cargo doc -p bohio-provider-serial-plugin --no-deps
+cargo clippy -p bohio-serial-plugin --all-targets -- -D warnings
+cargo test -p bohio-serial-plugin
+RUSTDOCFLAGS="-D warnings" cargo doc -p bohio-serial-plugin --no-deps
 ```
 
 ### Releasing

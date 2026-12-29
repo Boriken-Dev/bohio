@@ -1,13 +1,13 @@
-# bohio-provider-serial
+# bohio-serial
 
-[![Version](https://img.shields.io/crates/v/bohio-provider-serial.svg)](https://crates.io/crates/bohio-provider-serial)
-[![Rust version](https://img.shields.io/crates/msrv/bohio-provider-serial.svg)](https://crates.io/crates/bohio-provider-serial)
+[![Version](https://img.shields.io/crates/v/bohio-serial.svg)](https://crates.io/crates/bohio-serial)
+[![Rust version](https://img.shields.io/crates/msrv/bohio-serial.svg)](https://crates.io/crates/bohio-serial)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/Boriken-Dev/bohio/blob/main/LICENSE)
-[![Docs](https://img.shields.io/docsrs/bohio-provider-serial)](https://boriken-dev.github.io/bohio/rust/bohio_provider_serial/)
+[![Docs](https://img.shields.io/docsrs/bohio-serial)](https://boriken-dev.github.io/bohio/rust/bohio_serial/)
 [![CI](https://img.shields.io/github/actions/workflow/status/Boriken-Dev/bohio/test.yml)](https://github.com/Boriken-Dev/bohio/actions/workflows/test.yml)
 
 A terminal provider for [Bohío](https://github.com/Boriken-Dev/bohio): **the console of a system reached through a serial line**, a KVM or
-a terminal server. Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_provider_serial/>.
+a terminal server. Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_serial/>.
 
 ## Features
 
@@ -19,7 +19,7 @@ a terminal server. Documentation: <https://boriken-dev.github.io/bohio/rust/bohi
 ## Installation
 
 ```text
-cargo add bohio-provider-serial --git https://github.com/Boriken-Dev/bohio
+cargo add bohio-serial --git https://github.com/Boriken-Dev/bohio
 ```
 
 | Item | Purpose |
@@ -30,7 +30,7 @@ cargo add bohio-provider-serial --git https://github.com/Boriken-Dev/bohio
 
 ## Quick start
 
-A node built with feature `serial` (on by default) registers the provider as `serial`; `bohio-provider-serial-plugin` is the same
+A node built with feature `serial` (on by default) registers the provider as `serial`; `bohio-serial-plugin` is the same
 provider as a library a node maps at run time.
 
 ## API overview
@@ -51,9 +51,9 @@ then `bohio remote HOST console --source console`.
 
 ```text
 cargo fmt --all --check
-cargo clippy -p bohio-provider-serial --all-targets -- -D warnings
-cargo test -p bohio-provider-serial
-RUSTDOCFLAGS="-D warnings" cargo doc -p bohio-provider-serial --no-deps
+cargo clippy -p bohio-serial --all-targets -- -D warnings
+cargo test -p bohio-serial
+RUSTDOCFLAGS="-D warnings" cargo doc -p bohio-serial --no-deps
 ```
 
 ### Releasing

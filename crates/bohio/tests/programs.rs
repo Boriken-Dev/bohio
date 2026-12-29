@@ -467,7 +467,7 @@ fn the_cost_of_a_call_in_process_and_over_a_child_is_measured() {
 }
 
 /// The serial provider served by a program (`providers/terminal/serial/examples/serial_program.rs`) gives a console over a
-/// null-modem cable made of two pseudo-terminals. Build the example first: `cargo build -p bohio-provider-serial --example
+/// null-modem cable made of two pseudo-terminals. Build the example first: `cargo build -p bohio-serial --example
 /// serial_program`.
 #[cfg(unix)]
 mod serial {
@@ -521,7 +521,7 @@ mod serial {
         };
         let Some(built) = super::artifacts::program("serial_program") else {
             panic!(
-                "serial_program is not built: run `cargo build -p bohio-provider-serial --example serial_program`"
+                "serial_program is not built: run `cargo build -p bohio-serial --example serial_program`"
             );
         };
         let dir = private_directory();

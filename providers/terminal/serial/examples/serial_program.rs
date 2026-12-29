@@ -15,7 +15,7 @@ use bohio_api::guatiao::library::{Object, ProviderError, Registry};
 use bohio_api::guatiao::{FromValue, Map, Provider, Value};
 use bohio_api::model::{SourceInfo, TerminalOpen};
 use bohio_api::{Terminal, TerminalSource, unavailable};
-use bohio_provider_serial::{Serial, SerialConfig};
+use bohio_serial::{Serial, SerialConfig};
 use guatiao_source_remote::transport::child;
 use guatiao_source_remote::{Kinds, LinkOptions, Server, Trust};
 

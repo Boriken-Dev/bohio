@@ -1,6 +1,6 @@
-# `bohio-provider-ssh` — API header
+# `bohio-ssh` — API header
 
-Header-file-style reference for the `bohio-provider-ssh` crate: the `ssh` provider of the `bohio_terminal`, `bohio_exec`, `bohio_files` and `bohio_desktop` kinds, with
+Header-file-style reference for the `bohio-ssh` crate: the `ssh` provider of the `bohio_terminal`, `bohio_exec`, `bohio_files` and `bohio_desktop` kinds, with
 every setting and gotcha, so it can be configured and embedded without reading its source. Development documentation lives with the
 source at <https://github.com/Boriken-Dev/bohio>.
 
@@ -8,7 +8,7 @@ No Cargo features. MSRV Rust 1.89. Depends on `bohio-api` (the kinds), `bohio-x1
 `tokio` (a small runtime for each source) and `tracing`. `#![forbid(unsafe_code)]`. Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds `Ssh` (the provider), `SshSettings` (its settings; `SshSettings::new(host)` has every default), `ID` (`"ssh"`) and
-`library` (written by `guatiao::local_providers!`: `registry.register_local("bohio-ssh", bohio_provider_ssh::library)`; `bohio` does it with
+`library` (written by `guatiao::local_providers!`: `registry.register_local("bohio-ssh", bohio_ssh::library)`; `bohio` does it with
 feature `ssh`), `Connection`, `Captured`, `Platform` and `ReverseForward` (below).
 
 ## A source that asks its owner

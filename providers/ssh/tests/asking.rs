@@ -17,7 +17,7 @@ use bohio_api::vocab::ask as word;
 use bohio_api::{
     Asker, ExecSource, FilesSource, Interval, Question, SourceInfo, Terminal, TerminalSource,
 };
-use bohio_provider_ssh::{Ssh, SshSettings};
+use bohio_ssh::{Ssh, SshSettings};
 use russh::keys::PrivateKey;
 use russh::keys::ssh_key::LineEnding;
 

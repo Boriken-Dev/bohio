@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use bohio_api::guatiao::library::Object;
 use bohio_api::model::{EnvVar, ExecStart, ProgramSpec, TerminalExit, TerminalOpen};
 use bohio_api::{ExecSource, Interval, Process, TerminalSource};
-use bohio_provider_ssh::{Ssh, SshSettings};
+use bohio_ssh::{Ssh, SshSettings};
 
 mod support;
 use support::{FakeSsh, Options, PASSWORD, USER, shell_available, shell_path};

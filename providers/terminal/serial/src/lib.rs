@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `bohio-provider-serial`: the console of a system reached through a serial line, as a Bohío terminal source.
+//! `bohio-serial`: the console of a system reached through a serial line, as a Bohío terminal source.
 //!
 //! The line is the console: nothing is started, what the far end writes is what a peer reads and what a peer types is
 //! what the far end reads. A line has no size, no signals and no exit status, and says so in `describe`; it has a Break,

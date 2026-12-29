@@ -1,5 +1,5 @@
 [package]
-name = "bohio-provider-ssh"
+name = "bohio-ssh"
 description = "A Bohío provider for a machine reached over SSH: its terminal, its processes and, over SFTP, its files"
 version.workspace = true
 edition.workspace = true

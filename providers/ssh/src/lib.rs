@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `bohio-provider-ssh`: a machine reached over SSH as Bohío sources, with nothing of Bohío installed on it.
+//! `bohio-ssh`: a machine reached over SSH as Bohío sources, with nothing of Bohío installed on it.
 //!
 //! One source is one connection to one host; channels are opened on it as peers ask. It serves the machine's terminal
 //! (a pseudo-terminal that runs its login shell or a program) and its processes. A source that cannot connect is

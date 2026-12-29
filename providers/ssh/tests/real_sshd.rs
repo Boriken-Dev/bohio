@@ -19,7 +19,7 @@ use x_display::XDisplay;
 
 /// Makes every server of this process its own: the tests run side by side.
 static STARTED: AtomicU64 = AtomicU64::new(0);
-use bohio_provider_ssh::{Ssh, SshSettings};
+use bohio_ssh::{Ssh, SshSettings};
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::{Algorithm, PrivateKey};
 
@@ -1098,7 +1098,7 @@ fn forwarding_without_trust_is_refused_when_the_source_is_built() {
 #[test]
 fn a_connection_runs_a_command_and_names_the_hosts_system() {
     let server = sshd!("");
-    let connection = bohio_provider_ssh::Connection::new(&server.settings()).unwrap();
+    let connection = bohio_ssh::Connection::new(&server.settings()).unwrap();
 
     let found = connection.run("echo hello; exit 3", 1024).unwrap();
     assert_eq!(found.stdout, b"hello\n");
@@ -1124,7 +1124,7 @@ fn the_key_trusted_at_first_contact_is_there_to_pin() {
     let known = server.key_dir.path().join("empty_known_hosts");
     std::fs::write(&known, "").unwrap();
     settings.known_hosts = Some(known.to_string_lossy().replace('\\', "/"));
-    let connection = bohio_provider_ssh::Connection::new(&settings).unwrap();
+    let connection = bohio_ssh::Connection::new(&settings).unwrap();
     assert_eq!(connection.trusted_host_key(), None);
     connection.run("true", 16).unwrap();
     assert_eq!(connection.trusted_host_key(), Some(server.pin.clone()));
@@ -1134,7 +1134,7 @@ fn the_key_trusted_at_first_contact_is_there_to_pin() {
 fn a_reverse_forward_carries_the_hosts_connections_here() {
     skip_openssh!("a reverse forward needs the connection the provider keeps");
     let server = sshd!("");
-    let connection = bohio_provider_ssh::Connection::new(&server.settings()).unwrap();
+    let connection = bohio_ssh::Connection::new(&server.settings()).unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let target = listener.local_addr().unwrap().to_string();
     let serving = std::thread::spawn(move || {
@@ -1194,7 +1194,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -S {socket} ] 
         dir = server.dir
     ))
     .unwrap();
-    let connection = bohio_provider_ssh::Connection::new(&server.settings()).unwrap();
+    let connection = bohio_ssh::Connection::new(&server.settings()).unwrap();
     let mut stream = connection.open_socket(&socket, 16).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -1217,7 +1217,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -S {socket} ] 
 fn a_reverse_forward_is_asked_for_again_when_the_connection_is_remade() {
     skip_openssh!("a reverse forward needs the connection the provider keeps");
     let server = sshd!("");
-    let connection = bohio_provider_ssh::Connection::new(&server.settings()).unwrap();
+    let connection = bohio_ssh::Connection::new(&server.settings()).unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let target = listener.local_addr().unwrap().to_string();
     let serving = std::thread::spawn(move || {

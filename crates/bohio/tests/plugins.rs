@@ -1,7 +1,7 @@
 //! Provider libraries loaded at run time (`[providers] paths`): what loads, what is passed over and why, what one broken
 //! library does to the others, and the owner check with its opt-out.
 //!
-//! The libraries are built beside this test binary (`bohio-provider-serial-plugin`, the serial provider as a library, and
+//! The libraries are built beside this test binary (`bohio-serial-plugin`, the serial provider as a library, and
 //! `bohio-test-plugin-other`, a library of a kind that is not Bohío's), copied into a directory the test makes and loaded from
 //! there. A node built with feature `serial` already has the `serial` provider, which a library cannot replace: the console test
 //! therefore runs in a build without that feature (`--no-default-features --features cli`).
@@ -41,11 +41,11 @@ fn built(name: &str) -> PathBuf {
 }
 
 fn serial_plugin() -> PathBuf {
-    built("bohio_provider_serial_plugin")
+    built("bohio_serial_plugin")
 }
 
 fn ssh_plugin() -> PathBuf {
-    built("bohio_provider_ssh_plugin")
+    built("bohio_ssh_plugin")
 }
 
 fn other_plugin() -> PathBuf {
@@ -122,7 +122,7 @@ fn the_serial_library_loads_from_a_path_and_is_reported_with_its_digest() {
     let library = entry(&report, &file);
     assert_eq!(library.state, LibraryState::Loaded, "{library:?}");
     assert!(
-        library.detail.contains("bohio-provider-serial-plugin"),
+        library.detail.contains("bohio-serial-plugin"),
         "{}",
         library.detail
     );
@@ -154,7 +154,7 @@ fn the_ssh_library_loads_and_offers_the_ssh_provider() {
     let library = entry(&report, &file);
     assert_eq!(library.state, LibraryState::Loaded, "{library:?}");
     assert!(
-        library.detail.contains("bohio-provider-ssh-plugin"),
+        library.detail.contains("bohio-ssh-plugin"),
         "{}",
         library.detail
     );

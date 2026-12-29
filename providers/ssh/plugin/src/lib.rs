@@ -4,4 +4,4 @@
 
 //! The ssh provider as a library: put the file where `[providers] paths` names it.
 
-bohio_api::guatiao::providers!(bohio_provider_ssh::Ssh);
+bohio_api::guatiao::providers!(bohio_ssh::Ssh);

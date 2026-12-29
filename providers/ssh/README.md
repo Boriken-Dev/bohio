@@ -1,14 +1,14 @@
-# bohio-provider-ssh
+# bohio-ssh
 
-[![Version](https://img.shields.io/crates/v/bohio-provider-ssh.svg)](https://crates.io/crates/bohio-provider-ssh)
-[![Rust version](https://img.shields.io/crates/msrv/bohio-provider-ssh.svg)](https://crates.io/crates/bohio-provider-ssh)
+[![Version](https://img.shields.io/crates/v/bohio-ssh.svg)](https://crates.io/crates/bohio-ssh)
+[![Rust version](https://img.shields.io/crates/msrv/bohio-ssh.svg)](https://crates.io/crates/bohio-ssh)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/Boriken-Dev/bohio/blob/main/LICENSE)
-[![Docs](https://img.shields.io/docsrs/bohio-provider-ssh)](https://boriken-dev.github.io/bohio/rust/bohio_provider_ssh/)
+[![Docs](https://img.shields.io/docsrs/bohio-ssh)](https://boriken-dev.github.io/bohio/rust/bohio_ssh/)
 [![CI](https://img.shields.io/github/actions/workflow/status/Boriken-Dev/bohio/test.yml)](https://github.com/Boriken-Dev/bohio/actions/workflows/test.yml)
 
 A provider for [Bohío](https://github.com/Boriken-Dev/bohio): **a machine reached over SSH, with nothing of Bohío installed on it**.
 Its terminal, its processes and (with SFTP) its files are served to a node's peers through the same grants as the node's own.
-Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_provider_ssh/>.
+Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_ssh/>.
 
 ## Features
 
@@ -21,7 +21,7 @@ Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_provider_ssh/>.
 ## Installation
 
 ```text
-cargo add bohio-provider-ssh --git https://github.com/Boriken-Dev/bohio
+cargo add bohio-ssh --git https://github.com/Boriken-Dev/bohio
 ```
 
 | Item | Purpose |
@@ -32,7 +32,7 @@ cargo add bohio-provider-ssh --git https://github.com/Boriken-Dev/bohio
 
 ## Quick start
 
-A node built with feature `ssh` (on by default) registers the provider as `ssh`; `bohio-provider-ssh-plugin` is the same provider as a
+A node built with feature `ssh` (on by default) registers the provider as `ssh`; `bohio-ssh-plugin` is the same provider as a
 library a node maps at run time.
 
 ## API overview
@@ -56,7 +56,7 @@ then `bohio remote HOST exec --source build -- uname -a`.
 A program that wants the host and not a node's sources builds a `Connection` from the same settings:
 
 ```rust,no_run
-use bohio_provider_ssh::{Connection, SshSettings};
+use bohio_ssh::{Connection, SshSettings};
 
 let connection = Connection::new(&SshSettings::new("build.example"))?;
 let platform = connection.platform()?;            // os `linux`, arch `x86_64`
@@ -73,9 +73,9 @@ println!("{platform:?} {:?} port {}", found.stdout, forward.remote_port());
 
 ```text
 cargo fmt --all --check
-cargo clippy -p bohio-provider-ssh --all-targets -- -D warnings
-cargo test -p bohio-provider-ssh
-RUSTDOCFLAGS="-D warnings" cargo doc -p bohio-provider-ssh --no-deps
+cargo clippy -p bohio-ssh --all-targets -- -D warnings
+cargo test -p bohio-ssh
+RUSTDOCFLAGS="-D warnings" cargo doc -p bohio-ssh --no-deps
 ```
 
 ### Releasing

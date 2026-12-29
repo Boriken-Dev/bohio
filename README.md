@@ -68,8 +68,8 @@ cargo build --release
 | `bohio-api` | the provider kinds (terminal, desktop, power, media, exec, files) and their contract suites |
 | `bohio-transfer` | byte-level work with no I/O: digests, compression, the delta matcher, screen encodings |
 | `bohio-x11` | the X11 desktop backend, which runs over any stream |
-| `bohio-provider-ssh` | the `ssh` provider: a machine's terminal, processes and files over SSH; `providers/ssh/plugin` is the same provider as a library |
-| `bohio-provider-serial` | the `serial` terminal provider; `providers/terminal/serial/plugin` is the same provider as a library |
+| `bohio-ssh` | the `ssh` provider: a machine's terminal, processes and files over SSH; `providers/ssh/plugin` is the same provider as a library |
+| `bohio-serial` | the `serial` terminal provider; `providers/terminal/serial/plugin` is the same provider as a library |
 | `bohio-bench` | the benchmark harness |
 
 ## Quick start
@@ -142,8 +142,8 @@ configuration search order, the exit statuses and the environment variables.
 | `bohio-api` | [`crates/bohio-api/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/crates/bohio-api/AGENTS.md) |
 | `bohio-transfer` | [`crates/bohio-transfer/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/crates/bohio-transfer/AGENTS.md) |
 | `bohio-x11` | [`crates/bohio-x11/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/crates/bohio-x11/AGENTS.md) |
-| `bohio-provider-ssh` | [`providers/ssh/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/ssh/AGENTS.md) |
-| `bohio-provider-serial` | [`providers/terminal/serial/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/terminal/serial/AGENTS.md) |
+| `bohio-ssh` | [`providers/ssh/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/ssh/AGENTS.md) |
+| `bohio-serial` | [`providers/terminal/serial/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/terminal/serial/AGENTS.md) |
 
 ## Documentation
 

@@ -1,6 +1,6 @@
-# `bohio-provider-mdns` — API header
+# `bohio-mdns` — API header
 
-Header-file-style reference for the `bohio-provider-mdns` crate: the `mdns` provider of the `bohio_discovery` kind, with every
+Header-file-style reference for the `bohio-mdns` crate: the `mdns` provider of the `bohio_discovery` kind, with every
 setting and gotcha, so it can be configured and embedded without reading its source. Development documentation lives with the source at
 <https://github.com/Boriken-Dev/bohio>.
 
@@ -8,7 +8,7 @@ No Cargo features. MSRV Rust 1.89. Depends on `bohio-api` (the kind) and `mdns-s
 Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds `Mdns` (the provider, a `DiscoverySource`), `MdnsConfig` (its settings), `Service` (one service looked for) and
-`library` (written by `guatiao::local_providers!`: `registry.register_local("bohio-mdns", bohio_provider_mdns::library)`). A node does not
+`library` (written by `guatiao::local_providers!`: `registry.register_local("bohio-mdns", bohio_mdns::library)`). A node does not
 carry the discovery kind yet: a program searches in its own process, with `Mdns::try_from(MdnsConfig { .. })?`.
 
 ```rust

@@ -1,5 +1,5 @@
 [package]
-name = "bohio-provider-serial"
+name = "bohio-serial"
 description = "A Bohío terminal provider for a serial line: the console of a system reached through a serial cable, a KVM or a terminal server"
 version.workspace = true
 edition.workspace = true

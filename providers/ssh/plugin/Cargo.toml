@@ -1,5 +1,5 @@
 [package]
-name = "bohio-provider-ssh-plugin"
+name = "bohio-ssh-plugin"
 description = "The ssh provider of Bohío as a library a node loads at run time ([providers] paths)"
 version.workspace = true
 edition.workspace = true
@@ -19,7 +19,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 bohio-api.workspace = true
-bohio-provider-ssh.workspace = true
+bohio-ssh.workspace = true
 
 # Not the workspace's lints: the entry symbols `providers!` writes are `no_mangle`, which `unsafe_code = "forbid"` refuses.
 # This crate holds one macro call and no `unsafe` of its own.

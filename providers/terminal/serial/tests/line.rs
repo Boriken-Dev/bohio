@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use bohio_api::contract::{ContractSettings, terminal};
 use bohio_api::model::{LineModel, TerminalOpen};
 use bohio_api::{Interval, TerminalSource as _};
-use bohio_provider_serial::{Serial, SerialConfig};
+use bohio_serial::{Serial, SerialConfig};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{ControlModes, tcgetattr};
 

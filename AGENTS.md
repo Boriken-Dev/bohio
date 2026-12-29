@@ -38,9 +38,9 @@ One Cargo workspace (`Cargo.toml`, one committed `Cargo.lock`: the repository bu
 | `docs/`, `mkdocs.yml` | the narrative site: the protocol (the wire, in CDDL), security, providers, agent tools and the hostctl mapping; the Rust API reference is published under `/rust/` |
 | `examples/bohio.cfg` | every setting with its default |
 | `packaging/` | the systemd units (`systemd/bohio.service`, the GUI helper's, and `systemd/own-desktop/`: user units that run a node on the person's own desktop), the launchd plists (`launchd/`), the Windows service wrapper of the GUI helper (`windows/`) and the container image (`container/Containerfile`); the Windows service itself is `bohio service` |
-| `providers/mdns/` | `bohio-provider-mdns`: the `mdns` discovery provider, the machines that announce themselves on the local network (Bonjour); for a program that searches in its own process, since a node does not carry the kind yet |
-| `providers/ssh/` | `bohio-provider-ssh`: the `ssh` provider, another machine's terminal, processes and files through SSH (russh over ring), with `plugin/` as the same provider as a library |
-| `providers/terminal/serial/` | `bohio-provider-serial`: the `serial` terminal provider, the console of a system reached through a serial line (a provider is an ordinary library; `plugin/` crates come with run-time loading) |
+| `providers/mdns/` | `bohio-mdns`: the `mdns` discovery provider, the machines that announce themselves on the local network (Bonjour); for a program that searches in its own process, since a node does not carry the kind yet |
+| `providers/ssh/` | `bohio-ssh`: the `ssh` provider, another machine's terminal, processes and files through SSH (russh over ring), with `plugin/` as the same provider as a library |
+| `providers/terminal/serial/` | `bohio-serial`: the `serial` terminal provider, the console of a system reached through a serial line (a provider is an ordinary library; `plugin/` crates come with run-time loading) |
 | `tools/` | `build.py`, a copy of the release overlay's build tool (edited there, never here; `self check` holds it equal), its `build.cfg` and `sdk.lock`: the `deps` branch, the SDK lock, offline and release builds; `own_desktop_units.sh` proves the own-desktop units, `wayland_headless.sh` runs a command inside a headless sway |
 | `vectors/` | the wire's messages as hex, written and checked by `crates/bohio-proto/tests/vectors.rs`; a clean tree after `cargo test` means they are current |
 

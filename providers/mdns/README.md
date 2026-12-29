@@ -1,13 +1,13 @@
-# bohio-provider-mdns
+# bohio-mdns
 
-[![Version](https://img.shields.io/crates/v/bohio-provider-mdns.svg)](https://crates.io/crates/bohio-provider-mdns)
-[![Rust version](https://img.shields.io/crates/msrv/bohio-provider-mdns.svg)](https://crates.io/crates/bohio-provider-mdns)
+[![Version](https://img.shields.io/crates/v/bohio-mdns.svg)](https://crates.io/crates/bohio-mdns)
+[![Rust version](https://img.shields.io/crates/msrv/bohio-mdns.svg)](https://crates.io/crates/bohio-mdns)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/Boriken-Dev/bohio/blob/main/LICENSE)
-[![Docs](https://img.shields.io/docsrs/bohio-provider-mdns)](https://boriken-dev.github.io/bohio/rust/bohio_provider_mdns/)
+[![Docs](https://img.shields.io/docsrs/bohio-mdns)](https://boriken-dev.github.io/bohio/rust/bohio_mdns/)
 [![CI](https://img.shields.io/github/actions/workflow/status/Boriken-Dev/bohio/test.yml)](https://github.com/Boriken-Dev/bohio/actions/workflows/test.yml)
 
 A discovery provider for [Bohío](https://github.com/Boriken-Dev/bohio): **the machines that announce themselves on the local
-network** (mDNS and DNS-SD, which Apple calls Bonjour). Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_provider_mdns/>.
+network** (mDNS and DNS-SD, which Apple calls Bonjour). Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_mdns/>.
 
 ## Features
 
@@ -19,7 +19,7 @@ network** (mDNS and DNS-SD, which Apple calls Bonjour). Documentation: <https://
 ## Installation
 
 ```text
-cargo add bohio-provider-mdns --git https://github.com/Boriken-Dev/bohio
+cargo add bohio-mdns --git https://github.com/Boriken-Dev/bohio
 ```
 
 | Item | Purpose |
@@ -33,7 +33,7 @@ cargo add bohio-provider-mdns --git https://github.com/Boriken-Dev/bohio
 ```rust,no_run
 use bohio_api::ask::{Asker, Nobody};
 use bohio_api::discovery::{DiscoverySource, SearchWanted};
-use bohio_provider_mdns::{Mdns, MdnsConfig};
+use bohio_mdns::{Mdns, MdnsConfig};
 
 let source = Mdns::try_from(MdnsConfig::default())?;
 let search = source.search(SearchWanted::default(), Nobody.into_object())?;
@@ -60,9 +60,9 @@ On Windows the firewall asks about a program the first time it listens on the ne
 
 ```text
 cargo fmt --all --check
-cargo clippy -p bohio-provider-mdns --all-targets -- -D warnings
-cargo test -p bohio-provider-mdns
-RUSTDOCFLAGS="-D warnings" cargo doc -p bohio-provider-mdns --no-deps
+cargo clippy -p bohio-mdns --all-targets -- -D warnings
+cargo test -p bohio-mdns
+RUSTDOCFLAGS="-D warnings" cargo doc -p bohio-mdns --no-deps
 ```
 
 The tests that listen run on Linux, on the loopback interface.

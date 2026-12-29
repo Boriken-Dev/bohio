@@ -7,7 +7,7 @@
 
 use bohio_api::discovery::DiscoverySource;
 use bohio_api::guatiao::Status;
-use bohio_provider_mdns::{Mdns, MdnsConfig, Service};
+use bohio_mdns::{Mdns, MdnsConfig, Service};
 
 fn refused(edit: impl FnOnce(&mut MdnsConfig)) -> String {
     let mut config = MdnsConfig::default();
@@ -66,7 +66,7 @@ mod announced {
     use bohio_api::contract::{self, ContractSettings};
     use bohio_api::discovery::{DiscoverySource, SearchNews, SearchWanted};
     use bohio_api::{Interval, vocab};
-    use bohio_provider_mdns::{Mdns, MdnsConfig};
+    use bohio_mdns::{Mdns, MdnsConfig};
     use mdns_sd::{IfKind, ServiceDaemon, ServiceInfo};
 
     const LIMIT: Duration = Duration::from_secs(30);

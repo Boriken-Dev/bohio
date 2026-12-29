@@ -62,9 +62,9 @@ zstdmt = ["zstd", "bohio-transfer/zstdmt"]
 # builds libffi, a C library whose build wants `sh` and `make` outside Windows. Without it each one named is reported as failed.
 programs = ["node", "dep:guatiao-source-remote"]
 # The serial console provider (`[source.NAME] provider = "serial"`): a terminal source over a serial line, registered with the built-in providers. In `default`, not in `cli`: a build without it can load the same provider as a library (`[providers] paths`).
-serial = ["node", "dep:bohio-provider-serial"]
+serial = ["node", "dep:bohio-serial"]
 # The ssh provider (`[source.NAME] provider = "ssh"`): a machine reached over SSH as terminal and exec sources, registered with the built-in providers. In `default`, not in `cli`: a build without it can load the same provider as a library (`[providers] paths`).
-ssh = ["node", "dep:bohio-provider-ssh"]
+ssh = ["node", "dep:bohio-ssh"]
 # The `bohio` command: arguments, output and the diagnostics subscriber. An embedding host takes the library alone.
 cli = ["node", "programs", "dep:clap", "dep:tracing-subscriber", "dep:crossterm", "dep:crossterm_winapi", "dep:ctrlc", "dep:windows-service", "notify"]
 # `secret:` references in the command: a source's password read from the vaults of the node account's `guacara.cfg` (a sealed
@@ -81,8 +81,8 @@ notify = ["node", "dep:notify-rust"]
 [dependencies]
 bohio-api.workspace = true
 bohio-x11 = { workspace = true, features = ["logind"] }
-bohio-provider-serial = { workspace = true, optional = true }
-bohio-provider-ssh = { workspace = true, optional = true }
+bohio-serial = { workspace = true, optional = true }
+bohio-ssh = { workspace = true, optional = true }
 # The registry that holds the node's providers: the kinds crate brings guatiao without it.
 guatiao.workspace = true
 guatiao-serde = { workspace = true, optional = true }
@@ -168,7 +168,7 @@ tempfile.workspace = true
 russh.workspace = true
 tokio = { workspace = true, features = ["process"] }
 rand = { version = "0.10", default-features = false, features = ["std", "std_rng", "thread_rng"] }
-bohio-provider-ssh.workspace = true
+bohio-ssh.workspace = true
 russh-sftp.workspace = true
 rcgen.workspace = true
 time.workspace = true
@@ -178,8 +178,8 @@ image = { workspace = true, features = ["webp"] }
 # Built beside the test binary and never named in code: the libraries `tests/plugins.rs` loads. A static musl target cannot
 # build a `cdylib`, so a test run for one takes the libraries built for glibc from `BOHIO_LIBRARY_DIR`.
 [target.'cfg(not(target_env = "musl"))'.dev-dependencies]
-bohio-provider-serial-plugin.workspace = true
-bohio-provider-ssh-plugin.workspace = true
+bohio-serial-plugin.workspace = true
+bohio-ssh-plugin.workspace = true
 bohio-test-plugin-other = { path = "tests/plugin_other" }
 bohio-test-plugin-echo = { path = "tests/plugin_echo" }
 bohio-test-plugin-exec = { path = "tests/plugin_exec" }

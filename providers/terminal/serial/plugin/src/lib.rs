@@ -4,4 +4,4 @@
 
 //! The serial console provider as a library: put the file where `[providers] paths` names it.
 
-bohio_api::guatiao::providers!(bohio_provider_serial::Serial);
+bohio_api::guatiao::providers!(bohio_serial::Serial);

@@ -935,11 +935,11 @@ fn builtin_registry() -> Registry {
         .expect("the native provider registers");
     #[cfg(feature = "serial")]
     registry
-        .register_local("bohio-serial", bohio_provider_serial::library)
+        .register_local("bohio-serial", bohio_serial::library)
         .expect("the serial provider registers");
     #[cfg(feature = "ssh")]
     registry
-        .register_local("bohio-ssh", bohio_provider_ssh::library)
+        .register_local("bohio-ssh", bohio_ssh::library)
         .expect("the ssh provider registers");
     registry
 }
