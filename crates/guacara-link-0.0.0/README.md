@@ -21,7 +21,9 @@ protocols over it**. It carries requests and answers; what a machine may use is 
   each, and a newcomer ends the oldest.
 - A PIN takes one guess. A wrong one, which may be a stranger's, shows another PIN, three in all, and then the pairing
   ends and says so.
-- The link is [cabuya](https://github.com/Boriken-Dev/cabuya)'s: a Noise session over TCP, sealed end to end.
+- The link is [cabuya](https://github.com/Boriken-Dev/cabuya)'s: a Noise session, sealed end to end, over TCP, a pipe or
+  socket of this computer, a WebSocket, WebTransport or a serial line. An address says which: `box:7722`,
+  `wss://box.example.org/guacara`, `webtransport://box:7722`, `serial://COM3`.
 
 ## Installation
 
@@ -29,7 +31,12 @@ protocols over it**. It carries requests and answers; what a machine may use is 
 cargo add guacara-link --git https://github.com/Boriken-Dev/guacara
 ```
 
-It has no Cargo features. A workspace that builds it needs the same `[patch.crates-io]` line for `coqui-peer` as this
+| Feature | Default | Adds |
+| --- | --- | --- |
+| `web` | no | `ws://`, `wss://` and `webtransport://` |
+| `serial` | no | `serial://`, one link at a time |
+
+A workspace that builds it needs the same `[patch.crates-io]` line for `coqui-peer` as this
 repository's root manifest, so that a `PeerId` is one type.
 
 ## Quick start
@@ -50,7 +57,7 @@ impl Serving for Echo {
 
 # fn main() -> Result<(), guacara_link::Error> {
 let (here, there) = (Identity::generate()?, Identity::generate()?);
-let (near, far) = pipe()?;                      // in memory; `Link::dial` and `serve` are the same over TCP
+let (near, far) = pipe()?;                      // in memory; `Link::dial` and `serve` are the same over an address
 let served = here.clone();
 let serving: Arc<dyn Serving> = Arc::new(Echo(there.peer_id()));
 std::thread::spawn(move || serve_link(far, None, &served, &serving, &AtomicBool::new(false)));
@@ -67,6 +74,7 @@ assert_eq!(**link.request(Protocol::SshAgent, b"hello", None)?, *b"hello");
 | --- | --- |
 | `Identity`, `PeerId` | this machine's key, and what a machine is known by |
 | `pair_answer`, `pair_join`, `Shown` | pairing: show a PIN and wait; type it |
+| `Route`, `Listener`, `Listening` | where a machine is, and where this one listens |
 | `Link`, `Dialer` | ask a machine; ask it again after a link ended |
 | `Serving`, `serve`, `serve_link` | answer machines |
 | `Protocol`, `Asking` | what is carried |

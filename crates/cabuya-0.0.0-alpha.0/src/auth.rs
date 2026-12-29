@@ -3,21 +3,36 @@
 //!
 //! An endpoint proves by one [`Method`], chosen when it is built and never negotiated on a connection: a peer of the other method
 //! fails the proof, and nothing falls back.
+//!
+//! The application says where an [`Identity`] is kept, by giving a [`Storage`]: its own database or key store, `Memory`, or files
+//! with `Folder` (coqui-peer's feature `folder`, which this crate's library leaves off):
+//!
+//! ```
+//! use cabuya::auth::{Identity, Method};
+//! use coqui_peer::storage::Memory;
+//!
+//! let storage = Memory::default(); // or `Folder::at(state_directory)`, or your own
+//! let identity = Identity::open_or_create(&storage, "identity", Method::DEFAULT)?; // made the first time
+//! assert!(!Identity::generate(Method::Noise)?.create(&storage, "identity")?); // a record is never replaced
+//! assert_eq!(Identity::read(&storage, "identity")?.unwrap().peer_id(), identity.peer_id());
+//! # Ok::<(), cabuya::Error>(())
+//! ```
 
 use core::fmt;
 use core::str::FromStr;
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use coqui_builder::NonDefault;
+use coqui_peer::storage::{Access, Storage, read_or_create};
 use coqui_peer::{Established, Framing, Handshake, KeyMaterial, PeerId, TrustStore};
 use coqui_peer_noise as noise;
 use coqui_peer_webcrypto as webcrypto;
-use coqui_transport::{Channel, Failure};
+use coqui_transport::{Capabilities, Channel, Failure};
+use zeroize::Zeroizing;
 
 use crate::Error;
 
@@ -80,6 +95,20 @@ impl Method {
         }
     }
 
+    /// The longest message whose [`Method::record_length`] fits in `record` bytes, and 0 when none does.
+    fn message_within(self, record: usize) -> usize {
+        let (mut fits, mut most) = (0, record);
+        while fits < most {
+            let middle = most - (most - fits) / 2;
+            if self.record_length(middle) <= record {
+                fits = middle;
+            } else {
+                most = middle - 1;
+            }
+        }
+        fits
+    }
+
     /// The method a stored key belongs to, if it is one of these.
     #[must_use]
     pub fn of_key(material: &KeyMaterial) -> Option<Self> {
@@ -138,7 +167,7 @@ impl From<noise::Identity> for Identity {
     }
 }
 
-/// The error and each cause beneath it, so a file that cannot be written says why.
+/// The error and each cause beneath it, so a failure of the generator says why.
 fn identity_failed(error: impl std::error::Error) -> Error {
     let mut text = error.to_string();
     let mut cause = error.source();
@@ -193,58 +222,68 @@ impl Identity {
         }
     }
 
-    /// The key at `path`, of whichever method its type is; `None` when there is no file.
+    /// The key a record of a storage holds, of whichever method its type is.
+    fn from_record(record: &[u8]) -> Result<Self, Error> {
+        let neither =
+            || Error::Identity("the record holds no private key of either method".to_owned());
+        let text = core::str::from_utf8(record).map_err(|_| neither())?;
+        noise::Identity::from_pkcs8_pem(text)
+            .map(Self::Noise)
+            .or_else(|_| webcrypto::Identity::from_pkcs8_pem(text).map(Self::WebCrypto))
+            .map_err(|_| neither())
+    }
+
+    /// The key as a record holds it: PKCS#8 PEM text, zeroed when dropped.
+    fn to_record(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let mut pem = match self {
+            Self::WebCrypto(identity) => identity.to_pkcs8_pem().map_err(identity_failed),
+            Self::Noise(identity) => identity.to_pkcs8_pem().map_err(identity_failed),
+        }?;
+        // The text's own buffer, so no copy of it is left behind.
+        Ok(core::mem::take(&mut *pem).into_bytes().into())
+    }
+
+    /// The key in the record `name` of `storage`, of whichever method its type is, or `None` when there is none. It never makes
+    /// one.
     ///
     /// # Errors
     ///
-    /// [`Error::Identity`] when it cannot be read or is a key of no method here. The message never quotes the file.
-    pub fn read(path: &Path) -> Result<Option<Self>, Error> {
-        match noise::Identity::read(path) {
-            Ok(found) => return Ok(found.map(Self::Noise)),
-            Err(noise::Error::Key) => {}
-            Err(error) => return Err(identity_failed(error)),
-        }
-        match webcrypto::Identity::read(path) {
-            Ok(found) => Ok(found.map(Self::WebCrypto)),
-            Err(webcrypto::Error::Key) => Err(Error::Identity(
-                "the file holds no private key of either method".to_owned(),
-            )),
-            Err(error) => Err(identity_failed(error)),
+    /// [`Error::Io`] with the storage's own error, unchanged; [`Error::Identity`] when the record is a key of no method here.
+    /// The message never quotes the record.
+    pub fn read<S: Storage + ?Sized>(storage: &S, name: &str) -> Result<Option<Self>, Error> {
+        match storage.read(name)? {
+            Some(record) => Self::from_record(&record).map(Some),
+            None => Ok(None),
         }
     }
 
-    /// Writes this key to `path`, which must not exist. On Unix only this user can read it; elsewhere it takes its directory's
-    /// permissions. Parent directories are created.
+    /// Writes the key to a new record `name` of `storage`, for its owner alone ([`Access::OwnerOnly`]), and returns `true`. When
+    /// a record is there it returns `false` and changes nothing: it never replaces one.
     ///
     /// # Errors
     ///
-    /// [`Error::Identity`] when the file exists or cannot be written.
-    pub fn write_new(&self, path: &Path) -> Result<(), Error> {
-        match self {
-            Self::WebCrypto(identity) => identity.write_new(path).map_err(identity_failed),
-            Self::Noise(identity) => identity.write_new(path).map_err(identity_failed),
-        }
+    /// [`Error::Io`] with the storage's own error, unchanged; [`Error::Identity`] when there is no private key to write.
+    pub fn create<S: Storage + ?Sized>(&self, storage: &S, name: &str) -> Result<bool, Error> {
+        Ok(storage.create(name, &self.to_record()?, Access::OwnerOnly)?)
     }
 
-    /// The key at `path`, or a new one of `method` written there. A key already there keeps its own method: one of another
-    /// method than `method` is refused, never replaced.
+    /// The key in the record `name` of `storage`, or a new one of `method` written there. Of concurrent callers one creates the
+    /// record, and all return its key. A key already there keeps its own method: one of another method than `method` is refused,
+    /// never replaced.
     ///
     /// # Errors
     ///
-    /// [`Error::Identity`] when it cannot be read or written, or holds a key of another method.
-    pub fn open_or_create(path: &Path, method: Method) -> Result<Self, Error> {
-        if let Some(found) = Self::read(path)? {
-            return found.of_method(method);
-        }
-        let identity = Self::generate(method)?;
-        match identity.write_new(path) {
-            Ok(()) => Ok(identity),
-            // Another process made it first: theirs is the identity. Otherwise the write's own error says why.
-            Err(error) => match Self::read(path) {
-                Ok(Some(found)) => found.of_method(method),
-                _ => Err(error),
-            },
-        }
+    /// As [`read`](Self::read), [`generate`](Self::generate) and [`create`](Self::create); [`Error::Identity`] naming both
+    /// methods when the record is a key of another.
+    pub fn open_or_create<S: Storage + ?Sized>(
+        storage: &S,
+        name: &str,
+        method: Method,
+    ) -> Result<Self, Error> {
+        let record = read_or_create(storage, name, Access::OwnerOnly, || {
+            Self::generate(method)?.to_record()
+        })?;
+        Self::from_record(&record)?.of_method(method)
     }
 
     /// This identity, if it is of `method`.
@@ -289,28 +328,6 @@ impl Identity {
             Self::Noise(identity) => identity.key_material(),
         }
     }
-}
-
-/// Reads an identity, of whichever method its key is.
-///
-/// # Errors
-///
-/// [`Error::Identity`] when the file cannot be read or is not a key. The message never quotes the file.
-pub fn read_identity(path: &Path) -> Result<Identity, Error> {
-    Identity::read(path)?
-        .ok_or_else(|| Error::Identity("the identity file does not exist".to_owned()))
-}
-
-/// Creates an identity file of `method` and answers its peer id. It never replaces a file. On Unix only this user can read it;
-/// elsewhere it takes its directory's permissions.
-///
-/// # Errors
-///
-/// [`Error::Identity`] when the file exists or cannot be written.
-pub fn create_identity(path: &Path, method: Method) -> Result<PeerId, Error> {
-    let identity = Identity::generate(method)?;
-    identity.write_new(path)?;
-    Ok(identity.peer_id())
 }
 
 /// What the host is asked about a proven key: the key, whether this side answered the connection, and the connection's source
@@ -806,7 +823,10 @@ impl Opener {
 
 /// Runs the responder's side of the proof on `channel`, within `limit`, and gives a peer that proved itself `session_message`
 /// from before the last message of the proof goes out, so the peer's first message after that meets the new limit. Size
-/// `session_message` with [`Method::record_length`].
+/// `session_message` with [`Method::record_length`]: it is the channel's limit, so it counts records and not what is sealed
+/// in them. For a mux over the session it is at least `method.record_length(limits.largest_frame())` with the proof's
+/// [`Proof::method`] and the mux's [`Limits::largest_frame`](crate::mux::Limits::largest_frame); a smaller one refuses the
+/// mux's longer frames ([`Mux::frame_over_limit`](crate::mux::Mux::frame_over_limit)).
 ///
 /// # Errors
 ///
@@ -823,7 +843,8 @@ pub fn prove<M: coqui_peer::Method, C: Channel>(
 }
 
 /// [`prove`], as the side that connected. A peer that proves by another method ends the connection, which this reports as the
-/// channel failing.
+/// channel failing. `session_message` is sized as for [`prove`]: at least
+/// `method.record_length(limits.largest_frame())` under a mux ([`Limits::largest_frame`](crate::mux::Limits::largest_frame)).
 ///
 /// # Errors
 ///
@@ -1138,7 +1159,18 @@ impl<C: Channel> Channel for Sealed<'_, C> {
     /// [`Failure::NoProgress`] means this message was not taken, so send it again. A record has to go in the order it was sealed, so
     /// one the link cannot take yet is kept and goes before anything else: it is already this channel's to deliver, and is never sent
     /// as if it were another caller's message.
+    ///
+    /// [`Failure::Protocol`] for a message whose [`Method::record_length`] is over what the channel beneath says it takes, which
+    /// is refused before it is sealed: a sealed record that is never sent leaves a gap the peer ends the link on.
     fn send(&self, message: &[u8]) -> Result<(), Failure> {
+        if self
+            .channel()
+            .capabilities()
+            .max_send
+            .is_some_and(|limit| self.method.record_length(message.len()) > limit)
+        {
+            return Err(Failure::Protocol);
+        }
         let mut state = self.sealer.lock().unwrap_or_else(PoisonError::into_inner);
         self.flush(&mut state)?;
         let record = state.sealer.seal(message).map_err(|_| Failure::Protocol)?;
@@ -1229,6 +1261,20 @@ impl<C: Channel> Channel for Sealed<'_, C> {
     fn set_max_message(&self, bytes: usize) {
         self.channel()
             .set_max_message(self.method.record_length(bytes));
+    }
+
+    /// The channel beneath, with its limits as the longest messages whose records fit them. It has no datagrams: those are
+    /// outside the session.
+    fn capabilities(&self) -> Capabilities {
+        let under = self.channel().capabilities();
+        let mut sealed = Capabilities::new().carrier(under.carrier);
+        sealed.max_send = under
+            .max_send
+            .map(|record| self.method.message_within(record));
+        sealed.max_receive = under
+            .max_receive
+            .map(|record| self.method.message_within(record));
+        sealed
     }
 }
 
@@ -1650,6 +1696,19 @@ mod tests {
     }
 
     #[test]
+    fn a_record_limit_gives_back_the_longest_message_that_fits_it() {
+        for method in Method::ALL {
+            // Around both sides of Noise's part of 65,518 bytes, where the overhead steps.
+            for message in [1, 65_517, 65_518, 65_519, 65_541, 16 * 1024 * 1024] {
+                let record = method.record_length(message);
+                assert_eq!(method.message_within(record), message);
+                assert_eq!(method.message_within(record - 1), message - 1);
+            }
+            assert_eq!(method.message_within(0), 0);
+        }
+    }
+
+    #[test]
     fn records_of_one_method_are_refused_by_a_session_of_the_other() {
         let (webcrypto_ours, _) = sealed_pair(Method::WebCrypto);
         let (_, noise_theirs) = sealed_pair(Method::Noise);
@@ -1734,50 +1793,6 @@ mod tests {
     }
 
     #[test]
-    fn an_identity_file_is_read_as_its_keys_method_and_never_used_for_the_other() {
-        let dir = std::env::temp_dir().join(format!(
-            "cabuya-auth-{}-{:?}",
-            std::process::id(),
-            thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        for method in Method::ALL {
-            let path = dir.join(method.name());
-            let id = create_identity(&path, method).unwrap();
-            let read = read_identity(&path).unwrap();
-            assert_eq!((read.method(), read.peer_id()), (method, id));
-            assert_eq!(Method::of_key(&read.key_material()), Some(method));
-            assert!(create_identity(&path, method).is_err(), "replaced");
-            let other = Method::ALL.into_iter().find(|m| *m != method).unwrap();
-            let Err(Error::Identity(why)) = Identity::open_or_create(&path, other) else {
-                panic!("a {method} key served {other}");
-            };
-            assert!(
-                why.contains(&format!("proves by {method}, not {other}")),
-                "{why}"
-            );
-            assert_eq!(
-                Identity::open_or_create(&path, method).unwrap().peer_id(),
-                id
-            );
-        }
-        let made = dir.join("made");
-        let identity = Identity::open_or_create(&made, Method::Noise).unwrap();
-        assert_eq!(read_identity(&made).unwrap().peer_id(), identity.peer_id());
-        std::fs::write(
-            dir.join("junk"),
-            "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
-        )
-        .unwrap();
-        assert!(matches!(
-            read_identity(&dir.join("junk")),
-            Err(Error::Identity(_))
-        ));
-        assert!(matches!(Identity::read(&dir.join("absent")), Ok(None)));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
     fn a_method_reads_only_its_own_name() {
         assert_eq!("noise".parse::<Method>().unwrap(), Method::Noise);
         assert_eq!("webcrypto".parse::<Method>().unwrap(), Method::WebCrypto);
@@ -1851,23 +1866,6 @@ mod tests {
             "{} over",
             taken[0].len() - Method::Noise.record_length(MESSAGE)
         );
-    }
-
-    #[test]
-    fn an_identity_that_cannot_be_written_says_why() {
-        let dir = std::env::temp_dir().join(format!("cabuya-unwritable-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        // A file where the parent directory should be.
-        std::fs::write(dir.join("parent"), b"").unwrap();
-        let path = dir.join("parent").join("identity");
-        let Err(Error::Identity(why)) = Identity::open_or_create(&path, Method::Noise) else {
-            panic!("an identity was made under a file");
-        };
-        assert!(!why.contains("could not be written"), "{why}");
-        // The system's own words, which differ by platform: Windows cannot find the path, Linux finds no directory.
-        assert!(why.contains("(os error "), "{why} gives no system error");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

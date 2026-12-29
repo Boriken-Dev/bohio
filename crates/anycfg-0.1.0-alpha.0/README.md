@@ -31,6 +31,9 @@ parsers, chooses its value type and decides how layers merge. See the
   is `Ok(None)`. The working directory is never searched.
 - **Layers.** A `Loader` reads bytes, text, streams and paths in order and hands them to your merge
   policy.
+- **Edits that keep the file a person wrote.** With the `edit` feature, one key or table of a TOML
+  file is set or removed and every other byte stays: comments, order, line endings. The file is
+  changed under a lock and replaced in one step, so two programs cannot undo each other's change.
 - **Limits you set.** Bytes per source, bytes in total and nesting each have a default and no floor.
 - **Nothing runs.** No includes, interpolation, commands or URLs, and no process-wide state.
 
@@ -40,8 +43,9 @@ parsers, chooses its value type and decides how layers merge. See the
 cargo add anycfg --git https://github.com/jose-pr/anycfg-rs
 ```
 
-The crate has no Cargo features. Rust 1.89 or later. It depends on `serde` and
-`serde_path_to_error`; your application adds the parsers it registers.
+Rust 1.89 or later. It depends on `serde` and `serde_path_to_error`; your application adds the
+parsers it registers. One feature, off by default: `edit` adds `Document` and
+`Formats::edit_file`, on `toml_edit`.
 
 ## Quick start
 
@@ -200,6 +204,7 @@ cargo fmt --all --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo clippy --no-default-features -- -D warnings
 cargo test --all-features
+cargo test --no-default-features
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 cargo +nightly-2026-09-21 public-api --all-features -sss --color never | diff -u tools/public-api.txt -
 cargo package --list --allow-dirty

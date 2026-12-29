@@ -65,6 +65,7 @@ impl<S: coqui_peer::drive::WriteTimeout> coqui_peer::drive::WriteTimeout for coq
 pub fn coqui_peer_noise::FramedStream<S>::set_write_timeout(&self, core::option::Option<core::time::Duration>) -> core::io::error::Result<()>
 pub struct coqui_peer_noise::Identity(_)
 impl coqui_peer_noise::Identity
+pub fn coqui_peer_noise::Identity::create<S: coqui_peer::storage::Storage + ?core::marker::Sized>(&self, &S, &str) -> core::result::Result<bool, coqui_peer_noise::Error>
 pub fn coqui_peer_noise::Identity::from_pkcs8_der(&[u8]) -> core::result::Result<Self, coqui_peer_noise::Error>
 pub fn coqui_peer_noise::Identity::from_pkcs8_pem(&str) -> core::result::Result<Self, coqui_peer_noise::Error>
 pub fn coqui_peer_noise::Identity::from_public_key(&[u8; 32]) -> core::result::Result<Self, coqui_peer_noise::Error>
@@ -72,13 +73,12 @@ pub fn coqui_peer_noise::Identity::generate() -> core::result::Result<Self, coqu
 pub fn coqui_peer_noise::Identity::generate_with(&coqui_peer::random::Random) -> core::result::Result<Self, coqui_peer_noise::Error>
 pub fn coqui_peer_noise::Identity::holds_private_key(&self) -> bool
 pub fn coqui_peer_noise::Identity::key_material(&self) -> coqui_peer::key::KeyMaterial
-pub fn coqui_peer_noise::Identity::open_or_create(&std::path::Path) -> core::result::Result<Self, coqui_peer_noise::Error>
+pub fn coqui_peer_noise::Identity::open_or_create<S: coqui_peer::storage::Storage + ?core::marker::Sized>(&S, &str) -> core::result::Result<Self, coqui_peer_noise::Error>
 pub fn coqui_peer_noise::Identity::peer_id(&self) -> coqui_peer::id::PeerId
 pub fn coqui_peer_noise::Identity::public_key(&self) -> &[u8; 32]
-pub fn coqui_peer_noise::Identity::read(&std::path::Path) -> core::result::Result<core::option::Option<Self>, coqui_peer_noise::Error>
+pub fn coqui_peer_noise::Identity::read<S: coqui_peer::storage::Storage + ?core::marker::Sized>(&S, &str) -> core::result::Result<core::option::Option<Self>, coqui_peer_noise::Error>
 pub fn coqui_peer_noise::Identity::spki_der(&self) -> &[u8; 44]
 pub fn coqui_peer_noise::Identity::to_pkcs8_pem(&self) -> core::result::Result<zeroize::Zeroizing<alloc::string::String>, coqui_peer_noise::Error>
-pub fn coqui_peer_noise::Identity::write_new(&self, &std::path::Path) -> core::result::Result<(), coqui_peer_noise::Error>
 impl core::fmt::Debug for coqui_peer_noise::Identity
 pub fn coqui_peer_noise::Identity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct coqui_peer_noise::JoinExchange

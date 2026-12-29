@@ -349,7 +349,7 @@ fn one_of(expected: &[&str]) -> String {
 
 /// A key is the one document text an error repeats; a control character in it must not reach a
 /// terminal or split a log line.
-fn escape(key: &str) -> String {
+pub(crate) fn escape(key: &str) -> String {
     let mut escaped = String::with_capacity(key.len());
     for character in key.chars() {
         if character.is_control() {

@@ -2,20 +2,21 @@
 
 use core::time::Duration;
 
+use cabuya::address::{ConnectError, Proving, connect};
 use cabuya::auth::{Proof, Sealed, Trust, prove_out};
 use cabuya::mux::{LinkState, Mux, Side, StreamEnd};
 use coqui_peer::PeerId;
 use coqui_transport::{Channel as _, Failure};
 use guacara_api::guatiao::FromValue;
 use guacara_api::{
-    Listed, Listing, Looked, Looking, Read, Reading, Removing, Vaulted, Writing, Written,
+    Listed, Listing, Looked, Looking, Read, Reading, Removing, Vaulted, Vaulting, Writing, Written,
 };
 use zeroize::Zeroizing;
 
 use crate::door;
 use crate::message::{read, written};
-use crate::wire::{PROOF_MESSAGE, PROOF_WITHIN, Wire, connect, limits, unreachable, within};
-use crate::{ANSWER_WITHIN, Asking, Error, Identity, MAX_REQUEST, Protocol};
+use crate::wire::{PROOF_MESSAGE, PROOF_WITHIN, Wire, before_proof, limits, unreachable, within};
+use crate::{ANSWER_WITHIN, Asking, Error, Identity, MAX_REQUEST, Protocol, Route};
 
 /// A link to one peer whose key was proven. Dropping it closes the connection; one that ended does not come back, so
 /// make another.
@@ -34,13 +35,30 @@ impl core::fmt::Debug for Link {
 }
 
 impl Link {
-    /// Connects to `peer` at `address` (`HOST:PORT`), proving `identity` to it and taking only its own key.
+    /// Connects to `peer` where `route` says, proving `identity` to it and taking only its own key.
     ///
     /// # Errors
     ///
-    /// [`Error::Unreachable`] and [`Error::NotProven`].
-    pub fn dial(address: &str, identity: &Identity, peer: PeerId) -> Result<Self, Error> {
-        Self::over(connect(address)?, identity, peer)
+    /// [`Error::Address`], [`Error::Unreachable`] and [`Error::NotProven`].
+    pub fn dial(route: impl Into<Route>, identity: &Identity, peer: PeerId) -> Result<Self, Error> {
+        let (address, opening) = route.into().opening()?;
+        let not_proven = |why: String| Error::NotProven { why };
+        let proof = Proof::builder(identity.0.clone())
+            .responders(Trust::pinned([peer]))
+            .build()
+            .map_err(|error| not_proven(error.to_string()))?;
+        let mut proving = Proving::new(PROOF_MESSAGE);
+        proving.within = PROOF_WITHIN;
+        let connected =
+            connect(&address, &opening, &proof, &proving).map_err(|error| match error {
+                ConnectError::Open(error) => unreachable(error.to_string()),
+                ConnectError::Proof(error) => not_proven(before_proof(&error)),
+                error => not_proven(error.to_string()),
+            })?;
+        Ok(Self::on(
+            Sealed::owning(connected.channel, connected.session),
+            connected.peer,
+        ))
     }
 
     /// The same at a [`door`] of this computer, to `peer`, or with none to whoever has the door: the system says that it is this
@@ -86,16 +104,18 @@ impl Link {
             Err(error) => {
                 wire.close();
                 return Err(Error::NotProven {
-                    why: error.to_string(),
+                    why: before_proof(&error),
                 });
             }
         };
-        let peer = proven.peer;
-        let sealed = Sealed::owning(wire, proven.session);
-        Ok(Self {
+        Ok(Self::on(Sealed::owning(wire, proven.session), proven.peer))
+    }
+
+    fn on(sealed: Sealed<'static, Wire>, peer: PeerId) -> Self {
+        Self {
             mux: Mux::start(sealed, Side::Dialed, limits(), None),
             peer,
-        })
+        }
     }
 
     /// The id of the key the other end proved.
@@ -207,8 +227,8 @@ impl Link {
     /// # Errors
     ///
     /// As [`Link::request`].
-    pub fn vaults(&self, within: Option<Duration>) -> Result<Vaulted, Error> {
-        self.ask(&Asking::vaults(), within)
+    pub fn vaults(&self, vaulting: Vaulting, within: Option<Duration>) -> Result<Vaulted, Error> {
+        self.ask(&Asking::vaults(vaulting), within)
     }
 
     /// Removes an item. When the link ends before the answer, it may have been done.

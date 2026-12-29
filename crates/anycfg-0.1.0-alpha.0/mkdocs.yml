@@ -32,6 +32,7 @@ nav:
       - Sources and streams: guide/sources.md
       - Configuration locations: guide/paths.md
       - Merging layers: guide/merging.md
+      - Editing a file in place: guide/editing.md
       - Serde and typed configuration: guide/serde.md
       - Security and limits: guide/security.md
   - API Reference:

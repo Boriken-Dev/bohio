@@ -11,6 +11,8 @@ package and is self-contained. Development documentation lives with the source a
 | `tokio` | `tokio` (`io-util`, `time`): module `asynch` | async drivers and frame functions | off |
 | `pin` | `spake2`, `hkdf`, `hmac`, `rand_core` (`getrandom`) | PIN pairing (`Pairing::pin`), `Random::os` | off |
 | `coqui-transport` | `coqui-transport`: module `transport` | `PeerFrame`, and a `coqui_transport::Channel` as a `MessageTransport` | off |
+| `folder` | `storage::Folder`; `rustix` on Android alone | records in files; without it the crate does not touch the file system | off |
+| `storage-rules` | no dependency: module `storage::rules` | testing a `Storage` of your own | off |
 
 MSRV Rust 1.89. A default build depends on `coqui-builder` (`derive`), `data-encoding`, `sha1`, `sha2`,
 `subtle` and `zeroize`. The settings types below derive `coqui_builder::Describe` in every build: every
@@ -23,15 +25,16 @@ API may change in any release before 1.0.
 
 Imports: the crate root holds the ids, the store and its queue, `KeyMaterial`, `Clock`,
 `Random`, the `Handshake`/`Method` traits, the blocking drivers and frame functions,
-and `Error`. Public modules: `pair` (pairing), `asynch` (feature `tokio`), `file`, `pem` and `prelude`.
+and `Error`. Public modules: `storage`, `pair` (pairing), `asynch` (feature `tokio`), `transport` (feature
+`coqui-transport`), `pem` and `prelude`.
 A non-default setting is `coqui_builder::NonDefault { setting, value, default }`, from
 `coqui_builder::non_defaults(&settings)`; `value` and `default` print as `usize(4)`, `Duration(5s)`,
 `Duration(never)`, `unset`.
 
 No `unsafe` code (`#![forbid(unsafe_code)]`). Process-wide state: one counter that keeps
-temporary file names unique. Invitation secrets, PINs and the PIN exchange's keys are zeroed
+temporary file names unique (feature `folder`). Invitation secrets, records read from a storage, PINs and the PIN exchange's keys are zeroed
 when dropped (`zeroize`); a `Channel`'s `Debug` hides its binding. No TLS, no crypto transport;
-nothing reads a file or an environment variable unless the caller passes a directory.
+nothing reads an environment variable, or a file unless the caller gives a `storage::Folder`.
 Everything is built in code; `serde` is the only way text formats come in, and the consumer
 picks the format.
 
@@ -78,15 +81,80 @@ pub const MAX_KEY_BYTES: usize = 65536;
 `method`: `[a-z0-9-]`, 1 to 32 characters, the `<method>` of `coqui-peer-<method>`. `label`: PEM label,
 `[A-Z0-9 ]`, 1 to 64 characters (`CERTIFICATE` for `tls`). `bytes`: 1 to `MAX_KEY_BYTES`.
 
+## Storage (`coqui_peer::storage`)
+
+The application says where identities and trust are kept; this crate keeps the rules.
+
+```rust
+pub trait Storage: Send + Sync {
+    fn read(&self, name: &str) -> io::Result<Option<Zeroizing<Vec<u8>>>>;                  // None: there is none
+    fn create(&self, name: &str, contents: &[u8], access: Access) -> io::Result<bool>;   // false, changing nothing, when one is there
+    fn replace(&self, name: &str, contents: &[u8], access: Access) -> io::Result<()>;    // new or over; readers see old or new, whole
+    fn take(&self, name: &str) -> io::Result<Option<Zeroizing<Vec<u8>>>>;                  // removes and returns
+    fn list(&self, section: &str) -> io::Result<Vec<String>>;                            // names under `section/`, without it, any order
+    fn lock(&self, name: &str) -> io::Result<Option<Box<dyn Send>>> { Ok(None) }         // until dropped; None where it cannot
+}
+impl<S: Storage + ?Sized> Storage for Arc<S>, Box<S>, &S;   impl Debug for dyn Storage;   // shows no contents
+#[non_exhaustive] pub enum Access { Default, OwnerOnly }      // Default: Default; OwnerOnly: a secret, which a storage may also encrypt
+pub fn check_name(name: &str) -> io::Result<()>;             // InvalidInput
+pub struct Memory;     // Default, Clone (shares the records), Debug (their number); zeroes what it drops
+pub fn read_or_create<S: Storage + ?Sized, E: From<io::Error>>(storage: &S, name: &str, access: Access,
+    make: impl FnOnce() -> Result<Zeroizing<Vec<u8>>, E>) -> Result<Zeroizing<Vec<u8>>, E>;
+// feature folder
+pub struct Folder;     // Clone, Debug, Eq
+impl Folder { pub fn at(directory: impl Into<PathBuf>) -> Folder;                        // creates nothing until a write or a lock
+              pub fn of_file(path: impl AsRef<Path>) -> io::Result<(Folder, String)>;    // a key file a user names: its folder and name
+              pub fn owner_only(self) -> Folder; }   // secrets alone: writes all OwnerOnly; on Unix refuses to read a file group or others have any access to
+// feature storage-rules
+pub fn rules::check<S: Storage>(make: impl Fn() -> S);       // panics naming the guarantee that does not hold; `make`: new, empty
+```
+
+Your own storage first; then memory; then files:
+
+```rust
+struct Records(Pool);                                        // a table (name PRIMARY KEY, contents)
+impl Storage for Records { /* SELECT; INSERT .. ON CONFLICT DO NOTHING; upsert; DELETE .. RETURNING; names LIKE 'section/%' */ }
+#[test] fn it_keeps_the_rules() { coqui_peer::storage::rules::check(|| Records(empty_database())); }
+let store = TrustStore::open(Records(pool));
+
+let store = TrustStore::open(Memory::default());
+let store = TrustStore::open(Folder::at(state_dir.join("peers")));
+```
+
+- **Names** are `section/name` or `name`; a part is not empty, `.` or `..` and holds no `/`, `\`, `:` or control character.
+  A storage refuses any other with `InvalidInput`, by calling `check_name`. Never use two names that differ only in case or in
+  a trailing dot or space: a file system may take them for one.
+- **Races.** Of concurrent `create`s of a name exactly one returns `true`; of concurrent `take`s exactly one gets the record.
+- **Processes.** A storage several processes share holds `create`, `replace` and `take` between processes, not only threads,
+  and shows another process's write to the next read: the crate keeps no record in memory, so a cache that shows an old record
+  keeps a removed peer accepted. `Memory` is one process's. `rules::check` runs in one process; sharing is yours to test.
+- **Errors.** A failure is an error, never `Ok(None)`. After one, a write may have happened and a record being taken may be
+  gone, but nobody else got it. The `io::Error` reaches the caller unchanged (kind, text, source), inside `Error::Io` or as
+  `read_or_create`'s `E`; `Error`'s own `Display` is one general clause, so show the error inside it.
+- `lock` holds back only whoever locks the same name, no read or write; the name is not a record's, and a thread that holds it
+  does not ask again. Implement it where processes share the storage: `TrustStore::remove` needs it to hold between them.
+- **Synchronous**, because `is_accepted` runs inside a TLS verifier. A host whose database is asynchronous keeps a copy in
+  memory and writes changes through, or implements `pair::PairingStore` and answers its verifier itself.
+- **`read_or_create`** is how a method crate's `open_or_create` keeps an identity: the record, or what `make` gives once
+  written; a caller that loses the race gets the winner's. `make` runs at most once and returns the crate's own error. To read
+  without making one, `Storage::read` answers `None`: a method crate keeps such a `read` beside its `open_or_create`.
+- **`Folder`**: `section/name` is the file `name` in the directory `section`. A write goes to a temporary file beside it, is
+  synced, then takes the name (a hard link for `create`, a rename for `replace`); `take` renames the file away, reads and
+  removes it, and the removal decides who got it. `OwnerOnly` is mode `0600` on Unix; on Windows a file inherits its
+  directory's ACL. On Unix, where hard links are refused (an Android app's own files, a FAT volume), `create` renames under a lock
+  on the directory instead: that holds back other `create`s, not a `replace` of the same name at that instant nor a program that
+  makes the file its own way. `lock` locks an empty file of that name, which stays. The names of its temporary files
+  (`<name>.<number>.<number>.<number>.tmp`; a crash can leave one) are refused and not listed.
+
 ## Trust store (`coqui_peer::TrustStore`)
 
 ```rust
 pub struct TrustStore;                     // Clone
-// Builds the store: state_dir(impl Into<PathBuf>) (required), clock(Clock), waiting(WaitingSettings),
+// Builds the store: storage(impl Storage + 'static) (required; or shared_storage(Arc<dyn Storage>)), clock(Clock), waiting(WaitingSettings),
 // rotation(RotationOptions), limits(WaitingLimits), ipv6_prefix(u8), when_full(WhenFull),
 // when_total_full(WhenTotalFull), record_interval(Duration) (the last five set `waiting.*`), fill(Partial<TrustStoreSettings>), fill_from(&mut impl Source), build()
-// -> Result<TrustStore, BuildError<Error>> (Missing names `state_dir`; Failed(Error::Io)). The last write of a key wins.
-// non_defaults() lists the settings, not the directory.
+// -> Result<TrustStore, Missing> (names `storage`). The last write of a key wins.
+// non_defaults() lists the settings, not the storage.
 pub struct TrustStoreBuilder;
 pub struct TrustStoreParts;                 // Debug; what the builder collects
 #[non_exhaustive] pub struct TrustStoreSettings { pub waiting: WaitingSettings, pub rotation: RotationOptions }
@@ -94,7 +162,7 @@ pub struct TrustStoreParts;                 // Debug; what the builder collects
 #[non_exhaustive] pub struct WaitingEntry { pub id: PeerId, pub source: Option<SocketAddr> }
 pub const FORMAT_VERSION: u32 = 1;
 impl TrustStore {
-    pub fn open(state_dir: &Path) -> Result<TrustStore, Error>;        // creates <state_dir>/peers/{accepted,waiting}
+    pub fn open(storage: impl Storage + 'static) -> TrustStore;       // reads and writes nothing until it is used
     pub fn builder() -> TrustStoreBuilder;                           // the same, with settings and the clock
     pub fn settings(&self) -> TrustStoreSettings;  pub fn non_defaults(&self) -> Vec<coqui_builder::NonDefault>;
     pub fn rotation(&self) -> RotationOptions;   pub fn clock(&self) -> &Clock;
@@ -105,7 +173,7 @@ impl TrustStore {
     pub fn waiting_key(&self, id: &PeerId) -> Option<KeyMaterial>;
     pub fn accept(&self, id: &PeerId) -> Result<(), Error>;             // waiting -> accepted
     pub fn accept_key(&self, key: &KeyMaterial) -> Result<PeerId, Error>;   // a retired key: current again
-    pub fn remove(&self, id: &PeerId) -> Result<bool, Error>;         // also its pending successor
+    pub fn remove(&self, id: &PeerId) -> Result<Vec<PeerId>, Error>;  // the peer: also the keys an open rotation links to it
     pub fn is_accepted(&self, id: &PeerId) -> bool;                   // false from Retires on
     pub fn record_waiting(&self, key: &KeyMaterial, source: Option<SocketAddr>);
     // invitations
@@ -118,6 +186,7 @@ impl TrustStore {
     pub fn successor_key(&self, new: &PeerId) -> Option<KeyMaterial>;
     pub fn prove_successor(&self, new: &PeerId) -> Result<(), Error>;        // records Proven:
     pub fn promote_successor(&self, new: &PeerId) -> Result<PeerId, Error>; // returns old; needs a proof
+    pub fn retire_now(&self, old: &PeerId) -> Result<(), Error>;      // a retiring key off at once, its successor stays
     pub fn successors(&self) -> Result<Vec<Successor>, Error>;
     pub fn retiring(&self) -> Result<Vec<Retiring>, Error>;
     pub fn take_rotation_events(&self) -> Vec<RotationEvent>;
@@ -135,6 +204,30 @@ pub struct Retiring { pub id: PeerId, pub successor: Option<PeerId>, pub retires
 pub struct Clock;    // Clone; Clock::system(), Clock::from_fn(|| SystemTime), now()
 pub struct Random;   // Clone; Random::from_fn(|&mut [u8]| -> Result<(), Error>), fill(); feature pin: Random::os()
 ```
+
+**What it asks of the storage.** Every answer reads the storage, so what another process accepted or removed holds from the
+next question on. A record that does not parse, or whose key does not hash to its name, is not trusted. A storage that fails
+accepts nobody: `is_accepted` is `false`, the `*_key` readers `None`, `record_waiting` records nothing, and every method that
+returns a `Result` gives `Error::Io` (a list skips a record it cannot read).
+
+**Who changes who is accepted, one at a time.** `accept`, `accept_key`, `remove`, `retire_now`, `announce_successor`,
+`prove_successor` and `promote_successor` read and write under one lock: a mutex the clones of a store share, then the
+storage's lock on `accepted.lock`, never together with `waiting.lock`. `is_accepted`, the `*_key` readers and the lists take
+no lock. Where the storage cannot lock (`None`) the mutex still orders the clones of a store, and nothing orders processes, or
+stores opened apart. When taking the lock fails, `remove` goes on without it and the others return the error.
+
+**Removing a peer.** Once `remove(id)` has returned, nothing the peer began before leaves it accepted, under this key or a
+successor's. It takes `id`, accepted, waiting or pending, and every key linked to it by a rotation that is still open,
+following the links until there are none left: the pending successor; the promoted successor of a key that is retiring, not
+yet past its time; and the predecessor of a promoted successor while it is still retiring, which would let the peer back in
+until its time. It returns the ids it took, `id` first when it was there and none when there was nothing: end the live
+sessions of each. Removing a pending successor leaves the key that announced it. A key past its retirement time is only a
+record: removing it takes that record alone and never the successor, a peer of its own since. An `accept_key` that comes after
+the `remove` accepts the key: that is a new pairing. On `Error::Io` the other records are removed all the same: call it again
+with the same `id` to finish, and end every session whose peer `is_accepted` no longer names, since an error does not say
+which ids went. Only between processes whose storage cannot lock, or fails to, can a change another process is
+making at that moment still write the peer back: remove it again if `accepted()` still lists it. To cut a retiring key off
+early and keep the new one, call `retire_now(old)`: `NotAccepted` unless `old` is retiring.
 
 **Key-proof contract (every method must meet it).** `record_waiting` is called only after the
 peer proved, inside the handshake, that it holds the private key of the key it presented. A
@@ -164,11 +257,11 @@ of very many networks, who can push out those who wait: once every source holds 
 goes first. The host chooses which of the two it can live with. Every other refusal comes first
 and evicts nobody.
 
-When replacing, `record_waiting` counts entries other processes or earlier runs wrote, reading
-each file's `Source:` line and taking its age from the modification time; a `.pem` file that is not
-a sound entry counts and is never removed. It holds a lock on `peers/waiting.lock` from the count
-to the write, so processes sharing the directory do not pass `total` (where the file system can
-lock), and does not record the newcomer when a file to be pushed out cannot be removed.
+When replacing, `record_waiting` counts entries other processes or earlier runs wrote, reading each record's `Source:` line
+and its age from the `Since:` line (one without it counts as new); a `.pem` record that is not a sound entry counts and is
+never removed. It holds the storage's lock on `waiting.lock` from the count to the write, so processes sharing the storage do
+not pass `total` (where the storage can lock), and does not record the newcomer when a record to be pushed out cannot be
+removed.
 
 **The queue without the store.** `WaitingQueue` is `record_waiting`'s bounding with no
 storage, for a host that keeps waiting entries elsewhere (a table, a database):
@@ -226,14 +319,14 @@ source and holds its place there): for a host whose entries another process may 
 whose queue otherwise grows with every source it has seen. A peer pushed out for the total is
 remembered for `rerecord` too, holding no place. `len` counts the entries remembered. Sources are
 bucketed as in the store. The queue keeps what it admitted in memory only;
-`TrustStore::record_waiting` prunes it against the `waiting/` directory before each decision.
+`TrustStore::record_waiting` prunes it against the `waiting/` records before each decision.
 
 **Invitations.** `invite` draws a 32-byte secret from `random` and writes only its SHA-256
 (the `InvitationId`), its expiry, uses and label: the caller hands the secret to the joiner
-with the inviter's id, and the store cannot leak it. `redeem` claims the file by renaming it,
-so of concurrent redemptions of a single-use invitation exactly one wins; it returns the uses
-left after it and removes the file at 0. Errors: `NotInvited` (unknown, used up, revoked),
-`Expired` (the file is removed). `InvalidOptions` only for meaningless values: zero uses or
+with the inviter's id, and the store cannot leak it. `redeem` takes the record and reads what it took,
+so of concurrent redemptions of a single-use invitation exactly one wins; it writes the uses
+left back, when there are any, and returns them. Errors: `NotInvited` (unknown, used up, revoked),
+`Expired` (the record is removed), `Io` (the storage failed; the invitation may be gone). `InvalidOptions` only for meaningless values: zero uses or
 validity, a label that is not one line of at most `MAX_LABEL` bytes without surrounding
 spaces. `valid_for` is counted in whole seconds; longer ones and more uses are the caller's
 choice and only widen who may redeem it.
@@ -252,34 +345,21 @@ own. Promotion accepts `new` and gives `old` `Retires: now + retire_after`; from
 `is_accepted(old)`, `accepted_key(old)` and `accepted()` drop it. `retire_after` zero cuts the
 old key off at once (connections still on it fail their next handshake); a longer one keeps a
 possibly stolen old key usable that much longer. `successor_key(new)` is `Some` only while `old`
-is accepted, not retiring and names `new`. `remove(old)` deletes its pending successor. Events
+is accepted, not retiring and names `new`. `remove` of either key takes both until `old`'s time (above). Events
 are returned, not reported: `take_rotation_events` drains this process's queue (at most 1024,
-oldest dropped); `successors()` and `retiring()` read the state on disk.
+oldest dropped); `successors()` and `retiring()` read the stored state.
 
-## Files and PEM (`coqui_peer::file`, `coqui_peer::pem`)
+## PEM (`coqui_peer::pem`)
 
-The writes and the block format the store uses, for method crates that keep files of their own
-(an identity, a configuration).
+The block format of the store's records, for method crates that keep records of their own (an identity).
 
 ```rust
-#[non_exhaustive] pub enum Access { Default, OwnerOnly }      // Default: Default; OwnerOnly = 0600 on Unix
-pub fn file::write_new(path: &Path, contents: &[u8], access: Access) -> io::Result<()>;
-pub fn file::replace(path: &Path, contents: &[u8], access: Access) -> io::Result<()>;
-
 #[non_exhaustive] pub struct pem::Block<'a> { pub headers: Vec<&'a str>, pub label: String, pub bytes: Vec<u8> }
 pub fn pem::encode(label: &str, bytes: &[u8]) -> String;      // 64-character lines, LF, ends in "\n"
 pub fn pem::decode(text: &str) -> Option<pem::Block<'_>>;     // the first block and the lines before it
 ```
 
-- Both writes create parent directories, write a temporary file beside `path` (named by the
-  process id, the time and a per-process counter, so writes in one instant never share one),
-  sync it, then give it the target's name. `write_new` hard-links it, which fails with
-  `AlreadyExists` when `path` exists: an existing file is never replaced, and of concurrent
-  writers exactly one wins. `replace` renames it over the target, so a reader sees the old
-  contents or the new. The temporary file is removed on every path.
-- `Access::OwnerOnly` is mode `0600` on Unix; on Windows the file inherits its directory's ACL.
-- `pem::decode` returns `None` when no block is complete or its body is not base64; header
-  lines are trimmed.
+`pem::decode` returns `None` when no block is complete or its body is not base64; header lines are trimmed.
 
 ## Handshakes and drivers (`coqui_peer`, `coqui_peer::asynch`)
 
@@ -372,10 +452,10 @@ that only authenticates, session keys, or an encrypted channel.
 `is_complete`, everything it queued sent, without calling `finish`: for a method with a finish
 of its own, such as a TLS server that does not authenticate its client at that layer and so
 has no `PeerId` to put in `Established` (`coqui-peer-tls`'s `TlsHandshake::finish_unauthenticated`).
-A host's own identity is not stored by this crate: each method crate's `Identity` has `read(path)`, `write_new(path)` and
-`open_or_create(path)` (cabuya's `auth::Identity::open_or_create(path, method)` for either), which load the key, or generate and write
-it once with `file::write_new(.., Access::OwnerOnly)` (mode `0600`; of concurrent creators one wins and the others read its key), so a
-restart keeps the same `PeerId`. Call that rather than `generate()`, which makes a new identity every time.
+A host's own identity is the method crate's to make and the application's to store: a method crate opens it over
+`storage::read_or_create(.., Access::OwnerOnly, ..)`, which reads the key, or generates and writes it once (of concurrent
+creators one wins and the others read its key), so a restart keeps the same `PeerId`. Call that rather than `generate()`,
+which makes a new identity every time.
 
 `drive_*` is `complete_*` followed by `finish`. `is_complete` says the exchange is over;
 `finish` succeeds when the method verified a peer.
@@ -580,31 +660,33 @@ message of one exchange (`joiner <hex>` / `responder <hex>` lines), from keys of
 bytes (1 for the joiner, 2 for the responder, method `example`, label `PUBLIC KEY`), the clock at
 unix 1800000000, and counter random sources; checked by `tests/pair.rs`.
 
-## On-disk store format (version 1)
+## Record format (version 1)
 
-For peers in other languages. UTF-8, LF. Under `<state_dir>/peers/`: `accepted/`, `waiting/`
-and `successors/` hold `<64 lowercase hex>.pem`, the name being the SHA-256 id of the key bytes
+For other languages, and for whoever looks into the storage. UTF-8, LF. The names are the storage's; in a
+`Folder` they are files. `accepted/`, `waiting/` and `successors/` hold `<64 lowercase hex>.pem`, the name being the SHA-256 id of the key bytes
 (no `sha256:` prefix: `:` is not valid in Windows file names); `invitations/` holds
 `<64 lowercase hex>.inv`, named by the SHA-256 of the secret. A revoked invitation leaves
 `<64 lowercase hex>.revoked` (empty), which refuses redemptions still in flight.
-`peers/waiting.lock` (empty) exists where the queue replaces at its total: an exclusive lock on it
-covers counting, removing and writing `waiting/`. A key file
+A lock on the name `accepted.lock` (in a `Folder` an empty file) covers reading and changing `accepted/` and `successors/`, and
+accepting out of `waiting/`; where the queue replaces at its total, one on `waiting.lock` covers counting, removing and
+writing `waiting/`. A key record
 is header lines, then one PEM block:
 
 ```text
-Source: 192.0.2.7:4000        waiting files only, optional; IPv6 as [addr]:port
+Source: 192.0.2.7:4000        waiting/ only, optional; IPv6 as [addr]:port
+Since: 1800000000             waiting/ only, optional: unix seconds it was recorded at; without it, it counts as new
 Predecessor: <64 hex>         successors/ only: the accepted key that announced it
 Proven: 1800000000            successors/ only, optional: unix seconds of the first proof
 Method: tls                   the method name
 Successor: <64 hex>           accepted only, optional: announced (pending) or promoted successor
-Retires: 1800086400           accepted only, optional: unix seconds; refused from then on
+Retires: 1800086400           accepted only, optional: unix seconds; refused from then on. 0: a removal that did not finish
 -----BEGIN CERTIFICATE-----   the label the method chose
 ...base64 of the key bytes, 64-character lines...
 -----END CERTIFICATE-----
 ```
 
 A successor is pending while `successors/<new>.pem` names the accepted key and that key's
-`Successor:` names it back without a `Retires:` line. An invitation file is header lines only,
+`Successor:` names it back without a `Retires:` line. An invitation is header lines only,
 never the secret:
 
 ```text
@@ -613,8 +695,8 @@ Uses: 2                       redemptions left, at least 1
 Label: kitchen tablet         optional, one line
 ```
 
-`Method:` is required, and a file named other than by 64 lowercase hex is not read.
-Accepting rewrites a waiting file without `Source:`. Vectors: `tests/vectors/store`,
+`Method:` is required, and a record named other than by 64 lowercase hex is not read.
+Accepting rewrites a waiting record without `Source:` and `Since:`. Vectors: `tests/vectors/store`,
 `*.fingerprint` (canonical, bare hex, grouped base32), `example-key.id`, checked by
 `tests/vectors.rs`; the store tree is written at unix time 1800000000 with the invitation
 secret `0xa0..=0xbf`.
@@ -623,7 +705,8 @@ secret `0xa0..=0xbf`.
 
 `Error` (non-exhaustive): `InvalidId`, `DigestNotAllowed(Digest)`, `UnknownDigest(String)`, `Material`,
 `NotWaiting`, `AlreadyAccepted`, `NotAccepted`, `NoSuccessor`, `SuccessorTaken`, `NotProven`,
-`NotInvited`, `Expired`, `InvalidOptions`, `InvalidCode`, `Random`, `Io(io::Error)`.
+`NotInvited`, `Expired`, `InvalidOptions`, `InvalidCode`, `Random`, `Io(io::Error)` (the storage's error;
+`From<io::Error>`).
 `Display` is one lowercase clause and never includes key material, secrets, paths or the input
 it refused: `UnknownDigest` carries the name, and its `Display` does not quote it.
 
@@ -646,5 +729,5 @@ above it), `UnexpectedEof` (the stream ended inside a frame).
 - `pair::Decision`, `Error`, `DriveError`, `pair::Mode`, `pair::Shown`, `pair::PairRefusal`,
   `pair::PairingError`, `Digest`, `WhenFull`, `WhenTotalFull` and `RotationEvent` are `#[non_exhaustive]`: a `match` needs a
   `_` arm.
-- On Windows a rename, link or removal that another handle blocks is retried for about a second
-  before the store or `file` reports it.
+- On Windows a rename, link, removal or opening that another handle blocks is retried for about a second
+  before `Folder` reports it.

@@ -39,7 +39,7 @@ pub enum Error {
     InvalidCode,
     /// The random source failed.
     Random,
-    /// A filesystem or stream operation failed.
+    /// A storage or stream operation failed.
     Io(io::Error),
 }
 
@@ -81,5 +81,11 @@ impl core::error::Error for Error {
             Self::Io(error) => Some(error),
             _ => None,
         }
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
     }
 }

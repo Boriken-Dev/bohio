@@ -29,6 +29,8 @@ pub enum SettingUse {
     MachineId,
     /// Where that machine listens.
     MachineAddress,
+    /// The hash of the certificate that machine has where it listens, for the addresses that have one.
+    MachineCertificate,
     /// The file of this machine's own identity: a host that keeps its identity in a file of its own fills it in.
     MachineIdentity,
     /// The items themselves, written into the settings: the provider keeps nothing, and is for demonstrations.
@@ -42,6 +44,8 @@ impl SettingUse {
     pub const MACHINE_ID: &str = "machine_id";
     /// The word of [`SettingUse::MachineAddress`].
     pub const MACHINE_ADDRESS: &str = "machine_address";
+    /// The word of [`SettingUse::MachineCertificate`].
+    pub const MACHINE_CERTIFICATE: &str = "machine_certificate";
     /// The word of [`SettingUse::MachineIdentity`].
     pub const MACHINE_IDENTITY: &str = "machine_identity";
     /// The word of [`SettingUse::DemonstrationItems`].
@@ -53,6 +57,7 @@ impl SettingUse {
         match self {
             Self::MachineId => Self::MACHINE_ID,
             Self::MachineAddress => Self::MACHINE_ADDRESS,
+            Self::MachineCertificate => Self::MACHINE_CERTIFICATE,
             Self::MachineIdentity => Self::MACHINE_IDENTITY,
             Self::DemonstrationItems => Self::DEMONSTRATION_ITEMS,
         }

@@ -13,12 +13,6 @@ pub async fn coqui_peer::asynch::drive_stream<H, T>(H, &mut T) -> core::result::
 pub async fn coqui_peer::asynch::drive_stream_until<H, T>(H, &mut T, std::time::Instant) -> core::result::Result<coqui_peer::Established<<H as coqui_peer::Handshake>::Output>, coqui_peer::DriveError<<H as coqui_peer::Handshake>::Error>> where H: coqui_peer::Handshake, T: tokio::io::async_read::AsyncRead + tokio::io::async_write::AsyncWrite + core::marker::Unpin
 pub async fn coqui_peer::asynch::read_frame<R: tokio::io::async_read::AsyncRead + core::marker::Unpin + ?core::marker::Sized>(&mut R) -> core::io::error::Result<alloc::vec::Vec<u8>>
 pub async fn coqui_peer::asynch::write_frame<W: tokio::io::async_write::AsyncWrite + core::marker::Unpin + ?core::marker::Sized>(&mut W, &[u8]) -> core::io::error::Result<()>
-pub mod coqui_peer::file
-#[non_exhaustive] pub enum coqui_peer::file::Access
-pub coqui_peer::file::Access::Default
-pub coqui_peer::file::Access::OwnerOnly
-pub fn coqui_peer::file::replace(&std::path::Path, &[u8], coqui_peer::file::Access) -> core::io::error::Result<()>
-pub fn coqui_peer::file::write_new(&std::path::Path, &[u8], coqui_peer::file::Access) -> core::io::error::Result<()>
 pub mod coqui_peer::pair
 #[non_exhaustive] pub enum coqui_peer::pair::Decision
 pub coqui_peer::pair::Decision::Approved
@@ -307,6 +301,78 @@ pub fn coqui_peer::prelude::WaitingSettingsSetters::limits(self, impl core::conv
 pub fn coqui_peer::prelude::WaitingSettingsSetters::record_interval(self, impl core::convert::Into<core::time::Duration>) -> Self
 pub fn coqui_peer::prelude::WaitingSettingsSetters::when_full(self, impl core::convert::Into<coqui_peer::WhenFull>) -> Self
 pub fn coqui_peer::prelude::WaitingSettingsSetters::when_total_full(self, impl core::convert::Into<coqui_peer::WhenTotalFull>) -> Self
+pub mod coqui_peer::storage
+pub mod coqui_peer::storage::rules
+pub fn coqui_peer::storage::rules::check<S: coqui_peer::storage::Storage>(impl core::ops::function::Fn() -> S)
+#[non_exhaustive] pub enum coqui_peer::storage::Access
+pub coqui_peer::storage::Access::Default
+pub coqui_peer::storage::Access::OwnerOnly
+pub struct coqui_peer::storage::Folder
+impl coqui_peer::storage::Folder
+pub fn coqui_peer::storage::Folder::at(impl core::convert::Into<std::path::PathBuf>) -> Self
+pub fn coqui_peer::storage::Folder::of_file(impl core::convert::AsRef<std::path::Path>) -> core::io::error::Result<(Self, alloc::string::String)>
+pub fn coqui_peer::storage::Folder::owner_only(self) -> Self
+impl coqui_peer::storage::Storage for coqui_peer::storage::Folder
+pub fn coqui_peer::storage::Folder::create(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<bool>
+pub fn coqui_peer::storage::Folder::list(&self, &str) -> core::io::error::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn coqui_peer::storage::Folder::lock(&self, &str) -> core::io::error::Result<core::option::Option<alloc::boxed::Box<dyn core::marker::Send>>>
+pub fn coqui_peer::storage::Folder::read(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+pub fn coqui_peer::storage::Folder::replace(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<()>
+pub fn coqui_peer::storage::Folder::take(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+pub struct coqui_peer::storage::Memory(_)
+impl coqui_peer::storage::Storage for coqui_peer::storage::Memory
+pub fn coqui_peer::storage::Memory::create(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<bool>
+pub fn coqui_peer::storage::Memory::list(&self, &str) -> core::io::error::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn coqui_peer::storage::Memory::lock(&self, &str) -> core::io::error::Result<core::option::Option<alloc::boxed::Box<dyn core::marker::Send>>>
+pub fn coqui_peer::storage::Memory::read(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+pub fn coqui_peer::storage::Memory::replace(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<()>
+pub fn coqui_peer::storage::Memory::take(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+impl core::fmt::Debug for coqui_peer::storage::Memory
+pub fn coqui_peer::storage::Memory::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub trait coqui_peer::storage::Storage: core::marker::Send + core::marker::Sync
+pub fn coqui_peer::storage::Storage::create(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<bool>
+pub fn coqui_peer::storage::Storage::list(&self, &str) -> core::io::error::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn coqui_peer::storage::Storage::lock(&self, &str) -> core::io::error::Result<core::option::Option<alloc::boxed::Box<dyn core::marker::Send>>>
+pub fn coqui_peer::storage::Storage::read(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+pub fn coqui_peer::storage::Storage::replace(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<()>
+pub fn coqui_peer::storage::Storage::take(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+impl coqui_peer::storage::Storage for coqui_peer::storage::Folder
+pub fn coqui_peer::storage::Folder::create(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<bool>
+pub fn coqui_peer::storage::Folder::list(&self, &str) -> core::io::error::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn coqui_peer::storage::Folder::lock(&self, &str) -> core::io::error::Result<core::option::Option<alloc::boxed::Box<dyn core::marker::Send>>>
+pub fn coqui_peer::storage::Folder::read(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+pub fn coqui_peer::storage::Folder::replace(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<()>
+pub fn coqui_peer::storage::Folder::take(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+impl coqui_peer::storage::Storage for coqui_peer::storage::Memory
+pub fn coqui_peer::storage::Memory::create(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<bool>
+pub fn coqui_peer::storage::Memory::list(&self, &str) -> core::io::error::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn coqui_peer::storage::Memory::lock(&self, &str) -> core::io::error::Result<core::option::Option<alloc::boxed::Box<dyn core::marker::Send>>>
+pub fn coqui_peer::storage::Memory::read(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+pub fn coqui_peer::storage::Memory::replace(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<()>
+pub fn coqui_peer::storage::Memory::take(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+impl<S: coqui_peer::storage::Storage + ?core::marker::Sized> coqui_peer::storage::Storage for &S
+pub fn &S::create(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<bool>
+pub fn &S::list(&self, &str) -> core::io::error::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn &S::lock(&self, &str) -> core::io::error::Result<core::option::Option<alloc::boxed::Box<dyn core::marker::Send>>>
+pub fn &S::read(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+pub fn &S::replace(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<()>
+pub fn &S::take(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+impl<S: coqui_peer::storage::Storage + ?core::marker::Sized> coqui_peer::storage::Storage for alloc::boxed::Box<S>
+pub fn alloc::boxed::Box<S>::create(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<bool>
+pub fn alloc::boxed::Box<S>::list(&self, &str) -> core::io::error::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn alloc::boxed::Box<S>::lock(&self, &str) -> core::io::error::Result<core::option::Option<alloc::boxed::Box<dyn core::marker::Send>>>
+pub fn alloc::boxed::Box<S>::read(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+pub fn alloc::boxed::Box<S>::replace(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<()>
+pub fn alloc::boxed::Box<S>::take(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+impl<S: coqui_peer::storage::Storage + ?core::marker::Sized> coqui_peer::storage::Storage for alloc::sync::Arc<S>
+pub fn alloc::sync::Arc<S>::create(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<bool>
+pub fn alloc::sync::Arc<S>::list(&self, &str) -> core::io::error::Result<alloc::vec::Vec<alloc::string::String>>
+pub fn alloc::sync::Arc<S>::lock(&self, &str) -> core::io::error::Result<core::option::Option<alloc::boxed::Box<dyn core::marker::Send>>>
+pub fn alloc::sync::Arc<S>::read(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+pub fn alloc::sync::Arc<S>::replace(&self, &str, &[u8], coqui_peer::storage::Access) -> core::io::error::Result<()>
+pub fn alloc::sync::Arc<S>::take(&self, &str) -> core::io::error::Result<core::option::Option<zeroize::Zeroizing<alloc::vec::Vec<u8>>>>
+pub fn coqui_peer::storage::check_name(&str) -> core::io::error::Result<()>
+pub fn coqui_peer::storage::read_or_create<S, E>(&S, &str, coqui_peer::storage::Access, impl core::ops::function::FnOnce() -> core::result::Result<zeroize::Zeroizing<alloc::vec::Vec<u8>>, E>) -> core::result::Result<zeroize::Zeroizing<alloc::vec::Vec<u8>>, E> where S: coqui_peer::storage::Storage + ?core::marker::Sized, E: core::convert::From<core::io::error::Error>
 pub mod coqui_peer::transport
 pub struct coqui_peer::transport::ChannelTransport<C>
 impl<C: coqui_transport::channel::Channel> coqui_peer::transport::ChannelTransport<C>
@@ -377,6 +443,8 @@ pub coqui_peer::Error::SuccessorTaken
 pub coqui_peer::Error::UnknownDigest(alloc::string::String)
 impl core::convert::From<coqui_peer::Error> for coqui_peer::pair::PairingError
 pub fn coqui_peer::pair::PairingError::from(coqui_peer::Error) -> Self
+impl core::convert::From<core::io::error::Error> for coqui_peer::Error
+pub fn coqui_peer::Error::from(core::io::error::Error) -> Self
 impl core::error::Error for coqui_peer::Error
 pub fn coqui_peer::Error::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
 impl core::fmt::Display for coqui_peer::Error
@@ -512,12 +580,13 @@ pub fn coqui_peer::TrustStore::invitations(&self) -> core::result::Result<alloc:
 pub fn coqui_peer::TrustStore::invite(&self, &coqui_peer::Random, coqui_peer::InvitationOptions, &str) -> core::result::Result<coqui_peer::Invitation, coqui_peer::Error>
 pub fn coqui_peer::TrustStore::is_accepted(&self, &coqui_peer::PeerId) -> bool
 pub fn coqui_peer::TrustStore::non_defaults(&self) -> alloc::vec::Vec<coqui_builder::non_default::NonDefault>
-pub fn coqui_peer::TrustStore::open(&std::path::Path) -> core::result::Result<Self, coqui_peer::Error>
+pub fn coqui_peer::TrustStore::open(impl coqui_peer::storage::Storage + 'static) -> Self
 pub fn coqui_peer::TrustStore::promote_successor(&self, &coqui_peer::PeerId) -> core::result::Result<coqui_peer::PeerId, coqui_peer::Error>
 pub fn coqui_peer::TrustStore::prove_successor(&self, &coqui_peer::PeerId) -> core::result::Result<(), coqui_peer::Error>
 pub fn coqui_peer::TrustStore::record_waiting(&self, &coqui_peer::KeyMaterial, core::option::Option<core::net::socket_addr::SocketAddr>)
 pub fn coqui_peer::TrustStore::redeem(&self, &[u8; 32]) -> core::result::Result<coqui_peer::Invitation, coqui_peer::Error>
-pub fn coqui_peer::TrustStore::remove(&self, &coqui_peer::PeerId) -> core::result::Result<bool, coqui_peer::Error>
+pub fn coqui_peer::TrustStore::remove(&self, &coqui_peer::PeerId) -> core::result::Result<alloc::vec::Vec<coqui_peer::PeerId>, coqui_peer::Error>
+pub fn coqui_peer::TrustStore::retire_now(&self, &coqui_peer::PeerId) -> core::result::Result<(), coqui_peer::Error>
 pub fn coqui_peer::TrustStore::retiring(&self) -> core::result::Result<alloc::vec::Vec<coqui_peer::Retiring>, coqui_peer::Error>
 pub fn coqui_peer::TrustStore::revoke_invitation(&self, &coqui_peer::InvitationId) -> core::result::Result<bool, coqui_peer::Error>
 pub fn coqui_peer::TrustStore::rotation(&self) -> coqui_peer::RotationOptions
@@ -534,27 +603,26 @@ impl coqui_peer::pair::PairingStore for coqui_peer::TrustStore
 pub fn coqui_peer::TrustStore::accept_key(&self, &coqui_peer::KeyMaterial) -> core::result::Result<coqui_peer::PeerId, coqui_peer::Error>
 pub fn coqui_peer::TrustStore::accepted_key(&self, &coqui_peer::PeerId) -> core::option::Option<coqui_peer::KeyMaterial>
 pub fn coqui_peer::TrustStore::redeem(&self, &[u8; 32]) -> core::result::Result<coqui_peer::Invitation, coqui_peer::Error>
-impl core::convert::TryFrom<coqui_peer::TrustStoreParts> for coqui_peer::TrustStore
-pub type coqui_peer::TrustStore::Error = coqui_peer::Error
-pub fn coqui_peer::TrustStore::try_from(coqui_peer::TrustStoreParts) -> core::result::Result<Self, coqui_peer::Error>
+impl core::convert::From<coqui_peer::TrustStoreParts> for coqui_peer::TrustStore
+pub fn coqui_peer::TrustStore::from(coqui_peer::TrustStoreParts) -> Self
 pub struct coqui_peer::TrustStoreBuilder where coqui_peer::TrustStoreSettings: coqui_builder::describe::Describe
 impl coqui_peer::TrustStoreBuilder where coqui_peer::TrustStoreSettings: coqui_builder::describe::Describe
-pub fn coqui_peer::TrustStoreBuilder::build(self) -> core::result::Result<coqui_peer::TrustStore, coqui_builder::builder::BuildError<<coqui_peer::TrustStore as core::convert::TryFrom<coqui_peer::TrustStoreParts>>::Error>>
+pub fn coqui_peer::TrustStoreBuilder::build(self) -> core::result::Result<coqui_peer::TrustStore, coqui_builder::partial::Missing>
 pub fn coqui_peer::TrustStoreBuilder::clock(self, impl core::convert::Into<coqui_peer::Clock>) -> Self
 pub fn coqui_peer::TrustStoreBuilder::fill(self, coqui_builder::partial::Partial<coqui_peer::TrustStoreSettings>) -> Self
 pub fn coqui_peer::TrustStoreBuilder::fill_from(self, &mut impl coqui_builder::source::Source) -> core::result::Result<Self, coqui_builder::fill::FillError>
 pub fn coqui_peer::TrustStoreBuilder::parts(self) -> core::result::Result<coqui_peer::TrustStoreParts, coqui_builder::partial::Missing>
-pub fn coqui_peer::TrustStoreBuilder::state_dir(self, impl core::convert::Into<std::path::PathBuf>) -> Self
+pub fn coqui_peer::TrustStoreBuilder::shared_storage(self, impl core::convert::Into<alloc::sync::Arc<dyn coqui_peer::storage::Storage>>) -> Self
 impl coqui_peer::TrustStoreBuilder
 pub fn coqui_peer::TrustStoreBuilder::ipv6_prefix(self, u8) -> Self
 pub fn coqui_peer::TrustStoreBuilder::limits(self, coqui_peer::WaitingLimits) -> Self
 pub fn coqui_peer::TrustStoreBuilder::record_interval(self, core::time::Duration) -> Self
+pub fn coqui_peer::TrustStoreBuilder::storage(self, impl coqui_peer::storage::Storage + 'static) -> Self
 pub fn coqui_peer::TrustStoreBuilder::when_full(self, coqui_peer::WhenFull) -> Self
 pub fn coqui_peer::TrustStoreBuilder::when_total_full(self, coqui_peer::WhenTotalFull) -> Self
 pub struct coqui_peer::TrustStoreParts
-impl core::convert::TryFrom<coqui_peer::TrustStoreParts> for coqui_peer::TrustStore
-pub type coqui_peer::TrustStore::Error = coqui_peer::Error
-pub fn coqui_peer::TrustStore::try_from(coqui_peer::TrustStoreParts) -> core::result::Result<Self, coqui_peer::Error>
+impl core::convert::From<coqui_peer::TrustStoreParts> for coqui_peer::TrustStore
+pub fn coqui_peer::TrustStore::from(coqui_peer::TrustStoreParts) -> Self
 #[non_exhaustive] pub struct coqui_peer::TrustStoreSettings
 pub coqui_peer::TrustStoreSettings::rotation: coqui_peer::RotationOptions
 pub coqui_peer::TrustStoreSettings::waiting: coqui_peer::WaitingSettings

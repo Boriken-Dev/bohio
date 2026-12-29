@@ -2,10 +2,10 @@
 
 use guacara_api::guatiao::value::wire;
 use guacara_api::guatiao::{Alloc, FromValue, Schema, ToValue, Value};
-use guacara_api::{Caller, Listing, Looking, Reading, Removing, Vaulting, Writing};
+use guacara_api::{Listing, Looking, Reading, Removing, Vaulting, Writing};
 use zeroize::Zeroizing;
 
-use crate::{Error, MAX_ANSWER};
+use crate::{Error, MAX_ANSWER, PeerId};
 
 /// One question about secrets: exactly one of its parts. A question of a kind this build does not know has none, and is
 /// answered refused. An item is named `<instance>/<item>`, as the peer that holds it names both.
@@ -27,15 +27,19 @@ pub struct Asking {
     pub remove: Option<Removing>,
     /// The vaults this machine may know of.
     pub vaults: Option<Vaulting>,
+    /// Of a request that is passed on: the ids it came through, who asked first at the front
+    /// ([`Caller::through`](guacara_api::Caller::through)). It does not name this machine, which the link proves.
+    pub through: Vec<String>,
 }
 
 impl Asking {
     /// Asks for a page of items.
     #[must_use]
     pub fn list(mut listing: Listing) -> Self {
-        listing.caller = Caller::default();
+        let through = core::mem::take(&mut listing.caller).through;
         Self {
             list: Some(listing),
+            through,
             ..Self::default()
         }
     }
@@ -43,9 +47,10 @@ impl Asking {
     /// Asks for one item without its values.
     #[must_use]
     pub fn look(mut looking: Looking) -> Self {
-        looking.caller = Caller::default();
+        let through = core::mem::take(&mut looking.caller).through;
         Self {
             look: Some(looking),
+            through,
             ..Self::default()
         }
     }
@@ -53,9 +58,10 @@ impl Asking {
     /// Asks for fields of one item.
     #[must_use]
     pub fn read(mut reading: Reading) -> Self {
-        reading.caller = Caller::default();
+        let through = core::mem::take(&mut reading.caller).through;
         Self {
             read: Some(reading),
+            through,
             ..Self::default()
         }
     }
@@ -63,18 +69,21 @@ impl Asking {
     /// Asks to add or change an item.
     #[must_use]
     pub fn write(mut writing: Writing) -> Self {
-        writing.caller = Caller::default();
+        let through = core::mem::take(&mut writing.caller).through;
         Self {
             write: Some(writing),
+            through,
             ..Self::default()
         }
     }
 
     /// Asks which vaults this machine may know of.
     #[must_use]
-    pub fn vaults() -> Self {
+    pub fn vaults(mut vaulting: Vaulting) -> Self {
+        let through = core::mem::take(&mut vaulting.caller).through;
         Self {
-            vaults: Some(Vaulting::default()),
+            vaults: Some(vaulting),
+            through,
             ..Self::default()
         }
     }
@@ -82,11 +91,26 @@ impl Asking {
     /// Asks to remove an item.
     #[must_use]
     pub fn remove(mut removing: Removing) -> Self {
-        removing.caller = Caller::default();
+        let through = core::mem::take(&mut removing.caller).through;
         Self {
             remove: Some(removing),
+            through,
             ..Self::default()
         }
+    }
+
+    /// Who the request came through before the peer that sends it, who asked first at the front.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Refused`] for what is no id.
+    pub fn came_through(&self) -> Result<Vec<PeerId>, Error> {
+        let refused = |why: &str| Error::Refused {
+            why: why.to_owned(),
+        };
+        let ids = self.through.iter().map(|id| id.parse());
+        ids.collect::<Result<_, _>>()
+            .map_err(|_| refused("the request came through something that is no id"))
     }
 }
 

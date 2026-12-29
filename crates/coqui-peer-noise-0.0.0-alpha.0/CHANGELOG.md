@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `coqui-peer` and `coqui-builder` are at revisions 5144709 and c51fa94.
+- **Breaking: an identity is kept in the application's storage.** `Identity::read(storage, name)`,
+  `Identity::create(storage, name)` and `Identity::open_or_create(storage, name)` take a `coqui_peer::storage::Storage` and a
+  record's name in place of a path. `create` replaces `write_new` and returns `false`, not an error, when a record is there. A
+  storage's error arrives unchanged in `Error::Io`. For files as before, turn on coqui-peer's feature `folder`:
+  `Folder::of_file(path)?` gives the storage and the name, and the file is the same byte for byte.
+- `coqui-peer` and `coqui-builder` are at revisions 9e9f206 and c51fa94.
 - On ARM64 Windows, AES-GCM is Windows' own (CNG, `bcrypt.dll`), which uses the processor's AES instructions that
   RustCrypto's `aes` cannot detect there: a session seals and opens about 10 times faster at 100-byte messages, and 15
   to 30 times at 64 KiB, on that target. Its key object is zeroed when dropped, as RustCrypto's key is. The wire is

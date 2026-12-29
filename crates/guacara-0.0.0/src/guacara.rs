@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use guacara_api::guatiao::library::kind::LibraryParts;
+use guacara_api::guatiao::library::kind::{KindMismatch, LibraryParts};
 use guacara_api::guatiao::library::{
     Host as LibraryHost, LoadReport, Offer, Order, Registry, ScanRules, SearchPath, scan_path,
 };
@@ -70,6 +70,8 @@ impl Slot {
 #[derive(Clone)]
 pub struct Guacara {
     pub(crate) registry: Arc<Mutex<Registry>>,
+    /// Those the host shares, looked in after its own.
+    lent: Arc<[Arc<Registry>]>,
     /// The ids of the libraries linked in, in the order they were given.
     linked: Arc<[String]>,
     pub(crate) instances: BTreeMap<String, Arc<Slot>>,
@@ -124,6 +126,7 @@ pub type Library = fn(LibraryHost) -> Option<LibraryParts>;
 #[must_use]
 pub struct Builder {
     registry: Option<Registry>,
+    lent: Vec<Arc<Registry>>,
     linked: Vec<(String, Library)>,
     settings: Settings,
     host: Option<Arc<dyn Host>>,
@@ -146,6 +149,7 @@ impl Guacara {
     pub fn builder() -> Builder {
         Builder {
             registry: None,
+            lent: Vec::new(),
             linked: Vec::new(),
             settings: Settings::default(),
             host: None,
@@ -223,26 +227,31 @@ impl Guacara {
     #[must_use]
     pub fn providers(&self) -> Vec<ProviderEntry> {
         let registry = self.registry();
-        let mut entries: Vec<ProviderEntry> = registry
-            .offers::<dyn SecretProvider>()
-            .map(|offer| {
-                let why = offer.available().err().map(str::to_owned);
-                ProviderEntry {
-                    id: offer.id().to_owned(),
-                    name: offer.display_name().to_owned(),
-                    version: offer.version().to_owned(),
-                    library: offer.library().map(str::to_owned),
-                    available: why.is_none(),
-                    why,
-                }
-            })
-            .collect();
+        let entry = |offer: Offer<dyn SecretProvider>| {
+            let why = offer.available().err().map(str::to_owned);
+            ProviderEntry {
+                id: offer.id().to_owned(),
+                name: offer.display_name().to_owned(),
+                version: offer.version().to_owned(),
+                library: offer.library().map(str::to_owned),
+                available: why.is_none(),
+                why,
+            }
+        };
+        let mut entries: Vec<ProviderEntry> =
+            registry.offers::<dyn SecretProvider>().map(entry).collect();
         let place = |entry: &ProviderEntry| {
             let of = entry.library.as_deref();
             let found = self.linked.iter().position(|id| Some(id.as_str()) == of);
             found.unwrap_or(self.linked.len())
         };
         entries.sort_by_key(place);
+        for lent in self.lent.iter() {
+            let found = lent.offers::<dyn SecretProvider>().map(entry);
+            let hidden = |id: &str| entries.iter().any(|entry| entry.id == id);
+            let found: Vec<_> = found.filter(|entry| !hidden(&entry.id)).collect();
+            entries.extend(found);
+        }
         for (provider, why) in registry.mismatches::<dyn SecretProvider>() {
             entries.push(ProviderEntry {
                 id: provider.id().to_owned(),
@@ -393,9 +402,14 @@ impl Guacara {
             .map_err(|why| settings_error(instance, &format!("setting {key:?}: {why}")))
     }
 
+    /// The provider as the first registry that has it offers it.
+    fn offered(&self, provider: &str) -> Option<Result<Offer<dyn SecretProvider>, KindMismatch>> {
+        let own = self.registry().offer::<dyn SecretProvider>(provider);
+        own.or_else(|| self.lent.iter().find_map(|lent| lent.offer(provider)))
+    }
+
     fn offer(&self, instance: &str, provider: &str) -> Result<Offer<dyn SecretProvider>, Error> {
-        let registry = self.registry();
-        let offer = match registry.offer::<dyn SecretProvider>(provider) {
+        let offer = match self.offered(provider) {
             None => {
                 return Err(Error::UnknownProvider {
                     instance: instance.to_owned(),
@@ -531,8 +545,7 @@ impl Guacara {
     /// one that declares none. What a form for a new instance is drawn from.
     #[must_use]
     pub fn settings_schema(&self, provider: &str) -> Option<Value> {
-        let registry = self.registry();
-        let offer = registry.offer::<dyn SecretProvider>(provider)?.ok()?;
+        let offer = self.offered(provider)?.ok()?;
         offer
             .config_schema()
             .and_then(|schema| schema.clone_in(Alloc::rust()).ok())
@@ -590,6 +603,26 @@ impl Guacara {
     pub(crate) fn is_relay(&self, instance: &str, caller: &Caller) -> bool {
         self.describe(instance, caller)
             .map_or(true, |info| info.relays)
+    }
+
+    /// Whether an instance is kept from peers: its items are another machine's, and its settings do not pass them on.
+    #[cfg(feature = "peers")]
+    pub(crate) fn is_held_back(&self, instance: &str, caller: &Caller) -> bool {
+        let passes_on = |settings: &InstanceSettings| settings.passes_on;
+        !self.instance_settings(instance).is_some_and(passes_on) && self.is_relay(instance, caller)
+    }
+
+    /// Whether the keys of an instance sign for nobody else: they are another machine's, and are not passed on.
+    #[cfg(feature = "ssh-agent")]
+    pub(crate) fn holds_back_keys(&self, instance: &str, caller: &Caller) -> bool {
+        let passes_on = |settings: &InstanceSettings| settings.passes_on && settings.passes_on_keys;
+        !self.instance_settings(instance).is_some_and(passes_on) && self.is_relay(instance, caller)
+    }
+
+    /// Whether the settings of an instance let its keys sign with SHA-1.
+    pub(crate) fn signs_sha1(&self, instance: &str) -> bool {
+        let allowed = |settings: &InstanceSettings| settings.signs_sha1;
+        self.instance_settings(instance).is_some_and(allowed)
     }
 
     /// Checks one instance's settings as [`Guacara::set_instance`] would keep them, without building anything: the
@@ -724,6 +757,13 @@ impl Builder {
         self
     }
 
+    /// Looks for providers in `registry` too, after its own and those lent before: for a program that loaded libraries for
+    /// itself and goes on using them. Nothing is added to it.
+    pub fn lends(mut self, registry: Arc<Registry>) -> Self {
+        self.lent.push(registry);
+        self
+    }
+
     /// Offers the providers of a library linked into this program, under `name` in the report. The library links none
     /// itself: a provider's crate, or a host over it, writes one with `guatiao::local_providers!`.
     pub fn library(mut self, name: impl Into<String>, library: Library) -> Self {
@@ -835,6 +875,7 @@ impl Builder {
             .collect();
         let guacara = Guacara {
             registry: Arc::new(Mutex::new(registry)),
+            lent: self.lent.into(),
             linked,
             instances,
             host: self.host.unwrap_or_else(|| Arc::new(ProcessHost)),

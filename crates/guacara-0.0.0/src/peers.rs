@@ -9,11 +9,11 @@
 
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::sync::Arc;
-use core::time::Duration;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
 
-use guacara_api::guatiao::{Alloc, ToValue as _, TryAsRef, Value};
+use batey::acts::Acts;
+use batey::rests::{RestLimits, Rests};
+use guacara_api::guatiao::{Alloc, Map, ToValue as _, TryAsRef, Value};
 use guacara_api::model::PRIVATE_KEY;
 use guacara_api::question::{MAX_LISTED, MAX_TEXT, first_few, plain, site};
 use guacara_api::{
@@ -22,9 +22,9 @@ use guacara_api::{
 };
 use guacara_link::{Asking, PeerId, Protocol, Serving};
 
-use crate::agents::{names, names_whole};
 use crate::ask::{Ask, Asked as Said, Asker};
 use crate::confirm::Confirmed;
+use crate::may::{self, LEASE, May, OPTIONS, PLACE};
 use crate::settings::{Access, PeerSettings, ProgramSettings, SshAgentSettings};
 use crate::ssh_agent::{SERVED, SshAgent, failure};
 use crate::view::without_username;
@@ -47,11 +47,6 @@ const MAX_FIELD: usize = 40;
 const MAX_SITE: usize = 80;
 /// The most sites a question names, and so the most new ones a change may bring when a person is asked about it.
 pub const MAX_SITES: usize = 10;
-/// How many times in a row a person says no to a peer, or nothing, before it waits to ask again.
-const NOES: u32 = 3;
-/// How long it waits then: twice as long after each no that follows, at most `RESTS_AT_MOST`.
-const RESTS: Duration = Duration::from_secs(10);
-const RESTS_AT_MOST: Duration = Duration::from_secs(600);
 /// The most places in listings kept for one peer; the oldest is forgotten first.
 const PLACES: usize = 32;
 
@@ -89,6 +84,9 @@ pub struct Peers {
     caller: Caller,
     now: Now,
     memory: Memory,
+    most_through: usize,
+    /// The acts a grant names; without them nothing is allowed.
+    acts: Option<Acts>,
 }
 
 /// Where the listings of one peer go on, by the number it was given.
@@ -107,64 +105,40 @@ struct Goes {
 
 /// What [`Peers`] remembers from one request to the next: the questions that wait, how the last ones were answered, and where
 /// listings go on. A host that makes a [`Peers`] for each request gives them all the same one ([`Peers::remembering`]).
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Memory {
-    /// Whether the host's [`Asker`] takes several questions of one peer.
-    queues: bool,
-    turns: Arc<Mutex<BTreeMap<PeerId, Turns>>>,
+    rests: Rests<PeerId>,
     /// A provider's own cursor may be the id of an item the peer may not see, so a peer gets a number instead.
     places: Arc<Mutex<BTreeMap<PeerId, Places>>>,
 }
 
+impl Default for Memory {
+    fn default() -> Self {
+        Self::with(RestLimits::default())
+    }
+}
+
 impl Memory {
+    fn with(limits: RestLimits) -> Self {
+        Self {
+            rests: Rests::new(limits),
+            places: Arc::default(),
+        }
+    }
+
     /// For a host whose [`Asker`] keeps the questions that wait, says how many there are and has an end to them: several of
     /// one peer reach it. Without this a peer has one question at a time, and another is refused unasked.
     #[must_use]
     pub fn queueing() -> Self {
-        Self {
-            queues: true,
-            ..Self::default()
-        }
+        let mut limits = RestLimits::default();
+        limits.together = true;
+        Self::with(limits)
     }
 }
 
 impl core::fmt::Debug for Memory {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Memory").finish_non_exhaustive()
-    }
-}
-
-/// How one peer's questions go.
-#[derive(Default)]
-struct Turns {
-    waiting: bool,
-    /// How many ended without a yes since the last one. Those that waited together and were refused together are one.
-    noes: u32,
-    last_no: Option<Instant>,
-    not_before: Option<Instant>,
-}
-
-impl Turns {
-    /// A question put at `begun` was answered.
-    fn said(&mut self, said: &Said, begun: Instant) {
-        self.waiting = false;
-        match said {
-            Said::Answered(value) if TryAsRef::<bool>::try_as_ref(value) != Some(&false) => {
-                self.noes = 0;
-            }
-            Said::Answered(_) | Said::Declined | Said::TimedOut
-                if self.last_no.is_none_or(|last| last <= begun) =>
-            {
-                let now = Instant::now();
-                self.noes = self.noes.saturating_add(1);
-                self.last_no = Some(now);
-                if let Some(more) = self.noes.checked_sub(NOES) {
-                    let rests = RESTS.saturating_mul(2_u32.saturating_pow(more));
-                    self.not_before = Some(now + rests.min(RESTS_AT_MOST));
-                }
-            }
-            _ => {}
-        }
     }
 }
 
@@ -221,65 +195,12 @@ fn shown(instance: &str, mut item: ItemInfo) -> ItemInfo {
 
 const SESSION: &str = "session";
 
-/// Whether an item of this kind may cross a link. One whose kind its vault does not say may be a session.
-fn crosses(kind: &str) -> bool {
-    !kind.is_empty() && kind != SESSION
+/// Whether an item of this kind is a session, or may be one: its vault does not say.
+fn may_be_session(kind: &str) -> bool {
+    kind.is_empty() || kind == SESSION
 }
 
 const CHANGED: &str = "what is granted changed meanwhile";
-
-impl PeerSettings {
-    fn may_read(&self, instance: &str, item: &str) -> bool {
-        self.access >= Access::Read || names(&self.secrets, instance, item)
-    }
-
-    /// Whether it may read a private key: by full access, or where it is granted the item by name.
-    fn may_read_keys(&self, instance: &str, item: &str) -> bool {
-        self.access == Access::Full || names(&self.secrets, instance, item)
-    }
-
-    fn may_change(&self, instance: &str, item: &str) -> bool {
-        self.access >= Access::Modify || names(&self.write, instance, item)
-    }
-
-    fn may_add(&self, instance: &str) -> bool {
-        self.access >= Access::Modify || names_whole(&self.write, instance)
-    }
-
-    /// Whether it may know that the vault is there: it may do something with the whole of it or with an item in it.
-    fn may_know(&self, instance: &str) -> bool {
-        let within = |entry: &String| {
-            entry
-                .strip_prefix(instance)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-        };
-        self.access >= Access::Read || self.secrets.iter().chain(&self.write).any(within)
-    }
-
-    /// Leaves of `vault`, this machine's own, what this peer may do with every item of it, and which vault and content it is
-    /// only when it may read them all.
-    fn limit(&self, instance: &str, vault: &mut VaultInfo) {
-        let reads = self.access >= Access::Read || names_whole(&self.secrets, instance);
-        let changes = self.may_add(instance);
-        vault.may.retain(|act| match act.as_str() {
-            VaultInfo::READ => reads,
-            VaultInfo::USE => self.access == Access::Full,
-            VaultInfo::ADD | VaultInfo::CHANGE => changes,
-            VaultInfo::REMOVE => self.access == Access::Full,
-            _ => false,
-        });
-        if !reads {
-            vault.id = None;
-            vault.revision = None;
-            vault.changed_at = None;
-        }
-    }
-
-    /// Whether it may know that the item is there.
-    fn may_see(&self, instance: &str, item: &str) -> bool {
-        self.may_read(instance, item) || self.may_change(instance, item)
-    }
-}
 
 /// Whether reading `fields` of `item` hands over a private key. A field of kind `key` is one, also when its vault calls it
 /// public: it is what a signature is made with.
@@ -381,8 +302,22 @@ struct Asked<'a> {
     name: &'a str,
     id: &'a PeerId,
     settings: &'a PeerSettings,
+    may: May<'a>,
     /// The library, asking a person for this peer.
     library: Guacara,
+    /// Who the request came through, who asked first at the front and the peer itself at the end.
+    through: Vec<String>,
+}
+
+impl Asked<'_> {
+    /// Who asks, in a question for a person.
+    fn called(&self) -> String {
+        let peer = format!("{} {:?}", self.who.called(), self.name);
+        match self.through.as_slice() {
+            [first, _, ..] => format!("{peer}, which passes on what {first} asks"),
+            _ => peer,
+        }
+    }
 }
 
 /// Asks a person for one peer, one question at a time unless the host queues them, and none for a while after some were
@@ -395,42 +330,24 @@ struct OneQuestion {
 
 impl Asker for OneQuestion {
     fn ask(&self, ask: Ask) -> Said {
-        {
-            let mut peers = self.peers();
-            let turns = peers.entry(self.peer).or_default();
-            let busy = turns.waiting && !self.memory.queues;
-            if busy || turns.not_before.is_some_and(|then| Instant::now() < then) {
-                return Said::Busy;
-            }
-            turns.waiting = true;
-        }
-        let _turn = Turn(self);
-        let begun = Instant::now();
+        let Ok(question) = self.memory.rests.ask(self.peer) else {
+            return Said::Busy;
+        };
         let said = self.asker.ask(ask);
-        let mut peers = self.peers();
-        peers.entry(self.peer).or_default().said(&said, begun);
-        drop(peers);
+        // One that was taken back, or that nobody could be asked, counts for nothing.
+        if let Some(yes) = yes(&said) {
+            question.answered(yes);
+        }
         said
     }
 }
 
-impl OneQuestion {
-    fn peers(&self) -> MutexGuard<'_, BTreeMap<PeerId, Turns>> {
-        self.memory
-            .turns
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// A peer's question, over when this is dropped, also when asking panicked.
-struct Turn<'a>(&'a OneQuestion);
-
-impl Drop for Turn<'_> {
-    fn drop(&mut self) {
-        if let Some(turns) = self.0.peers().get_mut(&self.0.peer) {
-            turns.waiting = false;
-        }
+/// Whether a person let it, a no when they said nothing in time; `None` when no person decided.
+fn yes(said: &Said) -> Option<bool> {
+    match said {
+        Said::Answered(value) => Some(TryAsRef::<bool>::try_as_ref(value) != Some(&false)),
+        Said::Declined | Said::TimedOut => Some(false),
+        _ => None,
     }
 }
 
@@ -451,6 +368,8 @@ impl Peers {
             caller,
             now: Box::new(now),
             memory: Memory::default(),
+            most_through: guacara_link::MOST_THROUGH,
+            acts: may::acts().ok(),
         }
     }
 
@@ -478,6 +397,14 @@ impl Peers {
     #[must_use]
     pub fn remembering(mut self, memory: &Memory) -> Self {
         self.memory = memory.clone();
+        self
+    }
+
+    /// How many machines and programs a request that is passed on may have come through before the one that asks:
+    /// [`guacara_link::MOST_THROUGH`] unless this says otherwise.
+    #[must_use]
+    pub const fn through_at_most(mut self, most: usize) -> Self {
+        self.most_through = most;
         self
     }
 
@@ -546,25 +473,32 @@ impl Peers {
         caller
     }
 
+    /// [`Self::caller`] of one request, with who it came through.
+    fn caller_of(&self, asked: &Asked<'_>) -> Caller {
+        let mut caller = self.caller(asked.name);
+        caller.through.clone_from(&asked.through);
+        caller
+    }
+
     /// [`Self::caller`] for what gives no value: nobody is asked for it, a vault's password included.
-    fn asking_nobody(&self, peer: &str) -> Caller {
-        let mut caller = self.caller(peer);
+    fn asking_nobody(&self, asked: &Asked<'_>) -> Caller {
+        let mut caller = self.caller_of(asked);
         caller.attended = false;
         caller
     }
 
     /// The item a request names, once the peer may use it.
-    fn item<'n>(
-        asked: &Asked<'_>,
+    fn item<'a, 'n>(
+        asked: &Asked<'a>,
         name: &'n str,
         caller: &Caller,
-        may: fn(&PeerSettings, &str, &str) -> bool,
+        may: fn(&May<'a>, &str, &str) -> bool,
     ) -> Result<(&'n str, ItemInfo), Not> {
         let (instance, item) = parts(name).ok_or_else(not_granted)?;
-        if !may(asked.settings, instance, item) {
+        if !may(&asked.may, instance, item) {
             return Err(not_granted());
         }
-        if asked.library.is_relay(instance, caller) {
+        if asked.library.is_held_back(instance, caller) {
             return Err(refused("what it holds is another machine's"));
         }
         let looked = asked
@@ -572,30 +506,30 @@ impl Peers {
             .find(instance, item, caller)
             .map_err(|error| stopped(instance, &error))?;
         let Some(found) = looked.item.filter(|_| looked.outcome.is_done()) else {
-            return Err(Not {
-                outcome: match looked.outcome {
-                    Outcome::Done => Outcome::Missing,
-                    other => other,
+            return Err(match looked.outcome {
+                // The same words whether nothing is there or an item has that title: it may be one that is kept from the peer.
+                Outcome::Done | Outcome::Missing => Not {
+                    outcome: Outcome::Missing,
+                    why: "no such item".to_owned(),
+                    needs_person: false,
                 },
-                why: looked.why.unwrap_or_default(),
-                needs_person: looked.needs_person,
+                outcome => Not {
+                    outcome,
+                    why: looked.why.unwrap_or_default(),
+                    needs_person: looked.needs_person,
+                },
             });
         };
-        if !crosses(&found.kind) {
+        if may_be_session(&found.kind) && !asked.may.sessions(instance, &found.id) {
             return Err(refused(
-                "a session, or an item whose vault does not say its kind, is not given over a link",
+                "a session, or an item whose vault does not say its kind, is given only where a rule allows session.use",
             ));
         }
         Ok((instance, found))
     }
 
     fn look(&self, asked: &Asked<'_>, looking: &Looking) -> Looked {
-        match Self::item(
-            asked,
-            &looking.item,
-            &self.asking_nobody(asked.name),
-            PeerSettings::may_see,
-        ) {
+        match Self::item(asked, &looking.item, &self.asking_nobody(asked), May::see) {
             Ok((instance, item)) => Looked::of(shown(instance, item)),
             Err(not) => {
                 let mut looked = Looked::not(not.outcome, not.why);
@@ -617,16 +551,19 @@ impl Peers {
     }
 
     fn read_granted(&self, asked: &Asked<'_>, mut reading: Reading) -> Result<Read, Not> {
-        if reading.lease.is_some() {
-            return Err(refused("no lease is given over a link"));
-        }
         if reading.fields.len() > FIELDS || reading.fields.iter().any(|field| field.len() > NAME) {
             return Err(refused("too many fields, or a name too long"));
         }
         let named = core::mem::take(&mut reading.item);
-        let caller = self.caller(asked.name);
-        let (instance, item) = Self::item(asked, &named, &caller, PeerSettings::may_read)?;
-        let keys = asked.settings.may_read_keys(instance, &item.id);
+        let caller = self.caller_of(asked);
+        let (instance, item) = Self::item(asked, &named, &caller, May::read)?;
+        let leases = asked.may.beyond(instance, &item.id, LEASE);
+        if reading.lease.is_some() && !leases {
+            return Err(refused(
+                "a lease is taken only where a rule allows item.lease",
+            ));
+        }
+        let keys = asked.may.read_keys(instance, &item.id);
         let no_key = || refused("a private key is not given to who asks");
         if !keys && reads_private_key(&item, &reading.fields) {
             return Err(no_key());
@@ -651,9 +588,8 @@ impl Peers {
             let answer = asked.library.confirm(
                 &caller,
                 format!(
-                    "Give {what} of {title:?} in {instance:?} to {} {:?}?",
-                    asked.who.called(),
-                    asked.name
+                    "Give {what} of {title:?} in {instance:?} to {}?",
+                    asked.called()
                 ),
                 instance,
                 &item.id,
@@ -673,7 +609,7 @@ impl Peers {
             .map_err(|error| stopped(instance, &error))?;
         // The value may be another item's than the one decided on: one that took its id while a person was asked.
         if read.outcome.is_done() {
-            let (_, now) = Self::item(asked, &named, &reading_again, PeerSettings::may_read)?;
+            let (_, now) = Self::item(asked, &named, &reading_again, May::read)?;
             if now.id != found.id || now.kind != found.kind || now.title != found.title {
                 return Err(changed_meanwhile());
             }
@@ -687,7 +623,7 @@ impl Peers {
         if !keys && read.fields.iter().any(is_key) {
             return Err(no_key());
         }
-        read.lease = None;
+        read.lease = read.lease.filter(|_| leases);
         if read.outcome.is_done() {
             let most = if asked.settings.confirm { 0 } else { KEPT_FOR };
             read.expires_in = Some(read.expires_in.map_or(most, |ends| ends.min(most)));
@@ -699,7 +635,7 @@ impl Peers {
     /// The vault a new item goes to when the request names none: the one the peer may add to, when there is one.
     fn only_vault(asked: &Asked<'_>, caller: &Caller) -> Result<String, Not> {
         let mut open = vaults(&asked.library)
-            .filter(|name| asked.settings.may_add(name) && !asked.library.is_relay(name, caller));
+            .filter(|name| asked.may.add(name, "") && !asked.library.is_relay(name, caller));
         match (open.next(), open.next()) {
             (Some(one), None) => Ok(one),
             (None, _) => Err(not_granted()),
@@ -742,12 +678,6 @@ impl Peers {
     }
 
     fn write(&self, asked: &Asked<'_>, mut writing: Writing) -> Result<Written, Not> {
-        if writing.options.is_some() {
-            return Err(refused("a vault's own options are not taken over a link"));
-        }
-        if writing.places.is_some() {
-            return Err(refused("where an item is kept is not taken over a link"));
-        }
         let hosts = writing.hosts.as_deref().unwrap_or_default();
         if hosts.len() > FIELDS || hosts.iter().any(|host| host.len() > NAME) {
             return Err(refused("too many sites, or one too long"));
@@ -757,12 +687,7 @@ impl Peers {
         if set.len() + writing.drop.len() > FIELDS || changed.any(|field| field.len() > NAME) {
             return Err(refused("too many fields, or a name too long"));
         }
-        if !writing.kind.as_deref().is_none_or(crosses) {
-            return Err(refused(
-                "a session, or an item with an empty kind, is not taken over a link",
-            ));
-        }
-        let caller = self.caller(asked.name);
+        let caller = self.caller_of(asked);
         let name = match writing.item.take() {
             Some(name) => name,
             None => format!("{}/", Self::only_vault(asked, &caller)?),
@@ -771,20 +696,48 @@ impl Peers {
             .split_once('/')
             .filter(|(instance, _)| name.len() <= NAME && !instance.is_empty())
             .ok_or_else(not_granted)?;
-        let found = if item.is_empty() {
+        if writing.kind.as_deref().is_some_and(may_be_session)
+            && !asked.may.sessions(instance, item)
+        {
+            return Err(refused(
+                "a session, or an item with an empty kind, is taken only where a rule allows session.use",
+            ));
+        }
+        for (given, act, why) in [
+            (
+                writing.options.is_some(),
+                OPTIONS,
+                "a vault's own options are taken only where a rule allows item.options",
+            ),
+            (
+                writing.places.is_some(),
+                PLACE,
+                "where an item is kept is taken only where a rule allows item.place",
+            ),
+        ] {
+            if given && !asked.may.beyond(instance, item, act) {
+                return Err(refused(why));
+            }
+        }
+        // `<vault>/` of another machine's leaves the naming to that vault, as an empty item does here.
+        let unnamed = match item.split_once('/') {
+            Some((_, "")) => asked.library.is_relay(instance, &caller),
+            _ => item.is_empty(),
+        };
+        let found = if unnamed {
             None
         } else {
-            match Self::item(asked, &name, &caller, PeerSettings::may_change) {
+            match Self::item(asked, &name, &caller, May::change) {
                 Ok((_, found)) => Some(found),
                 Err(not) if not.outcome == Outcome::Missing => None,
                 Err(not) => return Err(not),
             }
         };
         if found.is_none() {
-            if !asked.settings.may_add(instance) {
+            if !asked.may.add(instance, item) {
                 return Err(not_granted());
             }
-            if asked.library.is_relay(instance, &caller) {
+            if asked.library.is_held_back(instance, &caller) {
                 return Err(refused("what it holds is another machine's"));
             }
         }
@@ -797,14 +750,10 @@ impl Peers {
             }
         };
         let does = Self::changes(asked, found.as_ref(), &writing, &set)?;
-        let question = format!(
-            "Let {} {:?} {what} in {instance:?} ({does})?",
-            asked.who.called(),
-            asked.name
-        );
+        let question = format!("Let {} {what} in {instance:?} ({does})?", asked.called());
         self.agreed(asked, &caller, (instance, id, found.as_ref()), question)?;
         // What was agreed to is a new item, or this one as it is: one that came or changed meanwhile stays as it is.
-        writing.create_only |= found.is_none() && !id.is_empty();
+        writing.create_only |= found.is_none() && !unnamed;
         if let Some(held) = found.as_ref().and_then(|found| found.revision.as_ref())
             && writing.expect.get_or_insert_with(|| held.clone()) != held
         {
@@ -863,6 +812,26 @@ impl Peers {
                 sites => format!("is for the sites {}", list(sites, MAX_SITES, MAX_TEXT)),
             });
         }
+        if let Some(places) = &writing.places {
+            let places: Vec<String> = places.iter().map(ToString::to_string).collect();
+            does.push(match places.as_slice() {
+                [] => "moves it to the top".to_owned(),
+                places => format!("keeps it in {}", list(places, MAX_LISTED, MAX_TEXT)),
+            });
+        }
+        if let Some(options) = &writing.options {
+            let named = TryAsRef::<Map>::try_as_ref(options).map(|options| {
+                options
+                    .iter()
+                    .map(|entry| entry.key().to_string())
+                    .collect::<Vec<_>>()
+            });
+            let named = named.unwrap_or_default();
+            does.push(format!(
+                "sets the vault's own options {}",
+                list(&named, MAX_LISTED, MAX_FIELD)
+            ));
+        }
         if does.is_empty() {
             does.push("changes nothing it says".to_owned());
         }
@@ -870,14 +839,12 @@ impl Peers {
     }
 
     fn remove(&self, asked: &Asked<'_>, mut removing: Removing) -> Result<Written, Not> {
-        let may = |settings: &PeerSettings, _: &str, _: &str| settings.access == Access::Full;
-        let caller = self.caller(asked.name);
+        let caller = self.caller_of(asked);
         let name = core::mem::take(&mut removing.item);
-        let (instance, item) = Self::item(asked, &name, &caller, may)?;
+        let (instance, item) = Self::item(asked, &name, &caller, May::remove)?;
         let question = format!(
-            "Let {} {:?} remove {} from {instance:?}?",
-            asked.who.called(),
-            asked.name,
+            "Let {} remove {} from {instance:?}?",
+            asked.called(),
             named(&item)
         );
         self.agreed(asked, &caller, (instance, &item.id, Some(&item)), question)?;
@@ -897,22 +864,29 @@ impl Peers {
 
     /// A page of what the peer may see.
     /// The vaults the peer may know of, named as its items name them, each with what it may do there. A vault that is another
-    /// machine's is left out. One that cannot be asked is listed as unavailable.
+    /// machine's is left out, unless it is passed on. One that cannot be asked is listed as unavailable.
     fn vaults(&self, asked: &Asked<'_>) -> Vaulted {
-        let caller = self.asking_nobody(asked.name);
+        let caller = self.asking_nobody(asked);
         let told = vaults(&asked.library)
-            .filter(|name| asked.settings.may_know(name))
-            .filter(|name| !asked.library.is_relay(name, &caller))
-            .map(|name| {
-                let unavailable = || VaultInfo::new("", LockState::Unavailable);
-                let mut vault = match asked.library.vaults(&name, &caller) {
-                    Ok(told) if told.vaults.len() == 1 => told.vaults.into_iter().next(),
-                    _ => None,
+            .filter(|name| asked.may.know(name, ""))
+            .filter(|name| !asked.library.is_held_back(name, &caller))
+            .flat_map(|name| {
+                let mut told = match asked.library.vaults(&name, &caller) {
+                    Ok(told) => told.vaults,
+                    Err(_) => Vec::new(),
+                };
+                if told.is_empty() {
+                    told.push(VaultInfo::new("", LockState::Unavailable));
                 }
-                .unwrap_or_else(unavailable);
-                asked.settings.limit(&name, &mut vault);
-                vault.name = name;
-                vault
+                told.retain(|vault| asked.may.know(&name, &vault.name));
+                for vault in &mut told {
+                    asked.may.limit(&name, vault);
+                    vault.name = match vault.name.as_str() {
+                        "" => name.clone(),
+                        within => format!("{name}/{within}"),
+                    };
+                }
+                told
             });
         Vaulted::of(told.collect())
     }
@@ -923,15 +897,12 @@ impl Peers {
         } else {
             Vec::new()
         };
-        let named = asked.settings.secrets.iter().chain(&asked.settings.write);
-        let instances: BTreeSet<&str> = named
-            .map(|entry| {
-                entry
-                    .split_once('/')
-                    .map_or(entry.as_str(), |(name, _)| name)
-            })
-            .filter(|name| !name.is_empty())
+        let instances: BTreeSet<&str> = asked
+            .may
+            .named()
+            .map(|entry| entry.split_once('/').map_or(entry, |(name, _)| name))
             .chain(own.iter().map(String::as_str))
+            .filter(|name| !name.is_empty() && asked.may.know(name, ""))
             .collect();
         let (mut at, mut after) = match listing.after.take() {
             None => (0, None),
@@ -950,7 +921,7 @@ impl Peers {
             Some(self.keep(asked.id, Goes { instance, after }))
         };
         listing.limit = Some(listing.limit.unwrap_or(PAGE).clamp(1, PAGE));
-        listing.caller = self.asking_nobody(asked.name);
+        listing.caller = self.asking_nobody(asked);
         let mut shut: Option<Not> = None;
         for _ in 0..WALKED {
             let Some(instance) = instances.iter().nth(at).copied() else {
@@ -964,7 +935,7 @@ impl Peers {
                 };
             };
             listing.after = after.take();
-            let page = if asked.library.is_relay(instance, &listing.caller) {
+            let page = if asked.library.is_held_back(instance, &listing.caller) {
                 Err(refused("what it holds is another machine's"))
             } else {
                 match asked.library.list(instance, listing.clone()) {
@@ -985,7 +956,9 @@ impl Peers {
                             .items
                             .into_iter()
                             .filter(|item| {
-                                crosses(&item.kind) && asked.settings.may_see(instance, &item.id)
+                                asked.may.see(instance, &item.id)
+                                    && (!may_be_session(&item.kind)
+                                        || asked.may.sessions(instance, &item.id))
                             })
                             .filter_map(|item| without_username(&listing, item))
                             .map(|item| shown(instance, item)),
@@ -1038,6 +1011,7 @@ fn record(asked: &Asked<'_>, request: &str, item: &str, outcome: &Outcome, why: 
         peer = asked.name,
         request,
         item = item.get(..NAME.min(item.len())).unwrap_or("a long name"),
+        first = asked.through.first().filter(|_| asked.through.len() > 1),
         ?outcome,
         why = why.unwrap_or_default(),
         "a peer's request"
@@ -1045,17 +1019,22 @@ fn record(asked: &Asked<'_>, request: &str, item: &str, outcome: &Outcome, why: 
 }
 
 impl Serving for Peers {
+    fn most_through(&self) -> usize {
+        self.most_through
+    }
+
     fn admits(&self, peer: &PeerId) -> bool {
         self.peer(peer).is_some()
     }
 
     fn grants(&self, peer: &PeerId, protocol: Protocol) -> bool {
-        self.peer(peer).is_some_and(|(_, peer)| match protocol {
-            Protocol::SshAgent => !peer.keys.is_empty() || peer.access == Access::Full,
-            Protocol::Secrets => {
-                peer.access >= Access::Read || !peer.secrets.is_empty() || !peer.write.is_empty()
+        self.peer(peer).is_some_and(|(_, peer)| {
+            let may = May::new(self.acts.as_ref(), &peer);
+            match protocol {
+                Protocol::SshAgent => may.signatures(),
+                Protocol::Secrets => may.secrets(),
+                _ => false,
             }
-            _ => false,
         })
     }
 
@@ -1063,16 +1042,14 @@ impl Serving for Peers {
         let Some((name, settings)) = self.peer(peer) else {
             return failure();
         };
-        let mut keys = settings.keys.clone();
-        if settings.access == Access::Full {
-            keys.extend(vaults(&self.guacara));
-        }
+        let may = May::new(self.acts.as_ref(), &settings);
         let offered = SshAgentSettings {
-            keys,
+            keys: may.keys(vaults(&self.guacara)),
             ..SshAgentSettings::default()
         };
         let answer = SshAgent::new(&self.library(peer), offered, self.caller(&name))
             .without_relaying()
+            .only(|entry, key| may.sign(entry, &key.instance, &key.item))
             .confirming_every_use(settings.confirm)
             .answer(&format!("{} {name:?}, {peer}", self.who.called()), request);
         if self.stands(peer, &name, &settings) {
@@ -1085,12 +1062,16 @@ impl Serving for Peers {
 
     fn secrets(&self, peer: &PeerId, asking: Asking) -> Option<Value> {
         let (name, settings) = self.peer(peer)?;
+        let mut through = asking.came_through().ok()?;
+        through.push(*peer);
         let asked = Asked {
             who: self.who,
             name: &name,
             id: peer,
             settings: &settings,
+            may: May::new(self.acts.as_ref(), &settings),
             library: self.library(peer),
+            through: through.iter().map(ToString::to_string).collect(),
         };
         let answer = match asking {
             Asking {
@@ -1207,25 +1188,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn questions_refused_together_are_one_no_and_a_yes_starts_again() {
-        let mut turns = Turns::default();
-        let together = Instant::now();
-        for _ in 0..16 {
-            turns.said(&Said::Declined, together);
-        }
-        assert_eq!((turns.noes, turns.not_before), (1, None));
-        turns.said(&Said::TimedOut, Instant::now());
-        turns.said(&Said::Cancelled, Instant::now());
-        assert!(turns.not_before.is_none());
-        turns.said(&Said::Declined, Instant::now());
-        let waits = |turns: &Turns| turns.not_before.unwrap() - turns.last_no.unwrap();
-        assert_eq!(waits(&turns), RESTS);
-        turns.said(&Said::Declined, Instant::now());
-        assert_eq!(waits(&turns), RESTS * 2);
-        turns.noes = 100;
-        turns.said(&Said::Declined, Instant::now());
-        assert_eq!(waits(&turns), RESTS_AT_MOST);
-        turns.said(&Said::Answered(Value::from(true)), Instant::now());
-        assert_eq!(turns.noes, 0);
+    fn only_what_a_person_decided_counts() {
+        let answered = |value: bool| Said::Answered(Value::from(value));
+        assert_eq!(yes(&answered(true)), Some(true));
+        assert_eq!(yes(&answered(false)), Some(false));
+        assert_eq!(yes(&Said::Declined), Some(false));
+        assert_eq!(yes(&Said::TimedOut), Some(false));
+        assert_eq!(yes(&Said::Cancelled), None);
+        assert_eq!(yes(&Said::Busy), None);
     }
 }

@@ -16,7 +16,8 @@ pub mod asynch;
 mod clock;
 mod drive;
 mod error;
-pub mod file;
+#[cfg(feature = "folder")]
+mod file;
 mod id;
 mod key;
 mod method;
@@ -24,6 +25,7 @@ pub mod pair;
 pub mod pem;
 pub mod prelude;
 mod random;
+pub mod storage;
 mod store;
 #[cfg(feature = "coqui-transport")]
 pub mod transport;

@@ -25,6 +25,7 @@ mod fields;
 mod gate;
 mod handshake;
 mod identity;
+mod linger;
 mod pairing;
 mod policy;
 pub mod prelude;
@@ -57,6 +58,7 @@ pub use handshake::{Tls, TlsHandshake};
 pub use identity::{Identity, PeerIdentity};
 #[cfg(feature = "generate")]
 pub use identity::{IdentityBuilder, KeyAlgorithm};
+pub use linger::{Linger, linger};
 pub use pairing::{
     EXPORTER_LABEL, PAIR_ALPN, PairConfig, PairDial, ResponderTrust, announce, announce_as,
     pair_accept, pair_client_config, pair_dial, pair_server_config, random, receive_announcement,
@@ -66,7 +68,10 @@ pub use profiles::{CipherProfile, Crypto};
 pub use roots::Roots;
 pub use settings::{Alpn, TlsSettings};
 pub use source::with_addresses;
-pub use stream::{Addressed, PeerAddr, SERVER_NAME, accept, default_server_name, dial, dial_named};
+pub use stream::{
+    Addressed, PeerAddr, Refused, SERVER_NAME, accept, accept_or_return, default_server_name, dial,
+    dial_named,
+};
 #[cfg(feature = "ca")]
 pub use trust::CaPolicy;
 pub use trust::{PeerClientVerifier, PeerClientVerifierBuilder, PeerServerVerifier, Pins, Trust};

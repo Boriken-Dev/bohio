@@ -104,6 +104,43 @@ pub fn resolve(
     bindings: &[Binding],
     caller: &Caller,
 ) -> Result<Resolved, ResolveError> {
+    resolve_with(bindings, |reference| {
+        let failed = |error| ResolveError::Failed {
+            reference: reference.clone(),
+            error: Box::new(error),
+        };
+        let read = guacara.resolve(reference, caller).map_err(failed)?;
+        value_of(&read, reference)
+    })
+}
+
+/// The value `reference` names in what a read answered.
+pub(crate) fn value_of(
+    read: &guacara_api::Read,
+    reference: &Reference,
+) -> Result<Secret<String>, ResolveError> {
+    if !read.outcome.is_done() {
+        return Err(ResolveError::NotDone {
+            reference: reference.clone(),
+            outcome: read.outcome.clone(),
+            why: read.why.clone(),
+            needs_person: read.needs_person,
+        });
+    }
+    match field_of(read, reference) {
+        Ok(field) => Ok(field.value.clone()),
+        Err(error) => Err(ResolveError::Failed {
+            reference: reference.clone(),
+            error: Box::new(error),
+        }),
+    }
+}
+
+/// [`resolve`] with the values `value` gives.
+pub(crate) fn resolve_with(
+    bindings: &[Binding],
+    value: impl Fn(&Reference) -> Result<Secret<String>, ResolveError>,
+) -> Result<Resolved, ResolveError> {
     let mut seen: Vec<&str> = Vec::new();
     let mut stdin = false;
     for binding in bindings {
@@ -133,21 +170,7 @@ pub fn resolve(
     }
     let mut resolved = Resolved::default();
     for binding in bindings {
-        let reference = &binding.reference;
-        let failed = |error| ResolveError::Failed {
-            reference: reference.clone(),
-            error: Box::new(error),
-        };
-        let read = guacara.resolve(reference, caller).map_err(failed)?;
-        if !read.outcome.is_done() {
-            return Err(ResolveError::NotDone {
-                reference: reference.clone(),
-                outcome: read.outcome.clone(),
-                why: read.why.clone(),
-                needs_person: read.needs_person,
-            });
-        }
-        let value = field_of(&read, reference).map_err(failed)?.value.clone();
+        let value = value(&binding.reference)?;
         match &binding.target {
             Target::Env(name) => resolved.env.push((name.clone(), value)),
             Target::Stdin => resolved.stdin = Some(value),

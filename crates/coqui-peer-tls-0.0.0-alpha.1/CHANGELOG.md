@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **A refusal that gives the stream back.** `accept_or_return`, `asynch::accept_or_return` and
+  `asynch::accept_with_or_return` accept as `accept` and `accept_with` do and fail with `Refused<S>`
+  (`asynch::Refused<S>`): the `PeerError` and the stream, unclosed, when there is one.
+  `Refused::linger(limits)` ends the sending half, reads on until the peer closes, then drops the
+  stream. `Linger { wait, most }` bounds it: 1 second for the whole of it and 64 KiB by default,
+  `Linger::NONE` for none. `PairConfig::linger` is the same for a pairing responder, never longer
+  than what is left of `timeout`. `PeerAddr` has a provided method, `half_close`, that a blocking
+  stream implements to be lingered on (`TcpStream` does; `Addressed::with_half_close` passes the
+  wrapped stream's on).
+- **`linger(stream, limits)` and `asynch::linger(stream, limits)`**: the same last step for a host that
+  drives the handshake itself (`TlsHandshake`, rustls, tokio-rustls) and has sent its alert: they end the
+  sending half, read on within the limits and drop the stream. The async one needs the runtime's timer.
 - **TLS raw public keys (RFC 7250).** `Policy::certificate` (`CertificateType::{X509, RawPublicKey}`,
   text `x509` / `raw_public_key`, `x509` in every preset) makes the peers of a configuration authenticate
   with their `SubjectPublicKeyInfo` instead of a certificate, negotiated with the `server_certificate_type`
@@ -52,7 +64,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **Breaking: `PeerError::WeakDigest` is `PeerError::DigestNotAllowed(Digest)`**, which names the digest a fingerprint was made with when it is outside the allowed set. `Digest::Md5` pins are matched when a policy lists `md5` in `pin_digests` (no preset does, so the default is unchanged: an MD5 pin is refused by `check_pin` and a build), and `Policy::parse_pin(text)` reads a pin's text with `pin_digests` as the digests it may use. `coqui-peer`, `coqui-net-acl` and `coqui-builder` are at revisions 5144709, c8e7f7c and c51fa94.
+- **Breaking: an identity is kept in the application's storage.** `Identity::read(storage, name)`,
+  `Identity::create(storage, name)` and `Identity::open_or_create(storage, name)` take a
+  `coqui_peer::storage::Storage` and a record's name in place of a path. `create` replaces `write_new` and
+  returns `false`, not an error, when a record is there. A storage's error arrives unchanged in
+  `PeerError::Io`, and a record that is not UTF-8 is `PeerError::Certificate`. For files as before, turn on
+  coqui-peer's feature `folder`: `Folder::of_file(path)?` gives the storage and the name, and the file is the
+  same byte for byte. `PeerError` converts from `std::io::Error`, and `PeerError::Path` is gone.
+- **`accept`, `accept_with` and the pairing functions read a connection they refused on before
+  dropping it**, so they return up to 1 second later when the peer does not close. A server for
+  many strangers runs them on a thread or task per connection, or takes the stream back with
+  `accept_or_return`.
+- **Breaking: `asynch::accept` and `asynch::accept_with` need the tokio runtime's timer**
+  (`enable_time` or `enable_all`), which they use when they refuse a peer: without it they panic at
+  the first connection.
+- **Breaking: `PeerError::WeakDigest` is `PeerError::DigestNotAllowed(Digest)`**, which names the digest a fingerprint was made with when it is outside the allowed set. `Digest::Md5` pins are matched when a policy lists `md5` in `pin_digests` (no preset does, so the default is unchanged: an MD5 pin is refused by `check_pin` and a build), and `Policy::parse_pin(text)` reads a pin's text with `pin_digests` as the digests it may use. `coqui-peer`, `coqui-net-acl` and `coqui-builder` are at revisions 9e9f206, c8e7f7c and c51fa94.
 - **Breaking: the text form of `Policy` is read through coqui-builder.** The `serde` feature reads
   `Policy` through it and never writes one.
   The flat `waiting_per_source`, `waiting_total` and `waiting_rerecord_secs` are the table `waiting`
@@ -101,6 +127,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   dependencies.
 - **Breaking:** the `client_auth = none` entry that every server-TLS configuration added to its list, and
   `CLIENT_AUTH_SETTING` with it: choosing the server-TLS function is the choice, not a setting left off its default.
+
+### Fixed
+
+- A refused peer is told why on Windows too. In TLS 1.3 a client may have written before the
+  server judges its certificate, and a socket closed with bytes unread resets the connection, so
+  the client could read a reset instead of the alert. The same held for a pairing responder's
+  last frame (denied, expired, a wrong code).
 
 ## [0.0.0-alpha.1] - 2026-10-29
 

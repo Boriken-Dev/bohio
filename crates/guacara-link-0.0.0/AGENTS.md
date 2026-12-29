@@ -4,7 +4,8 @@ Header-file-style reference for the `guacara-link` crate: every public item with
 the crate can be used without reading its source. It ships inside the package and is self-contained. Development
 documentation lives with the source at <https://github.com/Boriken-Dev/guacara>.
 
-No Cargo features. MSRV 1.89, edition 2024. Depends on `guacara-api`, `cabuya` (feature `sealed`), `coqui-transport`,
+Cargo features, none by default: `web` (`ws`, `wss`, `webtransport`), `serial` (a serial line). TCP, pipes and sockets are always there.
+MSRV 1.89, edition 2024. Depends on `guacara-api`, `batey` (feature `place`), `cabuya` (features `sealed`, `places`, `tcp`, `pipe`), `coqui-transport`,
 `coqui-transport-pipe`, `coqui-peer`, `anycfg`, `tracing` and `zeroize`. The crate forbids `unsafe`; its one public module is `door`. Every call
 blocks its thread.
 
@@ -17,21 +18,36 @@ Identity::generate() -> Result<Identity, Error>
 Identity::default_path() -> Result<PathBuf, Error>                    // <user configuration directory>/guacara/identity.pem
 Identity::program_path() -> Result<PathBuf, Error>                    // .../guacara/programs/<name of the program's file>.pem
 Identity::open_or_create(&Path) -> Result<Identity, Error>            // Unix: 0600, and 0700 for a directory it makes
+Identity::kept_in(&impl Storage, name: &str) -> Result<Identity, Error>   // coqui_peer::storage: a program that keeps its own records
 Identity::peer_id(&self) -> PeerId
 pub use coqui_peer::PeerId;                                           // Display and FromStr: sha256:<hex>
 
+pub struct Route;                                                     // Clone, Eq; From<impl Into<String>>: where a machine is
+Route::new(address: impl Into<String>) -> Route                       // read when used; see "Addresses"
+Route::certificate(self, hash: Option<String>) -> Route               // sha256:<hex> that wss or webtransport must find; None: the system's authorities
+Route::address(&self) -> &str
+Route::check(&self) -> Result<(), Error>                              // Address: not one this build can use; opens nothing
+pub struct Listening { pub certificate: Option<(PathBuf, PathBuf)> /* PEM: chain, key */, pub made: Option<PathBuf> /* the one webtransport made */,
+                       pub links: usize /* MAX_LINKS */, pub links_of_a_peer: usize /* MAX_LINKS_OF_A_PEER */ }   // Default
+pub struct Listener;                                                  // Display as at(); listens until dropped
+Listener::bind(address: &str, &Listening) -> Result<Listener, Error>  // Address, Listen; port 0: one the system picks
+Listener::at(&self) -> String                                         // with the port it got, as Route takes it
+Listener::socket(&self) -> Option<SocketAddr>                         // over TCP only
+Listener::certificate(&self) -> Option<String>                        // the hash to give the other machine, over webtransport
+
 pub struct Shown<'a> { pub pin: &'a str, pub seconds: u64, pub wrong: u32 /* PINs a wrong guess spent before it */ }   // non_exhaustive; Debug hides the PIN
-pub fn pair_answer(&TcpListener, &Identity, work: &Path, stop: &Arc<AtomicBool>, show: impl FnMut(Shown<'_>)) -> Result<PeerId, Error>
-pub fn pair_join(address: &str, &Identity, pin: &str, work: &Path) -> Result<PeerId, Error>
+pub fn pair_answer(&Listener, &Identity, stop: &Arc<AtomicBool>, show: impl FnMut(Shown<'_>)) -> Result<PeerId, Error>
+pub fn pair_join(impl Into<Route>, &Identity, pin: &str) -> Result<PeerId, Error>
 
 pub enum Protocol { SshAgent /* "ssh-agent/1" */, Secrets /* "guacara-secrets/1" */ }   // non_exhaustive; Display
 Protocol::ALL; Protocol::name(self) -> &'static str
 pub struct Asking { pub list: Option<Listing>, pub look: Option<Looking>, pub read: Option<Reading>,
                     pub write: Option<Writing>, pub remove: Option<Removing>, pub vaults: Option<Vaulting> }   // non_exhaustive, Default
-Asking::{list(Listing), look(Looking), read(Reading), write(Writing), remove(Removing), vaults()} -> Asking   // each empties `caller`
+Asking::{list(Listing), look(Looking), read(Reading), write(Writing), remove(Removing), vaults(Vaulting)} -> Asking   // each empties `caller`, and keeps its `through`
+    .came_through(&self) -> Result<Vec<PeerId>, Error>               // Refused: no id
 
 pub struct Link;                                                      // Debug; closes on drop
-Link::dial(address: &str, &Identity, peer: PeerId) -> Result<Link, Error>      // HOST:PORT; takes that peer's key only
+Link::dial(impl Into<Route>, &Identity, peer: PeerId) -> Result<Link, Error>   // takes that peer's key only
 Link::knock(&door::PipeName, &Identity, peer: impl Into<Option<PeerId>>) -> Result<Link, Error>  // at a door of this computer;
                                                                       // None: whoever has the door, which the system says is this user's
 Link::peer(&self) -> PeerId                                           // the key the other end proved
@@ -42,7 +58,7 @@ Link::{list(Listing), look(Looking), read(Reading)}(&self, .., within: Option<Du
 Link::{write(Writing), remove(Removing)}(&self, .., within: Option<Duration>) -> Result<Written, Error>   // may be done though the link ended
 pub struct Dialer;                                                    // Debug; one link, made at the first question and again when it ended
 Dialer::new(dial: impl Fn() -> Result<Link, Error> + Send + Sync + 'static) -> Dialer
-Dialer::to(address: String, peer: PeerId, identity: Option<PathBuf>) -> Dialer
+Dialer::to(impl Into<Route>, peer: PeerId, identity: Option<PathBuf>) -> Dialer
 Dialer::at_door(chosen: Option<String>, peer: Option<PeerId>, identity: Option<PathBuf>) -> Dialer   // door::shared(chosen), looked up
                                                                       // for each link; identity None: Identity::program_path
 Dialer::ask(&self, impl Fn(&Link) -> Result<T, Error>) -> Result<T, Error>     // may run the closure twice
@@ -55,21 +71,26 @@ pub trait Serving: Send + Sync {
     fn ssh_agent(&self, &PeerId, request: &[u8]) -> Vec<u8>;
     fn secrets(&self, &PeerId, Asking) -> Option<Value>;              // Listed, Looked, Read, Written or Vaulted as a value; None: no answer
 }
-pub fn serve(&TcpListener, &Identity, &Arc<dyn Serving>, stop: &AtomicBool)
+pub fn serve(&Listener, &Identity, &Arc<dyn Serving>, stop: &AtomicBool)
 pub fn serve_door(&door::Listener, &Identity, serving: &(dyn Fn(Option<u32>) -> Arc<dyn Serving> + Sync), stop: &AtomicBool)
                                                               // blocks, as `serve`; one `Serving` for each process that knocks
 pub fn serve_link(Wire, source: Option<SocketAddr>, &Identity, &Arc<dyn Serving>, stop: &AtomicBool) -> Result<(), Error>
 pub type Wire = Box<dyn coqui_transport::Channel>;
 pub fn pipe() -> Result<(Wire, Wire), Error>
 
-pub const MAX_REQUEST = 256 KiB; MAX_ANSWER = 1 MiB; MAX_STREAMS = 8; MAX_LINKS = 32; MAX_LINKS_OF_A_PEER = 4; ANSWER_WITHIN = 150 s;
+pub const MAX_REQUEST = 256 KiB; MAX_ANSWER = 1 MiB; MAX_STREAMS = 8; MAX_LINKS = 32; MAX_LINKS_OF_A_PEER = 4; MOST_THROUGH = 3; ANSWER_WITHIN = 150 s;
 pub const MAX_UNPROVEN = 16; MAX_UNPROVEN_OF_A_SOURCE = 4; MAX_PINS = 3;
 pub const MAX_LINKS_OF_A_PROGRAM = 16; MAX_STRANGERS = 8; MAX_STRANGERS_OF_A_PROCESS = 2; IDLE_AT_A_DOOR = 60 s;   // at a door
-#[non_exhaustive] pub enum Error { Identity { why }, Unreachable { why }, NotProven { why }, Refused { why }, TimedOut,
+#[non_exhaustive] pub enum Error { Identity { why }, Address { why }, Listen { why }, Unreachable { why }, NotProven { why }, Refused { why }, TimedOut,
                                    Message { why }, Pairing { why } }   // Clone, Eq; never a secret, a key or a PIN
 ```
 
-- **On the wire**: TCP, messages under a `u32` little-endian length, a Noise handshake that proves both keys, then named
+- **Addresses**: `HOST:PORT` or `tcp://HOST:PORT`; `pipe://NAME`, `pipe:///PATH` and `unix:PATH` on this computer; with `web`,
+  `ws://HOST/PATH`, `wss://HOST/PATH` and `webtransport://HOST:PORT`; with `serial`, `serial://PORT?baud=115200`, a line with one other
+  end: `Listener` opens it, answers one link at a time and opens it again. `wss` listens with a certificate given in `Listening`; `webtransport` makes one without it and keeps it in `Listening::made`, or makes another at every start, whose
+  hash `Listener::certificate` tells. No page of a browser is let in. Whatever carries a link, both keys are proven inside it: a
+  carrier's certificate says nothing of who the peer is.
+- **On the wire**: over TCP and pipes, messages under a `u32` big-endian length; over the others, the carrier's own messages. Then a Noise handshake that proves both keys, then named
   streams. Each request is a stream of its own opened under the protocol's name: one message, one answer. An answer of
   `guacara-secrets/1` is the `Listed`, `Looked`, `Read`, `Written` or `Vaulted` asked for, in Guatiao's wire format; an `Asking` with no part
   this build knows is answered refused by `guacara::peers`. An item there is named `<instance>/<item>`.
@@ -77,7 +98,7 @@ pub const MAX_LINKS_OF_A_PROGRAM = 16; MAX_STRANGERS = 8; MAX_STRANGERS_OF_A_PRO
   programs of one computer:
 
   ```rust
-  pub use coqui_transport_pipe::{Listener, PipeName, Stream};
+  pub use batey::place::{Error as DoorError, Listener, PipeName, Stream, is_ours, knock, listen, named};
   door::name(purpose: &str) -> Result<PipeName, DoorError>      // this user's own for that purpose: guacara-<purpose>-<user>
   door::named(text: &str) -> Result<PipeName, DoorError>        // "pipe://NAME", or "pipe:///PATH" where there are sockets
   door::shared(chosen: Option<&str>) -> Result<PipeName, DoorError>   // where vaults are shared here: chosen, else the variable
@@ -101,7 +122,7 @@ pub const MAX_LINKS_OF_A_PROGRAM = 16; MAX_STRANGERS = 8; MAX_STRANGERS_OF_A_PRO
 - `pair_answer` pairs one machine. A PIN is good for one guess: after a wrong one `show` is called again with another
   and `Shown::wrong` counting, `MAX_PINS` in all, then `Error::Pairing` says that wrong PINs ended it and where the last
   came from. While whoever spent a PIN is still being answered, new connections are closed. It keeps nothing: the id it
-  answers is the caller's to keep. `work` holds a directory with the other's public key while it runs.
+  answers is the caller's to keep.
 - **Before the proof** (`serve`, `pair_answer`): a connection holds one of `MAX_UNPROVEN` seats, of which one address (of
   IPv6 a /64) has `MAX_UNPROVEN_OF_A_SOURCE`, for 5 seconds (10 to pair). One more ends the oldest of its address, or,
   with every seat taken, the oldest of an address that holds the most. `MAX_LINKS` counts proven links only, so what

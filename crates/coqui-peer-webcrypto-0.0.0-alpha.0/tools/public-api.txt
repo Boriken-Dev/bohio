@@ -60,17 +60,17 @@ impl<S: coqui_peer::drive::WriteTimeout> coqui_peer::drive::WriteTimeout for coq
 pub fn coqui_peer_webcrypto::FramedStream<S>::set_write_timeout(&self, core::option::Option<core::time::Duration>) -> core::io::error::Result<()>
 pub struct coqui_peer_webcrypto::Identity(_)
 impl coqui_peer_webcrypto::Identity
+pub fn coqui_peer_webcrypto::Identity::create<S: coqui_peer::storage::Storage + ?core::marker::Sized>(&self, &S, &str) -> core::result::Result<bool, coqui_peer_webcrypto::Error>
 pub fn coqui_peer_webcrypto::Identity::from_pkcs8_der(&[u8]) -> core::result::Result<Self, coqui_peer_webcrypto::Error>
 pub fn coqui_peer_webcrypto::Identity::from_pkcs8_pem(&str) -> core::result::Result<Self, coqui_peer_webcrypto::Error>
 pub fn coqui_peer_webcrypto::Identity::generate() -> core::result::Result<Self, coqui_peer_webcrypto::Error>
 pub fn coqui_peer_webcrypto::Identity::generate_with(&coqui_peer::random::Random) -> core::result::Result<Self, coqui_peer_webcrypto::Error>
 pub fn coqui_peer_webcrypto::Identity::key_material(&self) -> coqui_peer::key::KeyMaterial
-pub fn coqui_peer_webcrypto::Identity::open_or_create(&std::path::Path) -> core::result::Result<Self, coqui_peer_webcrypto::Error>
+pub fn coqui_peer_webcrypto::Identity::open_or_create<S: coqui_peer::storage::Storage + ?core::marker::Sized>(&S, &str) -> core::result::Result<Self, coqui_peer_webcrypto::Error>
 pub fn coqui_peer_webcrypto::Identity::peer_id(&self) -> coqui_peer::id::PeerId
-pub fn coqui_peer_webcrypto::Identity::read(&std::path::Path) -> core::result::Result<core::option::Option<Self>, coqui_peer_webcrypto::Error>
+pub fn coqui_peer_webcrypto::Identity::read<S: coqui_peer::storage::Storage + ?core::marker::Sized>(&S, &str) -> core::result::Result<core::option::Option<Self>, coqui_peer_webcrypto::Error>
 pub fn coqui_peer_webcrypto::Identity::spki_der(&self) -> &[u8; 91]
 pub fn coqui_peer_webcrypto::Identity::to_pkcs8_pem(&self) -> core::result::Result<zeroize::Zeroizing<alloc::string::String>, coqui_peer_webcrypto::Error>
-pub fn coqui_peer_webcrypto::Identity::write_new(&self, &std::path::Path) -> core::result::Result<(), coqui_peer_webcrypto::Error>
 impl core::fmt::Debug for coqui_peer_webcrypto::Identity
 pub fn coqui_peer_webcrypto::Identity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct coqui_peer_webcrypto::Opener

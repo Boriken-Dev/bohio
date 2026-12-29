@@ -21,9 +21,10 @@ use crate::certificate::key_for;
 use crate::config::{ClientAuth, ClientBuilder, ServerBuilder, crypto_provider, failed};
 use crate::error::PeerError;
 use crate::identity::{Identity, PeerIdentity};
+use crate::linger::{Linger, linger};
 use crate::policy::{CertificateType, Policy};
 use crate::settings::Alpn;
-use crate::stream::{PeerAddr, SERVER_NAME, accept_from_as, dial_named};
+use crate::stream::{PeerAddr, SERVER_NAME, accept_or_return_as, dial_named};
 use crate::trust::{Pins, Trust};
 use coqui_builder::Describe;
 
@@ -58,6 +59,12 @@ pub struct PairConfig {
     /// approve.
     #[map(default = Some(DEFAULT_TIMEOUT), none = "never")]
     pub timeout: Option<Duration>,
+    /// How far a responder reads on after an exchange or handshake it ended with an error, so
+    /// that the joiner reads why, whatever it had in flight; never longer than what is left of
+    /// [`timeout`](PairConfig::timeout). The blocking functions linger on a stream that can
+    /// [half-close](PeerAddr::half_close). Default [`Linger::default`].
+    #[map(default)]
+    pub linger: Linger,
 }
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -72,6 +79,7 @@ impl Default for PairConfig {
             policy: Policy::default(),
             alpn: pair_alpn(),
             timeout: Some(DEFAULT_TIMEOUT),
+            linger: Linger::default(),
         }
     }
 }
@@ -376,6 +384,10 @@ pub fn pair_dial<S: Read + Write + ReadTimeout + WriteTimeout>(
 /// responder's own deadline (`pin_ttl` or `device_ttl` from the joiner's first message); past
 /// that deadline the joiner is told `Expired`.
 ///
+/// After an error the connection is read on before it is dropped, so that the joiner reads why:
+/// for at most [`PairConfig::linger`], on a stream that can
+/// [half-close](PeerAddr::half_close), and this call returns only then.
+///
 /// # Errors
 ///
 /// [`PeerError::Pairing`] when either side refused or the deadline passed; [`PeerError::Io`]
@@ -392,7 +404,7 @@ pub fn pair_accept<S: Read + Write + PeerAddr + ReadTimeout + WriteTimeout>(
     pair_accept_as(stream, (source, local), identity, store, desk, config)
 }
 
-fn pair_accept_as<S: Read + Write + ReadTimeout + WriteTimeout>(
+fn pair_accept_as<S: Read + Write + PeerAddr + ReadTimeout + WriteTimeout>(
     stream: S,
     (source, local): (Option<SocketAddr>, Option<SocketAddr>),
     identity: &Identity,
@@ -406,26 +418,33 @@ fn pair_accept_as<S: Read + Write + ReadTimeout + WriteTimeout>(
         .set_read_timeout(left(until))
         .and_then(|()| stream.set_write_timeout(left(until)))
         .map_err(PeerError::Io)?;
-    let (mut tls, peer) = accept_from_as(server, stream, source, local)?;
-    let exporter = tls
-        .conn
-        .export_keying_material([0u8; 32], EXPORTER_LABEL, Some(&[]))
-        .map_err(|_| PeerError::Tls)?;
-    let channel = channel(
-        &tls.conn,
-        exporter,
-        identity,
-        &peer,
-        false,
-        config.alpn.as_bytes(),
-        config.policy.certificate,
-    )?;
-    let mut responder = PairingResponder::new(channel, store, desk, source);
-    let result = respond(&mut tls, &mut responder, desk, until);
+    let (mut tls, peer) = accept_or_return_as(server, stream, source, local)
+        .map_err(|refused| refused.linger(config.linger.capped(until)))?;
+    let exchange = |tls: &mut StreamOwned<ServerConnection, S>| {
+        let exporter = tls
+            .conn
+            .export_keying_material([0u8; 32], EXPORTER_LABEL, Some(&[]))
+            .map_err(|_| PeerError::Tls)?;
+        let channel = channel(
+            &tls.conn,
+            exporter,
+            identity,
+            &peer,
+            false,
+            config.alpn.as_bytes(),
+            config.policy.certificate,
+        )?;
+        let mut responder = PairingResponder::new(channel, store, desk, source);
+        respond(tls, &mut responder, desk, until)?;
+        Ok::<_, PeerError>(responder.finish()?)
+    };
+    let result = exchange(&mut tls);
     tls.conn.send_close_notify();
     let _ = tls.flush();
-    result?;
-    Ok(responder.finish()?)
+    if result.is_err() {
+        linger(tls.sock, config.linger.capped(until));
+    }
+    result
 }
 
 fn respond<S: Read + Write + ReadTimeout + WriteTimeout>(

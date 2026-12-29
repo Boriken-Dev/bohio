@@ -27,15 +27,13 @@ pub enum PeerError {
     NotWaiting,
     /// The peer was already accepted.
     AlreadyAccepted,
-    /// The path does not name a file inside a directory.
-    Path,
     /// The trust policy cannot be used in this role.
     Unsupported,
     /// A pairing exchange, or a key rotation, failed: refused by either side, a malformed
     /// message, an unverified responder, or the store (a rotation announced by a peer that is
     /// not accepted is [`PairingError::Local`] with `coqui_peer::Error::NotAccepted`).
     Pairing(PairingError),
-    /// A filesystem or stream operation failed.
+    /// A storage or stream operation failed: its own error, unchanged.
     Io(io::Error),
     /// A file of certificate authorities ([`CaPolicy::ca_file`](crate::CaPolicy::ca_file),
     /// [`Roots::bundle_file`](crate::Roots::bundle_file)) or a bundle given as text cannot be
@@ -93,10 +91,15 @@ impl fmt::Display for PeerError {
             Self::TrustPattern => "certificate trust pattern is invalid",
             Self::NotWaiting => "certificate is not waiting for acceptance",
             Self::AlreadyAccepted => "certificate is already accepted",
-            Self::Path => "path must have a parent directory",
             Self::Unsupported => "trust policy is not supported in this role",
             Self::Io(_) => "storage or stream operation failed",
         })
+    }
+}
+
+impl From<io::Error> for PeerError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
     }
 }
 

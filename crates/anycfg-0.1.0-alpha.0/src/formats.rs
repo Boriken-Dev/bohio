@@ -273,7 +273,7 @@ impl<V> Formats<V> {
     }
 
     /// The format a name answers to, ignoring case and leading dots.
-    fn canonical(&self, name: &str) -> Result<&str, Error> {
+    pub(crate) fn canonical(&self, name: &str) -> Result<&str, Error> {
         let name = name.trim_start_matches('.').to_ascii_lowercase();
         if let Some((format, _)) = self.codecs.get_key_value(&name) {
             return Ok(format);

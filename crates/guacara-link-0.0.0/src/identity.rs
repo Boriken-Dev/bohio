@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use cabuya::auth::Method;
 use coqui_peer::PeerId;
+use coqui_peer::storage::{Folder, Storage};
 
 use crate::Error;
 
@@ -80,9 +81,22 @@ impl Identity {
                 .create(dir)
                 .map_err(|error| failed(&format!("{}: {}", dir.display(), error.kind())))?;
         }
-        cabuya::auth::Identity::open_or_create(path, Method::DEFAULT)
+        let named = |error: &dyn fmt::Display| failed(&format!("{}: {error}", path.display()));
+        let (folder, name) = Folder::of_file(path).map_err(|error| named(&error))?;
+        cabuya::auth::Identity::open_or_create(&folder, &name, Method::DEFAULT)
             .map(Self)
-            .map_err(|error| failed(&format!("{}: {error}", path.display())))
+            .map_err(|error| named(&error))
+    }
+
+    /// The one `storage` holds under `name`, made there when there is none, for a program that keeps its own records.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Identity`] when the storage fails or holds something else.
+    pub fn kept_in<S: Storage + ?Sized>(storage: &S, name: &str) -> Result<Self, Error> {
+        cabuya::auth::Identity::open_or_create(storage, name, Method::DEFAULT)
+            .map(Self)
+            .map_err(|error| failed(&error))
     }
 
     /// What a peer knows this machine by: `sha256:` and the digest of its public key.

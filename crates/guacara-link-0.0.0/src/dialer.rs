@@ -6,7 +6,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use coqui_peer::PeerId;
 
-use crate::{Error, Identity, Link, door};
+use crate::{Error, Identity, Link, Route, door};
 
 type Dial = Box<dyn Fn() -> Result<Link, Error> + Send + Sync>;
 
@@ -31,12 +31,13 @@ impl Dialer {
         }
     }
 
-    /// Connects to `peer` at `address` as the identity `path` holds, which is opened (or made) at the first question;
+    /// Connects to `peer` where `route` says as the identity `path` holds, which is opened (or made) at the first question;
     /// with no `path`, [`Identity::default_path`].
     #[must_use]
-    pub fn to(address: String, peer: PeerId, path: Option<PathBuf>) -> Self {
+    pub fn to(route: impl Into<Route>, peer: PeerId, path: Option<PathBuf>) -> Self {
+        let route = route.into();
         Self::as_identity(path, Identity::default_path, move |identity| {
-            Link::dial(&address, identity, peer)
+            Link::dial(route.clone(), identity, peer)
         })
     }
 

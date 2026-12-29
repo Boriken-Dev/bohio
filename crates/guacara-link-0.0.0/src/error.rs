@@ -11,6 +11,16 @@ pub enum Error {
         /// What failed.
         why: String,
     },
+    /// A text that is no address, or none of a carrier this build has.
+    Address {
+        /// What is wrong with it.
+        why: String,
+    },
+    /// An address could not be listened on.
+    Listen {
+        /// The address and what failed.
+        why: String,
+    },
     /// The peer cannot be reached, or the link ended before it answered.
     Unreachable {
         /// What failed.
@@ -44,6 +54,8 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Identity { why } => write!(f, "this machine's identity: {why}"),
+            Self::Address { why } => write!(f, "the address: {why}"),
+            Self::Listen { why } => write!(f, "cannot listen on {why}"),
             Self::Unreachable { why } => write!(f, "the peer is unreachable: {why}"),
             Self::NotProven { why } => write!(f, "the peer did not prove its key: {why}"),
             Self::Refused { why } => write!(f, "the peer refused: {why}"),

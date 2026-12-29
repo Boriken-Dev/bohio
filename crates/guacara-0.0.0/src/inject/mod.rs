@@ -14,4 +14,5 @@ pub use generate::{DEFAULT_LENGTH, GenerateError, MAX_LENGTH, charset, generate}
 pub use launch::{
     Binding, Ended, LaunchError, Program, ResolveError, Resolved, Stream, Target, launch, resolve,
 };
+pub(crate) use launch::{resolve_with, value_of};
 pub use mask::{MASK, MIN_MASKED, Masker, Patterns};

@@ -3,6 +3,7 @@ pub mod anycfg
 pub anycfg::Error::Conversion
 pub anycfg::Error::Conversion::message: core::option::Option<alloc::string::String>
 pub anycfg::Error::Conversion::path: core::option::Option<alloc::string::String>
+pub anycfg::Error::EditMismatch
 pub anycfg::Error::File
 pub anycfg::Error::File::cause: alloc::boxed::Box<anycfg::Error>
 pub anycfg::Error::File::path: std::path::PathBuf
@@ -12,9 +13,15 @@ pub anycfg::Error::InvalidRegistration
 pub anycfg::Error::InvalidUtf8
 pub anycfg::Error::InvalidUtf8::offset: usize
 pub anycfg::Error::Io(core::io::error::Error)
+pub anycfg::Error::Locked
+pub anycfg::Error::Locked::path: std::path::PathBuf
 pub anycfg::Error::MergeShape
 pub anycfg::Error::NoDefaultFormat
 pub anycfg::Error::NoSources
+pub anycfg::Error::NotATable
+pub anycfg::Error::NotATable::path: alloc::string::String
+pub anycfg::Error::NotEditable
+pub anycfg::Error::NotEditable::format: alloc::string::String
 pub anycfg::Error::NotFound
 pub anycfg::Error::NotFound::path: std::path::PathBuf
 pub anycfg::Error::NotFound::variable: core::option::Option<alloc::string::String>
@@ -73,6 +80,20 @@ pub fn anycfg::CodecError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fm
 pub anycfg::Detection::format: &'a str
 pub anycfg::Detection::lines_removed: usize
 pub anycfg::Detection::payload: &'a [u8]
+pub struct anycfg::Document
+impl anycfg::Document
+pub fn anycfg::Document::merge<T: serde_core::ser::Serialize + ?core::marker::Sized>(&mut self, &[&str], &T) -> core::result::Result<(), anycfg::Error>
+pub fn anycfg::Document::parse(&str) -> core::result::Result<Self, anycfg::Error>
+pub fn anycfg::Document::remove(&mut self, &[&str]) -> core::result::Result<bool, anycfg::Error>
+pub fn anycfg::Document::set<T: serde_core::ser::Serialize + ?core::marker::Sized>(&mut self, &[&str], &T) -> core::result::Result<(), anycfg::Error>
+pub fn anycfg::Document::to_text(&self) -> core::result::Result<alloc::string::String, anycfg::Error>
+pub struct anycfg::FileUpdate
+impl anycfg::FileUpdate
+pub fn anycfg::FileUpdate::new(impl core::convert::Into<std::path::PathBuf>) -> Self
+pub fn anycfg::FileUpdate::path(&self) -> &std::path::Path
+pub fn anycfg::FileUpdate::run<T, E: core::convert::From<anycfg::Error>>(&self, impl core::ops::function::FnOnce(&mut alloc::vec::Vec<u8>) -> core::result::Result<T, E>) -> core::result::Result<T, E>
+pub fn anycfg::FileUpdate::wait(self, core::time::Duration) -> Self
+pub fn anycfg::FileUpdate::without_lock(self) -> Self
 pub struct anycfg::Formats<V>
 impl<V> anycfg::Formats<V>
 pub fn anycfg::Formats<V>::detect<'a>(&'a self, &'a [u8], anycfg::Options<'_>) -> core::result::Result<anycfg::Detection<'a>, anycfg::Error>
@@ -96,6 +117,8 @@ pub fn anycfg::Formats<V>::to_string(&self, &V, &str) -> core::result::Result<al
 pub fn anycfg::Formats<V>::to_vec(&self, &V, &str) -> core::result::Result<alloc::vec::Vec<u8>, anycfg::Error>
 pub fn anycfg::Formats<V>::to_vec_typed<T, S>(&self, &T, &str, S) -> core::result::Result<alloc::vec::Vec<u8>, anycfg::Error> where T: serde_core::ser::Serialize + ?core::marker::Sized, S: serde_core::ser::Serializer<Ok = V>
 pub fn anycfg::Formats<V>::to_writer(&self, impl core::io::write::Write, &V, &str) -> core::result::Result<(), anycfg::Error>
+impl<V> anycfg::Formats<V>
+pub fn anycfg::Formats<V>::edit_file<T, E: core::convert::From<anycfg::Error>>(&self, &anycfg::FileUpdate, anycfg::Options<'_>, impl core::ops::function::FnOnce(&mut anycfg::Document) -> core::result::Result<T, E>) -> core::result::Result<T, E>
 impl<V> core::default::Default for anycfg::Formats<V>
 pub fn anycfg::Formats<V>::default() -> Self
 impl<V> core::fmt::Debug for anycfg::Formats<V>
@@ -147,6 +170,7 @@ pub fn anycfg::Source<'a>::reader(impl alloc::io::read::Read + 'a) -> Self
 pub fn anycfg::Source<'a>::text(&'a str) -> Self
 impl core::fmt::Debug for anycfg::Source<'_>
 pub fn anycfg::Source<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub const anycfg::DEFAULT_LOCK_WAIT: core::time::Duration
 pub const anycfg::DEFAULT_MAX_DEPTH: usize
 pub const anycfg::DEFAULT_MAX_SOURCE_BYTES: usize
 pub const anycfg::DEFAULT_MAX_TOTAL_BYTES: usize

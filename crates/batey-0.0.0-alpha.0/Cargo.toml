@@ -1,0 +1,38 @@
+# batey/. at 4c120c2eab18ca22a603245828ae6c4e2d120f70, with what it inherits written out.
+[package]
+name = "batey"
+description = "Sharing a store between programs and machines: who may do what, asking a person, and a list that changes"
+version = "0.0.0-alpha.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MPL-2.0"
+repository = "https://github.com/Boriken-Dev/batey"
+publish = false
+[package.metadata]
+[package.metadata.docs]
+[package.metadata.docs.rs]
+all-features = true
+[features]
+default = []
+near = ["dep:mdns-sd"]
+place = ["dep:coqui-transport-pipe"]
+[dependencies]
+[dependencies.coqui-access]
+git = "https://github.com/Boriken-Dev/coqui-access"
+rev = "b4f64b419fea9aa3fce235a227ec486dd51f9ff8"
+[dependencies.coqui-access-acl]
+git = "https://github.com/Boriken-Dev/coqui-access"
+rev = "b4f64b419fea9aa3fce235a227ec486dd51f9ff8"
+[dependencies.coqui-transport-pipe]
+git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
+rev = "5af91468979711d0e850dea9eac8ae710a7e5731"
+optional = true
+[dependencies.mdns-sd]
+version = "0.23"
+default-features = false
+optional = true
+[lints]
+[lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unsafe_code = "forbid"

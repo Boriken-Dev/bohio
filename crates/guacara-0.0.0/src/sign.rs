@@ -6,7 +6,7 @@ use guacara_api::{Outcome, Signed, Signing};
 use crate::error::Error;
 use crate::guacara::Guacara;
 
-/// The signature algorithms that hash with SHA-1: never signed with, whoever holds the key.
+/// The signature algorithms that hash with SHA-1: signed with only where the instance's settings say so, whoever holds the key.
 const SHA1: [&str; 4] = [
     "ssh-rsa",
     "ssh-dss",
@@ -19,7 +19,7 @@ impl Guacara {
     /// the item is one of kind `key` whose private key field is an OpenSSH private key (Ed25519, ECDSA over P-256,
     /// P-384 or P-521, RSA): it is read past the cache, used once and wiped, and never leaves this process.
     ///
-    /// An algorithm the key does not have, one that hashes with SHA-1, a key under a passphrase and an item that is
+    /// An algorithm the key does not have, one that hashes with SHA-1 where the instance's `signs_sha1` is off, a key under a passphrase and an item that is
     /// no key are answered `Refused`.
     ///
     /// # Errors
@@ -31,10 +31,11 @@ impl Guacara {
             .algorithm
             .as_deref()
             .is_some_and(|name| SHA1.contains(&name))
+            && !self.signs_sha1(instance)
         {
             return Ok(Signed::not(
                 Outcome::Refused,
-                "signatures that hash with SHA-1 are not made",
+                "signatures that hash with SHA-1 are made only where the vault's setting signs_sha1 allows them",
             ));
         }
         let caller = signing.caller.clone();
@@ -168,6 +169,7 @@ mod here {
                 let hash = match algorithm {
                     None | Some("rsa-sha2-512") => HashAlg::Sha512,
                     Some("rsa-sha2-256") => HashAlg::Sha256,
+                    Some("ssh-rsa") => return sha1(pair, data).ok_or(FAILED),
                     Some(_) => return Err(OTHER),
                 };
                 (pair, Some(hash)).try_sign(data).map_err(|_| FAILED)?
@@ -181,6 +183,15 @@ mod here {
             _ => return Err("keys of this type do not sign here"),
         };
         Ok((
+            made.algorithm().as_str().to_owned(),
+            made.as_bytes().to_vec(),
+        ))
+    }
+
+    /// An RSA signature with SHA-1, which the settings asked for.
+    fn sha1(pair: &ssh_key::private::RsaKeypair, data: &[u8]) -> Option<(String, Vec<u8>)> {
+        let made = (pair, None).try_sign(data).ok()?;
+        Some((
             made.algorithm().as_str().to_owned(),
             made.as_bytes().to_vec(),
         ))

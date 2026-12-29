@@ -110,13 +110,14 @@ pub struct Stating { pub caller: Caller }   // Default;  Stating::new(caller)
 pub struct Locking { pub caller: Caller }   // Default;  Locking::new(caller)
 
 pub struct Caller { pub who: String, pub on_behalf: Option<String>, pub purpose: Option<String>,
-                    pub seconds: Option<u64>, pub deadline_ms: Option<u64>, pub attended: bool }
+                    pub seconds: Option<u64>, pub deadline_ms: Option<u64>, pub attended: bool,
+                    pub through: Vec<String> /* of a request over a link: the ids it came through, who asked first at the front; the last alone was proven */ }
 Caller::new(who: impl Into<String>) -> Caller          // all of it is the host's claim
 
 pub struct ProviderInfo { pub title: String, pub description: Option<String>, pub can_list: bool, pub can_look: bool,
                           pub can_write: bool, pub can_lock: bool, pub can_act: bool, pub write_options: Option<Value>,
                           pub can_place: bool /* places answers */, pub can_write_places: bool /* Writing::places taken */,
-                          pub can_sign: bool /* sign answers */, pub relays: bool /* its answers are another machine's: never served on */,
+                          pub can_sign: bool /* sign answers */, pub relays: bool /* its answers are another machine's: served on only where the instance's `passes_on` says so */,
                           pub can_tell_vaults: bool /* vaults answers */ }
 ProviderInfo::new(title: impl Into<String>) -> ProviderInfo      // reads only; write_options is the schema of Writing::options
 
@@ -317,8 +318,8 @@ page a `Listing` asks for from infos in the order of their ids, starting after `
 ## What a provider says of its settings (`guacara_api::SettingUse`)
 
 ```rust
-pub enum SettingUse { MachineId, MachineAddress, MachineIdentity, DemonstrationItems }   // non_exhaustive; Copy
-SettingUse::KEY == "x-guacara-use";   SettingUse::{MACHINE_ID, MACHINE_ADDRESS, MACHINE_IDENTITY, DEMONSTRATION_ITEMS}: &str
+pub enum SettingUse { MachineId, MachineAddress, MachineCertificate, MachineIdentity, DemonstrationItems }   // non_exhaustive; Copy
+SettingUse::KEY == "x-guacara-use";   SettingUse::{MACHINE_ID, MACHINE_ADDRESS, MACHINE_CERTIFICATE, MACHINE_IDENTITY, DEMONSTRATION_ITEMS}: &str
 SettingUse::word(self) -> &'static str
 SettingUse::find(self, schema: &Value) -> Option<String>   // the name of the top-level setting said to be for this
 ```

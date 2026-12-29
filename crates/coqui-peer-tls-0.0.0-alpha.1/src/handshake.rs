@@ -74,6 +74,11 @@ impl Method for Tls {
 /// exactly as [`accept`](crate::accept) does. After [`finish`](Handshake::finish) the
 /// [`session`](Established::session) is the finished [`rustls::Connection`], which keeps any
 /// application data that arrived with the last handshake bytes.
+///
+/// When [`receive`](Handshake::receive) refuses the peer, [`transmit`](Handshake::transmit) gives
+/// the alert that tells it. Write it, then end the connection with [`linger`](crate::linger()), or
+/// `asynch::linger` on an async stream: one dropped with received bytes unread can take the alert
+/// with it.
 #[derive(Debug)]
 pub struct TlsHandshake {
     connection: Connection,

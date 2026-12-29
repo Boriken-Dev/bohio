@@ -642,7 +642,8 @@ enum Responding {
 
 /// What a [`PairingResponder`] needs of the storage that holds the keys it admits and the invitations it redeems.
 ///
-/// [`TrustStore`] is the directory implementation. A host that keeps enrollment in its own durable storage implements this,
+/// [`TrustStore`] is the implementation over a [`Storage`](crate::storage::Storage), one record at a time. A host that
+/// admits a peer in one transaction with its other records, or whose database is asynchronous, implements this,
 /// so the admission and the redeemed invitation commit together with its other records.
 pub trait PairingStore: Send + Sync {
     /// Accepts `key` and returns its id.

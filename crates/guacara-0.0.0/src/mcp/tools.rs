@@ -1,6 +1,7 @@
 //! The tools: their descriptions and what each does.
 
 use alloc::collections::BTreeMap;
+use core::sync::atomic::AtomicBool;
 use core::time::Duration;
 
 use guacara_api::guatiao::{Alloc, FromValue, List, Map, Secret, ToValue, Value};
@@ -9,26 +10,24 @@ use guacara_api::{
 };
 use guatiao_serde::Presentation;
 
-use super::Server;
+use super::{Reply, Server};
 use crate::agents::names_whole;
 use crate::inject::{
-    Binding, Ended, FieldSpec, ResolveError, Source, Stream, Target, build_fields, launch, resolve,
+    Binding, Ended, FieldSpec, ResolveError, Resolved, Source, Stream, Target, build_fields,
+    launch, resolve,
 };
 use crate::view::{ItemOut, PlaceOut, without_username};
-use crate::{Error, RunPolicy, field_of};
+use crate::{AgentSettings, Error, RunPolicy, field_of};
 
-/// What a tool answered: the document, and whether it is a failure the agent should notice.
-pub(super) struct Reply {
-    pub(super) body: Map,
-    pub(super) error: bool,
+pub(super) struct Def {
+    pub(super) name: &'static str,
+    pub(super) description: &'static str,
+    pub(super) schema: &'static str,
+    pub(super) read_only: bool,
 }
 
-struct Def {
-    name: &'static str,
-    description: &'static str,
-    schema: &'static str,
-    read_only: bool,
-}
+/// What `use_secret` takes.
+pub(super) const USE_SCHEMA: &str = r#"{"type":"object","properties":{"program":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"env":{"type":"object","additionalProperties":{"type":"string"},"description":"NAME to secret:<instance>/<item>#<field>"},"stdin":{"type":"string","description":"A reference."},"files":{"type":"object","additionalProperties":{"type":"string"}},"timeout_seconds":{"type":"integer","minimum":1,"maximum":600},"purpose":{"type":"string"}},"required":["program"]}"#;
 
 const DEFS: [Def; 9] = [
     Def {
@@ -76,7 +75,7 @@ const DEFS: [Def; 9] = [
     Def {
         name: "use_secret",
         description: "Run a program with secrets handed to it, without reading them: env maps variable names to references, stdin is a reference written to the program's input, files maps variable names to references (the variable holds the path of a private file removed afterwards). Output comes back with every value replaced by ****, bounded in size; that guards against accidents, not against a program that sends a value away or prints it in another form. Which programs may run is the host's policy (agents.run, agents.programs), and with an allowlist so are the variables env and files may set (agents.variables). Allowing a program allows everything its arguments can make it do.",
-        schema: r#"{"type":"object","properties":{"program":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"env":{"type":"object","additionalProperties":{"type":"string"},"description":"NAME to secret:<instance>/<item>#<field>"},"stdin":{"type":"string","description":"A reference."},"files":{"type":"object","additionalProperties":{"type":"string"}},"timeout_seconds":{"type":"integer","minimum":1,"maximum":600},"purpose":{"type":"string"}},"required":["program"]}"#,
+        schema: USE_SCHEMA,
         read_only: false,
     },
     Def {
@@ -101,8 +100,12 @@ pub(super) fn exists(name: &str) -> bool {
 
 /// The answer to `tools/list`.
 pub(super) fn list() -> Value {
+    listed(&DEFS)
+}
+
+pub(super) fn listed<'a>(defs: impl IntoIterator<Item = &'a Def>) -> Value {
     let mut tools = List::new();
-    for def in &DEFS {
+    for def in defs {
         let mut tool = Map::new();
         tool.set("name", def.name);
         tool.set("description", def.description);
@@ -141,7 +144,7 @@ pub(super) fn call(server: &Server<'_>, caller: &Caller, name: &str, arguments: 
     }
 }
 
-fn with<T: FromValue>(arguments: &Value, then: impl FnOnce(T) -> Reply) -> Reply {
+pub(super) fn with<T: FromValue>(arguments: &Value, then: impl FnOnce(T) -> Reply) -> Reply {
     match T::from_value(arguments) {
         Ok(parsed) => then(parsed),
         Err(error) => failure(
@@ -214,7 +217,7 @@ struct WriteArgs {
 
 #[derive(FromValue, Default)]
 #[map(default, crate = ::guacara_api::guatiao)]
-struct UseArgs {
+pub(super) struct UseArgs {
     program: String,
     args: Vec<String>,
     env: BTreeMap<String, String>,
@@ -230,7 +233,7 @@ fn reply(outcome: &str) -> Map {
 }
 
 /// An answer that is not done, in the words of the library's outcomes (or `invalid` for arguments that do not fit).
-fn failure(outcome: &str, why: &str) -> Reply {
+pub(super) fn failure(outcome: &str, why: &str) -> Reply {
     let mut body = reply(outcome);
     body.set("why", why);
     Reply { body, error: true }
@@ -618,15 +621,27 @@ fn write_item(server: &Server<'_>, caller: &Caller, args: WriteArgs, create: boo
 }
 
 fn use_secret(server: &Server<'_>, caller: &Caller, args: UseArgs) -> Reply {
+    run(server.agents, server.interrupt, args, |bindings| {
+        resolve(server.guacara, bindings, caller)
+    })
+}
+
+/// Runs the program `args` name, where `agents` allows it, with the values `resolve` gives.
+pub(super) fn run(
+    agents: &AgentSettings,
+    interrupt: &AtomicBool,
+    args: UseArgs,
+    resolve: impl FnOnce(&[Binding]) -> Result<Resolved, ResolveError>,
+) -> Reply {
     if args.program.is_empty() {
         return failure("invalid", "program is required");
     }
-    let start = match server.agents.check_run(&args.program) {
+    let start = match agents.check_run(&args.program) {
         Ok(start) => start,
         Err(denied) => return refused(&denied),
     };
     for name in args.env.keys().chain(args.files.keys()) {
-        if let Err(denied) = server.agents.check_variable(name) {
+        if let Err(denied) = agents.check_variable(name) {
             return refused(&denied);
         }
     }
@@ -658,7 +673,7 @@ fn use_secret(server: &Server<'_>, caller: &Caller, args: UseArgs) -> Reply {
             Err(reply) => return reply,
         }
     }
-    let resolved = match resolve(server.guacara, &bindings, caller) {
+    let resolved = match resolve(&bindings) {
         Ok(resolved) => resolved,
         Err(error) => return from_resolve(error),
     };
@@ -668,7 +683,7 @@ fn use_secret(server: &Server<'_>, caller: &Caller, args: UseArgs) -> Reply {
         .unwrap_or(DEFAULT_SECONDS)
         .clamp(1, MAX_SECONDS);
     let mut program = crate::inject::Program::new(start, args.args);
-    program.not_from_current_dir = server.agents.run == RunPolicy::Allowlist;
+    program.not_from_current_dir = agents.run == RunPolicy::Allowlist;
     program.timeout = Some(Duration::from_secs(seconds));
     let (mut out, mut err, mut over) = (Vec::new(), Vec::new(), false);
     let ended = {
@@ -682,7 +697,7 @@ fn use_secret(server: &Server<'_>, caller: &Caller, args: UseArgs) -> Reply {
             over |= bytes.len() > room;
             !over
         };
-        launch(&program, resolved, server.interrupt, &mut sink)
+        launch(&program, resolved, interrupt, &mut sink)
     };
     let ended = match ended {
         Ok(ended) => ended,

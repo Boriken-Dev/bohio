@@ -18,14 +18,25 @@ mod guacara;
 mod host;
 #[cfg(feature = "inject")]
 pub mod inject;
+#[cfg(feature = "peers")]
+mod may;
 #[cfg(feature = "mcp")]
 #[cfg_attr(docsrs, doc(cfg(feature = "mcp")))]
 pub mod mcp;
+#[cfg(feature = "near")]
+#[cfg_attr(docsrs, doc(cfg(feature = "near")))]
+pub mod near;
 #[cfg(feature = "peers")]
 #[cfg_attr(docsrs, doc(cfg(feature = "peers")))]
 pub mod peers;
 mod report;
 mod resolve;
+#[cfg(feature = "rest")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rest")))]
+pub mod rest;
+#[cfg(feature = "serve")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serve")))]
+pub mod serve;
 mod settings;
 #[cfg(feature = "share")]
 mod share;
@@ -38,6 +49,7 @@ mod sign;
 pub mod ssh_agent;
 mod unlock;
 pub mod view;
+mod ways;
 
 pub use agents::{AgentSettings, Denied, RunPolicy};
 pub use ask::{Ask, Asked, Asker};
@@ -51,10 +63,11 @@ pub use report::{InstanceInfo, Line, ProviderEntry, Report};
 pub use resolve::field_of;
 pub use settings::{
     Access, CacheFileSettings, CacheSettings, InstanceSettings, PeerSettings, ProgramSettings,
-    ServeSettings, Settings, SshAgentSettings,
+    Rule, ServeSettings, Settings, SshAgentSettings,
 };
 #[cfg(feature = "sign")]
 #[cfg_attr(docsrs, doc(cfg(feature = "sign")))]
 pub use sign::KeyInfo;
+pub use ways::Way;
 
 pub use guacara_api;

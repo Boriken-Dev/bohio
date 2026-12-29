@@ -1,0 +1,407 @@
+pub mod guamo
+pub mod guamo::connection
+#[non_exhaustive] pub enum guamo::connection::Place
+pub guamo::connection::Place::Option(alloc::string::String)
+pub guamo::connection::Place::Password
+pub guamo::connection::Place::Rest(alloc::string::String)
+pub struct guamo::connection::Builder
+impl guamo::connection::Builder
+pub fn guamo::connection::Builder::build(&self, &dyn guamo::dialect::Dialect) -> core::result::Result<guamo::connection::ConnectionString, guamo::Error>
+pub fn guamo::connection::Builder::empty_authority(self) -> Self
+pub fn guamo::connection::Builder::flag(self, &str) -> Self
+pub fn guamo::connection::Builder::fragment(self, &str) -> Self
+pub fn guamo::connection::Builder::host(self, &str, core::option::Option<u16>) -> Self
+pub fn guamo::connection::Builder::new(&str) -> Self
+pub fn guamo::connection::Builder::option(self, &str, &str) -> Self
+pub fn guamo::connection::Builder::password(self, &str) -> Self
+pub fn guamo::connection::Builder::path(self, &str) -> Self
+pub fn guamo::connection::Builder::rest(self, &str) -> Self
+pub fn guamo::connection::Builder::user(self, &str) -> Self
+impl core::fmt::Debug for guamo::connection::Builder
+pub fn guamo::connection::Builder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct guamo::connection::ConnectionString
+impl guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::as_str_with_secrets(&self) -> &str
+pub fn guamo::connection::ConnectionString::builder(&str) -> guamo::connection::Builder
+pub fn guamo::connection::ConnectionString::fragment(&self) -> core::option::Option<alloc::borrow::Cow<'_, str>>
+pub fn guamo::connection::ConnectionString::has_authority(&self) -> bool
+pub fn guamo::connection::ConnectionString::host(&self) -> core::option::Option<guamo::connection::Host<'_>>
+pub fn guamo::connection::ConnectionString::hosts(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = guamo::connection::Host<'_>> + '_
+pub fn guamo::connection::ConnectionString::is_opaque(&self) -> bool
+pub fn guamo::connection::ConnectionString::option(&self, &str) -> core::option::Option<alloc::borrow::Cow<'_, str>>
+pub fn guamo::connection::ConnectionString::option_values(&self, &str) -> alloc::vec::Vec<alloc::borrow::Cow<'_, str>>
+pub fn guamo::connection::ConnectionString::options(&self) -> impl core::iter::traits::iterator::Iterator<Item = guamo::connection::Pair<'_>> + '_
+pub fn guamo::connection::ConnectionString::parse(&str, &dyn guamo::dialect::Dialect) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::connection::ConnectionString::parse_with(&str, &impl guamo::dialect::Resolver + ?core::marker::Sized) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::connection::ConnectionString::password(&self) -> core::option::Option<alloc::borrow::Cow<'_, str>>
+pub fn guamo::connection::ConnectionString::path(&self) -> alloc::borrow::Cow<'_, str>
+pub fn guamo::connection::ConnectionString::path_as_written(&self) -> &str
+pub fn guamo::connection::ConnectionString::query(&self) -> core::option::Option<&str>
+pub fn guamo::connection::ConnectionString::rest(&self) -> &str
+pub fn guamo::connection::ConnectionString::scheme(&self) -> &str
+pub fn guamo::connection::ConnectionString::user(&self) -> core::option::Option<alloc::borrow::Cow<'_, str>>
+impl guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::restore(&str, &[guamo::connection::Taken], &dyn guamo::dialect::Dialect) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::connection::ConnectionString::saved(&self, impl core::ops::function::Fn(&str) -> bool) -> guamo::connection::Saved
+pub fn guamo::connection::ConnectionString::shown(&self, impl core::ops::function::Fn(&str) -> bool) -> alloc::string::String
+impl core::cmp::Eq for guamo::connection::ConnectionString
+impl core::cmp::PartialEq for guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::hash<H: core::hash::Hasher>(&self, &mut H)
+impl core::str::traits::FromStr for guamo::connection::ConnectionString
+pub type guamo::connection::ConnectionString::Err = guamo::Error
+pub fn guamo::connection::ConnectionString::from_str(&str) -> core::result::Result<Self, guamo::Error>
+pub struct guamo::connection::Host<'a>
+impl<'a> guamo::connection::Host<'a>
+pub fn guamo::connection::Host<'a>::as_written(&self) -> &'a str
+pub fn guamo::connection::Host<'a>::is_ip_literal(&self) -> bool
+pub fn guamo::connection::Host<'a>::name(&self) -> alloc::borrow::Cow<'a, str>
+pub fn guamo::connection::Host<'a>::port(&self) -> core::option::Option<u16>
+pub struct guamo::connection::Pair<'a>
+impl<'a> guamo::connection::Pair<'a>
+pub fn guamo::connection::Pair<'a>::as_written(&self) -> &'a str
+pub fn guamo::connection::Pair<'a>::key(&self) -> &str
+pub fn guamo::connection::Pair<'a>::kind(&self) -> guamo::dialect::OptionKind
+pub fn guamo::connection::Pair<'a>::value(&self) -> core::option::Option<&str>
+impl core::fmt::Debug for guamo::connection::Pair<'_>
+pub fn guamo::connection::Pair<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct guamo::connection::Saved
+impl guamo::connection::Saved
+pub fn guamo::connection::Saved::into_parts(self) -> (alloc::string::String, alloc::vec::Vec<guamo::connection::Taken>)
+pub fn guamo::connection::Saved::taken(&self) -> &[guamo::connection::Taken]
+pub fn guamo::connection::Saved::text(&self) -> &str
+impl core::fmt::Debug for guamo::connection::Saved
+pub fn guamo::connection::Saved::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct guamo::connection::Taken
+impl guamo::connection::Taken
+pub fn guamo::connection::Taken::new(guamo::connection::Place, &str) -> Self
+pub fn guamo::connection::Taken::place(&self) -> &guamo::connection::Place
+pub fn guamo::connection::Taken::value(&self) -> &str
+impl core::fmt::Debug for guamo::connection::Taken
+pub fn guamo::connection::Taken::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub const guamo::connection::HIDDEN: &str
+pub mod guamo::dialect
+#[non_exhaustive] pub enum guamo::dialect::HostRule
+pub guamo::dialect::HostRule::Optional
+pub guamo::dialect::HostRule::Required
+pub guamo::dialect::HostRule::UnlessPath
+#[non_exhaustive] pub enum guamo::dialect::KeyCase
+pub guamo::dialect::KeyCase::AsWritten
+pub guamo::dialect::KeyCase::Lower
+#[non_exhaustive] pub enum guamo::dialect::OptionKind
+pub guamo::dialect::OptionKind::Plain
+pub guamo::dialect::OptionKind::Secret
+pub guamo::dialect::OptionKind::Undeclared
+#[non_exhaustive] pub enum guamo::dialect::Repeated
+pub guamo::dialect::Repeated::List
+pub guamo::dialect::Repeated::Refuse
+#[non_exhaustive] pub enum guamo::dialect::Undeclared
+pub guamo::dialect::Undeclared::Pass
+pub guamo::dialect::Undeclared::Refuse
+pub struct guamo::dialect::RestValue
+impl guamo::dialect::RestValue
+pub fn guamo::dialect::RestValue::key(&self) -> &str
+pub fn guamo::dialect::RestValue::new(impl core::convert::Into<alloc::string::String>, core::ops::range::Range<usize>) -> Self
+pub fn guamo::dialect::RestValue::range(&self) -> core::ops::range::Range<usize>
+pub struct guamo::dialect::Standard
+impl guamo::dialect::Dialect for guamo::dialect::Standard
+pub fn guamo::dialect::Standard::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
+pub fn guamo::dialect::Standard::host(&self) -> guamo::dialect::HostRule
+pub fn guamo::dialect::Standard::key_case(&self) -> guamo::dialect::KeyCase
+pub fn guamo::dialect::Standard::option(&self, &str) -> guamo::dialect::OptionKind
+pub fn guamo::dialect::Standard::owns_rest(&self, &str) -> bool
+pub fn guamo::dialect::Standard::plus_is_space(&self) -> bool
+pub fn guamo::dialect::Standard::repeated(&self) -> guamo::dialect::Repeated
+pub fn guamo::dialect::Standard::several_hosts(&self) -> bool
+pub fn guamo::dialect::Standard::undeclared(&self) -> guamo::dialect::Undeclared
+pub trait guamo::dialect::Dialect
+pub fn guamo::dialect::Dialect::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
+pub fn guamo::dialect::Dialect::host(&self) -> guamo::dialect::HostRule
+pub fn guamo::dialect::Dialect::key_case(&self) -> guamo::dialect::KeyCase
+pub fn guamo::dialect::Dialect::option(&self, &str) -> guamo::dialect::OptionKind
+pub fn guamo::dialect::Dialect::owns_rest(&self, &str) -> bool
+pub fn guamo::dialect::Dialect::plus_is_space(&self) -> bool
+pub fn guamo::dialect::Dialect::repeated(&self) -> guamo::dialect::Repeated
+pub fn guamo::dialect::Dialect::several_hosts(&self) -> bool
+pub fn guamo::dialect::Dialect::undeclared(&self) -> guamo::dialect::Undeclared
+impl guamo::dialect::Dialect for guamo::dialect::Standard
+pub fn guamo::dialect::Standard::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
+pub fn guamo::dialect::Standard::host(&self) -> guamo::dialect::HostRule
+pub fn guamo::dialect::Standard::key_case(&self) -> guamo::dialect::KeyCase
+pub fn guamo::dialect::Standard::option(&self, &str) -> guamo::dialect::OptionKind
+pub fn guamo::dialect::Standard::owns_rest(&self, &str) -> bool
+pub fn guamo::dialect::Standard::plus_is_space(&self) -> bool
+pub fn guamo::dialect::Standard::repeated(&self) -> guamo::dialect::Repeated
+pub fn guamo::dialect::Standard::several_hosts(&self) -> bool
+pub fn guamo::dialect::Standard::undeclared(&self) -> guamo::dialect::Undeclared
+impl<D: guamo::dialect::Dialect> guamo::dialect::Dialect for guamo::schema::SchemaDialect<'_, D>
+pub fn guamo::schema::SchemaDialect<'_, D>::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
+pub fn guamo::schema::SchemaDialect<'_, D>::host(&self) -> guamo::dialect::HostRule
+pub fn guamo::schema::SchemaDialect<'_, D>::key_case(&self) -> guamo::dialect::KeyCase
+pub fn guamo::schema::SchemaDialect<'_, D>::option(&self, &str) -> guamo::dialect::OptionKind
+pub fn guamo::schema::SchemaDialect<'_, D>::owns_rest(&self, &str) -> bool
+pub fn guamo::schema::SchemaDialect<'_, D>::plus_is_space(&self) -> bool
+pub fn guamo::schema::SchemaDialect<'_, D>::repeated(&self) -> guamo::dialect::Repeated
+pub fn guamo::schema::SchemaDialect<'_, D>::several_hosts(&self) -> bool
+pub fn guamo::schema::SchemaDialect<'_, D>::undeclared(&self) -> guamo::dialect::Undeclared
+pub trait guamo::dialect::Resolver
+pub fn guamo::dialect::Resolver::dialect(&self, &str) -> core::option::Option<&dyn guamo::dialect::Dialect>
+pub fn guamo::dialect::Resolver::schemes(&self) -> alloc::vec::Vec<alloc::string::String>
+impl guamo::dialect::Resolver for [(&str, &dyn guamo::dialect::Dialect)]
+pub fn [(&str, &dyn guamo::dialect::Dialect)]::dialect(&self, &str) -> core::option::Option<&dyn guamo::dialect::Dialect>
+pub fn [(&str, &dyn guamo::dialect::Dialect)]::schemes(&self) -> alloc::vec::Vec<alloc::string::String>
+pub mod guamo::schema
+#[non_exhaustive] pub enum guamo::schema::OptionError
+pub guamo::schema::OptionError::Memory
+pub guamo::schema::OptionError::Refused(guatiao::schema::ValidationError)
+pub guamo::schema::OptionError::Repeated
+pub guamo::schema::OptionError::Repeated::key: alloc::string::String
+impl core::error::Error for guamo::schema::OptionError
+impl core::fmt::Display for guamo::schema::OptionError
+pub fn guamo::schema::OptionError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct guamo::schema::SchemaDialect<'a, D>
+impl<'a, D: guamo::dialect::Dialect> guamo::schema::SchemaDialect<'a, D>
+pub fn guamo::schema::SchemaDialect<'a, D>::over(guatiao::schema::read::SchemaRef<'a>, D) -> Self
+impl<'a> guamo::schema::SchemaDialect<'a>
+pub fn guamo::schema::SchemaDialect<'a>::new(guatiao::schema::read::SchemaRef<'a>) -> Self
+impl<D: core::fmt::Debug> core::fmt::Debug for guamo::schema::SchemaDialect<'_, D>
+pub fn guamo::schema::SchemaDialect<'_, D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<D: guamo::dialect::Dialect> guamo::dialect::Dialect for guamo::schema::SchemaDialect<'_, D>
+pub fn guamo::schema::SchemaDialect<'_, D>::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
+pub fn guamo::schema::SchemaDialect<'_, D>::host(&self) -> guamo::dialect::HostRule
+pub fn guamo::schema::SchemaDialect<'_, D>::key_case(&self) -> guamo::dialect::KeyCase
+pub fn guamo::schema::SchemaDialect<'_, D>::option(&self, &str) -> guamo::dialect::OptionKind
+pub fn guamo::schema::SchemaDialect<'_, D>::owns_rest(&self, &str) -> bool
+pub fn guamo::schema::SchemaDialect<'_, D>::plus_is_space(&self) -> bool
+pub fn guamo::schema::SchemaDialect<'_, D>::repeated(&self) -> guamo::dialect::Repeated
+pub fn guamo::schema::SchemaDialect<'_, D>::several_hosts(&self) -> bool
+pub fn guamo::schema::SchemaDialect<'_, D>::undeclared(&self) -> guamo::dialect::Undeclared
+pub fn guamo::schema::read<'p>(impl core::iter::traits::collect::IntoIterator<Item = guamo::connection::Pair<'p>>, guatiao::schema::read::SchemaRef<'_>) -> core::result::Result<guatiao::value::value::Value, guamo::schema::OptionError>
+pub fn guamo::schema::read_in<'p>(impl core::iter::traits::collect::IntoIterator<Item = guamo::connection::Pair<'p>>, guatiao::schema::read::SchemaRef<'_>, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guamo::schema::OptionError>
+pub mod guamo::uri
+pub struct guamo::uri::Component<'a>
+impl<'a> guamo::uri::Component<'a>
+pub fn guamo::uri::Component<'a>::as_str(&self) -> &'a str
+pub fn guamo::uri::Component<'a>::decode(&self) -> alloc::borrow::Cow<'a, [u8]>
+pub fn guamo::uri::Component<'a>::decode_utf8(&self) -> core::option::Option<alloc::borrow::Cow<'a, str>>
+pub struct guamo::uri::Uri
+impl guamo::uri::Uri
+pub fn guamo::uri::Uri::archive(&str, &Self) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::as_str(&self) -> &str
+pub fn guamo::uri::Uri::authority(&self) -> core::option::Option<&str>
+pub fn guamo::uri::Uri::child(&self, &str) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::components(&self) -> impl core::iter::traits::iterator::Iterator<Item = guamo::uri::Component<'_>> + '_
+pub fn guamo::uri::Uri::fragment(&self) -> core::option::Option<&str>
+pub fn guamo::uri::Uri::host(&self) -> core::option::Option<&str>
+pub fn guamo::uri::Uri::inner(&self) -> core::option::Option<Self>
+pub fn guamo::uri::Uri::is_under(&self, &Self) -> bool
+pub fn guamo::uri::Uri::join(&self, &str) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::name(&self) -> core::option::Option<guamo::uri::Component<'_>>
+pub fn guamo::uri::Uri::parent(&self) -> core::option::Option<Self>
+pub fn guamo::uri::Uri::parse(&str) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::path(&self) -> &str
+pub fn guamo::uri::Uri::query(&self) -> core::option::Option<&str>
+pub fn guamo::uri::Uri::query_value(&self, &str) -> core::option::Option<&str>
+pub fn guamo::uri::Uri::relative_to(&self, &Self) -> core::option::Option<alloc::string::String>
+pub fn guamo::uri::Uri::scheme(&self) -> &str
+pub fn guamo::uri::Uri::without_query(&self) -> Self
+impl guamo::uri::Uri
+pub fn guamo::uri::Uri::from_path(&std::path::Path) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::from_unix_path(&[u8]) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::from_windows_path(&str) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::to_path(&self) -> core::result::Result<std::path::PathBuf, guamo::Error>
+pub fn guamo::uri::Uri::to_unix_path(&self) -> core::result::Result<alloc::vec::Vec<u8>, guamo::Error>
+pub fn guamo::uri::Uri::to_windows_path(&self) -> core::result::Result<alloc::string::String, guamo::Error>
+impl core::cmp::Eq for guamo::uri::Uri
+impl core::cmp::PartialEq for guamo::uri::Uri
+pub fn guamo::uri::Uri::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guamo::uri::Uri
+pub fn guamo::uri::Uri::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guamo::uri::Uri
+pub fn guamo::uri::Uri::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for guamo::uri::Uri
+pub fn guamo::uri::Uri::hash<H: core::hash::Hasher>(&self, &mut H)
+impl core::str::traits::FromStr for guamo::uri::Uri
+pub type guamo::uri::Uri::Err = guamo::Error
+pub fn guamo::uri::Uri::from_str(&str) -> core::result::Result<Self, guamo::Error>
+#[non_exhaustive] pub enum guamo::ComponentError
+pub guamo::ComponentError::Control
+pub guamo::ComponentError::Dot
+pub guamo::ComponentError::Empty
+pub guamo::ComponentError::Separator
+impl core::convert::From<guamo::ComponentError> for guamo::Error
+pub fn guamo::Error::from(guamo::ComponentError) -> Self
+impl core::fmt::Display for guamo::ComponentError
+pub fn guamo::ComponentError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum guamo::Error
+pub guamo::Error::At
+pub guamo::Error::At::at: usize
+pub guamo::Error::At::problem: guamo::Problem
+pub guamo::Error::Component(guamo::ComponentError)
+pub guamo::Error::Local(guamo::LocalError)
+pub guamo::Error::NoHost
+pub guamo::Error::NoPlace
+pub guamo::Error::NoScheme
+pub guamo::Error::NoScheme::known: alloc::vec::Vec<alloc::string::String>
+pub guamo::Error::Password
+pub guamo::Error::UnknownScheme
+pub guamo::Error::UnknownScheme::known: alloc::vec::Vec<alloc::string::String>
+impl core::convert::From<guamo::ComponentError> for guamo::Error
+pub fn guamo::Error::from(guamo::ComponentError) -> Self
+impl core::convert::From<guamo::LocalError> for guamo::Error
+pub fn guamo::Error::from(guamo::LocalError) -> Self
+impl core::error::Error for guamo::Error
+impl core::fmt::Display for guamo::Error
+pub fn guamo::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum guamo::LocalError
+pub guamo::LocalError::EncodedSeparator
+pub guamo::LocalError::NoDrive
+pub guamo::LocalError::NotAbsolute
+pub guamo::LocalError::NotFile
+pub guamo::LocalError::NotUnicode
+pub guamo::LocalError::Nul
+pub guamo::LocalError::OtherHost
+impl core::convert::From<guamo::LocalError> for guamo::Error
+pub fn guamo::Error::from(guamo::LocalError) -> Self
+impl core::fmt::Display for guamo::LocalError
+pub fn guamo::LocalError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum guamo::Problem
+pub guamo::Problem::Bracket
+pub guamo::Problem::Escape
+pub guamo::Problem::Marker
+pub guamo::Problem::Port
+pub guamo::Problem::Repeated
+pub guamo::Problem::Undeclared
+pub guamo::Problem::Utf8
+impl core::fmt::Display for guamo::Problem
+pub fn guamo::Problem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct guamo::ConnectionString
+impl guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::as_str_with_secrets(&self) -> &str
+pub fn guamo::connection::ConnectionString::builder(&str) -> guamo::connection::Builder
+pub fn guamo::connection::ConnectionString::fragment(&self) -> core::option::Option<alloc::borrow::Cow<'_, str>>
+pub fn guamo::connection::ConnectionString::has_authority(&self) -> bool
+pub fn guamo::connection::ConnectionString::host(&self) -> core::option::Option<guamo::connection::Host<'_>>
+pub fn guamo::connection::ConnectionString::hosts(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = guamo::connection::Host<'_>> + '_
+pub fn guamo::connection::ConnectionString::is_opaque(&self) -> bool
+pub fn guamo::connection::ConnectionString::option(&self, &str) -> core::option::Option<alloc::borrow::Cow<'_, str>>
+pub fn guamo::connection::ConnectionString::option_values(&self, &str) -> alloc::vec::Vec<alloc::borrow::Cow<'_, str>>
+pub fn guamo::connection::ConnectionString::options(&self) -> impl core::iter::traits::iterator::Iterator<Item = guamo::connection::Pair<'_>> + '_
+pub fn guamo::connection::ConnectionString::parse(&str, &dyn guamo::dialect::Dialect) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::connection::ConnectionString::parse_with(&str, &impl guamo::dialect::Resolver + ?core::marker::Sized) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::connection::ConnectionString::password(&self) -> core::option::Option<alloc::borrow::Cow<'_, str>>
+pub fn guamo::connection::ConnectionString::path(&self) -> alloc::borrow::Cow<'_, str>
+pub fn guamo::connection::ConnectionString::path_as_written(&self) -> &str
+pub fn guamo::connection::ConnectionString::query(&self) -> core::option::Option<&str>
+pub fn guamo::connection::ConnectionString::rest(&self) -> &str
+pub fn guamo::connection::ConnectionString::scheme(&self) -> &str
+pub fn guamo::connection::ConnectionString::user(&self) -> core::option::Option<alloc::borrow::Cow<'_, str>>
+impl guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::restore(&str, &[guamo::connection::Taken], &dyn guamo::dialect::Dialect) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::connection::ConnectionString::saved(&self, impl core::ops::function::Fn(&str) -> bool) -> guamo::connection::Saved
+pub fn guamo::connection::ConnectionString::shown(&self, impl core::ops::function::Fn(&str) -> bool) -> alloc::string::String
+impl core::cmp::Eq for guamo::connection::ConnectionString
+impl core::cmp::PartialEq for guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for guamo::connection::ConnectionString
+pub fn guamo::connection::ConnectionString::hash<H: core::hash::Hasher>(&self, &mut H)
+impl core::str::traits::FromStr for guamo::connection::ConnectionString
+pub type guamo::connection::ConnectionString::Err = guamo::Error
+pub fn guamo::connection::ConnectionString::from_str(&str) -> core::result::Result<Self, guamo::Error>
+pub struct guamo::Standard
+impl guamo::dialect::Dialect for guamo::dialect::Standard
+pub fn guamo::dialect::Standard::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
+pub fn guamo::dialect::Standard::host(&self) -> guamo::dialect::HostRule
+pub fn guamo::dialect::Standard::key_case(&self) -> guamo::dialect::KeyCase
+pub fn guamo::dialect::Standard::option(&self, &str) -> guamo::dialect::OptionKind
+pub fn guamo::dialect::Standard::owns_rest(&self, &str) -> bool
+pub fn guamo::dialect::Standard::plus_is_space(&self) -> bool
+pub fn guamo::dialect::Standard::repeated(&self) -> guamo::dialect::Repeated
+pub fn guamo::dialect::Standard::several_hosts(&self) -> bool
+pub fn guamo::dialect::Standard::undeclared(&self) -> guamo::dialect::Undeclared
+pub struct guamo::Uri
+impl guamo::uri::Uri
+pub fn guamo::uri::Uri::archive(&str, &Self) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::as_str(&self) -> &str
+pub fn guamo::uri::Uri::authority(&self) -> core::option::Option<&str>
+pub fn guamo::uri::Uri::child(&self, &str) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::components(&self) -> impl core::iter::traits::iterator::Iterator<Item = guamo::uri::Component<'_>> + '_
+pub fn guamo::uri::Uri::fragment(&self) -> core::option::Option<&str>
+pub fn guamo::uri::Uri::host(&self) -> core::option::Option<&str>
+pub fn guamo::uri::Uri::inner(&self) -> core::option::Option<Self>
+pub fn guamo::uri::Uri::is_under(&self, &Self) -> bool
+pub fn guamo::uri::Uri::join(&self, &str) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::name(&self) -> core::option::Option<guamo::uri::Component<'_>>
+pub fn guamo::uri::Uri::parent(&self) -> core::option::Option<Self>
+pub fn guamo::uri::Uri::parse(&str) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::path(&self) -> &str
+pub fn guamo::uri::Uri::query(&self) -> core::option::Option<&str>
+pub fn guamo::uri::Uri::query_value(&self, &str) -> core::option::Option<&str>
+pub fn guamo::uri::Uri::relative_to(&self, &Self) -> core::option::Option<alloc::string::String>
+pub fn guamo::uri::Uri::scheme(&self) -> &str
+pub fn guamo::uri::Uri::without_query(&self) -> Self
+impl guamo::uri::Uri
+pub fn guamo::uri::Uri::from_path(&std::path::Path) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::from_unix_path(&[u8]) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::from_windows_path(&str) -> core::result::Result<Self, guamo::Error>
+pub fn guamo::uri::Uri::to_path(&self) -> core::result::Result<std::path::PathBuf, guamo::Error>
+pub fn guamo::uri::Uri::to_unix_path(&self) -> core::result::Result<alloc::vec::Vec<u8>, guamo::Error>
+pub fn guamo::uri::Uri::to_windows_path(&self) -> core::result::Result<alloc::string::String, guamo::Error>
+impl core::cmp::Eq for guamo::uri::Uri
+impl core::cmp::PartialEq for guamo::uri::Uri
+pub fn guamo::uri::Uri::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guamo::uri::Uri
+pub fn guamo::uri::Uri::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guamo::uri::Uri
+pub fn guamo::uri::Uri::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for guamo::uri::Uri
+pub fn guamo::uri::Uri::hash<H: core::hash::Hasher>(&self, &mut H)
+impl core::str::traits::FromStr for guamo::uri::Uri
+pub type guamo::uri::Uri::Err = guamo::Error
+pub fn guamo::uri::Uri::from_str(&str) -> core::result::Result<Self, guamo::Error>
+pub trait guamo::Dialect
+pub fn guamo::Dialect::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
+pub fn guamo::Dialect::host(&self) -> guamo::dialect::HostRule
+pub fn guamo::Dialect::key_case(&self) -> guamo::dialect::KeyCase
+pub fn guamo::Dialect::option(&self, &str) -> guamo::dialect::OptionKind
+pub fn guamo::Dialect::owns_rest(&self, &str) -> bool
+pub fn guamo::Dialect::plus_is_space(&self) -> bool
+pub fn guamo::Dialect::repeated(&self) -> guamo::dialect::Repeated
+pub fn guamo::Dialect::several_hosts(&self) -> bool
+pub fn guamo::Dialect::undeclared(&self) -> guamo::dialect::Undeclared
+impl guamo::dialect::Dialect for guamo::dialect::Standard
+pub fn guamo::dialect::Standard::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
+pub fn guamo::dialect::Standard::host(&self) -> guamo::dialect::HostRule
+pub fn guamo::dialect::Standard::key_case(&self) -> guamo::dialect::KeyCase
+pub fn guamo::dialect::Standard::option(&self, &str) -> guamo::dialect::OptionKind
+pub fn guamo::dialect::Standard::owns_rest(&self, &str) -> bool
+pub fn guamo::dialect::Standard::plus_is_space(&self) -> bool
+pub fn guamo::dialect::Standard::repeated(&self) -> guamo::dialect::Repeated
+pub fn guamo::dialect::Standard::several_hosts(&self) -> bool
+pub fn guamo::dialect::Standard::undeclared(&self) -> guamo::dialect::Undeclared
+impl<D: guamo::dialect::Dialect> guamo::dialect::Dialect for guamo::schema::SchemaDialect<'_, D>
+pub fn guamo::schema::SchemaDialect<'_, D>::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
+pub fn guamo::schema::SchemaDialect<'_, D>::host(&self) -> guamo::dialect::HostRule
+pub fn guamo::schema::SchemaDialect<'_, D>::key_case(&self) -> guamo::dialect::KeyCase
+pub fn guamo::schema::SchemaDialect<'_, D>::option(&self, &str) -> guamo::dialect::OptionKind
+pub fn guamo::schema::SchemaDialect<'_, D>::owns_rest(&self, &str) -> bool
+pub fn guamo::schema::SchemaDialect<'_, D>::plus_is_space(&self) -> bool
+pub fn guamo::schema::SchemaDialect<'_, D>::repeated(&self) -> guamo::dialect::Repeated
+pub fn guamo::schema::SchemaDialect<'_, D>::several_hosts(&self) -> bool
+pub fn guamo::schema::SchemaDialect<'_, D>::undeclared(&self) -> guamo::dialect::Undeclared
+pub trait guamo::Resolver
+pub fn guamo::Resolver::dialect(&self, &str) -> core::option::Option<&dyn guamo::dialect::Dialect>
+pub fn guamo::Resolver::schemes(&self) -> alloc::vec::Vec<alloc::string::String>
+impl guamo::dialect::Resolver for [(&str, &dyn guamo::dialect::Dialect)]
+pub fn [(&str, &dyn guamo::dialect::Dialect)]::dialect(&self, &str) -> core::option::Option<&dyn guamo::dialect::Dialect>
+pub fn [(&str, &dyn guamo::dialect::Dialect)]::schemes(&self) -> alloc::vec::Vec<alloc::string::String>
+pub fn guamo::scheme_of(&str) -> core::option::Option<&str>

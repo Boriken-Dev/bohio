@@ -22,6 +22,8 @@ a stream carries the application's own messages. See the [documentation](https:/
 - **Joining** (`link`): a gateway that holds two links joins a stream of one to a stream of the other with `join`, which only moves the bytes: message by message, both ways, with half-close and every end passed across.
 - **Proof and pairing** (`auth`, `pairing`, feature `sealed`): Noise or WebCrypto identities, a sealed channel, and PIN
   pairing over any channel.
+- **Limits for a listener** (`places`, feature `places`): seats for connections that proved nothing yet and places for the links
+  of proven peers, counted by source and by peer, so none of them keeps the others out.
 - **Forwarding** (`forward`, feature `forward`): one TCP connection per stream, in either direction, each target its own grant, or a rule (name, `*.suffix`, address or network, port range) the operator writes.
 
 ## Installation
@@ -34,10 +36,37 @@ cargo add cabuya --git https://github.com/Boriken-Dev/cabuya
 | --- | --- | --- |
 | `sealed` | `auth` and `pairing`, with `coqui-peer`, `coqui-peer-noise` and `coqui-peer-webcrypto` | no |
 | `forward` | `forward`, with `socket2` and `coqui-net-acl` | no |
-| `cli` | the `cabuya` program (`sealed`, `forward` and `clap`) | no |
+| `places` | `places`, with `coqui-builder` | no |
+| `tcp`, `pipe`, `websocket`, `webtransport`, `serial`, `stdio` | `address`, over that carrier: channels to and from an address | no |
+| `cli` | the `cabuya` program (`sealed`, `forward`, `places`, every carrier and `clap`) | no |
 | `pack` | messages packed with raw deflate, with `miniz_oxide` | no |
 
-Without a feature the crate needs only `coqui-transport` and `serde_json`: a streams-only user carries no cryptography.
+Without a feature the crate needs only `coqui-transport` and `serde_json`: a streams-only user carries no cryptography. A carrier brings
+what it needs and no more: TLS and QUIC come with `websocket` and `webtransport` alone.
+
+A debug or test build encrypts many times slower than a release one, enough for a busy link to run into its time limits. Cargo reads
+profiles from your own workspace alone, so a project that uses `sealed` puts this in its `Cargo.toml`:
+
+```toml
+[profile.dev.package.coqui-peer-noise]
+opt-level = 3
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.aes-gcm]
+opt-level = 3
+[profile.dev.package.cipher]
+opt-level = 3
+[profile.dev.package.ctr]
+opt-level = 3
+[profile.dev.package.ghash]
+opt-level = 3
+[profile.dev.package.hybrid-array]
+opt-level = 3
+[profile.dev.package.polyval]
+opt-level = 3
+[profile.dev.package.universal-hash]
+opt-level = 3
+```
 
 ## Quick start
 
@@ -53,7 +82,7 @@ use coqui_transport::{Channel, StreamChannelBuilder, memory};
 let (one, other) = memory::pipe(1 << 16);
 let channel = |stream| {
     StreamChannelBuilder::new()
-        .codec(LengthPrefix::u32_le())
+        .codec(LengthPrefix::u32_be())
         .stream(stream)
         .build()
 };
@@ -80,7 +109,7 @@ std::thread::scope(|scope| {
 
 ## The `cabuya` program
 
-With the `cli` feature the crate builds `cabuya`: `pair` by PIN, `serve` a link under a grants file, `connect` one stream to standard input and output (an `ssh` `ProxyCommand`), and `forward` local ports to targets the host reaches. See [the program](https://boriken-dev.github.io/cabuya/cli/).
+With the `cli` feature the crate builds `cabuya`: `pair` by PIN, `serve` a link under a grants file, `connect` one stream to standard input and output (an `ssh` `ProxyCommand`), and `forward` local ports to targets the host reaches. It listens and dials over TCP, a pipe, a WebSocket or WebTransport, by address. See [the program](https://boriken-dev.github.io/cabuya/cli/).
 
 ```sh
 cabuya serve --pair --grant tcp/1:127.0.0.1:22      # on the machine to reach: prints a PIN
@@ -92,11 +121,13 @@ cabuya pair --join HOST:7711 --name box --pin PIN   # on this one
 
 | Module | Purpose |
 | --- | --- |
+| `address` (a carrier) | opening and listening at `tcp://`, `pipe://`, `ws://`, `wss://`, `webtransport://`, `serial://` or `stdio://`, and connecting to a proven peer there |
 | `mux` | named streams inside one link: frames, limits, flow control, ends |
 | `link` | serving a link under grants, with a capability document and admission, and joining a stream of one link to a stream of another |
 | `peers` | a peer's claims and grants, behind a store trait, and audit events |
-| `auth` (`sealed`) | identities, proof by Noise or WebCrypto, and the sealed channel |
+| `auth` (`sealed`) | identities, kept in the application's storage, proof by Noise or WebCrypto, and the sealed channel |
 | `pairing` (`sealed`) | PIN pairing over any channel |
+| `places` (`places`) | how many connections and links a listener holds, and which one makes room |
 | `forward` (`forward`) | `tcp/1`: a TCP connection per stream |
 
 ## Development

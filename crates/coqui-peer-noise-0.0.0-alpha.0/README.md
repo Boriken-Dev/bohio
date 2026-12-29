@@ -107,13 +107,29 @@ far.verify_end()?;
 # }
 ```
 
+The application says where a key is kept, by giving a `coqui_peer::storage::Storage`: its own database or key store, memory,
+or files with `Folder` (coqui-peer's feature `folder`, which this crate leaves off):
+
+```rust
+use coqui_peer::storage::Memory;
+use coqui_peer_noise::Identity;
+
+# fn main() -> Result<(), coqui_peer_noise::Error> {
+let storage = Memory::default(); // or `Folder::at(state_directory)`, or your own
+let identity = Identity::open_or_create(&storage, "identity.pem")?; // made the first time
+assert!(!Identity::generate()?.create(&storage, "identity.pem")?); // a record is never replaced
+assert_eq!(Identity::read(&storage, "identity.pem")?.unwrap().peer_id(), identity.peer_id());
+# Ok(())
+# }
+```
+
 ## API overview
 
 Everything is at the crate root.
 
 | Item | Purpose |
 | --- | --- |
-| `Identity` | an X25519 key: generated, or read from and written to PKCS#8 |
+| `Identity` | an X25519 key: generated, read from and written to PKCS#8, and kept in the application's storage |
 | `Noise`, `NoiseHandshake` | the `coqui_peer::Method`, in both roles, and its settings |
 | `Trust` | whom a role admits: fixed pins, or a `TrustStore` |
 | `Session`, `Sealer`, `Opener` | records, the close, the limit, exports |

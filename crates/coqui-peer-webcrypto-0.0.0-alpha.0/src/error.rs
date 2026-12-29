@@ -44,7 +44,8 @@ pub enum Error {
     Key,
     /// A pairing exchange was refused or failed.
     Pairing(PairingError),
-    /// Reading or writing an identity file, or a transport during pairing, failed.
+    /// The storage an identity is kept in, or a transport during pairing, failed: its own error,
+    /// unchanged.
     Io(io::Error),
 }
 
@@ -64,7 +65,7 @@ impl fmt::Display for Error {
             Self::LimitReached => "this direction reached its session limit",
             Self::Key => "not a P-256 PKCS#8 private key",
             Self::Pairing(_) => "the pairing was refused or failed",
-            Self::Io(_) => "an identity file or transport could not be read or written",
+            Self::Io(_) => "an identity's storage or a transport failed",
         })
     }
 }

@@ -102,6 +102,23 @@ pub enum Error {
     HomeUnavailable,
     /// A default configuration filename was missing or invalid.
     InvalidConfigName,
+    /// A name on the way to what an edit sets or removes is a value, not a table.
+    NotATable {
+        /// The names down to it, such as `server.tls`.
+        path: String,
+    },
+    /// A file is in a format that has no edit in place.
+    NotEditable {
+        /// The format's registered name.
+        format: String,
+    },
+    /// An edited text would not say what the edits meant, so it is not given out.
+    EditMismatch,
+    /// Another program was changing the file for as long as the caller waits.
+    Locked {
+        /// The file.
+        path: PathBuf,
+    },
     /// Reading from or writing to a source failed.
     Io(io::Error),
 }
@@ -177,6 +194,16 @@ impl fmt::Display for Error {
             Self::HomeUnavailable => f.write_str("could not locate the user home directory"),
             Self::InvalidConfigName => {
                 f.write_str("configuration filename must be nonempty and relative")
+            }
+            Self::NotATable { path } => write!(f, "`{path}` is a value, not a table"),
+            Self::NotEditable { format } => {
+                write!(f, "a {format} configuration cannot be edited in place")
+            }
+            Self::EditMismatch => {
+                f.write_str("the edited configuration would not say what was meant")
+            }
+            Self::Locked { path } => {
+                write!(f, "{} is being changed by another program", path.display())
             }
             Self::Io(err) => write!(f, "configuration I/O error: {err}"),
         }

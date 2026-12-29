@@ -74,11 +74,16 @@ fn denied(why: &str) -> Denied {
     }
 }
 
-/// Whether `entries` name `item` of `instance`: by the instance (`vault`, every item of it) or by the item
-/// (`vault/github`, that id exactly). An empty entry names nothing.
+/// Whether `item`, of an entry `<instance>/<item>`, stands for everything beneath it: `lab/`, a vault another machine keeps.
+pub(crate) fn is_beneath(item: &str) -> bool {
+    item.len() > 1 && item.ends_with('/')
+}
+
+/// Whether `entries` name `item` of `instance`: by the instance (`vault`, every item of it), by the item (`vault/github`, that id
+/// exactly) or by what it is in (`desk/lab/`, every item whose id begins so). An empty entry names nothing.
 pub(crate) fn names(entries: &[String], instance: &str, item: &str) -> bool {
     entries.iter().any(|entry| match entry.split_once('/') {
-        Some((i, it)) => i == instance && it == item,
+        Some((i, it)) => i == instance && (it == item || is_beneath(it) && item.starts_with(it)),
         None => !entry.is_empty() && entry == instance,
     })
 }

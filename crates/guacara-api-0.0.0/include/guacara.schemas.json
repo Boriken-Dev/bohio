@@ -88,6 +88,14 @@
         "type": "boolean",
         "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
         "default": false
+      },
+      "through": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+        "default": []
       }
     },
     "additionalProperties": false
@@ -288,13 +296,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       }
     },
@@ -348,13 +365,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       }
     },
@@ -431,13 +457,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       }
     },
@@ -927,13 +962,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       },
       "under": {
@@ -1231,13 +1275,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       }
     },
@@ -1536,13 +1589,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       }
     },
@@ -1847,13 +1909,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       },
       "places": {
@@ -1940,13 +2011,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       }
     },
@@ -2099,13 +2179,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       }
     },
@@ -2762,13 +2851,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       }
     },
@@ -2929,13 +3027,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       }
     },
@@ -3198,13 +3305,22 @@
             "type": "boolean",
             "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
             "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
           }
         },
         "additionalProperties": false,
         "description": "Who asks.",
         "default": {
           "who": "",
-          "attended": false
+          "attended": false,
+          "through": []
         }
       }
     },

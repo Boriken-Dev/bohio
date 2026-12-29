@@ -47,7 +47,8 @@ pub enum Error {
     Pairing(PairingError),
     /// A setting is outside what it can hold: a first-message timeout of zero.
     Settings,
-    /// Reading or writing an identity file, or a transport a pairing exchange runs on, failed.
+    /// The storage an identity is kept in, or a transport a pairing exchange runs on, failed: its own
+    /// error, unchanged.
     Io(io::Error),
 }
 
@@ -68,7 +69,7 @@ impl fmt::Display for Error {
             Self::Key => "not an X25519 PKCS#8 private key",
             Self::Settings => "a setting is outside what it can hold",
             Self::Pairing(_) => "the pairing exchange failed",
-            Self::Io(_) => "an identity file or a transport failed",
+            Self::Io(_) => "an identity's storage or a transport failed",
         })
     }
 }

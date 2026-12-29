@@ -1,26 +1,22 @@
 //! Whole-file writes that a crash or a concurrent writer cannot leave half done: the contents
 //! go to a temporary file beside the target, are synced, and only then take the target's name.
+//! An [`Access::OwnerOnly`] file is mode `0600` on Unix; on Windows a file inherits its
+//! directory's access control list.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Who may read a file written here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-#[non_exhaustive]
-pub enum Access {
-    /// What the process's defaults give a new file.
-    #[default]
-    Default,
-    /// The owner alone: mode `0600` on Unix. On Windows the file inherits its directory's
-    /// access control list, as with `Default`.
-    OwnerOnly,
-}
+use crate::storage::Access;
 
 /// Writes `contents` to `path` unless a file is there, atomically: a hard link from a synced
 /// temporary file, which fails when `path` exists, so an existing file is never replaced and
 /// of two concurrent writers exactly one wins. Parent directories are created.
+///
+/// Where hard links are refused (an Android app's own files, a FAT volume on Unix) the
+/// temporary file is renamed instead, under a lock on the directory that every such writer
+/// takes. A program that makes `path` by other means is not held back by that lock.
 ///
 /// # Errors
 ///
@@ -28,9 +24,38 @@ pub enum Access {
 /// is removed either way.
 pub fn write_new(path: &Path, contents: &[u8], access: Access) -> io::Result<()> {
     let temporary = written(path, contents, access)?;
-    let result = retried(|| fs::hard_link(&temporary, path));
+    let result = match retried(|| fs::hard_link(&temporary, path)) {
+        #[cfg(unix)]
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+            ) =>
+        {
+            rename_new(&temporary, path)
+        }
+        result => result,
+    };
     let _ = fs::remove_file(&temporary);
     result
+}
+
+/// Renames `from` to `to` unless a file is there, holding a lock on `to`'s directory between
+/// the look and the rename.
+#[cfg(unix)]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    let parent = match to.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    // Unlocked when it is dropped.
+    let directory = fs::File::open(parent)?;
+    lock(&directory)?;
+    match fs::symlink_metadata(to) {
+        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => fs::rename(from, to),
+        Err(error) => Err(error),
+    }
 }
 
 /// Writes `contents` to `path`, replacing any file there, atomically: a rename of a synced
@@ -49,11 +74,24 @@ pub fn replace(path: &Path, contents: &[u8], access: Access) -> io::Result<()> {
     result
 }
 
+/// Waits for the only lock on `file`, held until it is dropped.
+pub(crate) fn lock(file: &fs::File) -> io::Result<()> {
+    // The standard library of Rust 1.89 has no file locks on Android.
+    #[cfg(target_os = "android")]
+    return Ok(rustix::fs::flock(
+        file,
+        rustix::fs::FlockOperation::LockExclusive,
+    )?);
+    #[cfg(not(target_os = "android"))]
+    file.lock()
+}
+
 /// Runs `operation`, and on Windows runs it again while it fails with `PermissionDenied`, for
 /// up to about a second: a file another handle holds open without delete sharing (a scanner
 /// that opens a file just written, a concurrent rename of it) cannot be renamed, linked or
-/// removed meanwhile, and the call fails with `ERROR_ACCESS_DENIED`.
-pub(crate) fn retried(mut operation: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+/// removed meanwhile, nor can one that is being removed be opened, and the call fails with
+/// `ERROR_ACCESS_DENIED`.
+pub(crate) fn retried<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut wait = core::time::Duration::from_millis(2);
     loop {
         match operation() {
@@ -111,4 +149,44 @@ pub(crate) fn temporary_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.{}.{}.tmp", std::process::id(), nonce, count));
     path.with_file_name(name)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use alloc::sync::Arc;
+    use std::sync::Barrier;
+
+    #[test]
+    fn a_rename_never_replaces_and_one_of_many_wins() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = Arc::new(directory.path().join("once"));
+        for round in 0..50 {
+            let start = Arc::new(Barrier::new(8));
+            let writers: Vec<_> = (0..8u8)
+                .map(|writer| {
+                    let (path, start) = (Arc::clone(&path), Arc::clone(&start));
+                    std::thread::spawn(move || {
+                        let from = written(&path, &[writer], Access::OwnerOnly)?;
+                        start.wait();
+                        let result = rename_new(&from, &path);
+                        let _ = fs::remove_file(&from);
+                        result.map(|()| writer)
+                    })
+                })
+                .collect();
+            let mut winners = Vec::new();
+            for writer in writers {
+                match writer.join().expect("a writer does not panic") {
+                    Ok(writer) => winners.push(writer),
+                    Err(error) => assert_eq!(error.kind(), io::ErrorKind::AlreadyExists),
+                }
+            }
+            assert_eq!(winners.len(), 1, "round {round}");
+            assert_eq!(fs::read(&*path)?, winners);
+            fs::remove_file(&*path)?;
+        }
+        assert_eq!(fs::read_dir(directory.path())?.count(), 0);
+        Ok(())
+    }
 }

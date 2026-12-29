@@ -12,14 +12,15 @@ use guacara_api::{
     Answer as _, Caller, Host, Listed, Listing, LockState, Looked, Looking, Outcome, ProviderInfo,
     Read, Reading, Removing, SecretProvider, SettingUse, Vaulted, Vaulting, Writing, Written,
 };
-use guacara_link::{Dialer, Error, PeerId, door};
+use guacara_link::{Dialer, Error, PeerId, Route, door};
 
 /// Who to ask. Unknown keys are refused.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Default)]
 #[map(default, deny_unknown_fields, crate = ::guacara_api::guatiao)]
 pub struct RemoteSettings {
-    /// Where it listens: `tcp://HOST:PORT`, or on this computer `pipe://NAME` or `pipe:///PATH`. Left out, where vaults are shared on this
-    /// computer: what the variable `GUACARA_SOCK` names, or else the usual place.
+    /// Where it listens: `tcp://HOST:PORT`, `ws://`, `wss://` or `webtransport://` with a host, `serial://` with a port of this
+    /// computer, or on this computer `pipe://NAME` or `pipe:///PATH`. Left out, where vaults are shared on this computer: what the
+    /// variable `GUACARA_SOCK` names, or else the usual place.
     #[schema(
         title = "Address",
         annotate("x-guacara-use", SettingUse::MACHINE_ADDRESS)
@@ -29,6 +30,13 @@ pub struct RemoteSettings {
     /// the system says that what listens there is this user's.
     #[schema(title = "Id", annotate("x-guacara-use", SettingUse::MACHINE_ID))]
     pub peer: String,
+    /// The hash of the certificate it has there over `wss` or `webtransport`, `sha256:...`. Left out, the system's authorities say.
+    /// Its own key is proven besides.
+    #[schema(
+        title = "Certificate",
+        annotate("x-guacara-use", SettingUse::MACHINE_CERTIFICATE)
+    )]
+    pub certificate: Option<String>,
     /// The file that holds the identity to ask as, made when it is not there. Absent, `guacara/identity.pem` in the user's
     /// configuration directory, which pairing uses too, and on this computer `guacara/programs/NAME.pem` by the name of the program.
     #[schema(
@@ -114,7 +122,6 @@ impl TryFrom<RemoteSettings> for Remote {
 
     fn try_from(settings: RemoteSettings) -> Result<Self, ProviderError> {
         let (address, peer) = (settings.address.trim(), settings.peer.trim());
-        let address = address.strip_prefix("tcp://").unwrap_or(address);
         let peer: Option<PeerId> = match peer {
             "" => None,
             peer => Some(
@@ -130,14 +137,13 @@ impl TryFrom<RemoteSettings> for Remote {
             let far = Dialer::at_door(chosen, peer, settings.identity);
             return Ok(Self::over_door(far));
         }
-        let peer = peer.ok_or_else(|| {
-            bad_value("peer: the id of a machine at HOST:PORT is required (sha256:...)")
-        })?;
-        Ok(Self::over(Dialer::to(
-            address.to_owned(),
-            peer,
-            settings.identity,
-        )))
+        let peer = peer
+            .ok_or_else(|| bad_value("peer: the id of another machine is required (sha256:...)"))?;
+        let route = Route::new(address).certificate(settings.certificate);
+        route
+            .check()
+            .map_err(|error| bad_value(error.to_string()))?;
+        Ok(Self::over(Dialer::to(route, peer, settings.identity)))
     }
 }
 
@@ -217,7 +223,7 @@ impl SecretProvider for Remote {
         let within = within(&request.caller);
         let mut told = self
             .far
-            .ask(|link| link.vaults(within))
+            .ask(|link| link.vaults(request.clone(), within))
             .unwrap_or_else(|error| {
                 let (outcome, why) = unanswered(&error);
                 Vaulted::not(outcome, why)

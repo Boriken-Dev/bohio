@@ -1,27 +1,29 @@
 //! The side that is connected to and answers.
 
 use alloc::sync::Arc;
-use core::net::{IpAddr, SocketAddr};
+use core::net::SocketAddr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
-use std::net::TcpListener;
 
 use cabuya::auth::{Proof, Sealed, Trust, prove};
-use cabuya::link::{self, Accepted, Host, Options, Services};
+use cabuya::link::{Accepted, Host, Options, Services, serve_with};
 use cabuya::mux::{LinkStream, Side};
 use cabuya::peers::{Event, Events, PeerRecord, PeerStore};
+use cabuya::places::{Holder, Seat};
 use coqui_peer::PeerId;
 use coqui_transport::Channel as _;
 use coqui_transport_pipe::Error as PipeError;
 use guacara_api::guatiao::Value;
 use zeroize::Zeroizing;
 
-use crate::door::{self, Listener};
-use crate::lobby::Lobby;
+use crate::address::Listener;
+use crate::door;
 use crate::message::{encoded, read};
-use crate::standing::{Place, Rules, Standing};
-use crate::wire::{PROOF_MESSAGE, PROOF_WITHIN, PROVEN_WITHIN, Wire, limits, over, within};
-use crate::{Asking, Error, Identity, MAX_REQUEST, Protocol};
+use crate::standing::{Links, Place, Source, of_machines, of_programs, seats};
+use crate::wire::{PROOF_MESSAGE, PROOF_WITHIN, PROVEN_WITHIN, READ_AHEAD, Wire, limits, within};
+use crate::{
+    Asking, Error, Identity, MAX_LINKS, MAX_LINKS_OF_A_PEER, MAX_REQUEST, MOST_THROUGH, Protocol,
+};
 
 /// What a machine answers its peers with. `peer` is always the key the link proved, never a name in a message.
 ///
@@ -35,6 +37,11 @@ pub trait Serving: Send + Sync {
     /// from making keys.
     fn knows(&self, peer: &PeerId) -> bool {
         self.admits(peer)
+    }
+
+    /// The most machines and programs a request may have come through before the one that asks.
+    fn most_through(&self) -> usize {
+        MOST_THROUGH
     }
 
     /// Whether `peer` may ask anything of `protocol`.
@@ -111,7 +118,7 @@ fn one(
     let Ok(peer) = accepted.peer.parse::<PeerId>() else {
         return;
     };
-    let _running = place.run(serving.knows(&peer));
+    place.set_known(serving.knows(&peer));
     let Ok(Some(request)) = stream.receive(Some(PROOF_WITHIN)) else {
         return;
     };
@@ -127,7 +134,24 @@ fn one(
     }
 }
 
-fn services(serving: &Arc<dyn Serving>, place: &Arc<Place>) -> Services {
+/// Whether a request that is passed on may be answered by the machine `here`: not one that came through it already, which
+/// would go round, nor one that came through more than `most`.
+fn goes_on(asking: &Asking, here: &PeerId, peer: &PeerId, most: usize) -> Result<(), Error> {
+    let through = asking.came_through()?;
+    if through.len() > most {
+        return Err(Error::Refused {
+            why: format!("the request came through more than {most} machines"),
+        });
+    }
+    if through.contains(here) || through.contains(peer) {
+        return Err(Error::Refused {
+            why: "the request came through here already".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn services(serving: &Arc<dyn Serving>, place: &Arc<Place>, here: PeerId) -> Services {
     let (agent, secrets) = (Arc::clone(serving), Arc::clone(serving));
     let (for_agent, for_secrets) = (Arc::clone(place), Arc::clone(place));
     Services::default()
@@ -151,6 +175,10 @@ fn services(serving: &Arc<dyn Serving>, place: &Arc<Place>) -> Services {
                             tracing::warn!(%peer, "a request was refused: it is malformed");
                             return None;
                         };
+                        if let Err(error) = goes_on(&asking, &here, peer, secrets.most_through()) {
+                            tracing::warn!(%peer, "a request was refused: {error}");
+                            return None;
+                        }
                         encoded(&secrets.secrets(peer, asking)?).ok()
                     },
                 );
@@ -171,29 +199,39 @@ pub fn serve_link(
     serving: &Arc<dyn Serving>,
     stop: &AtomicBool,
 ) -> Result<(), Error> {
-    let standing = Standing::new(Rules::MACHINES);
-    let from = Origin {
+    let from = From {
         source,
-        process: None,
+        counted: source.map_or(Source::Program(None), |at| Source::Machine(at.ip())),
+        seat: None,
+        end: Box::new(|| {}),
     };
-    link(&wire, from, identity, serving, stop, &standing, ())
+    link(
+        &wire,
+        from,
+        identity,
+        serving,
+        stop,
+        &of_machines((MAX_LINKS, MAX_LINKS_OF_A_PEER)),
+    )
 }
 
-/// Where a connection comes from, as far as it is known.
-struct Origin {
+/// What is known of a connection before anything is proven on it.
+struct From {
     source: Option<SocketAddr>,
-    process: Option<u32>,
+    counted: Source,
+    /// Held until the peer is proven.
+    seat: Option<Seat<Source>>,
+    /// Ends the connection from another thread, without waiting.
+    end: Box<dyn FnOnce() + Send>,
 }
 
-/// Holds `seated` until the peer is proven.
-fn link<S>(
+fn link(
     wire: &Wire,
-    from: Origin,
+    from: From,
     identity: &Identity,
     serving: &Arc<dyn Serving>,
     stop: &AtomicBool,
-    standing: &Arc<Standing>,
-    seated: S,
+    links: &Links,
 ) -> Result<(), Error> {
     let admitted = Arc::clone(serving);
     let proven = Proof::builder(identity.0.clone())
@@ -213,8 +251,15 @@ fn link<S>(
         }
     };
     let peer = proven.peer;
-    drop(seated);
-    let Some(place) = standing.enter(peer, serving.knows(&peer), from.process) else {
+    drop(from.seat);
+    // A channel that cannot bound what it reads ahead has no bound to raise.
+    let _ = wire.set_pending(READ_AHEAD);
+    let holder = Holder {
+        peer,
+        known: serving.knows(&peer),
+        source: from.counted,
+    };
+    let Some(place) = links.enter(holder, from.end) else {
         wire.close();
         return Err(Error::Refused {
             why: format!("{peer} holds too many links, or all of its peers do together"),
@@ -225,7 +270,7 @@ fn link<S>(
         .with_check(|| !stop.load(Ordering::SeqCst) && !place.is_ended() && serving.admits(&peer));
     let mut options = Options::default();
     options.limits = limits();
-    link::serve(
+    serve_with(
         &sealed,
         Side::Answered,
         options,
@@ -233,8 +278,12 @@ fn link<S>(
         &peer.to_string(),
         &Host {
             store: &Peers(Arc::clone(serving)),
-            services: &services(serving, &place),
+            services: &services(serving, &place, identity.peer_id()),
             events: &Log,
+        },
+        |mux| {
+            let usage = mux.usage();
+            place.set_unused_since(move || usage.unused_since());
         },
     );
     wire.close();
@@ -248,44 +297,45 @@ const POLL: Duration = Duration::from_millis(100);
 /// [`MAX_LINKS`](crate::MAX_LINKS) links of proven peers, and beside them [`MAX_UNPROVEN`](crate::MAX_UNPROVEN) connections
 /// that have proved nothing yet, which take no link's place. Blocks, and returns once the links have ended.
 pub fn serve(
-    listener: &TcpListener,
+    listener: &Listener,
     identity: &Identity,
     serving: &Arc<dyn Serving>,
     stop: &AtomicBool,
 ) {
-    if listener.set_nonblocking(true).is_err() {
-        tracing::error!("the listener cannot be used");
-        return;
-    }
-    let standing = Standing::new(Rules::MACHINES);
-    let lobby = Arc::<Lobby<IpAddr>>::default();
+    let (links, seats) = (of_machines(listener.links()), seats());
     std::thread::scope(|scope| {
         while !stop.load(Ordering::SeqCst) {
-            let Ok((stream, source)) = listener.accept() else {
-                std::thread::sleep(POLL);
-                continue;
+            let arrival = match listener.accept(POLL) {
+                Ok(Some(arrival)) => arrival,
+                Ok(None) => continue,
+                Err(error) => {
+                    tracing::warn!("a connection was not accepted: {error}");
+                    std::thread::sleep(POLL);
+                    continue;
+                }
             };
-            let Some(seated) = lobby.enter_tcp(&stream, source) else {
-                tracing::warn!(%source, "a connection was closed: it could not be used");
-                continue;
+            let source = arrival.source();
+            let counted = match source {
+                Some(source) => Source::Machine(seats.limits().source(source.ip())),
+                None => Source::Program(arrival.process()),
             };
-            let standing = &standing;
+            // Seated here and not on its thread: the order they came in says which one is the oldest.
+            let (waiting, standing) = (arrival.ender(), arrival.ender());
+            let from = From {
+                source,
+                counted,
+                seat: Some(seats.enter(counted, waiting)),
+                end: standing,
+            };
+            let (links, silent) = (&links, arrival.is_line());
             scope.spawn(move || {
-                let answered = stream
-                    .set_nonblocking(false)
-                    .map_err(|_| Error::Unreachable {
-                        why: "the connection could not be used".to_owned(),
-                    })
-                    .and_then(|()| over(stream))
-                    .and_then(|wire| {
-                        let from = Origin {
-                            source: Some(source),
-                            process: None,
-                        };
-                        link(&wire, from, identity, serving, stop, standing, seated)
-                    });
-                if let Err(error) = answered {
-                    tracing::warn!("a connection was refused: {error}");
+                let answered = arrival
+                    .open()
+                    .and_then(|wire| link(&wire, from, identity, serving, stop, links));
+                match answered {
+                    Err(error) if silent => tracing::debug!("nobody on the line: {error}"),
+                    Err(error) => tracing::warn!("a connection was refused: {error}"),
+                    Ok(()) => {}
                 }
             });
         }
@@ -300,16 +350,15 @@ pub fn serve(
 /// what answers one connection from the id of the process that opened it, where the system says: it is for a person to read,
 /// since the process may have ended and its id been given to another.
 pub fn serve_door(
-    listener: &Listener,
+    listener: &door::Listener,
     identity: &Identity,
     serving: &(dyn Fn(Option<u32>) -> Arc<dyn Serving> + Sync),
     stop: &AtomicBool,
 ) {
-    let standing = Standing::new(Rules::DOOR);
-    let lobby = Arc::<Lobby<Option<u32>>>::default();
+    let (links, seats) = (of_programs(), seats());
     std::thread::scope(|scope| {
         while !stop.load(Ordering::SeqCst) {
-            standing.end_idle();
+            links.end_idle();
             let stream = match listener.accept_timeout(Some(POLL)) {
                 Ok(stream) => stream,
                 Err(PipeError::TimedOut) => continue,
@@ -331,21 +380,24 @@ pub fn serve_door(
                     continue;
                 }
             };
-            let other = Arc::clone(&wire);
             // Closing waits for what was sent to be read, which whoever is at the other end may never do.
-            let close = Box::new(move || {
-                let wire = Arc::clone(&other);
-                std::thread::spawn(move || wire.close());
-            });
-            let seated = lobby.enter(process, close);
-            let standing = &standing;
+            let end = |wire: &Arc<Wire>| {
+                let wire = Arc::clone(wire);
+                move || {
+                    std::thread::spawn(move || wire.close());
+                }
+            };
+            let counted = Source::Program(process);
+            let from = From {
+                source: None,
+                counted,
+                seat: Some(seats.enter(counted, end(&wire))),
+                end: Box::new(end(&wire)),
+            };
+            let links = &links;
             scope.spawn(move || {
                 let serving = serving(process);
-                let from = Origin {
-                    source: None,
-                    process,
-                };
-                let answered = link(&wire, from, identity, &serving, stop, standing, seated);
+                let answered = link(&wire, from, identity, &serving, stop, links);
                 if let Err(error) = answered {
                     tracing::warn!("a connection was refused: {error}");
                 }

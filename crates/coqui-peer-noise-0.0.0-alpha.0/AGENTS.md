@@ -6,7 +6,7 @@ the package and is self-contained. Development documentation lives with the sour
 <https://github.com/Boriken-Dev/coqui-peer-noise>.
 
 One Cargo feature, off by default: `pin`, which is `coqui-peer/pin` (SPAKE2, HKDF, HMAC), for `pair::Pairing::pin`.
-MSRV Rust 1.89. A build depends on `coqui-peer` (by git revision, `5144709`),
+MSRV Rust 1.89. A build depends on `coqui-peer` (by git revision, `9e9f206`),
 `coqui-builder` (by revision), `x25519-dalek`, `aes-gcm`, `hkdf`, `sha2`, `data-encoding`, `getrandom` and `zeroize`, and on ARM64 Windows
 alone `windows-sys` (no build script, no C). This crate is
 unreleased, with one independent review by another AI agent (neither third-party nor formal) and no formal model
@@ -21,7 +21,7 @@ Imports: everything is at the crate root, including re-exports of `coqui-peer`'s
 No `unsafe` code (`#![forbid(unsafe_code)]`) on every target but ARM64 Windows, where one module calls Windows' CNG
 (`bcrypt.dll`) for AES-GCM, which uses the processor's AES instructions; RustCrypto's `aes` cannot detect them there.
 No process-wide state. Nothing reads a file or an
-environment variable unless the caller names a path. Ephemeral and long-term keys, every chaining key, the export
+environment variable: an identity is a record of the storage the caller gives. Ephemeral and long-term keys, every chaining key, the export
 secret and PEM text are held on the heap and zeroed when dropped, and on ARM64 Windows so is CNG's key object, in a
 buffer the crate owns; copies a move leaves on the stack, and the
 stack state of `x25519-dalek`, `hkdf`, `sha2` and `aes-gcm` (CNG's on ARM64 Windows), are not.
@@ -38,9 +38,10 @@ impl Identity {
     pub fn from_pkcs8_der(der: &[u8]) -> Result<Identity, Error>;  // RFC 8410's 48 bytes, exactly
     pub fn from_pkcs8_pem(text: &str) -> Result<Identity, Error>; // -----BEGIN PRIVATE KEY-----
     pub fn to_pkcs8_pem(&self) -> Result<Zeroizing<String>, Error>;
-    pub fn read(path: &Path) -> Result<Option<Identity>, Error>;  // None when absent
-    pub fn write_new(&self, path: &Path) -> Result<(), Error>;    // never replaces; 0600 on Unix; creates parents
-    pub fn open_or_create(path: &Path) -> Result<Identity, Error>;
+    // S: Storage + ?Sized (coqui_peer::storage)
+    pub fn read(storage: &S, name: &str) -> Result<Option<Identity>, Error>;   // None: no record; never makes one
+    pub fn create(&self, storage: &S, name: &str) -> Result<bool, Error>;      // Access::OwnerOnly; false, changing nothing, when a record is there
+    pub fn open_or_create(storage: &S, name: &str) -> Result<Identity, Error>; // of concurrent callers one creates it, all get it
     pub fn peer_id(&self) -> PeerId;                              // SHA-256 of spki_der
     pub fn spki_der(&self) -> &[u8; 44];
     pub fn public_key(&self) -> &[u8; 32];
@@ -49,8 +50,18 @@ impl Identity {
 ```
 
 The Noise static key is the identity: there is no signing key. A held-elsewhere identity (`from_public_key`, for a browser's non-extractable WebCrypto key) dials with the id the full key has: after message 2 the handshake pauses (`NoiseHandshake::pending_static_dh() -> Option<[u8; 32]>`, the responder's ephemeral key; `PairingHandshake` has the same), the caller computes X25519 of its private key with that point, and `provide_static_dh(&[u8])` goes on with the result; an all-zero or wrong-length result is `Error::Malformed` and ends the handshake. `respond` with it is `Error::Unsupported`. `openssl genpkey -algorithm x25519` writes a key this
-reads, and `openssl pkey -pubout -outform DER | sha256sum` gives its id. On Windows a written file inherits its
-directory's ACL. Errors: `Error::Key` for what is not such a key, `Error::Io` for the file, `Error::Random`.
+reads, and `openssl pkey -pubout -outform DER | sha256sum` gives its id. Errors: `Error::Key` for what is not such a key, `Error::Io` for the storage, `Error::Random`.
+
+**Where it is kept is the application's choice**: a record of its `coqui_peer::storage::Storage` (a table, a key store),
+of `Memory`, or a file with `Folder`, from coqui-peer's feature `folder`, which this crate does not turn on. The record is
+the PEM text, byte for byte. A storage's own error arrives unchanged, kind and text, in `Error::Io`.
+
+```rust
+let identity = Identity::open_or_create(&storage, "identity.pem")?;      // the application's Storage
+let identity = Identity::open_or_create(&Folder::at(state_dir), "identity.pem")?;
+let (folder, name) = Folder::of_file(path)?;                             // a key file a user names
+let identity = Identity::read(&folder, &name)?;                          // `folder.owner_only()` refuses one others have any access to
+```
 
 ## Trust (`coqui_peer_noise::Trust`)
 

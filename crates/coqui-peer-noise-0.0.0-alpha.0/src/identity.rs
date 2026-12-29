@@ -1,9 +1,7 @@
 use alloc::sync::Arc;
 use core::fmt;
-use std::io::{self, Read as _};
-use std::path::Path;
 
-use coqui_peer::file::{self, Access};
+use coqui_peer::storage::{Access, Storage, read_or_create};
 use coqui_peer::{KeyMaterial, PeerId, Random};
 use data_encoding::BASE64;
 use x25519_dalek::{PublicKey, StaticSecret};
@@ -192,56 +190,52 @@ impl Identity {
         Ok(pem)
     }
 
-    /// The key in the file at `path`, or `None` when there is no file.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Io`] when it cannot be read, [`Error::Key`] when it is not such a key.
-    pub fn read(path: &Path) -> Result<Option<Self>, Error> {
-        let mut file = match std::fs::File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        let size = usize::try_from(file.metadata()?.len()).map_err(|_| Error::Key)?;
-        // Room for one more byte, so reading to the end never has to grow the buffer.
-        let mut bytes = Zeroizing::new(Vec::with_capacity(size.saturating_add(1)));
-        file.read_to_end(&mut bytes)?;
-        let text = core::str::from_utf8(&bytes).map_err(|_| Error::Key)?;
-        Self::from_pkcs8_pem(text).map(Some)
+    /// The key a record of a storage holds.
+    fn from_record(record: &[u8]) -> Result<Self, Error> {
+        let text = core::str::from_utf8(record).map_err(|_| Error::Key)?;
+        Self::from_pkcs8_pem(text)
     }
 
-    /// Writes the key to a new file at `path`, creating its parents. It never replaces a file.
-    /// The file is mode `0600` on Unix; on Windows it inherits its directory's ACL.
+    /// The key in the record `name` of `storage`, or `None` when there is none. It never makes one.
     ///
     /// # Errors
     ///
-    /// [`Error::Io`], of kind `AlreadyExists` when the file exists.
-    pub fn write_new(&self, path: &Path) -> Result<(), Error> {
+    /// [`Error::Io`] with the storage's own error, unchanged; [`Error::Key`] when the record is not
+    /// such a key.
+    pub fn read<S: Storage + ?Sized>(storage: &S, name: &str) -> Result<Option<Self>, Error> {
+        match storage.read(name)? {
+            Some(record) => Self::from_record(&record).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Writes the key to a new record `name` of `storage`, for its owner alone
+    /// ([`Access::OwnerOnly`]), and returns `true`. When a record is there it returns `false` and
+    /// changes nothing: it never replaces one.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Io`] with the storage's own error, unchanged; [`Error::Key`] as
+    /// [`to_pkcs8_pem`](Identity::to_pkcs8_pem).
+    pub fn create<S: Storage + ?Sized>(&self, storage: &S, name: &str) -> Result<bool, Error> {
         let pem = self.to_pkcs8_pem()?;
-        file::write_new(path, pem.as_bytes(), Access::OwnerOnly)?;
-        Ok(())
+        Ok(storage.create(name, pem.as_bytes(), Access::OwnerOnly)?)
     }
 
-    /// The key in the file at `path`, generating and writing one when there is none. Of concurrent
-    /// creators one wins, and the others read its key.
+    /// The key in the record `name` of `storage`, generating and writing one when there is none. Of
+    /// concurrent callers one creates the record, and all return its key.
     ///
     /// # Errors
     ///
     /// As [`read`](Identity::read), [`generate`](Identity::generate) and
-    /// [`write_new`](Identity::write_new).
-    pub fn open_or_create(path: &Path) -> Result<Self, Error> {
-        if let Some(identity) = Self::read(path)? {
-            return Ok(identity);
-        }
-        let identity = Self::generate()?;
-        match identity.write_new(path) {
-            Err(Error::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
-                Self::read(path)?.ok_or(Error::Key)
-            }
-            Err(error) => Err(error),
-            Ok(()) => Ok(identity),
-        }
+    /// [`create`](Identity::create).
+    pub fn open_or_create<S: Storage + ?Sized>(storage: &S, name: &str) -> Result<Self, Error> {
+        let record = read_or_create(storage, name, Access::OwnerOnly, || {
+            let mut pem = Self::generate()?.to_pkcs8_pem()?;
+            // The text's own buffer, so no copy of it is left behind.
+            Ok::<_, Error>(Zeroizing::new(core::mem::take(&mut *pem).into_bytes()))
+        })?;
+        Self::from_record(&record)
     }
 
     /// This peer's id: the SHA-256 of [`spki_der`](Identity::spki_der).

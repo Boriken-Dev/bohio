@@ -20,7 +20,7 @@ rotation, and a sans-IO handshake trait. A method lives in a crate of its own;
 
 - **`PeerId`**: a peer's id as `<alg>:<hash>` text (`sha256:3f15...`), parsed from the forms
   people paste (bare hex, colon-separated hex, grouped base32), compared in constant time.
-- **`TrustStore`**: accepted and waiting peers on disk. A peer is recorded as waiting only
+- **`TrustStore`**: accepted and waiting peers, in the application's own storage. A peer is recorded as waiting only
   after it proved its key, bounded per source (IPv6 grouped by /64) and in total; an operator
   accepts or removes it by id. A full list refuses newcomers or, told to
   (`WhenTotalFull::ReplaceLargestSource`), pushes out the oldest of the source holding the most.
@@ -35,9 +35,11 @@ rotation, and a sans-IO handshake trait. A method lives in a crate of its own;
 - **A sans-IO `Handshake`**: feed received bytes or messages in, get bytes or messages out, over
   a byte stream, WebSocket messages or datagrams. Blocking drivers, with deadlines; async ones
   with the `tokio` feature. One length-prefixed frame format for every message.
-- **Files and PEM**: the store's atomic, no-replace writes and its PEM format, for method crates.
-- Plain data and no process-wide state; nothing reads a file or an environment variable unless
-  you name a directory.
+- **`Storage`**: the trait an application implements to keep identities and trust where it wants them; in memory and
+  in files (feature `folder`) come with the crate, and so do its rules as a test (feature `storage-rules`).
+- Removing a peer removes the keys it rotates between too, whatever it is doing at that moment.
+- Plain data and no process-wide state; nothing reads an environment variable, or a file unless
+  you give the store a `Folder`.
 
 ## Installation
 
@@ -51,18 +53,61 @@ cargo add coqui-peer@0.0.0-alpha.1
 | `tokio` | `tokio` (`io-util`, `time`) | the `asynch` drivers and frame functions | off |
 | `pin` | `spake2`, `hkdf`, `hmac`, `rand_core` | PIN pairing (`Pairing::pin`), `Random::os` | off |
 | `coqui-transport` | `coqui-transport` | module `transport`: `PeerFrame`, and a `coqui-transport` channel as a `MessageTransport` | off |
+| `folder` | `rustix`, on Android alone | `storage::Folder`: records in files | off |
+| `storage-rules` | nothing | module `storage::rules`: the guarantees of `Storage` as a test | off |
 
 Rust 1.89 or later. A default build depends on `coqui-builder` (`derive`), `data-encoding`, `sha1`, `sha2`, `subtle` and
 `zeroize`.
 
 ## Quick start
 
-Open a store, record a peer that has proved its key, and let the operator accept it:
+The application says where identities and trust are kept, by implementing `storage::Storage`: a database, a phone's
+key store, whatever it has. This crate keeps the rules.
 
 ```rust,no_run
+use std::io;
+use coqui_peer::storage::{Access, Storage, check_name};
+use zeroize::Zeroizing;
+
+/// The application's own table of records, keyed by name.
+struct Records { /* a connection pool, a key store, ... */ }
+
+impl Storage for Records {
+    fn read(&self, name: &str) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
+        check_name(name)?;
+        todo!("SELECT contents .. WHERE name = ?")
+    }
+    fn create(&self, name: &str, contents: &[u8], access: Access) -> io::Result<bool> {
+        check_name(name)?;
+        todo!("INSERT .. ON CONFLICT DO NOTHING: whether a row was added")
+    }
+    fn replace(&self, name: &str, contents: &[u8], access: Access) -> io::Result<()> {
+        check_name(name)?;
+        todo!("INSERT .. ON CONFLICT DO UPDATE")
+    }
+    fn take(&self, name: &str) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
+        check_name(name)?;
+        todo!("DELETE .. WHERE name = ? RETURNING contents")
+    }
+    fn list(&self, section: &str) -> io::Result<Vec<String>> {
+        check_name(section)?;
+        todo!("the names that start with `section/`, without it")
+    }
+}
+
+let store = coqui_peer::TrustStore::open(Records {});
+```
+
+`storage::rules::check` (feature `storage-rules`) runs every guarantee of the trait, races included, against it from a
+test. One that processes share implements `lock` too. Two storages come with the crate: `storage::Memory`, and `storage::Folder` (feature `folder`), which keeps files.
+
+Over any of them, record a peer that has proved its key, and let the operator accept it:
+
+```rust
+use coqui_peer::storage::Memory;
 use coqui_peer::{KeyMaterial, PeerId, TrustStore};
 
-let store = TrustStore::open(std::path::Path::new("/var/lib/app"))?;
+let store = TrustStore::open(Memory::default());
 
 // A method hands the store the peer's public key; the id is its SHA-256.
 let key = KeyMaterial::new("example", "PUBLIC KEY", vec![0u8; 32])?;
@@ -72,21 +117,28 @@ assert!(store.is_accepted(&key.id()));
 
 // An id from text, in any accepted spelling.
 let pinned: PeerId =
-    "sha256:630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd".parse()?;
+    "sha256:66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925".parse()?;
 assert_eq!(pinned, key.id());
 # Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+In files, with the `folder` feature:
+
+```rust,ignore (needs the folder feature)
+let store = TrustStore::open(Folder::at("/var/lib/app/peers"));
 ```
 
 Settings go in a builder, by name, and a `Partial` of a settings type fills them whole from a file:
 
 ```rust,no_run
 use std::time::Duration;
+use coqui_peer::storage::Memory;
 use coqui_peer::{TrustStore, TrustStoreSettings, WaitingLimits, WhenFull};
 
 let mut limits = WaitingLimits::default();
 limits.per_source = 4;
 let store = TrustStore::builder()
-    .state_dir("/var/lib/app")
+    .storage(Memory::default())
     .limits(limits)
     .when_full(WhenFull::ReplaceOldest)
     .record_interval(Duration::from_millis(500))
@@ -102,7 +154,7 @@ for setting in store.non_defaults() {
 `TrustStoreSettings`, `WaitingSettings`, `pair::PairingDeskSettings` and the option types they hold
 derive `coqui_builder::Describe`: a `Partial` of one reads from TOML, JSON or the environment (`coqui-builder`'s
 `serde` feature and `Env`), an absent key is its default and an unknown key is refused. `builder().fill(partial)`
-takes one whole; the directory is not a key, it is the builder's `state_dir`.
+takes one whole; the storage is not a key, it is the builder's `storage`.
 
 Running a method's handshake over a stream, with a deadline:
 
@@ -120,7 +172,7 @@ let channel = established.session;          // what the method produced
 | `coqui_peer` | `PeerId`, `Digest`; `TrustStore`, `WaitingQueue`, invitations and rotation; `KeyMaterial`; `Clock`, `Random`; the `Handshake` and `Method` traits, the drivers and the frame functions; `Error`. |
 | `coqui_peer::pair` | Pairing by invitation, PIN or device flow: `Pairing`, `PairingJoiner`, `PairingResponder`, `PairingDesk` and their options. |
 | `coqui_peer::asynch` | The drivers and frame functions over tokio streams and async message transports (`tokio`). |
-| `coqui_peer::file` | Atomic writes: `write_new` never replaces, `replace` does; owner-only on request. |
+| `coqui_peer::storage` | Where records are kept: the `Storage` trait, `Memory`, `Folder` (`folder`), `read_or_create` for a method crate's identity, and `rules` (`storage-rules`). |
 | `coqui_peer::pem` | The PEM block format the store writes, with its header lines. |
 
 ## The key-proof contract

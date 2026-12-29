@@ -11,9 +11,12 @@ Development documentation lives with the source at <https://github.com/Boriken-D
 | `config-file` | `Settings::{default_path, from_file, from_slice}` (TOML, JSON; `anycfg`, `guatiao-serde`) | off |
 | `inject` | `guacara::inject`: run a program with secrets handed to it and its output masked, and generate a value (`getrandom`) | off |
 | `mcp` | `guacara::mcp`: the tool server for agents (the Model Context Protocol over a reader and a writer; JSON through `guatiao-serde`); implies `inject` | off |
+| `rest` | `guacara::rest`: the vaults, and the tools for an agent, over HTTP, for programs with a key (axum, tokio); implies `serve` and `mcp` | off |
 | `sign` | `Guacara::sign` with the key an item holds, `Guacara::public_keys`, `KeyInfo` (`ssh-key`, `rsa`) | off |
 | `ssh-agent` | `guacara::ssh_agent`: the SSH agent protocol over those keys, on a Unix socket or a Windows named pipe (`ssh-agent-lib`, `ssh-encoding`, `coqui-transport-pipe`); implies `sign` | off |
 | `peers` | `guacara::peers`: what paired machines may use, served over `guacara-link`; implies `ssh-agent` and `share` | off |
+| `serve` | `guacara::serve`: letting programs in and serving, over a `Keeper` the host gives; implies `peers` (`sysinfo`) | off |
+| `near` | `guacara::near`: announcing on the local network and hearing who does (mDNS); implies `peers` (`mdns-sd`, `sysinfo`) | off |
 | `share` | `Builder::shares`: an instance that is locked here is read through the desktop app of this user (`guacara-link`) | off |
 
 MSRV 1.89, edition 2024. A default build depends on `guacara-api`, `guatiao` (feature `load`) and `tracing`. The crate
@@ -30,6 +33,7 @@ without its values but a public user name; an agent (`mcp`) and a paired machine
 ```rust
 Guacara::builder() -> Builder
 Builder::registry(self, Registry) -> Self        // the caller's registry; without one an empty one is made
+Builder::lends(self, Arc<Registry>) -> Self      // looked in too, after its own; the caller keeps using it, nothing is added to it
 Builder::library(self, name, Library) -> Self    // a library linked into the program; may be repeated
 Builder::libraries(self, impl IntoIterator<Item = (name, Library)>) -> Self
 pub type Library = fn(guatiao::library::Host) -> Option<LibraryParts>;   // what `guatiao::local_providers!` writes
@@ -125,6 +129,8 @@ Changing instances while the library runs, for a host that edits the configurati
 Guacara::settings_schema(&self, provider: &str) -> Option<Value>       // the provider's settings schema; None if not offered
 Guacara::instance_settings(&self, instance: &str) -> Option<&InstanceSettings>
 Guacara::vaults(&self, instance: &str, &Caller) -> Result<Vaulted, Error>          // unlocks nothing, asks nobody; from `state` where the provider does not tell
+Guacara::ways(&self, &Caller) -> Vec<Vec<Way>>    // the vaults with more than one way: same id and revision; own instances first; asks other machines over their link
+pub struct Way { pub instance: String, pub within: String /* "" for an instance that is one vault */ }   // non_exhaustive
 Guacara::describe(&self, instance: &str, &Caller) -> Result<ProviderInfo, Error>   // builds it if needed
 Guacara::check_instance(&self, name: &str, &InstanceSettings) -> Result<(), Error>
 Guacara::set_instance(&mut self, name: &str, InstanceSettings) -> Result<(), Error>
@@ -243,8 +249,8 @@ The `agents` settings (all refuse by default; unknown keys are refused; a tool t
 | `agents.run` | `"never"` | `use_secret` to run a program: `"allowlist"` (only the strings in `agents.programs`, matched exactly as the agent names the program) or `"any"`; refused, the answer names the setting |
 | `agents.programs` | `[]` | with `run = "allowlist"`, the programs: a bare name, looked for in the absolute folders of the server's own `PATH` and never in the current directory (on Windows a `.bat` or `.cmd` with its extension), or an absolute path. The file found is what starts |
 | `agents.variables` | `[]` | with `run = "allowlist"`, the names `env` and `files` may use, exactly (on Windows in any letter case); with `"any"`, every name |
-| `agents.reveal` | `[]` | `read_secret` to give a value: `"<instance>"` or `"<instance>/<item>"` entries, the item by its stored id letter for letter; refused, the answer names the setting and suggests `use_secret`. Once it names anything, a `reference` in `add_item` and `update_item` is accepted only for what it names, wherever the copy goes |
-| `agents.write` | `[]` | writing: `"<instance>"` (`add_item`, and `update_item` of any item) or `"<instance>/<item>"` (`update_item` of the item stored under exactly that id) |
+| `agents.reveal` | `[]` | `read_secret` to give a value: `"<instance>"` or `"<instance>/<item>"` entries, the item by its stored id letter for letter, or `"<instance>/<vault>/"` for all of one vault of another machine's; refused, the answer names the setting and suggests `use_secret`. Once it names anything, a `reference` in `add_item` and `update_item` is accepted only for what it names, wherever the copy goes |
+| `agents.write` | `[]` | writing: `"<instance>"` (`add_item`, and `update_item` of any item) or `"<instance>/<item>"` (`update_item` of the item stored under exactly that id), or `"<instance>/<vault>/"` (`update_item` of any item of that vault of another machine's) |
 | `agents.hosts` | `false` | `hosts` in `add_item` and `update_item`, also an empty list: an item's hosts decide which sites its login is filled in on |
 
 The command's `mcp` subcommand serves on standard input and output with the configuration's `agents` settings; an
@@ -262,17 +268,23 @@ pub struct Settings { pub instances: BTreeMap<String, InstanceSettings>, pub cac
                       pub ssh_agent: SshAgentSettings, pub peers: BTreeMap<String, PeerSettings>,
                       pub serve: ServeSettings, pub programs: BTreeMap<String, ProgramSettings>, pub libraries: Vec<PathBuf> }
 pub enum Access { None /* default */, Read, Modify, Full }              // Ord: each gives what the one before gives
-pub struct PeerSettings { pub id: String, pub address: Option<String>, pub access: Access, pub keys: Vec<String> /* [] */,
-                          pub secrets: Vec<String> /* [] */, pub write: Vec<String> /* [] */, pub confirm: bool /* true */ }
-pub struct ProgramSettings { pub id: String, pub path: Option<String>, pub access: Access, pub secrets: Vec<String> /* [] */,
-                             pub write: Vec<String> /* [] */, pub confirm: bool /* true */ }   // as_peer(&self) -> PeerSettings
-pub struct ServeSettings { pub listen: Option<String> /* none */, pub identity: Option<PathBuf>,
+pub struct PeerSettings { pub id: String, pub address: Option<String>, pub certificate: Option<String>, pub access: Access, pub keys: Vec<String> /* [] */,
+                          pub secrets: Vec<String> /* [] */, pub write: Vec<String> /* [] */, pub rules: Vec<Rule> /* [] */,
+                          pub confirm: bool /* true */ }
+// An entry of `keys`, `secrets` or `write`, and `on`: `<vault>`, `<vault>/<item id>`, or `<vault>/<path>/` for all beneath, such as one vault of another machine's
+pub struct Rule { pub on: String, pub allow: Vec<String> /* [] */, pub deny: Vec<String> /* [] */ }
+pub struct ProgramSettings { pub id: String, pub by_key: bool /* false: over the link */, pub runs_programs: bool /* false */, pub path: Option<String>, pub access: Access, pub secrets: Vec<String> /* [] */,
+                             pub write: Vec<String> /* [] */, pub rules: Vec<Rule> /* [] */,
+                             pub confirm: bool /* true */ }   // as_peer(&self) -> PeerSettings
+pub struct ServeSettings { pub listen: Option<String> /* none */, pub certificate: Option<PathBuf>, pub certificate_key: Option<PathBuf> /* the same file */, pub announce: bool /* false */, pub http: Option<String> /* none */, pub http_in_app: bool /* false */, pub http_hosts: Vec<String> /* [] */, pub http_origins: Vec<String> /* [] */, pub identity: Option<PathBuf>,
+                           pub most_links: usize /* 32 */, pub most_links_of_one: usize /* 4 */,
                            pub in_app: bool /* false */,
                            pub programs_in_app: bool /* false */, pub door: Option<String>,
                            pub programs_id: Option<String> /* the app's id, written by the app */ }
 pub struct SshAgentSettings { pub keys: Vec<String> /* [] */, pub confirm: Vec<String> /* [] */,
                               pub endpoint: Option<PathBuf>, pub in_app: bool /* false */ }
-pub struct InstanceSettings { pub provider: String, pub settings: Map, pub unlock_with: Option<Reference> }
+pub struct InstanceSettings { pub provider: String, pub settings: Map, pub unlock_with: Option<Reference>,
+                              pub passes_on: bool /* false */, pub passes_on_keys: bool /* false */, pub signs_sha1: bool /* false */ }
 pub struct CacheSettings { pub enabled: bool /* false */, pub ceiling: u64 /* 300 s */,
                            pub serve_when_unreachable: bool /* false */, pub max_entries: u32 /* 1024 */,
                            pub file: Option<CacheFileSettings>, pub file_allowed: bool /* true */,
@@ -293,7 +305,7 @@ pub struct Denied { pub why: String }                 // names the setting that 
 // feature config-file
 Settings::default_path() -> Result<PathBuf, Error>        // guacara/guacara.cfg in %APPDATA%; $XDG_CONFIG_HOME, else ~/.config
 Settings::from_file(&Path) -> Result<Settings, Error>     // .cfg: TOML, or what a first line names (#!json); .toml; .json. Relative `libraries`,
-                                                          // `cache.file.path` and `serve.identity` are made relative to the file's directory
+                                                          // `cache.file.path`, `serve.identity` and `serve.certificate(_key)` are made relative to the file's directory
 Settings::from_slice(&[u8], name: &str) -> Result<Settings, Error>   // `name` is the file's: its extension and the first line choose the format
 Settings::to_text(&self, name: &str) -> Result<String, Error>        // JSON for a `.json` name, else TOML; LF, trailing newline
 Settings::write_file(&self, &Path) -> Result<(), Error>              // makes the folder, writes `.<name>.new` beside it, renames; keeps the
@@ -346,8 +358,8 @@ file. Until its next write a process does not see the other's changes.
 `sign` asks a provider that signs itself (`can_sign`). For any other, with the feature `sign`, the item is one of kind
 `key` whose field of kind `key` (`private_key` when several are) is an OpenSSH private key: Ed25519, ECDSA over P-256,
 P-384 or P-521, RSA with SHA-256 or SHA-512 (the default). The field is read past the cache for each signature, wiped
-after it and never in an answer. `Refused`: an algorithm the key does not have, one that hashes with SHA-1 (whoever
-signs), a key under a passphrase, an item that is no key. Without the feature: `Fault` with `unsupported`.
+after it and never in an answer. `Refused`: an algorithm the key does not have, one that hashes with SHA-1
+unless the instance's `signs_sha1` is on (whoever signs), a key under a passphrase, an item that is no key. Without the feature: `Fault` with `unsupported`.
 
 `public_keys` answers the items of kind `key` an instance holds (or the one item), each with its public key: the
 item's public field `public_key`, else worked out from the private key, read once for each revision of the item. What
@@ -370,13 +382,13 @@ pub const MAX_MESSAGE: usize = 256 KiB; MAX_CONNECTIONS: usize = 32;
 
 It answers `SSH_AGENTC_REQUEST_IDENTITIES` and `SSH_AGENTC_SIGN_REQUEST`; every other request, a malformed one and one
 past `MAX_MESSAGE` is `SSH_AGENT_FAILURE`, decided by its number before anything is decoded. `keys` and `confirm` name
-an instance (`vault`: every item of kind `key`) or one item (`vault/github`, its id letter for letter as it is stored);
+an instance (`vault`: every item of kind `key`) one item (`vault/github`, its id letter for letter as it is stored), or one vault of another machine's (`desk/lab/`);
 an identity's comment is `<instance>/<item>`. A `keys` entry a provider finds by a title or another spelling offers
 nothing, and the log names the stored id. A `confirm` entry that is no stored id asks about every key of its instance,
 one that names no instance, or one that is locked or does not answer, about every key, and a key two entries hold is
 asked about when either says so. A key in `confirm` is used only when `caller.attended`, the library has an `Asker` and it answers
 `true`, asked at every use; otherwise refused. An RSA key signs with SHA-256 or SHA-512 as the request's flags say, and
-a request with neither (SHA-1) or with a flag it does not know is refused. A certificate is not offered.
+a request with neither is SHA-1, made only where the instance's `signs_sha1` is on; one with a flag it does not know is refused. A certificate is not offered.
 
 With no endpoint named it is `$XDG_RUNTIME_DIR/guacara-ssh-agent.sock` (or in `$TMPDIR`), and on Windows, where all users
 share the names, `\\.\pipe\guacara-ssh-agent-<SID>` with this user's SID: read it from `Listener::name`, or from the line
@@ -384,6 +396,93 @@ the command prints. The endpoint opens to this user alone: a socket of mode 0600
 descriptor names this user and takes no client of another machine; a connection whose user is not this one is closed.
 A message has ten seconds to come in once it began. Every request leaves a `tracing` event at `info` with the target
 `guacara::served`: `from`, `instance`, `item`, `outcome`, `why`; never the data or the signature.
+
+## Announcing and finding (feature `near`: `guacara::near`)
+
+```rust
+pub const SERVICE: &str = "_guacara._tcp";
+near::announce(at: SocketAddr, &Network) -> Result<Announced, near::Error>   // where it listens; announced until the Announced is dropped
+near::look(&Network) -> Result<Look, near::Error>;  Look::next(&mut self, wait: Duration) -> Result<Option<Change>, near::Error>
+// batey::near's: Announced, Change { Here(Near), Gone(id), More }, Error, Look, MOST, Near { id, name, port, addresses, words }, Network
+```
+
+The host decides when: nothing here reads `ServeSettings::announce`. Announced are this computer's name, the port and `v=1`; no
+vault and no id. What is heard proves nothing: pair with it, or dial it with the id pairing gave. `Error::OnlyHere` for a loopback address.
+
+## Sharing from a program (feature `serve`: `guacara::serve`)
+
+```rust
+pub trait Keeper: Send + Sync {                                       // what the host gives; called from any thread
+    fn now(&self) -> (Guacara, Settings);                             // instances, peers, programs, ssh_agent as they are; quick
+    fn change(&self, change: &mut dyn FnMut(&mut Settings) -> Result<(), String>) -> Result<(), String>;  // whole or not at all
+    fn ask(&self, question: Question, stands: &dyn Fn() -> bool) -> Verdict;   // blocks; holds no lock `now` needs
+}
+pub struct Shares;                                                    // Clone, Debug; clones share what is remembered
+Shares::new(name: &str, Arc<dyn Keeper>) -> Shares                    // callers: <name>-ssh-agent, <name>-machines, <name>-programs
+    .serve_programs(&self, &pipe::Listener, &Identity, &Arc<AtomicBool>)       // guacara_link::door::listen; each blocks until the flag
+    .serve_machines(&self, &guacara_link::Listener, &Identity, &Arc<AtomicBool>)
+    .serve_keys(&self, &pipe::Listener, &Arc<AtomicBool>)                      // ssh_agent::listen
+    .serve_http(&self, TcpListener, &Arc<AtomicBool>) -> Result<(), Error>     // feature `rest`, below: the programs with `by_key`
+    .forget_program(&self, path: Option<&str>)                        // may be asked about again at once
+pub enum Wants { Sign, Read, Add, Change, Remove, Allow }
+pub struct Question { id: u32, wants, machine, machine_id: Option<PeerId>, program, program_id: Option<PeerId>, program_path,
+    asked_first: Option<PeerId> /* of a request who asks passes on, as it told */, instance: String, item: String, title, renamed, sites, becomes, kind, fields, dropped, private_key: bool }   // non_exhaustive
+pub enum Verdict { Yes, Allowed(Given), No, TimedOut, Withdrawn }     // non_exhaustive
+pub struct Given { pub access: Access, pub confirm: bool }
+pub struct Questions;                                                 // Default, Debug: a queue a Keeper may ask through
+Questions::{ask(&self, Question, stands) -> Verdict, shown(&self) -> Option<Shown>, answer(&self, id, yes), allow(&self, id, Given),
+    refuse_all(&self, id), look_again(&self)}
+pub struct Shown { pub question: Question, pub behind: u32, pub same: u32 }
+```
+
+- The host's settings are its own: nothing here reads or writes a file. `change` is called once for each program the person was
+  asked about, a refused one too (`Access::None`); one that could not be kept gets nothing.
+- `Wants::Allow` is answered by `Verdict::Allowed` alone, with what the program may use; a plain yes gives nothing.
+- After a no, programs that run from the same place are not asked about for a minute, longer after each that follows, a day at most;
+  four are asked about at once. A program is told apart by its key; where it runs from is what the system said, to be shown.
+- `Questions` shows one at a time, of another machine or program than the last when one waits, for two minutes; an answer counts only
+  for the one shown. Raise the flag of what is served, then call `look_again`, and what waits ends.
+- A question's texts were written by a vault, a program or another machine: draw them as plain text.
+
+## Over HTTP (feature `rest`: `guacara::rest`; `guacara serve --http`, `guacara clients`)
+
+```rust
+pub const KEY_PREFIX: &str = "guacara_";
+rest::new_key() -> Result<(Secret<String>, PeerId), Error>            // the key, kept nowhere, and the id to keep for it
+pub struct Reach { pub hosts: Vec<String> /* [] */, pub origins: Vec<String> /* [] */ }   // Default, non_exhaustive; Reach::of(&ServeSettings)
+pub type Runs = Box<dyn Fn(&PeerId) -> Option<AgentSettings> + Send + Sync>;   // what a key may run
+rest::may_run(&Settings, &PeerId) -> Option<AgentSettings>            // None without the program's runs_programs
+rest::serve(TcpListener, Arc<dyn guacara_link::Serving>, Reach, Runs, &Arc<AtomicBool>) -> Result<(), Error>   // blocks; any address
+```
+
+| Request | Answer |
+| --- | --- |
+| `GET /v1/vaults` | `Vaulted` |
+| `GET /v1/items?query=&host=&under=&deep=&after=&limit=` | `Listed` |
+| `POST /v1/items` with a `Writing` | `Written` |
+| `GET /v1/items/ID` | `Looked` |
+| `PATCH /v1/items/ID` with a `Writing` | `Written` |
+| `DELETE /v1/items/ID?expect=` | `Written` |
+| `GET /v1/items/ID/fields?name=&unless_revision=` | `Read`, with the values; `name` once for each field |
+| `POST /mcp` with a message of the Model Context Protocol | its answer; 202 for one that takes none |
+
+- For a script with neither this library nor the link. `Authorization: Bearer KEY`; `ID` is the id a listing gives, its `/` as `%2F`.
+  Bodies are the models as JSON. The status: 200 done, 202 waiting, 400 not understood, 401 no known key, 403 refused, 404 missing,
+  409 conflict or ambiguous, 422 needs input, 423 locked, 429 more than 4 of one key or 32 in all wait, 502 unreachable, 503 unavailable.
+- A key is a program of the settings with `by_key = true`: its grants, rules and `confirm` count as for any other. Its id is made from
+  the key in a way of its own, so an id on the link is good for nothing here, nor the other way round.
+- The defaults are for this computer, and each can be changed. A web page is answered when `serve.http_origins` names where it is from
+  (`*` any), with what its browser asks for first. A `Host` that is a name other than `localhost` is answered when `serve.http_hosts` has
+  it (`*` any); an address always is, since a page that points its own name here cannot name one.
+- `/mcp` is for an agent: `list_vaults`, `list_items`, `look_item`, `read_secret`, `add_item`, `update_item`, `remove_item`, over the
+  same requests, so the key's grants decide and the `agents` settings, which are for `guacara mcp`, do not.
+  A key with `runs_programs = true` (off by default) has `use_secret` too: a program runs here, as this user, when `agents.run`,
+  `agents.programs` and `agents.variables` allow it, with values read as every read of the key is. A person is asked about the
+  values, not about the run. An item is `<vault>/<item>`; a
+  field to write takes one of `generate`, `public` and `value`. It has no session and no stream (`GET` is 405).
+- HTTP is not encrypted. On `127.0.0.1` nobody else is on the way. On an address other machines reach, whoever is reads keys and values:
+  the command warns and serves; put something that encrypts in front of it (a TLS proxy, an SSH tunnel), or use the link, which is
+  encrypted. Whoever listens on the port first, another user of this computer too, is sent the key: keep the port the same.
 
 ## Paired machines (feature `peers`: `guacara::peers`; `guacara serve`, `guacara peers`)
 
@@ -407,15 +506,23 @@ key its link proved; two entries with one id are refused both.
 - `Peers::programs` is the same for other programs of this user, over `guacara_link::serve_door`: one set of rules decides both,
   and a program signs only with `Full`. An entry that may use nothing is one that was refused.
 - A host that makes a `Peers` for each request gives them one `Memory` (`Default`, `Clone`) with
-  `Peers::remembering(self, &Memory) -> Self`. It holds where listings go on, the question that waits of each peer (one at a
-  time; several with `Memory::queueing()`, for an `Asker` that queues them itself), and how the last ones ended: after three in a row without a yes the peer is refused unasked for 10 s, twice as long after
-  each that follows, at most 10 minutes.
+  `Peers::through_at_most(self, usize) -> Self` (3), `Peers::remembering(self, &Memory) -> Self`. It holds where listings go on, the question that waits of each peer (one at a
+  time; several with `Memory::queueing()`, for an `Asker` that queues them itself; of 16 peers at most at once), and how the
+  last ones ended: after three in a row without a yes the peer is refused unasked for 10 s, twice as long after each that
+  follows, at most 10 minutes.
 - `access` is over every instance, those added later too. `Read`: list, look and read, but no private key. `Modify`: add
   and change items as well. `Full`: remove items, read private keys and sign with them as well. `keys`, `secrets` and
   `write` give more, each where it names; a removal needs `Full`.
+- `rules` are exceptions about one instance or one item by its id, nearer than all of these: the item's over the instance's, the
+  instance's over `access`, and of two about the same a deny over an allow. They name `read`, `modify`, `full` or the acts
+  `item.see`, `item.read`, `item.add`, `item.change`, `item.remove`, `key.read`, `key.use`, and four that are in no level: with `session.use` the others hold for items of kind
+  `session`, and of no kind, too; `item.place` takes a write's `places`, `item.options` its `options`, and `item.lease` a read under a
+  lease, which is told back. With one that cannot be read (an unknown
+  act, an `on` that names neither, nothing allowed or denied) the peer may do nothing, and the log says which. An item kept back
+  is refused by its id, and by its title it is `Missing`, as one that is not there.
 - `write` names an instance (its items and new ones) or one item (changes of it only). It shows those items and reads
   none. A change is written with `create_only` when it is a new item, so nothing that came meanwhile is replaced. Refused:
-  a write with `options` or `places` (a place may share an item), one of kind `session` or of an empty kind, one that names no instance
+  a write with `options` without `item.options` or with `places` without `item.place` (a place may share an item), one of kind `session` or of an empty kind without `session.use`, one that names no instance
   while several could take it.
 - A change or removal names the revision of the item it was decided on (`expect`), so one that changed since is a
   `Conflict`; after a question the item is looked at again, and one that is not as it was is `Refused`. So is a read of an
@@ -425,7 +532,13 @@ key its link proved; two entries with one id are refused both.
   a provider finds by its title or another spelling is refused, with a warning that names the stored id. `keys` opens
   signing only, `secrets` reading only, and every field of it.
 - Not granted, not there and not a name are one answer, `Refused`. Also refused: an instance whose `describe` says
-  `relays` (or that cannot be described), an item of kind `session` or whose kind its vault leaves empty, a read that names a lease, over 32 fields.
+  `relays` (or that cannot be described) and whose `passes_on` is off, an item of kind `session` or whose kind its vault leaves empty without `session.use`, a read that names a lease without `item.lease`, over 32 fields.
+- `passes_on` (off): an instance over another machine or program is served like one of this machine's own, its items as
+  `<instance>/<their vault>/<item>`, within what is granted here and what the other side gives this machine. Its keys
+  sign with `passes_on_keys` (off), and the other machine is not told for whom. `Caller::through` and `Asking::through` carry the ids a request came through, who asked first at the front, which a question names
+  and the record keeps (`first`); only the machine that asks is proven, the rest is what it told. A request that came through
+  the machine it reaches, or through more than `serve.most_through` (3), is refused. What a rule denies of a path (`desk/personal`) it
+  denies of all beneath it, unless a rule about the item allows it; an allow is about its path alone.
 - `confirm`: asked through the `Asker` at every signature, read, change and removal, naming the machine, its id, the item
   and the fields (`fields_in_question`), and of a change every field it sets or
   removes, its new kind and title and its sites, by host; one with over `MAX_SITES` new sites is refused unasked; refused unless the answer is

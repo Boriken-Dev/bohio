@@ -2,7 +2,7 @@
 //!
 //! It answers two requests of the agent protocol, listing keys and signing, and refuses every other (adding,
 //! removing, locking, extensions). Which keys it offers is [`SshAgentSettings`]: none until the settings name them. A
-//! private key is read for one signature and never leaves the process, and nothing is signed with SHA-1.
+//! private key is read for one signature and never leaves the process, and nothing is signed with SHA-1 but where an instance's settings say so.
 //!
 //! [`SshAgent::answer`] is the protocol over one message, wherever it came from; [`serve`] runs it on a Unix socket or
 //! a Windows named pipe that only this user can open.
@@ -23,7 +23,7 @@ use ssh_key::public::KeyData;
 use ssh_key::{Algorithm, PublicKey, Signature};
 use zeroize::Zeroizing;
 
-use crate::agents::names;
+use crate::agents::{is_beneath, names};
 use crate::confirm::Confirmed;
 use crate::settings::SshAgentSettings;
 use crate::{Error, Guacara, KeyInfo};
@@ -56,9 +56,13 @@ pub struct SshAgent<'a> {
     relays: bool,
     /// Whether every use of every key is asked about, whatever the settings name.
     confirms: bool,
+    /// Which of the keys the settings name are offered; absent, all.
+    may: Option<May<'a>>,
     /// The keys last listed, so a signature does not list every item again.
     listed: Mutex<Vec<Offered>>,
 }
+
+type May<'a> = Box<dyn Fn(&str, &KeyInfo) -> bool + Send + Sync + 'a>;
 
 #[derive(Clone)]
 struct Offered {
@@ -97,8 +101,9 @@ pub fn is_answered(request: &[u8]) -> bool {
     matches!(request.first(), Some(&REQUEST_IDENTITIES | &SIGN_REQUEST))
 }
 
-/// The algorithm a sign request asks for; `Err` for flags that ask for what is not made (SHA-1, an unknown flag).
-fn algorithm(key: &KeyData, flags: u32) -> Result<Option<&'static str>, &'static str> {
+/// The algorithm a sign request asks for; `Err` for flags that ask for what is not made: an unknown one, or
+/// none, which is SHA-1, without `sha1`.
+fn algorithm(key: &KeyData, flags: u32, sha1: bool) -> Result<Option<&'static str>, &'static str> {
     if flags & !(RSA_SHA2_256 | RSA_SHA2_512) != 0 {
         return Err("a flag this agent does not know");
     }
@@ -109,8 +114,10 @@ fn algorithm(key: &KeyData, flags: u32) -> Result<Option<&'static str>, &'static
         Ok(Some("rsa-sha2-512"))
     } else if flags & RSA_SHA2_256 != 0 {
         Ok(Some("rsa-sha2-256"))
+    } else if sha1 {
+        Ok(Some("ssh-rsa"))
     } else {
-        Err("an RSA signature with SHA-1")
+        Err("an RSA signature with SHA-1, which the vault's setting signs_sha1 does not allow")
     }
 }
 
@@ -125,14 +132,22 @@ impl<'a> SshAgent<'a> {
             caller,
             relays: true,
             confirms: false,
+            may: None,
             listed: Mutex::default(),
         }
     }
 
-    /// This, offering no key of an instance whose answers are another machine's.
+    /// This, offering no key of an instance whose answers are another machine's, unless its settings pass on its keys.
     #[must_use]
     pub fn without_relaying(mut self) -> Self {
         self.relays = false;
+        self
+    }
+
+    /// This, offering only the keys `may` lets: it is given the entry of the settings that found the key, and the key.
+    #[cfg(feature = "peers")]
+    pub(crate) fn only(mut self, may: impl Fn(&str, &KeyInfo) -> bool + Send + Sync + 'a) -> Self {
+        self.may = Some(Box::new(may));
         self
     }
 
@@ -185,14 +200,22 @@ impl<'a> SshAgent<'a> {
             if instance.is_empty() || item.is_some_and(str::is_empty) {
                 continue;
             }
-            if !self.relays && self.guacara.is_relay(instance, &self.caller) {
+            if !self.relays && self.guacara.holds_back_keys(instance, &self.caller) {
                 tracing::warn!(instance, "not offered: its items are another machine's");
                 continue;
             }
-            for key in self.guacara.public_keys(instance, item, &self.caller) {
+            let beneath = item.filter(|item| is_beneath(item));
+            let one = item.filter(|_| beneath.is_none());
+            for key in self.guacara.public_keys(instance, one, &self.caller) {
+                if beneath.is_some_and(|within| !key.item.starts_with(within)) {
+                    continue;
+                }
                 let Ok(public) = PublicKey::from_openssh(&key.public_key) else {
                     continue;
                 };
+                if self.may.as_ref().is_some_and(|may| !may(entry, &key)) {
+                    continue;
+                }
                 held.push(Offered {
                     key,
                     public,
@@ -228,6 +251,10 @@ impl<'a> SshAgent<'a> {
                 Some((instance, item)) => (instance, Some(item)),
                 None => (entry.as_str(), None),
             };
+            let is_named =
+                |key: &KeyInfo| names(core::slice::from_ref(entry), &key.instance, &key.item);
+            let beneath = item.is_some_and(is_beneath);
+            let names_none = beneath && !held.iter().any(|each| is_named(&each.key));
             let mut within = |marked: &dyn Fn(&KeyInfo) -> bool| {
                 for each in held.iter_mut().filter(|each| marked(&each.key)) {
                     each.confirm = true;
@@ -241,7 +268,7 @@ impl<'a> SshAgent<'a> {
                 within(&|_| true);
                 continue;
             }
-            let found = item.map(|item| {
+            let found = item.filter(|_| !beneath).map(|item| {
                 self.guacara
                     .find(instance, item, &self.caller)
                     .map(|looked| looked.outcome)
@@ -262,8 +289,14 @@ impl<'a> SshAgent<'a> {
                     "ssh_agent.confirm names what does not answer now: every key is asked about"
                 );
                 within(&|_| true);
+            } else if names_none {
+                tracing::warn!(
+                    entry,
+                    "ssh_agent.confirm names a vault that holds no key offered: every key of the instance is asked about"
+                );
+                within(&|key| key.instance == instance);
             } else if found.is_none_or(|found| found.is_ok_and(|outcome| outcome.is_done())) {
-                within(&|key| names(core::slice::from_ref(entry), &key.instance, &key.item));
+                within(&is_named);
             } else {
                 tracing::warn!(
                     entry,
@@ -306,7 +339,7 @@ impl<'a> SshAgent<'a> {
         let record = |outcome: &str, why: &str| {
             tracing::info!(target: SERVED, from, instance, item, outcome, why, "a signature asked for");
         };
-        let algorithm = match algorithm(wanted, request.flags) {
+        let algorithm = match algorithm(wanted, request.flags, self.guacara.signs_sha1(instance)) {
             Ok(algorithm) => algorithm,
             Err(why) => {
                 record("refused", why);

@@ -4,6 +4,7 @@
 //! setters of [`TlsSettings`](crate::TlsSettings) as methods. A builder from another crate that
 //! holds one of these settings types calls them with these traits in scope.
 
+pub use crate::linger::LingerSetters;
 pub use crate::pairing::PairConfigSetters;
 pub use crate::policy::PolicySetters;
 pub use crate::settings::TlsSettingsSetters;

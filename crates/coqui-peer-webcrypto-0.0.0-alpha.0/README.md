@@ -94,16 +94,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Identities live in files, as PKCS#8 PEM that `openssl genpkey` can also write:
+The application says where a key is kept, by giving a `coqui_peer::storage::Storage`: its own database or key store, memory,
+or files with `Folder` (coqui-peer's feature `folder`, which this crate leaves off). The record is PKCS#8 PEM, which
+`openssl genpkey` can also write:
 
-```rust,no_run
-use std::path::Path;
-
+```rust
+use coqui_peer::storage::Memory;
 use coqui_peer_webcrypto::Identity;
 
 # fn main() -> Result<(), coqui_peer_webcrypto::Error> {
-let identity = Identity::open_or_create(Path::new("identity.pem"))?;
+let storage = Memory::default(); // or `Folder::at(state_directory)`, or your own
+let identity = Identity::open_or_create(&storage, "identity.pem")?; // made the first time
 println!("tell your peer this id: {}", identity.peer_id());
+assert!(!Identity::generate()?.create(&storage, "identity.pem")?); // a record is never replaced
+assert_eq!(Identity::read(&storage, "identity.pem")?.unwrap().peer_id(), identity.peer_id());
 # Ok(())
 # }
 ```
@@ -114,7 +118,7 @@ Everything is at the crate root; the shipped `AGENTS.md` is the full header.
 
 | Item | Purpose |
 | --- | --- |
-| `Identity` | a long-term P-256 key: generate, read, write, id |
+| `Identity` | a long-term P-256 key: generated, kept in the application's storage, its id |
 | `Trust` | whom a role admits: pins or a store |
 | `WebCrypto`, `WebCryptoHandshake` | the `coqui_peer::Method` and its `Handshake` |
 | `Session`, `Sealer`, `Opener` | the id, records, close and exports a handshake ends in |

@@ -9,6 +9,8 @@
 //! A tool's result is a JSON document with an `outcome` word (`done`, `missing`, `locked`, `refused`, ...) and, when
 //! it is not done, a `why`. Nothing it holds is a secret value, except what `read_secret` is allowed to give.
 
+#[cfg(feature = "rest")]
+pub(crate) mod granted;
 mod tools;
 
 use core::sync::atomic::AtomicBool;
@@ -37,12 +39,29 @@ environment, on its input or in a file; add_item and update_item, where the host
 secrets or ask for values to be generated; read_secret only works where the host allows revealing a value. A secret is named by a reference: \
 secret:<instance>/<item>#<field>.";
 
+/// What a tool answered: the document, and whether it is a failure the agent should notice.
+pub(crate) struct Reply {
+    body: Map,
+    error: bool,
+}
+
+/// The tools a server has.
+pub(crate) trait Tools {
+    /// What a client is told of them all.
+    fn instructions(&self) -> &'static str;
+
+    /// The answer to `tools/list`.
+    fn list(&self) -> Value;
+
+    /// Does `name` for a client that says it is `on_behalf`; `None` for a tool there is not.
+    fn call(&self, name: &str, arguments: &Value, on_behalf: Option<&str>) -> Option<Reply>;
+}
+
 /// What a tool call is handled with.
 pub(crate) struct Server<'a> {
     pub(crate) guacara: &'a Guacara,
     pub(crate) agents: &'a AgentSettings,
     pub(crate) interrupt: &'a AtomicBool,
-    on_behalf: Option<String>,
 }
 
 /// Serves requests read from `input` until it ends, writing each answer to `output` as one line.
@@ -60,12 +79,12 @@ pub fn serve(
     mut input: impl BufRead,
     mut output: impl Write,
 ) -> std::io::Result<()> {
-    let mut server = Server {
+    let server = Server {
         guacara,
         agents,
         interrupt,
-        on_behalf: None,
     };
+    let mut session = Session::new(&server);
     loop {
         let mut line = String::new();
         let read = (&mut input)
@@ -85,15 +104,7 @@ pub fn serve(
         if line.trim().is_empty() {
             continue;
         }
-        let answer = match guatiao_serde::text::json::from_str(
-            line.trim(),
-            Alloc::rust(),
-            Presentation::new(),
-        ) {
-            Ok(message) => server.handle(&message),
-            Err(_) => Some(error(Value::null(), PARSE_ERROR, "not JSON")),
-        };
-        if let Some(answer) = answer {
+        if let Some(answer) = session.answer(line.trim()) {
             send(&mut output, &answer)?;
         }
     }
@@ -130,7 +141,49 @@ fn text_of(value: &Value) -> Option<String> {
     String::from_value(value).ok()
 }
 
-impl Server<'_> {
+impl Tools for Server<'_> {
+    fn instructions(&self) -> &'static str {
+        INSTRUCTIONS
+    }
+
+    fn list(&self) -> Value {
+        tools::list()
+    }
+
+    fn call(&self, name: &str, arguments: &Value, on_behalf: Option<&str>) -> Option<Reply> {
+        tools::exists(name).then_some(())?;
+        let mut caller = Caller::new("mcp");
+        caller.on_behalf = on_behalf.map(str::to_owned);
+        caller.attended = false;
+        caller.purpose = TryAsRef::<Map>::try_as_ref(arguments)
+            .and_then(|a| a.get("purpose"))
+            .and_then(text_of);
+        Some(tools::call(self, &caller, name, arguments))
+    }
+}
+
+/// One client's conversation: what it said of itself, and the tools it has.
+pub(crate) struct Session<'a> {
+    tools: &'a dyn Tools,
+    on_behalf: Option<String>,
+}
+
+impl<'a> Session<'a> {
+    pub(crate) fn new(tools: &'a dyn Tools) -> Self {
+        Self {
+            tools,
+            on_behalf: None,
+        }
+    }
+
+    /// Answers the message `text`, where it takes an answer.
+    pub(crate) fn answer(&mut self, text: &str) -> Option<Value> {
+        match guatiao_serde::text::json::from_str(text, Alloc::rust(), Presentation::new()) {
+            Ok(message) => self.handle(&message),
+            Err(_) => Some(error(Value::null(), PARSE_ERROR, "not JSON")),
+        }
+    }
+
     /// Answers one message; a notification, or a message that is a response, is answered with nothing.
     fn handle(&mut self, message: &Value) -> Option<Value> {
         let Some(map) = TryAsRef::<Map>::try_as_ref(message) else {
@@ -153,7 +206,7 @@ impl Server<'_> {
         let result = match method.as_str() {
             "initialize" => Ok(self.initialize(params)),
             "ping" => Ok(Map::new().into()),
-            "tools/list" => Ok(tools::list()),
+            "tools/list" => Ok(self.tools.list()),
             "tools/call" => self.call(params),
             other if other.starts_with("notifications/") => return None,
             _ => Err((METHOD_NOT_FOUND, "no such method".to_owned())),
@@ -195,7 +248,7 @@ impl Server<'_> {
         result.set("protocolVersion", version);
         result.set("capabilities", capabilities);
         result.set("serverInfo", info);
-        result.set("instructions", INSTRUCTIONS);
+        result.set("instructions", self.tools.instructions());
         result.into()
     }
 
@@ -207,18 +260,11 @@ impl Server<'_> {
             .get("name")
             .and_then(text_of)
             .ok_or((INVALID_PARAMS, "tools/call takes a name".to_owned()))?;
-        if !tools::exists(&name) {
-            return Err((INVALID_PARAMS, "no such tool".to_owned()));
-        }
         let empty = Value::from(Map::new());
         let arguments = params.get("arguments").unwrap_or(&empty);
-        let mut caller = Caller::new("mcp");
-        caller.on_behalf.clone_from(&self.on_behalf);
-        caller.attended = false;
-        caller.purpose = TryAsRef::<Map>::try_as_ref(arguments)
-            .and_then(|a| a.get("purpose"))
-            .and_then(text_of);
-        let reply = tools::call(self, &caller, &name, arguments);
+        let on_behalf = self.on_behalf.as_deref();
+        let reply = self.tools.call(&name, arguments, on_behalf);
+        let reply = reply.ok_or((INVALID_PARAMS, "no such tool".to_owned()))?;
         let document: Value = reply.body.into();
         let text = guatiao_serde::text::json::to_string(&document, Presentation::new())
             .map_err(|_| (INVALID_PARAMS, "the result could not be written".to_owned()))?;

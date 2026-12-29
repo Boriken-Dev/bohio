@@ -47,6 +47,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `Document`, behind the new feature `edit`: TOML text edited in place. `set`, `merge` and `remove`
+  change what is named, and every other byte stays; `to_text` reads its result again before giving
+  it out.
+- `FileUpdate`: a file read, changed and replaced as one step under a lock that programs share, with
+  `Formats::edit_file` (feature `edit`) for a TOML file edited in place.
+- `Error::NotATable`, `Error::NotEditable`, `Error::EditMismatch` and `Error::Locked`.
 - Require an explicit default format in `Loader::new(&formats, default_format)`;
   registered file extensions and content markers can still take precedence.
 - Automatic format selection registered per extension; `.cfg` is enabled by

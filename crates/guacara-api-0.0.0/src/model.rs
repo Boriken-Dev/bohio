@@ -72,6 +72,9 @@ pub struct Caller {
     /// Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say
     /// whether its own window may be shown (see `unlock`).
     pub attended: bool,
+    /// Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front.
+    /// Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.
+    pub through: Vec<String>,
 }
 
 impl Caller {

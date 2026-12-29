@@ -1,9 +1,6 @@
 use core::fmt;
 #[cfg(feature = "generate")]
 use core::time::Duration;
-use std::fs;
-use std::io;
-use std::path::Path;
 #[cfg(feature = "generate")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,8 +11,10 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use crate::error::PeerError;
 use alloc::sync::Arc;
 use coqui_peer::PeerId;
-use coqui_peer::file::{self, Access};
 use coqui_peer::pem;
+#[cfg(feature = "generate")]
+use coqui_peer::storage::read_or_create;
+use coqui_peer::storage::{Access, Storage};
 
 /// A verified peer: the certificate the other side proved it holds the key of.
 ///
@@ -55,7 +54,7 @@ impl fmt::Debug for PeerIdentity {
 /// ([`from_pem_chain`](Identity::from_pem_chain)). The fingerprint is always the leaf
 /// certificate's.
 ///
-/// On disk it is one PEM file: the certificate block, then a PKCS#8 `PRIVATE KEY` block.
+/// Kept, it is one PEM text: the certificate block, then a PKCS#8 `PRIVATE KEY` block.
 pub struct Identity {
     fingerprint: PeerId,
     certificate: CertificateDer<'static>,
@@ -172,32 +171,39 @@ impl Identity {
         Ok(pem)
     }
 
-    /// Reads the identity file at `path`; `None` when it is absent. The file holds the
-    /// certificate, the intermediates that issued it, if any, and its key, as
-    /// [`from_pem_chain`](Identity::from_pem_chain) reads them: what
-    /// [`write_new`](Identity::write_new) writes for any identity.
+    /// The identity a record of a storage holds.
+    fn from_record(record: &[u8]) -> Result<Self, PeerError> {
+        let text = core::str::from_utf8(record).map_err(|_| PeerError::Certificate)?;
+        Self::from_pem_chain(text)
+    }
+
+    /// The identity in the record `name` of `storage`, or `None` when there is none. It never makes
+    /// one. The record holds the certificate, the intermediates that issued it, if any, and its key,
+    /// as [`from_pem_chain`](Identity::from_pem_chain) reads them: what
+    /// [`create`](Identity::create) writes for any identity.
     ///
     /// # Errors
     ///
-    /// [`PeerError::Io`] when it cannot be read, [`PeerError::Certificate`] when invalid.
-    pub fn read(path: &Path) -> Result<Option<Self>, PeerError> {
-        match fs::read_to_string(path) {
-            Ok(text) => Self::from_pem_chain(&text).map(Some),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(PeerError::Io(error)),
+    /// [`PeerError::Io`] with the storage's own error, unchanged; [`PeerError::Certificate`] when the
+    /// record is not such an identity.
+    pub fn read<S: Storage + ?Sized>(storage: &S, name: &str) -> Result<Option<Self>, PeerError> {
+        match storage.read(name)? {
+            Some(record) => Self::from_record(&record).map(Some),
+            None => Ok(None),
         }
     }
 
-    /// Writes the identity file without replacing an existing one, readable by its owner
-    /// alone (`0600` on Unix). Parent directories are created.
+    /// Writes the identity to a new record `name` of `storage`, for its owner alone
+    /// ([`Access::OwnerOnly`]), and returns `true`. When a record is there it returns `false` and
+    /// changes nothing: it never replaces one.
     ///
     /// # Errors
     ///
-    /// [`PeerError::Io`] with kind `AlreadyExists` when `path` exists.
-    pub fn write_new(&self, path: &Path) -> Result<(), PeerError> {
-        path.parent().ok_or(PeerError::Path)?;
+    /// [`PeerError::Io`] with the storage's own error, unchanged; [`PeerError::Certificate`] as
+    /// [`to_pem`](Identity::to_pem).
+    pub fn create<S: Storage + ?Sized>(&self, storage: &S, name: &str) -> Result<bool, PeerError> {
         let pem = self.to_pem()?;
-        file::write_new(path, pem.as_bytes(), Access::OwnerOnly).map_err(PeerError::Io)
+        Ok(storage.create(name, pem.as_bytes(), Access::OwnerOnly)?)
     }
 
     /// The certificate's fingerprint: what a peer pins.
@@ -475,24 +481,18 @@ impl Identity {
         Self::from_pem(&format!("{}{}", certificate.pem(), key.serialize_pem()))
     }
 
-    /// Reads the identity file at `path`, creating and writing a new identity when absent.
-    /// Two processes racing to create it end with the same identity.
+    /// The identity in the record `name` of `storage`, generating and writing one when there is none.
+    /// Of concurrent callers one creates the record, and all return its identity.
     ///
     /// # Errors
     ///
-    /// As [`read`](Identity::read) and [`write_new`](Identity::write_new).
-    pub fn open_or_create(path: &Path) -> Result<Self, PeerError> {
-        if let Some(identity) = Self::read(path)? {
-            return Ok(identity);
-        }
-        let identity = Self::generate()?;
-        match identity.write_new(path) {
-            Ok(()) => Ok(identity),
-            Err(PeerError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
-                Self::read(path)?.ok_or(PeerError::Certificate)
-            }
-            Err(error) => Err(error),
-        }
+    /// As [`read`](Identity::read), [`generate`](Identity::generate) and
+    /// [`create`](Identity::create).
+    pub fn open_or_create<S: Storage + ?Sized>(storage: &S, name: &str) -> Result<Self, PeerError> {
+        let record = read_or_create(storage, name, Access::OwnerOnly, || {
+            Ok::<_, PeerError>(Self::generate()?.to_pem()?.into_bytes().into())
+        })?;
+        Self::from_record(&record)
     }
 }
 

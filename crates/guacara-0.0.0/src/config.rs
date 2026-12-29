@@ -93,7 +93,8 @@ impl Settings {
     /// Reads a configuration file: a `.cfg` in the format its first line names (`#!json`, `#!toml`), TOML without one; a
     /// `.toml` or `.json` in that format.
     /// The values are checked against [`Settings`]'s schema, and an unknown key is refused. A relative path in
-    /// `libraries`, `cache.file.path`, `serve.identity` or `serve.door` is made relative to the file's directory.
+    /// `libraries`, `cache.file.path`, `serve.identity`, `serve.certificate`, `serve.certificate_key` or
+    /// `serve.door` is made relative to the file's directory.
     ///
     /// # Errors
     ///
@@ -120,7 +121,12 @@ impl Settings {
     pub fn make_absolute(&mut self, dir: &Path) {
         let file = self.cache.file.as_mut().map(|file| &mut file.path);
         let paths = self.libraries.iter_mut().chain(file);
-        for path in paths.chain(self.serve.identity.as_mut()) {
+        let serve = [
+            &mut self.serve.identity,
+            &mut self.serve.certificate,
+            &mut self.serve.certificate_key,
+        ];
+        for path in paths.chain(serve.into_iter().flatten()) {
             if path.is_relative() {
                 *path = dir.join(&*path);
             }
@@ -150,8 +156,15 @@ impl Settings {
         if let (Some(file), Some(was)) = (&mut settings.cache.file, &held.cache.file) {
             back(&mut file.path, &was.path);
         }
-        if let (Some(identity), Some(was)) = (&mut settings.serve.identity, &held.serve.identity) {
-            back(identity, was);
+        let (serve, was) = (&mut settings.serve, &held.serve);
+        for (path, was) in [
+            (&mut serve.identity, &was.identity),
+            (&mut serve.certificate, &was.certificate),
+            (&mut serve.certificate_key, &was.certificate_key),
+        ] {
+            if let (Some(path), Some(was)) = (path, was) {
+                back(path, was);
+            }
         }
         let mut resolved = held.clone();
         resolved.make_absolute(dir);

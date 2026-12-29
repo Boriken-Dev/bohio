@@ -5,14 +5,14 @@ contract and gotchas, so the crate can be used without reading its source. It sh
 package and is self-contained. Development documentation lives with the source at
 <https://github.com/jose-pr/anycfg-rs>.
 
-The crate has no Cargo features. MSRV Rust 1.89. A default build depends on `serde` (`std`) and
-`serde_path_to_error`. Version `0.1.0-alpha.0` is a pre-release and is not published; the API may
+MSRV Rust 1.89. A default build depends on `serde` (`std`) and `serde_path_to_error`. One Cargo
+feature, off by default: `edit` (`Document`, `Formats::edit_file`) adds `toml_edit`. Version `0.1.0-alpha.0` is a pre-release and is not published; the API may
 change in any release before 1.0.
 
 Imports: everything is at the crate root; there are no public modules.
 
 No `unsafe` code (`#![forbid(unsafe_code)]`). No process-wide state, logger or runtime. No built-in
-format, includes, interpolation, command execution or URLs. Only `Search::find`, `user_config_path`
+format (but TOML for `edit`), includes, interpolation, command execution or URLs. Only `Search::find`, `user_config_path`
 and `system_config_path` read the environment.
 
 ## Formats (`anycfg::{Formats, Codec, Callbacks, CodecError}`)
@@ -209,6 +209,58 @@ called for a single source. `None` is skipped. All absent is `NoSources`, or `fa
 The strategy is only a name given to the adapter. The crate walks no `V`, so a recursive value model
 enforces `max_depth` in `validate`; a typed load also enforces it on the merged value.
 
+## Changing a file (`anycfg::{FileUpdate, Document}`)
+
+```rust
+#[derive(Clone, Debug)]
+pub struct FileUpdate;
+impl FileUpdate {
+    pub fn new(path: impl Into<PathBuf>) -> Self;
+    pub fn wait(self, wait: Duration) -> Self;   // default DEFAULT_LOCK_WAIT, 10 s
+    pub fn without_lock(self) -> Self;
+    pub fn path(&self) -> &Path;
+    pub fn run<T, E: From<Error>>(&self, edit: impl FnOnce(&mut Vec<u8>) -> Result<T, E>) -> Result<T, E>;
+}
+pub const DEFAULT_LOCK_WAIT: Duration;
+
+// Feature `edit`.
+#[derive(Clone, Debug)]
+pub struct Document;
+impl Document {
+    pub fn parse(text: &str) -> Result<Self, Error>;
+    pub fn set<T: Serialize + ?Sized>(&mut self, path: &[&str], value: &T) -> Result<(), Error>;
+    pub fn merge<T: Serialize + ?Sized>(&mut self, path: &[&str], table: &T) -> Result<(), Error>;
+    pub fn remove(&mut self, path: &[&str]) -> Result<bool, Error>;  // whether it was there
+    pub fn to_text(&self) -> Result<String, Error>;
+}
+impl<V> Formats<V> {
+    pub fn edit_file<T, E: From<Error>>(&self, update: &FileUpdate, options: Options<'_>,
+        edit: impl FnOnce(&mut Document) -> Result<T, E>) -> Result<T, E>;
+}
+```
+
+**`run`** takes the lock, reads the file (no bytes when there is none), calls `edit`, and replaces the
+file when the bytes differ. The lock is the operating system's, on `.NAME.lock` beside the file, which
+stays there empty; a process that ends lets it go, and only programs that take it are held back. A wait
+that is over is `Locked`. `run` inside `run` on one file waits for itself: use `without_lock` inside. The
+file is replaced by a rename; a symbolic link stays one; permissions are kept, and the owner where the
+system allows it. A new file has the system's default permissions.
+
+**A path** is the tables' names from the root and then the key's, unquoted; `&[]` is the root table.
+`set` makes a table hold exactly the keys given; `merge` leaves the others, in nested tables too; both make
+the tables on the way. What already has its value keeps its text. `remove` takes the comment directly
+above along, and leaves one a blank line sets apart; a table with no header of its own goes with the last
+thing in it. A `None` in a table is an absent key. A null, bytes, an integer beyond 64 bits or a key that
+is not text is `Serialize`, and a value on the way to the path is `NotATable`; the document is then as it
+was.
+
+**What stays**: comments, order, spelling, line endings (a new line takes the file's usual one), a
+byte-order mark, a `#!` first line, and a last line with no ending. `to_text` reads its result again and is
+`EditMismatch` when it would not say what the edits meant.
+
+**`edit_file`** wants a format that answers to `toml`; a file in another is `NotEditable`, and its caller may
+write it whole through `run`. An empty or absent file is in its default format.
+
 ## Finding the file (`anycfg::{Search, user_config_path, system_config_path, default_configs}`)
 
 ```rust
@@ -274,6 +326,10 @@ pub enum Error {
     NotFound { path: PathBuf, variable: Option<String> },
     HomeUnavailable,
     InvalidConfigName,
+    NotATable { path: String },                      // `server.tls`: a value on the way to an edit
+    NotEditable { format: String },
+    EditMismatch,
+    Locked { path: PathBuf },
     Io(std::io::Error),
 }
 ```

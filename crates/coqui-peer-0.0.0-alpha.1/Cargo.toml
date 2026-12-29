@@ -1,4 +1,4 @@
-# coqui-peer/. at 51447094f485bf2a715939d76c6d8c3d1cddaa9b, with what it inherits written out.
+# coqui-peer/. at 9e9f20669ce15b90265617901d583bc831ad446d, with what it inherits written out.
 [package]
 name = "coqui-peer"
 version = "0.0.0-alpha.1"
@@ -23,6 +23,8 @@ serde = ["dep:serde"]
 tokio = ["dep:tokio"]
 pin = ["dep:spake2", "dep:hkdf", "dep:hmac", "dep:rand_core"]
 coqui-transport = ["dep:coqui-transport"]
+folder = ["dep:rustix"]
+storage-rules = []
 [dependencies]
 [dependencies.data-encoding]
 version = "2"
@@ -78,6 +80,14 @@ optional = true
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
 rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
+optional = true
+[target]
+[target."cfg(target_os = \"android\")"]
+[target."cfg(target_os = \"android\")".dependencies]
+[target."cfg(target_os = \"android\")".dependencies.rustix]
+version = "1"
+default-features = false
+features = ["fs", "std"]
 optional = true
 [dev-dependencies]
 tempfile = "3"

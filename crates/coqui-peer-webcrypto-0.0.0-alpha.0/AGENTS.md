@@ -9,7 +9,7 @@ the package and is self-contained. Development documentation lives with the sour
 | --- | --- | --- | --- |
 | `pin` | `coqui-peer/pin` (SPAKE2, HKDF, HMAC) | PIN pairing (`pair::Pairing::pin`) | off |
 
-MSRV Rust 1.89. A default build depends on `coqui-peer` (by git revision, `be72492`, which carries `pair::PairingStore`), `coqui-builder` (by revision), `p256`,
+MSRV Rust 1.89. A default build depends on `coqui-peer` (by git revision, `9e9f206`, which carries `pair::PairingStore`), `coqui-builder` (by revision), `p256`,
 `aes-gcm`, `hkdf`, `sha2`, `data-encoding`, `serde`, `serde_json`, `getrandom` and `zeroize`. This crate
 is unreleased, with no independent security review: depend on a git revision, and name the same
 `coqui-peer` revision if you use it directly; the wire and API may change at any commit. This is the method named `webcrypto` of `coqui-peer` (`PeerId`, `TrustStore`, the sans-IO
@@ -21,7 +21,7 @@ of `coqui-builder`'s `NonDefault`: its `value` and `default` print as `Type(text
 `Random(caller's)`). `prelude` holds the settings' setter traits.
 
 No `unsafe` code (`#![forbid(unsafe_code)]`), no process-wide state. Nothing reads a file or an
-environment variable unless the caller names a path. Ephemeral scalars, traffic keys, the export secret,
+environment variable: an identity is a record of the storage the caller gives. Ephemeral scalars, traffic keys, the export secret,
 long-term keys and PEM text are held on the heap and zeroed when dropped; copies a move leaves on the
 stack, and the stack state of `p256`, `hkdf`, `sha2` and `aes-gcm`, are not.
 
@@ -35,17 +35,29 @@ impl Identity {
     pub fn from_pkcs8_der(der: &[u8]) -> Result<Identity, Error>;
     pub fn from_pkcs8_pem(text: &str) -> Result<Identity, Error>; // -----BEGIN PRIVATE KEY-----
     pub fn to_pkcs8_pem(&self) -> Result<Zeroizing<String>, Error>;
-    pub fn read(path: &Path) -> Result<Option<Identity>, Error>;  // None when absent
-    pub fn write_new(&self, path: &Path) -> Result<(), Error>;    // never replaces; 0600 on Unix; creates parents
-    pub fn open_or_create(path: &Path) -> Result<Identity, Error>;
+    // S: Storage + ?Sized (coqui_peer::storage)
+    pub fn read(storage: &S, name: &str) -> Result<Option<Identity>, Error>;   // None: no record; never makes one
+    pub fn create(&self, storage: &S, name: &str) -> Result<bool, Error>;      // Access::OwnerOnly; false, changing nothing, when a record is there
+    pub fn open_or_create(storage: &S, name: &str) -> Result<Identity, Error>; // of concurrent callers one creates it, all get it
     pub fn peer_id(&self) -> PeerId;                              // SHA-256 of spki_der
     pub fn spki_der(&self) -> &[u8; 91];
     pub fn key_material(&self) -> KeyMaterial;                    // method "webcrypto", label "PUBLIC KEY"
 }
 ```
 
-On Windows a written file inherits its directory's ACL. Errors: `Error::Key` for what is not a P-256
-PKCS#8 key (SEC1 `EC PRIVATE KEY` is not), `Error::Io` for the file, `Error::Random`.
+Errors: `Error::Key` for what is not a P-256
+PKCS#8 key (SEC1 `EC PRIVATE KEY` is not), `Error::Io` for the storage, `Error::Random`.
+
+**Where it is kept is the application's choice**: a record of its `coqui_peer::storage::Storage` (a table, a key store),
+of `Memory`, or a file with `Folder`, from coqui-peer's feature `folder`, which this crate does not turn on. The record is
+the PEM text, byte for byte. A storage's own error arrives unchanged, kind and text, in `Error::Io`.
+
+```rust
+let identity = Identity::open_or_create(&storage, "identity.pem")?;      // the application's Storage
+let identity = Identity::open_or_create(&Folder::at(state_dir), "identity.pem")?;
+let (folder, name) = Folder::of_file(path)?;                             // a key file a user names
+let identity = Identity::read(&folder, &name)?;                          // `folder.owner_only()` refuses one others have any access to
+```
 
 ## Trust (`coqui_peer_webcrypto::Trust`)
 
