@@ -32,6 +32,7 @@ import 'package:guatiao_flutter/guatiao_flutter.dart' show IntakeFormView;
 import 'package:material_ui/material_ui.dart';
 
 import 'played_collection.dart';
+import 'played_vaults.dart';
 
 /// A core the test plays: it keeps what it was asked, and tells what the test says happened.
 class PlayedCore implements Core {
@@ -43,6 +44,9 @@ class PlayedCore implements Core {
   final over = <int>{};
   final _news = StreamController<NewsEventsItem>(sync: true);
   final kept = PlayedCollection();
+
+  @override
+  final PlayedVaults vaults = PlayedVaults();
   String? refusal;
 
   /// Why there is no collection.

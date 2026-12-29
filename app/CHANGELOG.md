@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Search on the local network, in Proxmox VE, behind a Redfish controller, among phones and behind other nodes.
 - The app as a gateway: another app or Bohío node may be let in, and reaches what this one reaches.
 - Passwords in the person's own vaults, the `[vault.NAME]` tables of `bohio-app.cfg`: a connection holds only the reference.
+- Vaults in the settings: how each stands, opening and locking them, what their providers offer (such as making their file),
+  adding, changing, renaming and removing them.
 - Import from PuTTY, mRemoteNG, Remmina, `.rdp` files, this app's own export and the `config.toml` of Batey, as the app was called before. Passwords are
   never taken over.
 - `bohio-app-cli`: the same connections in a console, and a gateway without a window.

@@ -15,6 +15,7 @@ import 'import_dialog.dart';
 import 'record_actions.dart';
 import 'session_view.dart';
 import 'shortcuts.dart';
+import 'vault_section.dart';
 import 'words.dart';
 
 /// What the person chooses for the whole app.
@@ -23,10 +24,16 @@ class SettingsPage extends StatelessWidget {
     super.key,
     required this.sessions,
     required this.appearance,
+    this.toVaults = false,
+    this.onShownVaults,
   });
 
   final Sessions sessions;
   final Appearance appearance;
+
+  /// The person was led to the vaults from elsewhere; [onShownVaults] once they are in view.
+  final bool toVaults;
+  final VoidCallback? onShownVaults;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -97,6 +104,11 @@ class SettingsPage extends StatelessWidget {
                       onChanged: (on) => sessions.reaches.turn(on: on),
                     ),
                   ],
+                ),
+                VaultSettings(
+                  sessions: sessions,
+                  wanted: toVaults,
+                  onShown: onShownVaults,
                 ),
                 _TerminalSettings(shelf: shelf),
                 ShortcutSettings(

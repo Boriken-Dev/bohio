@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bohio_app/src/collection/findings.dart';
 import 'package:bohio_app/src/collection/shelf.dart';
+import 'package:bohio_app/src/collection/vault_uses.dart';
 import 'package:bohio_app/src/core/core.dart';
 import 'package:bohio_app/src/sessions/reaches.dart';
 import 'package:bohio_app/src/sessions/sessions.dart' show requestFor;
@@ -261,6 +262,103 @@ username = "root"
         throwsA(isA<BadValue>()),
       );
       await core.close();
+    },
+  );
+
+  test(
+    'a vault kept in a file is added, opened, renamed and removed',
+    () async {
+      final home = folder.path;
+      final config = '$home/bohio-app.cfg';
+      File(config).writeAsStringSync('# Kept by hand.\n');
+      final core = await NativeCore.start(
+        '$home/client.key',
+        collection: '$home/collection.sqlite3',
+        config: config,
+        vaults: true,
+      );
+      addTearDown(core.close);
+      final vaults = core.vaults;
+      final shelf = Shelf(core);
+      final file = (await vaults.providers()).providers.singleWhere(
+        (each) => each.id == 'file',
+      );
+      expect(file.available, isTrue);
+      expect((file.settings! as Map)['properties'], contains('create'));
+
+      var outline = await vaults.outline();
+      expect(outline.vaults, isEmpty);
+      VaultSaving saving(String? was, String name, String revision) =>
+          VaultSaving(
+            was: was,
+            name: name,
+            provider: 'file',
+            settings: {'path': '$home/store', 'create': true},
+            revision: revision,
+          );
+      await vaults.save(saving(null, 'home', outline.revision));
+      // Made from a file that has changed since: refused as such.
+      await expectLater(
+        vaults.save(saving(null, 'more', outline.revision)),
+        throwsA(
+          isA<VaultRefusal>().having((e) => e.changed, 'changed', isTrue),
+        ),
+      );
+
+      var row = await vaults.vault('home');
+      expect((row.state, row.takesSecret), (VaultState.locked, false));
+      final make = row.actions.single;
+      expect(make.form, isNotNull);
+      var answer = await vaults.act(
+        'home',
+        VaultActing(action: make.name, input: {'password': 'open sesame'}),
+      );
+      expect(answer.outcome, VaultOutcome.done);
+      expect(answer.vault.state, VaultState.unlocked);
+      row = await vaults.lock('home');
+      expect((row.state, row.takesSecret), (VaultState.locked, true));
+      answer = await vaults.unlock('home', const VaultUnlocking(secret: 'no'));
+      expect(answer.outcome, VaultOutcome.refused);
+      answer = await vaults.unlock(
+        'home',
+        const VaultUnlocking(secret: 'open sesame'),
+      );
+      expect(answer.outcome, VaultOutcome.done);
+
+      shelf.save(
+        const Connection(
+          id: 'c',
+          name: 'Attic',
+          scheme: 'ssh',
+          address: 'attic.local',
+          secrets: {'password': 'secret:home/attic#password'},
+        ),
+      );
+      outline = await vaults.outline();
+      final uses = await usesOf(shelf, vaults, outline.vaults, 'home');
+      expect(uses.records.single.name, 'Attic');
+      expect(uses.vaults, isEmpty);
+      final form = await vaults.settings('home');
+      await vaults.save(
+        VaultSaving(
+          was: 'home',
+          name: 'my keys',
+          provider: form.provider,
+          settings: form.settings,
+          revision: form.revision,
+        ),
+      );
+      expect(await moveUses(shelf, vaults, uses, 'home', 'my keys'), isEmpty);
+      expect((shelf['c']! as Connection).secrets, {
+        'password': 'secret:my%20keys/attic#password',
+      });
+
+      outline = await vaults.outline();
+      expect(outline.vaults.single.name, 'my keys');
+      await vaults.remove('my keys', revision: outline.revision);
+      expect((await vaults.outline()).vaults, isEmpty);
+      expect(File('$home/store').existsSync(), isTrue);
+      expect(File(config).readAsStringSync(), contains('# Kept by hand.'));
     },
   );
 }

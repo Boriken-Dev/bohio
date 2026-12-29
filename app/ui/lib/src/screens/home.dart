@@ -83,6 +83,9 @@ class _HomeState extends State<Home> {
   /// The kept record whose page is shown while no session is in front.
   String? _chosen;
 
+  /// The settings are to show their vaults as they next come up.
+  var _toVaults = false;
+
   /// The profile and the source whose pages are shown, by their sections.
   final _chosenIn = <String, String>{};
 
@@ -449,6 +452,13 @@ class _HomeState extends State<Home> {
 
   void _fill() => _full?.request(!_full!.value);
 
+  void _showVaults() {
+    // A screen that is filled has no way to another page.
+    if (_full?.value ?? false) _full!.request(false);
+    setState(() => _toVaults = true);
+    _frame.frame?.select('settings');
+  }
+
   bool _takesKeys(Session session) =>
       _keys[session.tab] ?? (_full?.value ?? false);
 
@@ -587,6 +597,8 @@ class _HomeState extends State<Home> {
                 main: (_) => SettingsPage(
                   sessions: _sessions,
                   appearance: widget.appearance,
+                  toVaults: _toVaults,
+                  onShownVaults: () => setState(() => _toVaults = false),
                 ),
               ),
             ],
@@ -705,6 +717,7 @@ class _HomeState extends State<Home> {
     return SessionView(
       key: _places.putIfAbsent(session.tab, GlobalKey.new),
       session: session,
+      onVaults: _showVaults,
       shelf: _sessions.shelf,
       client: _sessions.core.clientId,
       fit: _fits[session.tab] ?? DesktopFit.whole,

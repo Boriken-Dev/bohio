@@ -18,7 +18,8 @@ Bohío itself is the library and the program in this repository; this app is one
 - Connections in folders, with hosts and profiles that they take settings from, a search over all of it, and import from PuTTY,
   mRemoteNG, Remmina and `.rdp` files.
 - Machines are found on the local network, in Proxmox VE, behind Redfish controllers, among phones, and behind other nodes.
-- A password stays in the person's own vault ([Guácara](https://github.com/Boriken-Dev/guacara)): a connection keeps a reference.
+- A password stays in the person's own vault ([Guácara](https://github.com/Boriken-Dev/guacara)): a connection keeps a reference. Vaults are
+  added, opened, locked, changed and removed in the app's settings.
 - A gateway: another app or node that the person lets in reaches what this app reaches, as far as its role goes.
 - Tabs, panes and windows of their own.
 
@@ -87,7 +88,7 @@ collection = "D:/shared/connections.sqlite3"
 ```
 
 Passwords are kept in vaults, which the app reaches with the library of [Guácara](https://github.com/Boriken-Dev/guacara) and names in
-its own `bohio-app.cfg`:
+its own `bohio-app.cfg`. Settings, Vaults adds and changes them there, and the file can be written by hand too:
 
 ```toml
 [vault.home]
@@ -102,6 +103,10 @@ provider = "remote"          # the vaults the Guácara app shares on this comput
 vault keeps it (`secret:NAME/ITEM#FIELD`) or a file that this user alone can read (`file:PATH`), or is left out and the person is
 asked. A connection holds only where its password is, such as
 `secret:home/box#password`, and is given one when a password that was typed is kept and lets the person in.
+
+A change made in the settings keeps the rest of the file, its comments and layout included, when it is TOML. A file of another
+format is written whole, and only once the person said so. A vault of the system's file is shown there and changed in that file.
+Renaming a vault offers to move what named it; removing one leaves its store and what is in it.
 
 - What is kept is given once, to the machine and the account the connection names. Where the machine proves who it is, as over SSH or
   TLS, that is after it is trusted; where it proves nothing, as with telnet or VNC without TLS, the password goes to whatever

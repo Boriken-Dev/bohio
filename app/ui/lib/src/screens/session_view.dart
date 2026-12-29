@@ -35,6 +35,7 @@ class SessionView extends StatelessWidget {
     required this.takesSystemKeys,
     required this.isShortcut,
     required this.onClose,
+    this.onVaults,
   });
 
   final Session session;
@@ -56,6 +57,9 @@ class SessionView extends StatelessWidget {
   final bool Function(KeyEvent event) isShortcut;
   final VoidCallback onClose;
 
+  /// Leads to where vaults are set up.
+  final VoidCallback? onVaults;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([session, shelf]),
@@ -65,7 +69,12 @@ class SessionView extends StatelessWidget {
       // With nowhere to keep it, nothing is offered to be chosen.
       final keeps = shelf.why == null;
       if (session.question case final question?) {
-        return QuestionView(session: session, question: question);
+        return QuestionView(
+          session: session,
+          question: question,
+          // Only what is kept has a place for a reference to its password.
+          onVaults: keeps && session.kept != null ? onVaults : null,
+        );
       }
       final shown = switch (session) {
         TerminalSession() => TerminalScreenView(

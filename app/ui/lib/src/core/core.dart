@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
-import 'package:guatiao/guatiao.dart' show GuatiaoException, Instance, Registry;
+import 'package:guatiao/guatiao.dart'
+    show Busy, GuatiaoException, Instance, Ref, Registry, Value;
 
 import 'collection.dart';
 import 'kinds.g.dart';
@@ -13,6 +14,7 @@ import 'protocols.g.dart';
 import 'served.g.dart';
 import 'serving.g.dart';
 import 'settings.g.dart';
+import 'vaults.dart';
 
 export 'collection.dart';
 export 'kinds.g.dart' show BohioAppSession;
@@ -21,6 +23,7 @@ export 'open.g.dart';
 export 'protocols.dart';
 export 'reply.g.dart';
 export 'served.g.dart';
+export 'vaults.dart';
 
 /// What the app asks of the native core. No call here waits for another machine.
 abstract interface class Core {
@@ -71,6 +74,9 @@ abstract interface class Core {
 
   /// What the person keeps. Refused with the reason when it cannot be used, while sessions open all the same.
   Collection collection();
+
+  /// The vaults passwords are kept in.
+  Vaults get vaults;
 
   /// Lets other apps see and open what is shared with them, at each of [endpoints]; what was served before ends first. An
   /// app that is not let in is told of in the [news].
@@ -254,6 +260,9 @@ class NativeCore implements Core {
       NativeCollection(_collection ??= _opened.core.collection());
 
   @override
+  late final Vaults vaults = _NativeVaults(_settings);
+
+  @override
   Served serve(List<String> endpoints) {
     final answer = _opened.core.serve(Serving(endpoints: endpoints).toDart());
     try {
@@ -309,6 +318,117 @@ class NativeCore implements Core {
     _opened.close();
     // With no listener its future would never come.
     unawaited(_news.close());
+  }
+}
+
+/// Each call is made on an isolate of its own, which waits for the vault in the place of the app's.
+class _NativeVaults implements Vaults {
+  _NativeVaults(this._settings);
+
+  final Settings _settings;
+
+  @override
+  Future<VaultProviders> providers() => _askVaults(
+    _settings,
+    (vaults) => _answer(vaults.providers(), VaultProviders.fromValue),
+  );
+
+  @override
+  Future<VaultList> outline() => _askVaults(
+    _settings,
+    (vaults) => _answer(vaults.outline(), VaultList.fromValue),
+  );
+
+  @override
+  Future<VaultRow> vault(String name) => _askVaults(
+    _settings,
+    (vaults) => _answer(vaults.vault(name), VaultRow.fromValue),
+  );
+
+  @override
+  Future<VaultForm> settings(String name) => _askVaults(
+    _settings,
+    (vaults) => _answer(vaults.settings(name), VaultForm.fromValue),
+  );
+
+  @override
+  Future<void> save(VaultSaving saving) =>
+      _askVaults(_settings, (vaults) => _given(saving.toDart(), vaults.save));
+
+  @override
+  Future<void> remove(
+    String name, {
+    required String revision,
+    bool writeWhole = false,
+  }) => _askVaults(
+    _settings,
+    (vaults) => vaults.remove(name, revision, writeWhole),
+  );
+
+  @override
+  Future<VaultAnswer> unlock(String name, VaultUnlocking unlocking) =>
+      _askVaults(
+        _settings,
+        (vaults) => _given(
+          unlocking.toDart(),
+          (value) => _answer(vaults.unlock(name, value), VaultAnswer.fromValue),
+        ),
+      );
+
+  @override
+  Future<VaultAnswer> act(String name, VaultActing acting) => _askVaults(
+    _settings,
+    (vaults) => _given(
+      acting.toDart(),
+      (value) => _answer(vaults.act(name, value), VaultAnswer.fromValue),
+    ),
+  );
+
+  @override
+  Future<VaultRow> lock(String name) => _askVaults(
+    _settings,
+    (vaults) => _answer(vaults.lock(name), VaultRow.fromValue),
+  );
+}
+
+Future<T> _askVaults<T>(
+  Settings settings,
+  T Function(BohioAppVaultsRemote vaults) ask,
+) async {
+  final (answer, refusal) = await Isolate.run<(T?, VaultRefusal?)>(() {
+    final opened = _Opened(settings);
+    try {
+      final vaults = opened.core.vaults();
+      try {
+        return (ask(vaults), null);
+      } finally {
+        vaults.destroy();
+      }
+    } on GuatiaoException catch (refused) {
+      return (null, VaultRefusal(refused.message, changed: refused is Busy));
+    } finally {
+      opened.close();
+    }
+  });
+  if (refusal != null) throw refusal;
+  return answer as T;
+}
+
+T _answer<T>(Value answer, T Function(Ref value) read) {
+  try {
+    return read(answer);
+  } finally {
+    answer.close();
+  }
+}
+
+/// [plain] may hold a password, so the value made of it is wiped once it was given.
+T _given<T>(Map<String, Object?> plain, T Function(Value value) give) {
+  final value = Value.sensitive(plain);
+  try {
+    return give(value);
+  } finally {
+    value.close();
   }
 }
 

@@ -12,10 +12,14 @@ class QuestionView extends StatelessWidget {
     super.key,
     required this.session,
     required this.question,
+    this.onVaults,
   });
 
   final Asking session;
   final SessionQuestion question;
+
+  /// Leads to where vaults are set up, where a password could be kept and there is none to keep it.
+  final VoidCallback? onVaults;
 
   @override
   Widget build(BuildContext context) => question.asked.identity == null
@@ -23,6 +27,7 @@ class QuestionView extends StatelessWidget {
           key: ValueKey(question.number),
           session: session,
           question: question,
+          onVaults: onVaults,
         )
       : _Identity(session: session, question: question);
 }
@@ -99,10 +104,16 @@ class _Identity extends StatelessWidget {
 
 /// Asks for what a machine or a key wants to be told.
 class _Fill extends StatefulWidget {
-  const _Fill({super.key, required this.session, required this.question});
+  const _Fill({
+    super.key,
+    required this.session,
+    required this.question,
+    this.onVaults,
+  });
 
   final Asking session;
   final SessionQuestion question;
+  final VoidCallback? onVaults;
 
   @override
   State<_Fill> createState() => _FillState();
@@ -151,6 +162,7 @@ class _FillState extends State<_Fill> {
   Widget build(BuildContext context) {
     final look = LookTokens.of(context);
     final asked = widget.question.asked;
+    final password = asked.kind == 'password' || asked.kind == 'passphrase';
     return EmptyState(
       icon: Icons.key_outlined,
       problem: asked.again ?? false,
@@ -178,6 +190,15 @@ class _FillState extends State<_Fill> {
               value: _keepIn == vault,
               onChanged: (on) =>
                   setState(() => _keepIn = on == true ? vault : null),
+            ),
+          if (widget.onVaults case final toVaults?
+              when password && widget.question.vaults.isEmpty)
+            TextButton(
+              onPressed: toVaults,
+              child: Text(
+                'No vault can keep it. Set one up in Settings.',
+                style: TextStyle(color: look.muted),
+              ),
             ),
         ],
       ),
