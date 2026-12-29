@@ -1,0 +1,43 @@
+# coqui-vnc/. at 3e098ee1c5961e424254b8b0554738d17104147e, with what it inherits written out.
+[package]
+name = "coqui-vnc"
+description = "VNC (RFB) for clients: pictures, input, clipboard, sound and encrypted logins, without I/O of its own"
+version = "0.2.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+repository = "https://github.com/Boriken-Dev/coqui-vnc"
+readme = "README.md"
+exclude = [".*", "*.local.*"]
+[features]
+default = ["tokio"]
+tokio = ["dep:tokio"]
+[dependencies]
+aes = "0.8"
+des = "0.8"
+eax = "0.5"
+flate2 = "1"
+md-5 = "0.10"
+rand = "0.8"
+rsa = "0.9"
+sha1 = "0.10"
+sha2 = "0.10"
+thiserror = "1"
+zune-core = "0.5"
+zune-jpeg = "0.5"
+[dependencies.coqui-sslcontext]
+git = "https://github.com/Boriken-Dev/coqui-sslcontext"
+rev = "9eecec496505f9931390496fbce97df42566a266"
+[dependencies.rustls]
+version = "0.23"
+default-features = false
+features = ["std", "tls12"]
+[dependencies.tokio]
+version = "1"
+features = ["io-util", "sync", "time"]
+optional = true
+[dev-dependencies]
+rcgen = "0.14"
+[dev-dependencies.tokio]
+version = "1"
+features = ["macros", "net", "rt-multi-thread", "test-util"]

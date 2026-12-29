@@ -1,0 +1,26 @@
+[package]
+name = "ironrdp-str"
+version = "0.2.2"
+description = "Typed wire-aware string primitives for RDP protocol fields"
+edition.workspace = true
+rust-version = "1.94"
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+arbitrary = ["std", "dep:arbitrary"]
+default = ["std"]
+std = ["alloc", "ironrdp-core/std"]
+alloc = ["ironrdp-core/alloc"]
+
+[dependencies]
+arbitrary = { version = "1", optional = true } # public
+bytemuck = { version = "1", default-features = false }
+ironrdp-core = { path = "../ironrdp-core", version = "0.3.1" } # public
+
+[lints]
+workspace = true

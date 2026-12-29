@@ -97,6 +97,10 @@ path = "src/lib.rs"
 name = "expected_type"
 path = "examples/expected_type.rs"
 
+[[example]]
+name = "footer"
+path = "examples/footer.rs"
+
 [dependencies.anstyle]
 version = "1.0.4"
 

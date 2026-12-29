@@ -1,0 +1,22 @@
+# coqui-rfc2217/. at 16bc39761c7607f1e3c9dbdb174f7e8b5a8b0b1c, with what it inherits written out.
+[package]
+name = "coqui-rfc2217"
+description = "An RFC 2217 client: a serial console over Telnet, with baud rate, data bits, parity and stop bits negotiated and acknowledged by the access server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+readme = "README.md"
+exclude = [".*", "*.local.*"]
+[lib]
+name = "coqui_rfc2217"
+path = "src/lib.rs"
+[dependencies]
+[dependencies.coqui-serial]
+version = "^0.1.0"
+git = "https://github.com/Boriken-Dev/coqui-serial.git"
+rev = "b93f924b4fd420753d60768f7db83e16dc855c5f"
+default-features = false
+[dependencies.coqui-telnet]
+version = "^0.1.0"
+git = "https://github.com/Boriken-Dev/coqui-telnet.git"
+rev = "e1211bd0df68c51fe97128850098a74b938b64af"

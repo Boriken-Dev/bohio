@@ -113,6 +113,10 @@ name = "expected_type"
 path = "examples/expected_type.rs"
 
 [[example]]
+name = "footer"
+path = "examples/footer.rs"
+
+[[example]]
 name = "highlight_message"
 path = "examples/highlight_message.rs"
 

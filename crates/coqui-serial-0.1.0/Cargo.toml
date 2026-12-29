@@ -1,0 +1,41 @@
+# coqui-serial/. at b93f924b4fd420753d60768f7db83e16dc855c5f, with what it inherits written out.
+[package]
+name = "coqui-serial"
+description = "Serial console transports: a local device and a raw TCP socket, over one line-settings vocabulary and one byte-sink trait"
+version = "0.1.0"
+edition = "2024"
+publish = false
+readme = "README.md"
+exclude = [".*", "*.local.*"]
+[lib]
+name = "coqui_serial"
+path = "src/lib.rs"
+[features]
+default = ["tcp"]
+tcp = []
+serial = ["dep:serialport"]
+ws = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:rustls-pemfile"]
+[dependencies]
+[dependencies.tungstenite]
+version = "0.30"
+default-features = false
+features = ["handshake", "rustls-tls-webpki-roots"]
+optional = true
+[dependencies.rustls]
+version = "0.23"
+default-features = false
+features = ["std", "tls12", "ring"]
+optional = true
+[dependencies.webpki-roots]
+version = "1"
+optional = true
+[dependencies.rustls-pemfile]
+version = "2"
+optional = true
+[dependencies.serialport]
+version = "4"
+optional = true
+[dev-dependencies]
+[dev-dependencies.clap]
+version = "4"
+features = ["derive"]
