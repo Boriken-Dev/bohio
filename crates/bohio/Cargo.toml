@@ -33,7 +33,6 @@ default = ["cli", "serial", "ssh", "zstd", "gui"]
 # for a program that wants this machine's resources and not a node.
 node = [
     "guatiao/load",
-    "dep:guatiao-source-remote",
     "dep:guatiao-serde",
     "dep:bohio-client",
     "dep:bohio-transfer",
@@ -59,12 +58,15 @@ node = [
 zstd = ["node", "bohio-transfer/zstd", "bohio-client/zstd"]
 # zstd worker threads: `[compression] workers` above 0.
 zstdmt = ["zstd", "bohio-transfer/zstdmt"]
+# Provider programs (`[[providers.program]]`) and libraries run in a process of their own, over guatiao's remote protocol. It
+# builds libffi, a C library whose build wants `sh` and `make` outside Windows. Without it each one named is reported as failed.
+programs = ["node", "dep:guatiao-source-remote"]
 # The serial console provider (`[source.NAME] provider = "serial"`): a terminal source over a serial line, registered with the built-in providers. In `default`, not in `cli`: a build without it can load the same provider as a library (`[providers] paths`).
 serial = ["node", "dep:bohio-provider-serial"]
 # The ssh provider (`[source.NAME] provider = "ssh"`): a machine reached over SSH as terminal and exec sources, registered with the built-in providers. In `default`, not in `cli`: a build without it can load the same provider as a library (`[providers] paths`).
 ssh = ["node", "dep:bohio-provider-ssh"]
 # The `bohio` command: arguments, output and the diagnostics subscriber. An embedding host takes the library alone.
-cli = ["node", "dep:clap", "dep:tracing-subscriber", "dep:crossterm", "dep:crossterm_winapi", "dep:ctrlc", "dep:windows-service", "notify"]
+cli = ["node", "programs", "dep:clap", "dep:tracing-subscriber", "dep:crossterm", "dep:crossterm_winapi", "dep:ctrlc", "dep:windows-service", "notify"]
 # `secret:` references in the command: a source's password read from the vaults of the node account's `guacara.cfg` (a sealed
 # file, the system's store, a Bitwarden server). It brings an HTTP client, so it is not in `default`; without it such a
 # reference is refused.

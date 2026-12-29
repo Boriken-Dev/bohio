@@ -220,7 +220,7 @@ fn foreign_advice(error: &ForeignError) -> Option<&'static str> {
 pub(super) fn load(
     registry: &mut Registry,
     config: &ProvidersConfig,
-) -> (Report, Vec<super::programs::Hosted>) {
+) -> (Report, Vec<super::program::Hosted>) {
     let mut report = Report {
         check_access: config.check_access,
         libraries: Vec::new(),
@@ -288,7 +288,7 @@ pub(super) fn load(
                 loader_advice,
             );
             if run_apart {
-                hosted.push(super::programs::Hosted {
+                hosted.push(super::program::Hosted {
                     index: report.libraries.len(),
                     file: candidate,
                 });

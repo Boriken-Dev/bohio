@@ -12,7 +12,10 @@
 mod desktop;
 #[path = "plugins.rs"]
 mod plugins;
-#[path = "programs.rs"]
+#[path = "program.rs"]
+mod program;
+#[cfg_attr(feature = "programs", path = "programs.rs")]
+#[cfg_attr(not(feature = "programs"), path = "programs_off.rs")]
 mod programs;
 #[path = "value.rs"]
 pub(in crate::access) mod value;
@@ -22,8 +25,8 @@ use super::{NATIVE_ID, native};
 #[cfg(feature = "guacara")]
 pub(crate) use plugins::library_files;
 pub use plugins::{Library, LibraryState, Report as ProvidersReport};
+pub use program::{Program, ProgramState};
 use programs::Programs;
-pub use programs::{Program, ProgramState};
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -436,16 +439,7 @@ impl Sources {
     /// since the instances of the old run answer `gone`. A lookup of a source asks for it first.
     fn revive(&self) {
         let programs = Arc::clone(&self.programs.lock().unwrap_or_else(PoisonError::into_inner));
-        if programs.is_empty() || !programs.wants_restart() {
-            return;
-        }
-        let Some(_one_at_a_time) = programs.begin_restart() else {
-            return;
-        };
-        let offered = {
-            let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
-            programs.restart(&mut registry)
-        };
+        let offered = programs.restart(&self.registry);
         if offered.is_empty() {
             return;
         }

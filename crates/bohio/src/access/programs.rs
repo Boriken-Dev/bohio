@@ -28,45 +28,9 @@ use guatiao_source_remote::transport::stream::{StreamReader, StreamWriter};
 use guatiao_source_remote::transport::{Connect, Connection, FrameRead, FrameWrite};
 use guatiao_source_remote::{LinkOptions, RemoteSource, Trust};
 
+use super::program::{Hosted, Program, ProgramState};
 use crate::config::{ProgramConfig, ProvidersConfig};
 use crate::ownership;
-
-/// What became of one program.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProgramState {
-    /// Started, and its providers are registered.
-    Running,
-    /// Could not be started, was refused, or exited and is not (yet) started again.
-    Failed,
-}
-
-impl ProgramState {
-    /// The word the log and `bohio providers` use.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Running => "running",
-            Self::Failed => "failed",
-        }
-    }
-}
-
-/// One `[[providers.program]]`, as the node knows it now.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Program {
-    /// The entry's name.
-    pub name: String,
-    /// The program file, as the entry named it.
-    pub path: PathBuf,
-    /// What became of it.
-    pub state: ProgramState,
-    /// Why, or what it offers.
-    pub detail: String,
-    /// `sha256:` and the digest of the file's bytes, when it was read.
-    pub digest: Option<String>,
-    /// Times it was started again after exiting.
-    pub restarts: u32,
-}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -298,13 +262,6 @@ struct Entry {
     library: Option<usize>,
 }
 
-/// A library to run in a process of its own: its place in the report of the libraries and its file.
-#[derive(Debug, Clone)]
-pub(super) struct Hosted {
-    pub(super) index: usize,
-    pub(super) file: PathBuf,
-}
-
 /// The program entries of a node.
 #[derive(Default)]
 pub(super) struct Programs {
@@ -449,15 +406,6 @@ impl Entry {
 }
 
 impl Programs {
-    pub(super) fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    /// The right to start programs again, or `None` while another lookup is doing it.
-    pub(super) fn begin_restart(&self) -> Option<MutexGuard<'_, ()>> {
-        self.restarting.try_lock().ok()
-    }
-
     /// Adds each entry of `config` to `registry` as a source and connects them, which starts the programs.
     pub(super) fn start(
         registry: &mut Registry,
@@ -532,7 +480,7 @@ impl Programs {
     }
 
     /// Whether some program ended and may be started again now.
-    pub(super) fn wants_restart(&self) -> bool {
+    fn wants_restart(&self) -> bool {
         let now = Instant::now();
         self.entries.iter().any(|entry| {
             entry.observe();
@@ -540,8 +488,17 @@ impl Programs {
         })
     }
 
-    /// Starts again every program that ended and may be, and returns the ids of the providers they offer.
-    pub(super) fn restart(&self, registry: &mut Registry) -> Vec<String> {
+    /// Starts again every program that ended and may be, and returns the ids of the providers they offer. While another
+    /// lookup is doing it there are none.
+    pub(super) fn restart(&self, registry: &Mutex<Registry>) -> Vec<String> {
+        if !self.wants_restart() {
+            return Vec::new();
+        }
+        let Ok(_one_at_a_time) = self.restarting.try_lock() else {
+            return Vec::new();
+        };
+        let mut registry = lock(registry);
+        let registry = &mut *registry;
         let now = Instant::now();
         let due: Vec<&Entry> = self
             .entries

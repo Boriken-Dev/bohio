@@ -48,6 +48,7 @@ cargo add bohio --git https://github.com/Boriken-Dev/bohio
 | --- | --- | --- |
 | `node` | the node: link, peers and grants, the engines, the configuration file, the provider registry and the client; every feature below but `gui-wayland` implies it | on |
 | `cli` | the `bohio` command and the `bohio::cli` module | on |
+| `programs` | provider programs (`[[providers.program]]`) and libraries run in a process of their own; builds libffi | on with `cli` |
 | `zstd` | Zstandard compression through the C library (`lz4` and `deflate` remain without it) | on |
 | `zstdmt` | zstd worker threads (`[compression] workers` above 0) | off |
 | `serial` | the `serial` terminal provider | on |

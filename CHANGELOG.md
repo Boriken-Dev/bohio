@@ -232,6 +232,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Provider programs are a feature of the library, `programs`, which `cli` turns on: a program that embeds a node and names none in its configuration builds without libffi. One that does name some turns it on; without it each is reported as failed, with the reason.
 - The reader of a link that is at rest no longer comes back to look several times a second: it waits until something arrives (cabuya dd94f6e4, coqui-transport c8b38297). A stream a client opened, and so a link that runs over one, can be woken like any other channel (`can_wake`). The threads between a stream and its engine still look every `poll_interval`.
 - Built on guatiao 846de4a4, coqui-access a6aded0e and rustls up to 0.23.48, with one source for every library: a program that names Bohío needs no `[patch.crates-io]` line for `coqui-peer`.
 - **A node and its provider programs are built on one guatiao wire** (guatiao db837c57, which `bohio_api::guatiao` is): the two ends of `[[providers.program]]` and of an isolated library name the wire they were built with when the program starts, and another one, or none, is refused there with both named. Build the programs, `guatiao-remote-server` among them, from the revision of guatiao the node's `Cargo.toml` names.
