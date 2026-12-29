@@ -8,8 +8,10 @@ String standsIn(VaultRow row) => switch (row.state) {
     null => 'Open',
     final seconds => 'Open. It locks itself in ${_span(seconds)}',
   },
-  VaultState.locked =>
-    row.takesSecret ? 'Locked. A password opens it' : 'Locked',
+  VaultState.locked when row.takesSecret => 'Locked. A password opens it',
+  // No password opens it, but something can be done: its store is still to be made, for one. Why is said below.
+  VaultState.locked when row.actions.isNotEmpty => 'Not ready yet',
+  VaultState.locked => 'Locked',
   VaultState.unavailable => 'Not available',
   VaultState.unknown => 'How it stands is not known',
   VaultState.broken => 'Cannot be used',

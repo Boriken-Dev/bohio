@@ -239,6 +239,7 @@ void main() {
         );
       },
     );
+    expect(inRow('new', 'Not ready yet'), findsOne);
     await tap(tester, inRow('new', 'Make the file'));
     await tap(tester, button('Make the file'));
     // Nothing was typed, so nothing was done.
