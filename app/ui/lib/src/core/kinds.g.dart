@@ -29,54 +29,71 @@ abstract interface class BohioAppCore {
 
   /// The id a node knows this app by, which a person approves there.
   String clientId();
+
   /// The protocols of machines without Bohío that `open` takes. Any other address is one of a node.
   Object? protocols();
+
   /// Begins to open a session and answers its number at once. What becomes of it is in the news. The history holds only
   /// what was opened with `open_saved`.
   int open(Ref request);
+
   /// Begins to open the saved connection `id`, with all it inherits, as `open` does.
   int openSaved(String id);
+
   /// Begins to open `connection`, which is not kept, with all it would inherit, as `open` does.
   int openOnce(Ref connection);
+
   /// Begins to look for machines with `provider`, one of the seekers, and answers the search's number. What it finds is
   /// in the news. With `watch` it goes on and tells who comes and goes.
   int search(String provider, bool watch);
+
   /// Begins to look with the source `id` that is kept, as `search` does.
   int searchSaved(String id, bool watch);
+
   /// Begins to look whether the machines of the kept connections `ids` answer, and answers the check's number. How each is
   /// comes in the news. A TCP connection is opened to each and closed again with nothing sent, a few at a time.
   int check(Ref ids);
+
   /// Begins to read the password of the kept connection `id`, to be given out in its address, and answers a number. The
   /// person may be asked to unlock its vault, as in a search. Once it has ended well, `take_address` has the address.
   int addressWithPassword(String id);
+
   /// The address with its password that `number` was for, once.
   Object? takeAddress(int number);
+
   /// Ends the search or the check `number`. Its end is in the news.
   void stopSearch(int number);
+
   /// A connection that opens what `request` does, to be kept.
   Object? connectionOf(Ref request);
+
   /// What the person keeps. Refused with the reason when it cannot be used, while sessions open all the same.
   BohioAppCollection collection();
+
   /// Lets other apps see and open what is shared with them, where `how` says; what was served before ends first. An app
   /// that is not let in is told of in the news.
   Object? serve(Ref how);
+
   /// Ends what `serve` began, and all that other apps have open.
   void stopServing();
+
   /// Where other apps are served, if they are.
   Object? served();
+
   /// Keeps what is shared with an app that is let in: a new share, or a change to the one with its id. Refused when it
   /// names no role and no act there is.
   void share(Ref share);
+
   /// What happened since the last call, in every session. Waits up to `wait_ms` for something to. One caller at a
   /// time: an event is told once.
   Object? news(int waitMs);
+
   /// The session `id`, to act on. Letting go of it leaves the session open.
   BohioAppSession session(int id);
 }
 
 /// A caller's handle on a `bohio_app_core` table: a method per slot.
-final class BohioAppCoreRemote extends KindRemote
-    implements BohioAppCore {
+final class BohioAppCoreRemote extends KindRemote implements BohioAppCore {
   BohioAppCoreRemote._(
     BohioAppCoreKind super.kind,
     super.table,
@@ -97,9 +114,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreClientIdC>>()
           .asFunction<_BohioAppCoreClientIdD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'client_id');
       return c.textAnswer(out);
@@ -119,9 +134,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreProtocolsC>>()
           .asFunction<_BohioAppCoreProtocolsD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'protocols');
       return c.valueAnswer(out);
@@ -143,9 +156,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreOpenC>>()
           .asFunction<_BohioAppCoreOpenD>();
       gateEnter();
-      final status = fn(
-        ctx, request$, out, err,
-      );
+      final status = fn(ctx, request$, out, err);
       gateLeave();
       c.check(status, err, 'open');
       return out.value;
@@ -166,9 +177,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreOpenSavedC>>()
           .asFunction<_BohioAppCoreOpenSavedD>();
       gateEnter();
-      final status = fn(
-        ctx, id$, out, err,
-      );
+      final status = fn(ctx, id$, out, err);
       gateLeave();
       c.check(status, err, 'open_saved');
       return out.value;
@@ -189,9 +198,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreOpenOnceC>>()
           .asFunction<_BohioAppCoreOpenOnceD>();
       gateEnter();
-      final status = fn(
-        ctx, connection$, out, err,
-      );
+      final status = fn(ctx, connection$, out, err);
       gateLeave();
       c.check(status, err, 'open_once');
       return out.value;
@@ -214,9 +221,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreSearchC>>()
           .asFunction<_BohioAppCoreSearchD>();
       gateEnter();
-      final status = fn(
-        ctx, provider$, watch$, out, err,
-      );
+      final status = fn(ctx, provider$, watch$, out, err);
       gateLeave();
       c.check(status, err, 'search');
       return out.value;
@@ -238,9 +243,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreSearchSavedC>>()
           .asFunction<_BohioAppCoreSearchSavedD>();
       gateEnter();
-      final status = fn(
-        ctx, id$, watch$, out, err,
-      );
+      final status = fn(ctx, id$, watch$, out, err);
       gateLeave();
       c.check(status, err, 'search_saved');
       return out.value;
@@ -262,9 +265,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreCheckC>>()
           .asFunction<_BohioAppCoreCheckD>();
       gateEnter();
-      final status = fn(
-        ctx, ids$, out, err,
-      );
+      final status = fn(ctx, ids$, out, err);
       gateLeave();
       c.check(status, err, 'check');
       return out.value;
@@ -286,9 +287,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreAddressWithPasswordC>>()
           .asFunction<_BohioAppCoreAddressWithPasswordD>();
       gateEnter();
-      final status = fn(
-        ctx, id$, out, err,
-      );
+      final status = fn(ctx, id$, out, err);
       gateLeave();
       c.check(status, err, 'address_with_password');
       return out.value;
@@ -309,9 +308,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreTakeAddressC>>()
           .asFunction<_BohioAppCoreTakeAddressD>();
       gateEnter();
-      final status = fn(
-        ctx, number$, out, err,
-      );
+      final status = fn(ctx, number$, out, err);
       gateLeave();
       c.check(status, err, 'take_address');
       return c.valueAnswer(out);
@@ -331,9 +328,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreStopSearchC>>()
           .asFunction<_BohioAppCoreStopSearchD>();
       gateEnter();
-      final status = fn(
-        ctx, number$, err,
-      );
+      final status = fn(ctx, number$, err);
       gateLeave();
       c.check(status, err, 'stop_search');
     } finally {
@@ -353,9 +348,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreConnectionOfC>>()
           .asFunction<_BohioAppCoreConnectionOfD>();
       gateEnter();
-      final status = fn(
-        ctx, request$, out, err,
-      );
+      final status = fn(ctx, request$, out, err);
       gateLeave();
       c.check(status, err, 'connection_of');
       return c.valueAnswer(out);
@@ -375,9 +368,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreCollectionC>>()
           .asFunction<_BohioAppCoreCollectionD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'collection');
       return c.objectAnswer(BohioAppCollection.kind, out);
@@ -399,9 +390,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreServeC>>()
           .asFunction<_BohioAppCoreServeD>();
       gateEnter();
-      final status = fn(
-        ctx, how$, out, err,
-      );
+      final status = fn(ctx, how$, out, err);
       gateLeave();
       c.check(status, err, 'serve');
       return c.valueAnswer(out);
@@ -420,9 +409,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreStopServingC>>()
           .asFunction<_BohioAppCoreStopServingD>();
       gateEnter();
-      final status = fn(
-        ctx, err,
-      );
+      final status = fn(ctx, err);
       gateLeave();
       c.check(status, err, 'stop_serving');
     } finally {
@@ -441,9 +428,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreServedC>>()
           .asFunction<_BohioAppCoreServedD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'served');
       return c.valueAnswer(out);
@@ -464,9 +449,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreShareC>>()
           .asFunction<_BohioAppCoreShareD>();
       gateEnter();
-      final status = fn(
-        ctx, share$, err,
-      );
+      final status = fn(ctx, share$, err);
       gateLeave();
       c.check(status, err, 'share');
     } finally {
@@ -487,9 +470,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreNewsC>>()
           .asFunction<_BohioAppCoreNewsD>();
       gateEnter();
-      final status = fn(
-        ctx, waitMs$, out, err,
-      );
+      final status = fn(ctx, waitMs$, out, err);
       gateLeave();
       c.check(status, err, 'news');
       return c.valueAnswer(out);
@@ -510,9 +491,7 @@ final class BohioAppCoreRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCoreSessionC>>()
           .asFunction<_BohioAppCoreSessionD>();
       gateEnter();
-      final status = fn(
-        ctx, id$, out, err,
-      );
+      final status = fn(ctx, id$, out, err);
       gateLeave();
       c.check(status, err, 'session');
       return c.objectAnswer(BohioAppSession.kind, out);
@@ -520,7 +499,6 @@ final class BohioAppCoreRemote extends KindRemote
       c.close();
     }
   }
-
 }
 
 /// The `bohio_app_core` kind as data: its slots, and the glue that calls and serves them.
@@ -560,7 +538,8 @@ final class BohioAppCoreKind extends Kind<BohioAppCoreRemote> {
     Pointer<Void> ctx, {
     SlotCall? scope,
     bool owned = false,
-  }) => BohioAppCoreRemote._(this, table, size, ctx, scope: scope, owned: owned);
+  }) =>
+      BohioAppCoreRemote._(this, table, size, ctx, scope: scope, owned: owned);
 
   @override
   bool slotServedBy(Object target, int index) => switch (index) {
@@ -659,51 +638,234 @@ final class BohioAppCoreKind extends Kind<BohioAppCoreRemote> {
   };
 }
 
-typedef _BohioAppCoreClientIdC = Uint32 Function(Pointer<Void>, Pointer<guatiao_string>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreClientIdD = int Function(Pointer<Void>, Pointer<guatiao_string>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreProtocolsC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreProtocolsD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreOpenC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreOpenD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreOpenSavedC = Uint32 Function(Pointer<Void>, guatiao_str, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreOpenSavedD = int Function(Pointer<Void>, guatiao_str, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreOpenOnceC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreOpenOnceD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreSearchC = Uint32 Function(Pointer<Void>, guatiao_str, Bool, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreSearchD = int Function(Pointer<Void>, guatiao_str, bool, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreSearchSavedC = Uint32 Function(Pointer<Void>, guatiao_str, Bool, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreSearchSavedD = int Function(Pointer<Void>, guatiao_str, bool, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreCheckC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreCheckD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreAddressWithPasswordC = Uint32 Function(Pointer<Void>, guatiao_str, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreAddressWithPasswordD = int Function(Pointer<Void>, guatiao_str, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreTakeAddressC = Uint32 Function(Pointer<Void>, Uint64, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreTakeAddressD = int Function(Pointer<Void>, int, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreStopSearchC = Uint32 Function(Pointer<Void>, Uint64, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreStopSearchD = int Function(Pointer<Void>, int, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreConnectionOfC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreConnectionOfD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreCollectionC = Uint32 Function(Pointer<Void>, Pointer<guatiao_object>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreCollectionD = int Function(Pointer<Void>, Pointer<guatiao_object>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreServeC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreServeD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreStopServingC = Uint32 Function(Pointer<Void>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreStopServingD = int Function(Pointer<Void>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreServedC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreServedD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreShareC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreShareD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreNewsC = Uint32 Function(Pointer<Void>, Uint32, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreNewsD = int Function(Pointer<Void>, int, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreSessionC = Uint32 Function(Pointer<Void>, Uint64, Pointer<guatiao_object>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCoreSessionD = int Function(Pointer<Void>, int, Pointer<guatiao_object>, Pointer<guatiao_provider_error>);
+typedef _BohioAppCoreClientIdC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_string>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreClientIdD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_string>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreProtocolsC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreProtocolsD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreOpenC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreOpenD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreOpenSavedC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreOpenSavedD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreOpenOnceC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreOpenOnceD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreSearchC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Bool,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreSearchD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  bool,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreSearchSavedC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Bool,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreSearchSavedD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  bool,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreCheckC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreCheckD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreAddressWithPasswordC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreAddressWithPasswordD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreTakeAddressC = Uint32 Function(
+  Pointer<Void>,
+  Uint64,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreTakeAddressD = int Function(
+  Pointer<Void>,
+  int,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreStopSearchC = Uint32 Function(
+  Pointer<Void>,
+  Uint64,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreStopSearchD = int Function(
+  Pointer<Void>,
+  int,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreConnectionOfC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreConnectionOfD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreCollectionC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_object>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreCollectionD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_object>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreServeC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreServeD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreStopServingC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreStopServingD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreServedC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreServedD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreShareC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreShareD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreNewsC = Uint32 Function(
+  Pointer<Void>,
+  Uint32,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreNewsD = int Function(
+  Pointer<Void>,
+  int,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreSessionC = Uint32 Function(
+  Pointer<Void>,
+  Uint64,
+  Pointer<guatiao_object>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCoreSessionD = int Function(
+  Pointer<Void>,
+  int,
+  Pointer<guatiao_object>,
+  Pointer<guatiao_provider_error>,
+);
 
-final Pointer<NativeFunction<_BohioAppCoreClientIdC>> _serve_BohioAppCoreClientId = Pointer.fromFunction<_BohioAppCoreClientIdC>(
+final Pointer<NativeFunction<_BohioAppCoreClientIdC>>
+_serve_BohioAppCoreClientId = Pointer.fromFunction<_BohioAppCoreClientIdC>(
   _serve_BohioAppCoreClientIdBody,
   100,
 );
 
-int _serve_BohioAppCoreClientIdBody(Pointer<Void> ctx, Pointer<guatiao_string> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreClientIdBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_string> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.client_id', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -716,12 +878,17 @@ int _serve_BohioAppCoreClientIdBody(Pointer<Void> ctx, Pointer<guatiao_string> o
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreProtocolsC>> _serve_BohioAppCoreProtocols = Pointer.fromFunction<_BohioAppCoreProtocolsC>(
+final Pointer<NativeFunction<_BohioAppCoreProtocolsC>>
+_serve_BohioAppCoreProtocols = Pointer.fromFunction<_BohioAppCoreProtocolsC>(
   _serve_BohioAppCoreProtocolsBody,
   100,
 );
 
-int _serve_BohioAppCoreProtocolsBody(Pointer<Void> ctx, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreProtocolsBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.protocols', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -734,12 +901,15 @@ int _serve_BohioAppCoreProtocolsBody(Pointer<Void> ctx, Pointer<guatiao_value> o
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreOpenC>> _serve_BohioAppCoreOpen = Pointer.fromFunction<_BohioAppCoreOpenC>(
-  _serve_BohioAppCoreOpenBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreOpenC>> _serve_BohioAppCoreOpen =
+    Pointer.fromFunction<_BohioAppCoreOpenC>(_serve_BohioAppCoreOpenBody, 100);
 
-int _serve_BohioAppCoreOpenBody(Pointer<Void> ctx, Pointer<guatiao_value> request, Pointer<Uint64> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreOpenBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> request,
+  Pointer<Uint64> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.open', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -753,12 +923,18 @@ int _serve_BohioAppCoreOpenBody(Pointer<Void> ctx, Pointer<guatiao_value> reques
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreOpenSavedC>> _serve_BohioAppCoreOpenSaved = Pointer.fromFunction<_BohioAppCoreOpenSavedC>(
+final Pointer<NativeFunction<_BohioAppCoreOpenSavedC>>
+_serve_BohioAppCoreOpenSaved = Pointer.fromFunction<_BohioAppCoreOpenSavedC>(
   _serve_BohioAppCoreOpenSavedBody,
   100,
 );
 
-int _serve_BohioAppCoreOpenSavedBody(Pointer<Void> ctx, guatiao_str id, Pointer<Uint64> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreOpenSavedBody(
+  Pointer<Void> ctx,
+  guatiao_str id,
+  Pointer<Uint64> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.open_saved', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -772,12 +948,18 @@ int _serve_BohioAppCoreOpenSavedBody(Pointer<Void> ctx, guatiao_str id, Pointer<
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreOpenOnceC>> _serve_BohioAppCoreOpenOnce = Pointer.fromFunction<_BohioAppCoreOpenOnceC>(
+final Pointer<NativeFunction<_BohioAppCoreOpenOnceC>>
+_serve_BohioAppCoreOpenOnce = Pointer.fromFunction<_BohioAppCoreOpenOnceC>(
   _serve_BohioAppCoreOpenOnceBody,
   100,
 );
 
-int _serve_BohioAppCoreOpenOnceBody(Pointer<Void> ctx, Pointer<guatiao_value> connection, Pointer<Uint64> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreOpenOnceBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> connection,
+  Pointer<Uint64> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.open_once', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -791,12 +973,19 @@ int _serve_BohioAppCoreOpenOnceBody(Pointer<Void> ctx, Pointer<guatiao_value> co
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreSearchC>> _serve_BohioAppCoreSearch = Pointer.fromFunction<_BohioAppCoreSearchC>(
-  _serve_BohioAppCoreSearchBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreSearchC>> _serve_BohioAppCoreSearch =
+    Pointer.fromFunction<_BohioAppCoreSearchC>(
+      _serve_BohioAppCoreSearchBody,
+      100,
+    );
 
-int _serve_BohioAppCoreSearchBody(Pointer<Void> ctx, guatiao_str provider, bool watch, Pointer<Uint64> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreSearchBody(
+  Pointer<Void> ctx,
+  guatiao_str provider,
+  bool watch,
+  Pointer<Uint64> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.search', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -811,12 +1000,20 @@ int _serve_BohioAppCoreSearchBody(Pointer<Void> ctx, guatiao_str provider, bool 
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreSearchSavedC>> _serve_BohioAppCoreSearchSaved = Pointer.fromFunction<_BohioAppCoreSearchSavedC>(
-  _serve_BohioAppCoreSearchSavedBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreSearchSavedC>>
+_serve_BohioAppCoreSearchSaved =
+    Pointer.fromFunction<_BohioAppCoreSearchSavedC>(
+      _serve_BohioAppCoreSearchSavedBody,
+      100,
+    );
 
-int _serve_BohioAppCoreSearchSavedBody(Pointer<Void> ctx, guatiao_str id, bool watch, Pointer<Uint64> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreSearchSavedBody(
+  Pointer<Void> ctx,
+  guatiao_str id,
+  bool watch,
+  Pointer<Uint64> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.search_saved', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -831,12 +1028,18 @@ int _serve_BohioAppCoreSearchSavedBody(Pointer<Void> ctx, guatiao_str id, bool w
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreCheckC>> _serve_BohioAppCoreCheck = Pointer.fromFunction<_BohioAppCoreCheckC>(
-  _serve_BohioAppCoreCheckBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreCheckC>> _serve_BohioAppCoreCheck =
+    Pointer.fromFunction<_BohioAppCoreCheckC>(
+      _serve_BohioAppCoreCheckBody,
+      100,
+    );
 
-int _serve_BohioAppCoreCheckBody(Pointer<Void> ctx, Pointer<guatiao_value> ids, Pointer<Uint64> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreCheckBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> ids,
+  Pointer<Uint64> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.check', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -850,12 +1053,19 @@ int _serve_BohioAppCoreCheckBody(Pointer<Void> ctx, Pointer<guatiao_value> ids, 
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreAddressWithPasswordC>> _serve_BohioAppCoreAddressWithPassword = Pointer.fromFunction<_BohioAppCoreAddressWithPasswordC>(
-  _serve_BohioAppCoreAddressWithPasswordBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreAddressWithPasswordC>>
+_serve_BohioAppCoreAddressWithPassword =
+    Pointer.fromFunction<_BohioAppCoreAddressWithPasswordC>(
+      _serve_BohioAppCoreAddressWithPasswordBody,
+      100,
+    );
 
-int _serve_BohioAppCoreAddressWithPasswordBody(Pointer<Void> ctx, guatiao_str id, Pointer<Uint64> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreAddressWithPasswordBody(
+  Pointer<Void> ctx,
+  guatiao_str id,
+  Pointer<Uint64> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.address_with_password', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -869,12 +1079,19 @@ int _serve_BohioAppCoreAddressWithPasswordBody(Pointer<Void> ctx, guatiao_str id
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreTakeAddressC>> _serve_BohioAppCoreTakeAddress = Pointer.fromFunction<_BohioAppCoreTakeAddressC>(
-  _serve_BohioAppCoreTakeAddressBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreTakeAddressC>>
+_serve_BohioAppCoreTakeAddress =
+    Pointer.fromFunction<_BohioAppCoreTakeAddressC>(
+      _serve_BohioAppCoreTakeAddressBody,
+      100,
+    );
 
-int _serve_BohioAppCoreTakeAddressBody(Pointer<Void> ctx, int number, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreTakeAddressBody(
+  Pointer<Void> ctx,
+  int number,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.take_address', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -888,12 +1105,17 @@ int _serve_BohioAppCoreTakeAddressBody(Pointer<Void> ctx, int number, Pointer<gu
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreStopSearchC>> _serve_BohioAppCoreStopSearch = Pointer.fromFunction<_BohioAppCoreStopSearchC>(
+final Pointer<NativeFunction<_BohioAppCoreStopSearchC>>
+_serve_BohioAppCoreStopSearch = Pointer.fromFunction<_BohioAppCoreStopSearchC>(
   _serve_BohioAppCoreStopSearchBody,
   100,
 );
 
-int _serve_BohioAppCoreStopSearchBody(Pointer<Void> ctx, int number, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreStopSearchBody(
+  Pointer<Void> ctx,
+  int number,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.stop_search', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -906,12 +1128,19 @@ int _serve_BohioAppCoreStopSearchBody(Pointer<Void> ctx, int number, Pointer<gua
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreConnectionOfC>> _serve_BohioAppCoreConnectionOf = Pointer.fromFunction<_BohioAppCoreConnectionOfC>(
-  _serve_BohioAppCoreConnectionOfBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreConnectionOfC>>
+_serve_BohioAppCoreConnectionOf =
+    Pointer.fromFunction<_BohioAppCoreConnectionOfC>(
+      _serve_BohioAppCoreConnectionOfBody,
+      100,
+    );
 
-int _serve_BohioAppCoreConnectionOfBody(Pointer<Void> ctx, Pointer<guatiao_value> request, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreConnectionOfBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> request,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.connection_of', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -925,12 +1154,17 @@ int _serve_BohioAppCoreConnectionOfBody(Pointer<Void> ctx, Pointer<guatiao_value
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreCollectionC>> _serve_BohioAppCoreCollection = Pointer.fromFunction<_BohioAppCoreCollectionC>(
+final Pointer<NativeFunction<_BohioAppCoreCollectionC>>
+_serve_BohioAppCoreCollection = Pointer.fromFunction<_BohioAppCoreCollectionC>(
   _serve_BohioAppCoreCollectionBody,
   100,
 );
 
-int _serve_BohioAppCoreCollectionBody(Pointer<Void> ctx, Pointer<guatiao_object> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreCollectionBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_object> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.collection', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -943,12 +1177,18 @@ int _serve_BohioAppCoreCollectionBody(Pointer<Void> ctx, Pointer<guatiao_object>
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreServeC>> _serve_BohioAppCoreServe = Pointer.fromFunction<_BohioAppCoreServeC>(
-  _serve_BohioAppCoreServeBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreServeC>> _serve_BohioAppCoreServe =
+    Pointer.fromFunction<_BohioAppCoreServeC>(
+      _serve_BohioAppCoreServeBody,
+      100,
+    );
 
-int _serve_BohioAppCoreServeBody(Pointer<Void> ctx, Pointer<guatiao_value> how, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreServeBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> how,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.serve', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -962,12 +1202,17 @@ int _serve_BohioAppCoreServeBody(Pointer<Void> ctx, Pointer<guatiao_value> how, 
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreStopServingC>> _serve_BohioAppCoreStopServing = Pointer.fromFunction<_BohioAppCoreStopServingC>(
-  _serve_BohioAppCoreStopServingBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreStopServingC>>
+_serve_BohioAppCoreStopServing =
+    Pointer.fromFunction<_BohioAppCoreStopServingC>(
+      _serve_BohioAppCoreStopServingBody,
+      100,
+    );
 
-int _serve_BohioAppCoreStopServingBody(Pointer<Void> ctx, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreStopServingBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.stop_serving', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -979,12 +1224,17 @@ int _serve_BohioAppCoreStopServingBody(Pointer<Void> ctx, Pointer<guatiao_provid
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreServedC>> _serve_BohioAppCoreServed = Pointer.fromFunction<_BohioAppCoreServedC>(
-  _serve_BohioAppCoreServedBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreServedC>> _serve_BohioAppCoreServed =
+    Pointer.fromFunction<_BohioAppCoreServedC>(
+      _serve_BohioAppCoreServedBody,
+      100,
+    );
 
-int _serve_BohioAppCoreServedBody(Pointer<Void> ctx, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreServedBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.served', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -997,12 +1247,17 @@ int _serve_BohioAppCoreServedBody(Pointer<Void> ctx, Pointer<guatiao_value> out,
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreShareC>> _serve_BohioAppCoreShare = Pointer.fromFunction<_BohioAppCoreShareC>(
-  _serve_BohioAppCoreShareBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreShareC>> _serve_BohioAppCoreShare =
+    Pointer.fromFunction<_BohioAppCoreShareC>(
+      _serve_BohioAppCoreShareBody,
+      100,
+    );
 
-int _serve_BohioAppCoreShareBody(Pointer<Void> ctx, Pointer<guatiao_value> share, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreShareBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> share,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.share', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -1015,12 +1270,15 @@ int _serve_BohioAppCoreShareBody(Pointer<Void> ctx, Pointer<guatiao_value> share
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreNewsC>> _serve_BohioAppCoreNews = Pointer.fromFunction<_BohioAppCoreNewsC>(
-  _serve_BohioAppCoreNewsBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCoreNewsC>> _serve_BohioAppCoreNews =
+    Pointer.fromFunction<_BohioAppCoreNewsC>(_serve_BohioAppCoreNewsBody, 100);
 
-int _serve_BohioAppCoreNewsBody(Pointer<Void> ctx, int waitMs, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreNewsBody(
+  Pointer<Void> ctx,
+  int waitMs,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.news', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -1034,12 +1292,18 @@ int _serve_BohioAppCoreNewsBody(Pointer<Void> ctx, int waitMs, Pointer<guatiao_v
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCoreSessionC>> _serve_BohioAppCoreSession = Pointer.fromFunction<_BohioAppCoreSessionC>(
+final Pointer<NativeFunction<_BohioAppCoreSessionC>>
+_serve_BohioAppCoreSession = Pointer.fromFunction<_BohioAppCoreSessionC>(
   _serve_BohioAppCoreSessionBody,
   100,
 );
 
-int _serve_BohioAppCoreSessionBody(Pointer<Void> ctx, int id, Pointer<guatiao_object> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCoreSessionBody(
+  Pointer<Void> ctx,
+  int id,
+  Pointer<guatiao_object> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_core.session', err);
   try {
     final target = s.held<BohioAppCore>(ctx);
@@ -1062,49 +1326,70 @@ abstract interface class BohioAppCollection {
 
   /// Every record.
   Object? contents();
+
   /// A number that grows with every change to a record, by any program.
   int changes();
+
   /// Keeps a record: a new one without a revision, a change to the one read at `revision` with it. Answers its
   /// revision. Refused as busy when somebody else changed it first.
   int save(Ref record, Ref revision);
+
   /// Removes a record. What was in it moves out, unless `with_contents` removes that too.
   void remove(Ref kind, String id, bool withContents);
+
   /// What a connection, kept or not, opens with, and whose each value is.
   Object? resolve(Ref connection);
+
   /// Takes apart a whole address a person typed, `scheme://user@host:port/path` or a part of it, into the fields of a
   /// connection. Refused with the reason when it does not read.
   Object? typed(String text);
+
   /// The whole address of what a connection opens, with no secret in it. Refused when it has none.
   String uri(Ref connection);
+
   /// How each kind of record is filled in. The same for as long as the program runs.
   Object? forms();
+
   /// What was opened.
   Object? history();
+
   /// Forgets what was opened.
   void clearHistory();
+
   /// The machines the person trusts from now on.
   Object? trusted();
+
   /// Trusts a machine no longer.
   void forget(String machine);
+
   /// The apps that are let in, and what is shared with each.
   Object? shared();
+
   /// Lets an app in, with which nothing is shared yet, or changes what it is called.
   void letIn(Ref guest);
+
   /// Lets the app `id` in no longer, and forgets all that was shared with it.
   void turnAway(String id);
+
   /// Takes back the share `id`.
   void unshare(String id);
+
   /// What the person chose for all of it.
   Object? choices();
+
   /// Keeps what the person chose.
   void choose(Ref choices);
+
   /// Takes over the file of an earlier version, which stays as it is.
   Object? import_(String file);
+
   /// Every record as the text of a file that `look` reads. No password is in it, but where one is kept is.
   String export_();
+
   /// What a file of PuTTY, mRemoteNG, Remmina or Remote Desktop, or one that was exported, holds, or without a file this machine's own PuTTY sessions. Keeps
   /// nothing.
   Object? look(Ref file);
+
   /// Keeps all of these new records, or none, and answers how many. A record whose folder is neither among them nor
   /// kept goes to the top.
   int take(Ref records);
@@ -1133,9 +1418,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionContentsC>>()
           .asFunction<_BohioAppCollectionContentsD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'contents');
       return c.valueAnswer(out);
@@ -1155,9 +1438,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionChangesC>>()
           .asFunction<_BohioAppCollectionChangesD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'changes');
       return out.value;
@@ -1180,9 +1461,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionSaveC>>()
           .asFunction<_BohioAppCollectionSaveD>();
       gateEnter();
-      final status = fn(
-        ctx, record$, revision$, out, err,
-      );
+      final status = fn(ctx, record$, revision$, out, err);
       gateLeave();
       c.check(status, err, 'save');
       return out.value;
@@ -1204,9 +1483,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionRemoveC>>()
           .asFunction<_BohioAppCollectionRemoveD>();
       gateEnter();
-      final status = fn(
-        ctx, kind$, id$, withContents$, err,
-      );
+      final status = fn(ctx, kind$, id$, withContents$, err);
       gateLeave();
       c.check(status, err, 'remove');
     } finally {
@@ -1226,9 +1503,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionResolveC>>()
           .asFunction<_BohioAppCollectionResolveD>();
       gateEnter();
-      final status = fn(
-        ctx, connection$, out, err,
-      );
+      final status = fn(ctx, connection$, out, err);
       gateLeave();
       c.check(status, err, 'resolve');
       return c.valueAnswer(out);
@@ -1250,9 +1525,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionTypedC>>()
           .asFunction<_BohioAppCollectionTypedD>();
       gateEnter();
-      final status = fn(
-        ctx, text$, out, err,
-      );
+      final status = fn(ctx, text$, out, err);
       gateLeave();
       c.check(status, err, 'typed');
       return c.valueAnswer(out);
@@ -1273,9 +1546,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionUriC>>()
           .asFunction<_BohioAppCollectionUriD>();
       gateEnter();
-      final status = fn(
-        ctx, connection$, out, err,
-      );
+      final status = fn(ctx, connection$, out, err);
       gateLeave();
       c.check(status, err, 'uri');
       return c.textAnswer(out);
@@ -1295,9 +1566,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionFormsC>>()
           .asFunction<_BohioAppCollectionFormsD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'forms');
       return c.valueAnswer(out);
@@ -1317,9 +1586,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionHistoryC>>()
           .asFunction<_BohioAppCollectionHistoryD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'history');
       return c.valueAnswer(out);
@@ -1338,9 +1605,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionClearHistoryC>>()
           .asFunction<_BohioAppCollectionClearHistoryD>();
       gateEnter();
-      final status = fn(
-        ctx, err,
-      );
+      final status = fn(ctx, err);
       gateLeave();
       c.check(status, err, 'clear_history');
     } finally {
@@ -1359,9 +1624,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionTrustedC>>()
           .asFunction<_BohioAppCollectionTrustedD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'trusted');
       return c.valueAnswer(out);
@@ -1381,9 +1644,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionForgetC>>()
           .asFunction<_BohioAppCollectionForgetD>();
       gateEnter();
-      final status = fn(
-        ctx, machine$, err,
-      );
+      final status = fn(ctx, machine$, err);
       gateLeave();
       c.check(status, err, 'forget');
     } finally {
@@ -1402,9 +1663,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionSharedC>>()
           .asFunction<_BohioAppCollectionSharedD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'shared');
       return c.valueAnswer(out);
@@ -1424,9 +1683,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionLetInC>>()
           .asFunction<_BohioAppCollectionLetInD>();
       gateEnter();
-      final status = fn(
-        ctx, guest$, err,
-      );
+      final status = fn(ctx, guest$, err);
       gateLeave();
       c.check(status, err, 'let_in');
     } finally {
@@ -1445,9 +1702,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionTurnAwayC>>()
           .asFunction<_BohioAppCollectionTurnAwayD>();
       gateEnter();
-      final status = fn(
-        ctx, id$, err,
-      );
+      final status = fn(ctx, id$, err);
       gateLeave();
       c.check(status, err, 'turn_away');
     } finally {
@@ -1466,9 +1721,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionUnshareC>>()
           .asFunction<_BohioAppCollectionUnshareD>();
       gateEnter();
-      final status = fn(
-        ctx, id$, err,
-      );
+      final status = fn(ctx, id$, err);
       gateLeave();
       c.check(status, err, 'unshare');
     } finally {
@@ -1487,9 +1740,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionChoicesC>>()
           .asFunction<_BohioAppCollectionChoicesD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'choices');
       return c.valueAnswer(out);
@@ -1509,9 +1760,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionChooseC>>()
           .asFunction<_BohioAppCollectionChooseD>();
       gateEnter();
-      final status = fn(
-        ctx, choices$, err,
-      );
+      final status = fn(ctx, choices$, err);
       gateLeave();
       c.check(status, err, 'choose');
     } finally {
@@ -1531,9 +1780,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionImportC>>()
           .asFunction<_BohioAppCollectionImportD>();
       gateEnter();
-      final status = fn(
-        ctx, file$, out, err,
-      );
+      final status = fn(ctx, file$, out, err);
       gateLeave();
       c.check(status, err, 'import');
       return c.valueAnswer(out);
@@ -1553,9 +1800,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionExportC>>()
           .asFunction<_BohioAppCollectionExportD>();
       gateEnter();
-      final status = fn(
-        ctx, out, err,
-      );
+      final status = fn(ctx, out, err);
       gateLeave();
       c.check(status, err, 'export');
       return c.textAnswer(out);
@@ -1577,9 +1822,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionLookC>>()
           .asFunction<_BohioAppCollectionLookD>();
       gateEnter();
-      final status = fn(
-        ctx, file$, out, err,
-      );
+      final status = fn(ctx, file$, out, err);
       gateLeave();
       c.check(status, err, 'look');
       return c.valueAnswer(out);
@@ -1601,9 +1844,7 @@ final class BohioAppCollectionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppCollectionTakeC>>()
           .asFunction<_BohioAppCollectionTakeD>();
       gateEnter();
-      final status = fn(
-        ctx, records$, out, err,
-      );
+      final status = fn(ctx, records$, out, err);
       gateLeave();
       c.check(status, err, 'take');
       return out.value;
@@ -1611,7 +1852,6 @@ final class BohioAppCollectionRemote extends KindRemote
       c.close();
     }
   }
-
 }
 
 /// The `bohio_app_collection` kind as data: its slots, and the glue that calls and serves them.
@@ -1654,7 +1894,14 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
     Pointer<Void> ctx, {
     SlotCall? scope,
     bool owned = false,
-  }) => BohioAppCollectionRemote._(this, table, size, ctx, scope: scope, owned: owned);
+  }) => BohioAppCollectionRemote._(
+    this,
+    table,
+    size,
+    ctx,
+    scope: scope,
+    owned: owned,
+  );
 
   @override
   bool slotServedBy(Object target, int index) => switch (index) {
@@ -1765,57 +2012,257 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
   };
 }
 
-typedef _BohioAppCollectionContentsC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionContentsD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionChangesC = Uint32 Function(Pointer<Void>, Pointer<Int64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionChangesD = int Function(Pointer<Void>, Pointer<Int64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionSaveC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_value>, Pointer<Int64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionSaveD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_value>, Pointer<Int64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionRemoveC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, guatiao_str, Bool, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionRemoveD = int Function(Pointer<Void>, Pointer<guatiao_value>, guatiao_str, bool, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionResolveC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionResolveD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionTypedC = Uint32 Function(Pointer<Void>, guatiao_str, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionTypedD = int Function(Pointer<Void>, guatiao_str, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionUriC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_string>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionUriD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_string>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionFormsC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionFormsD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionHistoryC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionHistoryD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionClearHistoryC = Uint32 Function(Pointer<Void>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionClearHistoryD = int Function(Pointer<Void>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionTrustedC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionTrustedD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionForgetC = Uint32 Function(Pointer<Void>, guatiao_str, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionForgetD = int Function(Pointer<Void>, guatiao_str, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionSharedC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionSharedD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionLetInC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionLetInD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionTurnAwayC = Uint32 Function(Pointer<Void>, guatiao_str, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionTurnAwayD = int Function(Pointer<Void>, guatiao_str, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionUnshareC = Uint32 Function(Pointer<Void>, guatiao_str, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionUnshareD = int Function(Pointer<Void>, guatiao_str, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionChoicesC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionChoicesD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionChooseC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionChooseD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionImportC = Uint32 Function(Pointer<Void>, guatiao_str, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionImportD = int Function(Pointer<Void>, guatiao_str, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionExportC = Uint32 Function(Pointer<Void>, Pointer<guatiao_string>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionExportD = int Function(Pointer<Void>, Pointer<guatiao_string>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionLookC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionLookD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionTakeC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-typedef _BohioAppCollectionTakeD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<Uint64>, Pointer<guatiao_provider_error>);
-
-final Pointer<NativeFunction<_BohioAppCollectionContentsC>> _serve_BohioAppCollectionContents = Pointer.fromFunction<_BohioAppCollectionContentsC>(
-  _serve_BohioAppCollectionContentsBody,
-  100,
+typedef _BohioAppCollectionContentsC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionContentsD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionChangesC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<Int64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionChangesD = int Function(
+  Pointer<Void>,
+  Pointer<Int64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionSaveC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<Int64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionSaveD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<Int64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionRemoveC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  guatiao_str,
+  Bool,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionRemoveD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  guatiao_str,
+  bool,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionResolveC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionResolveD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionTypedC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionTypedD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionUriC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_string>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionUriD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_string>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionFormsC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionFormsD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionHistoryC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionHistoryD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionClearHistoryC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionClearHistoryD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionTrustedC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionTrustedD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionForgetC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionForgetD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionSharedC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionSharedD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionLetInC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionLetInD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionTurnAwayC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionTurnAwayD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionUnshareC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionUnshareD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionChoicesC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionChoicesD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionChooseC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionChooseD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionImportC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionImportD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionExportC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_string>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionExportD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_string>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionLookC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionLookD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionTakeC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionTakeD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<Uint64>,
+  Pointer<guatiao_provider_error>,
 );
 
-int _serve_BohioAppCollectionContentsBody(Pointer<Void> ctx, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+final Pointer<NativeFunction<_BohioAppCollectionContentsC>>
+_serve_BohioAppCollectionContents =
+    Pointer.fromFunction<_BohioAppCollectionContentsC>(
+      _serve_BohioAppCollectionContentsBody,
+      100,
+    );
+
+int _serve_BohioAppCollectionContentsBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.contents', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -1828,12 +2275,18 @@ int _serve_BohioAppCollectionContentsBody(Pointer<Void> ctx, Pointer<guatiao_val
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionChangesC>> _serve_BohioAppCollectionChanges = Pointer.fromFunction<_BohioAppCollectionChangesC>(
-  _serve_BohioAppCollectionChangesBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionChangesC>>
+_serve_BohioAppCollectionChanges =
+    Pointer.fromFunction<_BohioAppCollectionChangesC>(
+      _serve_BohioAppCollectionChangesBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionChangesBody(Pointer<Void> ctx, Pointer<Int64> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionChangesBody(
+  Pointer<Void> ctx,
+  Pointer<Int64> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.changes', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -1846,12 +2299,19 @@ int _serve_BohioAppCollectionChangesBody(Pointer<Void> ctx, Pointer<Int64> out, 
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionSaveC>> _serve_BohioAppCollectionSave = Pointer.fromFunction<_BohioAppCollectionSaveC>(
+final Pointer<NativeFunction<_BohioAppCollectionSaveC>>
+_serve_BohioAppCollectionSave = Pointer.fromFunction<_BohioAppCollectionSaveC>(
   _serve_BohioAppCollectionSaveBody,
   100,
 );
 
-int _serve_BohioAppCollectionSaveBody(Pointer<Void> ctx, Pointer<guatiao_value> record, Pointer<guatiao_value> revision, Pointer<Int64> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionSaveBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> record,
+  Pointer<guatiao_value> revision,
+  Pointer<Int64> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.save', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -1866,12 +2326,20 @@ int _serve_BohioAppCollectionSaveBody(Pointer<Void> ctx, Pointer<guatiao_value> 
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionRemoveC>> _serve_BohioAppCollectionRemove = Pointer.fromFunction<_BohioAppCollectionRemoveC>(
-  _serve_BohioAppCollectionRemoveBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionRemoveC>>
+_serve_BohioAppCollectionRemove =
+    Pointer.fromFunction<_BohioAppCollectionRemoveC>(
+      _serve_BohioAppCollectionRemoveBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionRemoveBody(Pointer<Void> ctx, Pointer<guatiao_value> kind, guatiao_str id, bool withContents, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionRemoveBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> kind,
+  guatiao_str id,
+  bool withContents,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.remove', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -1886,12 +2354,19 @@ int _serve_BohioAppCollectionRemoveBody(Pointer<Void> ctx, Pointer<guatiao_value
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionResolveC>> _serve_BohioAppCollectionResolve = Pointer.fromFunction<_BohioAppCollectionResolveC>(
-  _serve_BohioAppCollectionResolveBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionResolveC>>
+_serve_BohioAppCollectionResolve =
+    Pointer.fromFunction<_BohioAppCollectionResolveC>(
+      _serve_BohioAppCollectionResolveBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionResolveBody(Pointer<Void> ctx, Pointer<guatiao_value> connection, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionResolveBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> connection,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.resolve', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -1905,12 +2380,19 @@ int _serve_BohioAppCollectionResolveBody(Pointer<Void> ctx, Pointer<guatiao_valu
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionTypedC>> _serve_BohioAppCollectionTyped = Pointer.fromFunction<_BohioAppCollectionTypedC>(
-  _serve_BohioAppCollectionTypedBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionTypedC>>
+_serve_BohioAppCollectionTyped =
+    Pointer.fromFunction<_BohioAppCollectionTypedC>(
+      _serve_BohioAppCollectionTypedBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionTypedBody(Pointer<Void> ctx, guatiao_str text, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionTypedBody(
+  Pointer<Void> ctx,
+  guatiao_str text,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.typed', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -1924,12 +2406,18 @@ int _serve_BohioAppCollectionTypedBody(Pointer<Void> ctx, guatiao_str text, Poin
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionUriC>> _serve_BohioAppCollectionUri = Pointer.fromFunction<_BohioAppCollectionUriC>(
+final Pointer<NativeFunction<_BohioAppCollectionUriC>>
+_serve_BohioAppCollectionUri = Pointer.fromFunction<_BohioAppCollectionUriC>(
   _serve_BohioAppCollectionUriBody,
   100,
 );
 
-int _serve_BohioAppCollectionUriBody(Pointer<Void> ctx, Pointer<guatiao_value> connection, Pointer<guatiao_string> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionUriBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> connection,
+  Pointer<guatiao_string> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.uri', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -1943,12 +2431,18 @@ int _serve_BohioAppCollectionUriBody(Pointer<Void> ctx, Pointer<guatiao_value> c
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionFormsC>> _serve_BohioAppCollectionForms = Pointer.fromFunction<_BohioAppCollectionFormsC>(
-  _serve_BohioAppCollectionFormsBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionFormsC>>
+_serve_BohioAppCollectionForms =
+    Pointer.fromFunction<_BohioAppCollectionFormsC>(
+      _serve_BohioAppCollectionFormsBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionFormsBody(Pointer<Void> ctx, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionFormsBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.forms', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -1961,12 +2455,18 @@ int _serve_BohioAppCollectionFormsBody(Pointer<Void> ctx, Pointer<guatiao_value>
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionHistoryC>> _serve_BohioAppCollectionHistory = Pointer.fromFunction<_BohioAppCollectionHistoryC>(
-  _serve_BohioAppCollectionHistoryBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionHistoryC>>
+_serve_BohioAppCollectionHistory =
+    Pointer.fromFunction<_BohioAppCollectionHistoryC>(
+      _serve_BohioAppCollectionHistoryBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionHistoryBody(Pointer<Void> ctx, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionHistoryBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.history', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -1979,12 +2479,17 @@ int _serve_BohioAppCollectionHistoryBody(Pointer<Void> ctx, Pointer<guatiao_valu
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionClearHistoryC>> _serve_BohioAppCollectionClearHistory = Pointer.fromFunction<_BohioAppCollectionClearHistoryC>(
-  _serve_BohioAppCollectionClearHistoryBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionClearHistoryC>>
+_serve_BohioAppCollectionClearHistory =
+    Pointer.fromFunction<_BohioAppCollectionClearHistoryC>(
+      _serve_BohioAppCollectionClearHistoryBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionClearHistoryBody(Pointer<Void> ctx, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionClearHistoryBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.clear_history', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -1996,12 +2501,18 @@ int _serve_BohioAppCollectionClearHistoryBody(Pointer<Void> ctx, Pointer<guatiao
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionTrustedC>> _serve_BohioAppCollectionTrusted = Pointer.fromFunction<_BohioAppCollectionTrustedC>(
-  _serve_BohioAppCollectionTrustedBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionTrustedC>>
+_serve_BohioAppCollectionTrusted =
+    Pointer.fromFunction<_BohioAppCollectionTrustedC>(
+      _serve_BohioAppCollectionTrustedBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionTrustedBody(Pointer<Void> ctx, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionTrustedBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.trusted', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2014,12 +2525,18 @@ int _serve_BohioAppCollectionTrustedBody(Pointer<Void> ctx, Pointer<guatiao_valu
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionForgetC>> _serve_BohioAppCollectionForget = Pointer.fromFunction<_BohioAppCollectionForgetC>(
-  _serve_BohioAppCollectionForgetBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionForgetC>>
+_serve_BohioAppCollectionForget =
+    Pointer.fromFunction<_BohioAppCollectionForgetC>(
+      _serve_BohioAppCollectionForgetBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionForgetBody(Pointer<Void> ctx, guatiao_str machine, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionForgetBody(
+  Pointer<Void> ctx,
+  guatiao_str machine,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.forget', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2032,12 +2549,18 @@ int _serve_BohioAppCollectionForgetBody(Pointer<Void> ctx, guatiao_str machine, 
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionSharedC>> _serve_BohioAppCollectionShared = Pointer.fromFunction<_BohioAppCollectionSharedC>(
-  _serve_BohioAppCollectionSharedBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionSharedC>>
+_serve_BohioAppCollectionShared =
+    Pointer.fromFunction<_BohioAppCollectionSharedC>(
+      _serve_BohioAppCollectionSharedBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionSharedBody(Pointer<Void> ctx, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionSharedBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.shared', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2050,12 +2573,18 @@ int _serve_BohioAppCollectionSharedBody(Pointer<Void> ctx, Pointer<guatiao_value
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionLetInC>> _serve_BohioAppCollectionLetIn = Pointer.fromFunction<_BohioAppCollectionLetInC>(
-  _serve_BohioAppCollectionLetInBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionLetInC>>
+_serve_BohioAppCollectionLetIn =
+    Pointer.fromFunction<_BohioAppCollectionLetInC>(
+      _serve_BohioAppCollectionLetInBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionLetInBody(Pointer<Void> ctx, Pointer<guatiao_value> guest, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionLetInBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> guest,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.let_in', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2068,12 +2597,18 @@ int _serve_BohioAppCollectionLetInBody(Pointer<Void> ctx, Pointer<guatiao_value>
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionTurnAwayC>> _serve_BohioAppCollectionTurnAway = Pointer.fromFunction<_BohioAppCollectionTurnAwayC>(
-  _serve_BohioAppCollectionTurnAwayBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionTurnAwayC>>
+_serve_BohioAppCollectionTurnAway =
+    Pointer.fromFunction<_BohioAppCollectionTurnAwayC>(
+      _serve_BohioAppCollectionTurnAwayBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionTurnAwayBody(Pointer<Void> ctx, guatiao_str id, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionTurnAwayBody(
+  Pointer<Void> ctx,
+  guatiao_str id,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.turn_away', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2086,12 +2621,18 @@ int _serve_BohioAppCollectionTurnAwayBody(Pointer<Void> ctx, guatiao_str id, Poi
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionUnshareC>> _serve_BohioAppCollectionUnshare = Pointer.fromFunction<_BohioAppCollectionUnshareC>(
-  _serve_BohioAppCollectionUnshareBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionUnshareC>>
+_serve_BohioAppCollectionUnshare =
+    Pointer.fromFunction<_BohioAppCollectionUnshareC>(
+      _serve_BohioAppCollectionUnshareBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionUnshareBody(Pointer<Void> ctx, guatiao_str id, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionUnshareBody(
+  Pointer<Void> ctx,
+  guatiao_str id,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.unshare', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2104,12 +2645,18 @@ int _serve_BohioAppCollectionUnshareBody(Pointer<Void> ctx, guatiao_str id, Poin
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionChoicesC>> _serve_BohioAppCollectionChoices = Pointer.fromFunction<_BohioAppCollectionChoicesC>(
-  _serve_BohioAppCollectionChoicesBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionChoicesC>>
+_serve_BohioAppCollectionChoices =
+    Pointer.fromFunction<_BohioAppCollectionChoicesC>(
+      _serve_BohioAppCollectionChoicesBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionChoicesBody(Pointer<Void> ctx, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionChoicesBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.choices', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2122,12 +2669,18 @@ int _serve_BohioAppCollectionChoicesBody(Pointer<Void> ctx, Pointer<guatiao_valu
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionChooseC>> _serve_BohioAppCollectionChoose = Pointer.fromFunction<_BohioAppCollectionChooseC>(
-  _serve_BohioAppCollectionChooseBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionChooseC>>
+_serve_BohioAppCollectionChoose =
+    Pointer.fromFunction<_BohioAppCollectionChooseC>(
+      _serve_BohioAppCollectionChooseBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionChooseBody(Pointer<Void> ctx, Pointer<guatiao_value> choices, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionChooseBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> choices,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.choose', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2140,12 +2693,19 @@ int _serve_BohioAppCollectionChooseBody(Pointer<Void> ctx, Pointer<guatiao_value
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionImportC>> _serve_BohioAppCollectionImport = Pointer.fromFunction<_BohioAppCollectionImportC>(
-  _serve_BohioAppCollectionImportBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionImportC>>
+_serve_BohioAppCollectionImport =
+    Pointer.fromFunction<_BohioAppCollectionImportC>(
+      _serve_BohioAppCollectionImportBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionImportBody(Pointer<Void> ctx, guatiao_str file, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionImportBody(
+  Pointer<Void> ctx,
+  guatiao_str file,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.import', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2159,12 +2719,18 @@ int _serve_BohioAppCollectionImportBody(Pointer<Void> ctx, guatiao_str file, Poi
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionExportC>> _serve_BohioAppCollectionExport = Pointer.fromFunction<_BohioAppCollectionExportC>(
-  _serve_BohioAppCollectionExportBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppCollectionExportC>>
+_serve_BohioAppCollectionExport =
+    Pointer.fromFunction<_BohioAppCollectionExportC>(
+      _serve_BohioAppCollectionExportBody,
+      100,
+    );
 
-int _serve_BohioAppCollectionExportBody(Pointer<Void> ctx, Pointer<guatiao_string> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionExportBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_string> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.export', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2177,12 +2743,18 @@ int _serve_BohioAppCollectionExportBody(Pointer<Void> ctx, Pointer<guatiao_strin
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionLookC>> _serve_BohioAppCollectionLook = Pointer.fromFunction<_BohioAppCollectionLookC>(
+final Pointer<NativeFunction<_BohioAppCollectionLookC>>
+_serve_BohioAppCollectionLook = Pointer.fromFunction<_BohioAppCollectionLookC>(
   _serve_BohioAppCollectionLookBody,
   100,
 );
 
-int _serve_BohioAppCollectionLookBody(Pointer<Void> ctx, Pointer<guatiao_value> file, Pointer<guatiao_value> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionLookBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> file,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.look', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2196,12 +2768,18 @@ int _serve_BohioAppCollectionLookBody(Pointer<Void> ctx, Pointer<guatiao_value> 
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppCollectionTakeC>> _serve_BohioAppCollectionTake = Pointer.fromFunction<_BohioAppCollectionTakeC>(
+final Pointer<NativeFunction<_BohioAppCollectionTakeC>>
+_serve_BohioAppCollectionTake = Pointer.fromFunction<_BohioAppCollectionTakeC>(
   _serve_BohioAppCollectionTakeBody,
   100,
 );
 
-int _serve_BohioAppCollectionTakeBody(Pointer<Void> ctx, Pointer<guatiao_value> records, Pointer<Uint64> out, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppCollectionTakeBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> records,
+  Pointer<Uint64> out,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_collection.take', err);
   try {
     final target = s.held<BohioAppCollection>(ctx);
@@ -2224,30 +2802,49 @@ abstract interface class BohioAppSession {
 
   /// Answers the question `number`.
   void answer(int number, Ref reply);
+
   /// Types into the terminal: the bytes as they go to it.
   void write(Uint8List data);
+
   /// Says how large the terminal is shown.
   void resize(int columns, int rows);
+
   /// Says that `bytes` more of the terminal's output were read. With a megabyte of it unread the machine is not read
   /// from until this is said.
   void outputRead(int bytes);
+
   /// Presses or lets go a key of the desktop: an X11 keysym, and a number that is the same for both, or 0.
   void key(int keysym, int code, bool down);
+
   /// Moves the pointer to a pixel of the picture with these buttons down: left 1, middle 2, right 4, the wheel up 8,
   /// down 16, left 32 and right 64, back 128, forward 256.
   void pointer(int x, int y, int buttons);
+
   /// Puts one content on the node's clipboard, in every format the node takes.
   void setClipboard(Ref clip);
+
   /// Asks for what the node's clipboard holds, which comes in the news.
   void askClipboard();
+
   /// Asks for the whole picture again.
   void refresh();
+
   /// Asks for the machine's screen to be this large, where the session said that it can be asked.
   void resizeScreen(int width, int height);
+
   /// Plays the machine's sound here, or stops. The news say whether it is played, and whether there is any.
   void playSound(bool on_);
+
   /// Copies a part of the picture into `pixels` as BGRA, rows `stride` bytes apart.
-  void readPicture(int x, int y, int width, int height, int stride, Uint8List pixels);
+  void readPicture(
+    int x,
+    int y,
+    int width,
+    int height,
+    int stride,
+    Uint8List pixels,
+  );
+
   /// Ends the session, lets go of every key it holds down on the node, and withdraws its question.
   void end();
 }
@@ -2276,9 +2873,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionAnswerC>>()
           .asFunction<_BohioAppSessionAnswerD>();
       gateEnter();
-      final status = fn(
-        ctx, number$, reply$, err,
-      );
+      final status = fn(ctx, number$, reply$, err);
       gateLeave();
       c.check(status, err, 'answer');
     } finally {
@@ -2297,9 +2892,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionWriteC>>()
           .asFunction<_BohioAppSessionWriteD>();
       gateEnter();
-      final status = fn(
-        ctx, data$, err,
-      );
+      final status = fn(ctx, data$, err);
       gateLeave();
       c.check(status, err, 'write');
     } finally {
@@ -2319,9 +2912,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionResizeC>>()
           .asFunction<_BohioAppSessionResizeD>();
       gateEnter();
-      final status = fn(
-        ctx, columns$, rows$, err,
-      );
+      final status = fn(ctx, columns$, rows$, err);
       gateLeave();
       c.check(status, err, 'resize');
     } finally {
@@ -2341,9 +2932,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionOutputReadC>>()
           .asFunction<_BohioAppSessionOutputReadD>();
       gateEnter();
-      final status = fn(
-        ctx, bytes$, err,
-      );
+      final status = fn(ctx, bytes$, err);
       gateLeave();
       c.check(status, err, 'output_read');
     } finally {
@@ -2364,9 +2953,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionKeyC>>()
           .asFunction<_BohioAppSessionKeyD>();
       gateEnter();
-      final status = fn(
-        ctx, keysym$, code$, down$, err,
-      );
+      final status = fn(ctx, keysym$, code$, down$, err);
       gateLeave();
       c.check(status, err, 'key');
     } finally {
@@ -2388,9 +2975,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionPointerC>>()
           .asFunction<_BohioAppSessionPointerD>();
       gateEnter();
-      final status = fn(
-        ctx, x$, y$, buttons$, err,
-      );
+      final status = fn(ctx, x$, y$, buttons$, err);
       gateLeave();
       c.check(status, err, 'pointer');
     } finally {
@@ -2409,9 +2994,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionSetClipboardC>>()
           .asFunction<_BohioAppSessionSetClipboardD>();
       gateEnter();
-      final status = fn(
-        ctx, clip$, err,
-      );
+      final status = fn(ctx, clip$, err);
       gateLeave();
       c.check(status, err, 'set_clipboard');
     } finally {
@@ -2429,9 +3012,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionAskClipboardC>>()
           .asFunction<_BohioAppSessionAskClipboardD>();
       gateEnter();
-      final status = fn(
-        ctx, err,
-      );
+      final status = fn(ctx, err);
       gateLeave();
       c.check(status, err, 'ask_clipboard');
     } finally {
@@ -2449,9 +3030,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionRefreshC>>()
           .asFunction<_BohioAppSessionRefreshD>();
       gateEnter();
-      final status = fn(
-        ctx, err,
-      );
+      final status = fn(ctx, err);
       gateLeave();
       c.check(status, err, 'refresh');
     } finally {
@@ -2471,9 +3050,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionResizeScreenC>>()
           .asFunction<_BohioAppSessionResizeScreenD>();
       gateEnter();
-      final status = fn(
-        ctx, width$, height$, err,
-      );
+      final status = fn(ctx, width$, height$, err);
       gateLeave();
       c.check(status, err, 'resize_screen');
     } finally {
@@ -2492,9 +3069,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionPlaySoundC>>()
           .asFunction<_BohioAppSessionPlaySoundD>();
       gateEnter();
-      final status = fn(
-        ctx, on_$, err,
-      );
+      final status = fn(ctx, on_$, err);
       gateLeave();
       c.check(status, err, 'play_sound');
     } finally {
@@ -2504,7 +3079,14 @@ final class BohioAppSessionRemote extends KindRemote
 
   /// Copies a part of the picture into `pixels` as BGRA, rows `stride` bytes apart.
   @override
-  void readPicture(int x, int y, int width, int height, int stride, Uint8List pixels) {
+  void readPicture(
+    int x,
+    int y,
+    int width,
+    int height,
+    int stride,
+    Uint8List pixels,
+  ) {
     final c = CallScope();
     try {
       final x$ = x;
@@ -2518,9 +3100,7 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionReadPictureC>>()
           .asFunction<_BohioAppSessionReadPictureD>();
       gateEnter();
-      final status = fn(
-        ctx, x$, y$, width$, height$, stride$, pixels$, err,
-      );
+      final status = fn(ctx, x$, y$, width$, height$, stride$, pixels$, err);
       gateLeave();
       c.check(status, err, 'read_picture');
     } finally {
@@ -2538,16 +3118,13 @@ final class BohioAppSessionRemote extends KindRemote
           .cast<NativeFunction<_BohioAppSessionEndC>>()
           .asFunction<_BohioAppSessionEndD>();
       gateEnter();
-      final status = fn(
-        ctx, err,
-      );
+      final status = fn(ctx, err);
       gateLeave();
       c.check(status, err, 'end');
     } finally {
       c.close();
     }
   }
-
 }
 
 /// The `bohio_app_session` kind as data: its slots, and the glue that calls and serves them.
@@ -2581,7 +3158,14 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
     Pointer<Void> ctx, {
     SlotCall? scope,
     bool owned = false,
-  }) => BohioAppSessionRemote._(this, table, size, ctx, scope: scope, owned: owned);
+  }) => BohioAppSessionRemote._(
+    this,
+    table,
+    size,
+    ctx,
+    scope: scope,
+    owned: owned,
+  );
 
   @override
   bool slotServedBy(Object target, int index) => switch (index) {
@@ -2656,39 +3240,167 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
   };
 }
 
-typedef _BohioAppSessionAnswerC = Uint32 Function(Pointer<Void>, Uint64, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionAnswerD = int Function(Pointer<Void>, int, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionWriteC = Uint32 Function(Pointer<Void>, guatiao_bytes, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionWriteD = int Function(Pointer<Void>, guatiao_bytes, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionResizeC = Uint32 Function(Pointer<Void>, Uint16, Uint16, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionResizeD = int Function(Pointer<Void>, int, int, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionOutputReadC = Uint32 Function(Pointer<Void>, Uint32, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionOutputReadD = int Function(Pointer<Void>, int, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionKeyC = Uint32 Function(Pointer<Void>, Uint32, Uint32, Bool, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionKeyD = int Function(Pointer<Void>, int, int, bool, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionPointerC = Uint32 Function(Pointer<Void>, Int32, Int32, Uint16, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionPointerD = int Function(Pointer<Void>, int, int, int, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionSetClipboardC = Uint32 Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionSetClipboardD = int Function(Pointer<Void>, Pointer<guatiao_value>, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionAskClipboardC = Uint32 Function(Pointer<Void>, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionAskClipboardD = int Function(Pointer<Void>, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionRefreshC = Uint32 Function(Pointer<Void>, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionRefreshD = int Function(Pointer<Void>, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionResizeScreenC = Uint32 Function(Pointer<Void>, Uint32, Uint32, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionResizeScreenD = int Function(Pointer<Void>, int, int, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionPlaySoundC = Uint32 Function(Pointer<Void>, Bool, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionPlaySoundD = int Function(Pointer<Void>, bool, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionReadPictureC = Uint32 Function(Pointer<Void>, Uint32, Uint32, Uint32, Uint32, Uint32, guatiao_bytes_mut, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionReadPictureD = int Function(Pointer<Void>, int, int, int, int, int, guatiao_bytes_mut, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionEndC = Uint32 Function(Pointer<Void>, Pointer<guatiao_provider_error>);
-typedef _BohioAppSessionEndD = int Function(Pointer<Void>, Pointer<guatiao_provider_error>);
+typedef _BohioAppSessionAnswerC = Uint32 Function(
+  Pointer<Void>,
+  Uint64,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionAnswerD = int Function(
+  Pointer<Void>,
+  int,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionWriteC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_bytes,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionWriteD = int Function(
+  Pointer<Void>,
+  guatiao_bytes,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionResizeC = Uint32 Function(
+  Pointer<Void>,
+  Uint16,
+  Uint16,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionResizeD = int Function(
+  Pointer<Void>,
+  int,
+  int,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionOutputReadC = Uint32 Function(
+  Pointer<Void>,
+  Uint32,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionOutputReadD = int Function(
+  Pointer<Void>,
+  int,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionKeyC = Uint32 Function(
+  Pointer<Void>,
+  Uint32,
+  Uint32,
+  Bool,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionKeyD = int Function(
+  Pointer<Void>,
+  int,
+  int,
+  bool,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionPointerC = Uint32 Function(
+  Pointer<Void>,
+  Int32,
+  Int32,
+  Uint16,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionPointerD = int Function(
+  Pointer<Void>,
+  int,
+  int,
+  int,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionSetClipboardC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionSetClipboardD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionAskClipboardC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionAskClipboardD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionRefreshC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionRefreshD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionResizeScreenC = Uint32 Function(
+  Pointer<Void>,
+  Uint32,
+  Uint32,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionResizeScreenD = int Function(
+  Pointer<Void>,
+  int,
+  int,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionPlaySoundC = Uint32 Function(
+  Pointer<Void>,
+  Bool,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionPlaySoundD = int Function(
+  Pointer<Void>,
+  bool,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionReadPictureC = Uint32 Function(
+  Pointer<Void>,
+  Uint32,
+  Uint32,
+  Uint32,
+  Uint32,
+  Uint32,
+  guatiao_bytes_mut,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionReadPictureD = int Function(
+  Pointer<Void>,
+  int,
+  int,
+  int,
+  int,
+  int,
+  guatiao_bytes_mut,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionEndC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionEndD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
 
-final Pointer<NativeFunction<_BohioAppSessionAnswerC>> _serve_BohioAppSessionAnswer = Pointer.fromFunction<_BohioAppSessionAnswerC>(
+final Pointer<NativeFunction<_BohioAppSessionAnswerC>>
+_serve_BohioAppSessionAnswer = Pointer.fromFunction<_BohioAppSessionAnswerC>(
   _serve_BohioAppSessionAnswerBody,
   100,
 );
 
-int _serve_BohioAppSessionAnswerBody(Pointer<Void> ctx, int number, Pointer<guatiao_value> reply, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionAnswerBody(
+  Pointer<Void> ctx,
+  int number,
+  Pointer<guatiao_value> reply,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.answer', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2702,12 +3414,17 @@ int _serve_BohioAppSessionAnswerBody(Pointer<Void> ctx, int number, Pointer<guat
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionWriteC>> _serve_BohioAppSessionWrite = Pointer.fromFunction<_BohioAppSessionWriteC>(
+final Pointer<NativeFunction<_BohioAppSessionWriteC>>
+_serve_BohioAppSessionWrite = Pointer.fromFunction<_BohioAppSessionWriteC>(
   _serve_BohioAppSessionWriteBody,
   100,
 );
 
-int _serve_BohioAppSessionWriteBody(Pointer<Void> ctx, guatiao_bytes data, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionWriteBody(
+  Pointer<Void> ctx,
+  guatiao_bytes data,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.write', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2720,12 +3437,18 @@ int _serve_BohioAppSessionWriteBody(Pointer<Void> ctx, guatiao_bytes data, Point
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionResizeC>> _serve_BohioAppSessionResize = Pointer.fromFunction<_BohioAppSessionResizeC>(
+final Pointer<NativeFunction<_BohioAppSessionResizeC>>
+_serve_BohioAppSessionResize = Pointer.fromFunction<_BohioAppSessionResizeC>(
   _serve_BohioAppSessionResizeBody,
   100,
 );
 
-int _serve_BohioAppSessionResizeBody(Pointer<Void> ctx, int columns, int rows, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionResizeBody(
+  Pointer<Void> ctx,
+  int columns,
+  int rows,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.resize', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2739,12 +3462,18 @@ int _serve_BohioAppSessionResizeBody(Pointer<Void> ctx, int columns, int rows, P
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionOutputReadC>> _serve_BohioAppSessionOutputRead = Pointer.fromFunction<_BohioAppSessionOutputReadC>(
-  _serve_BohioAppSessionOutputReadBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppSessionOutputReadC>>
+_serve_BohioAppSessionOutputRead =
+    Pointer.fromFunction<_BohioAppSessionOutputReadC>(
+      _serve_BohioAppSessionOutputReadBody,
+      100,
+    );
 
-int _serve_BohioAppSessionOutputReadBody(Pointer<Void> ctx, int bytes, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionOutputReadBody(
+  Pointer<Void> ctx,
+  int bytes,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.output_read', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2757,12 +3486,19 @@ int _serve_BohioAppSessionOutputReadBody(Pointer<Void> ctx, int bytes, Pointer<g
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionKeyC>> _serve_BohioAppSessionKey = Pointer.fromFunction<_BohioAppSessionKeyC>(
-  _serve_BohioAppSessionKeyBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppSessionKeyC>> _serve_BohioAppSessionKey =
+    Pointer.fromFunction<_BohioAppSessionKeyC>(
+      _serve_BohioAppSessionKeyBody,
+      100,
+    );
 
-int _serve_BohioAppSessionKeyBody(Pointer<Void> ctx, int keysym, int code, bool down, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionKeyBody(
+  Pointer<Void> ctx,
+  int keysym,
+  int code,
+  bool down,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.key', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2777,12 +3513,19 @@ int _serve_BohioAppSessionKeyBody(Pointer<Void> ctx, int keysym, int code, bool 
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionPointerC>> _serve_BohioAppSessionPointer = Pointer.fromFunction<_BohioAppSessionPointerC>(
+final Pointer<NativeFunction<_BohioAppSessionPointerC>>
+_serve_BohioAppSessionPointer = Pointer.fromFunction<_BohioAppSessionPointerC>(
   _serve_BohioAppSessionPointerBody,
   100,
 );
 
-int _serve_BohioAppSessionPointerBody(Pointer<Void> ctx, int x, int y, int buttons, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionPointerBody(
+  Pointer<Void> ctx,
+  int x,
+  int y,
+  int buttons,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.pointer', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2797,12 +3540,18 @@ int _serve_BohioAppSessionPointerBody(Pointer<Void> ctx, int x, int y, int butto
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionSetClipboardC>> _serve_BohioAppSessionSetClipboard = Pointer.fromFunction<_BohioAppSessionSetClipboardC>(
-  _serve_BohioAppSessionSetClipboardBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppSessionSetClipboardC>>
+_serve_BohioAppSessionSetClipboard =
+    Pointer.fromFunction<_BohioAppSessionSetClipboardC>(
+      _serve_BohioAppSessionSetClipboardBody,
+      100,
+    );
 
-int _serve_BohioAppSessionSetClipboardBody(Pointer<Void> ctx, Pointer<guatiao_value> clip, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionSetClipboardBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> clip,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.set_clipboard', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2815,12 +3564,17 @@ int _serve_BohioAppSessionSetClipboardBody(Pointer<Void> ctx, Pointer<guatiao_va
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionAskClipboardC>> _serve_BohioAppSessionAskClipboard = Pointer.fromFunction<_BohioAppSessionAskClipboardC>(
-  _serve_BohioAppSessionAskClipboardBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppSessionAskClipboardC>>
+_serve_BohioAppSessionAskClipboard =
+    Pointer.fromFunction<_BohioAppSessionAskClipboardC>(
+      _serve_BohioAppSessionAskClipboardBody,
+      100,
+    );
 
-int _serve_BohioAppSessionAskClipboardBody(Pointer<Void> ctx, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionAskClipboardBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.ask_clipboard', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2832,12 +3586,16 @@ int _serve_BohioAppSessionAskClipboardBody(Pointer<Void> ctx, Pointer<guatiao_pr
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionRefreshC>> _serve_BohioAppSessionRefresh = Pointer.fromFunction<_BohioAppSessionRefreshC>(
+final Pointer<NativeFunction<_BohioAppSessionRefreshC>>
+_serve_BohioAppSessionRefresh = Pointer.fromFunction<_BohioAppSessionRefreshC>(
   _serve_BohioAppSessionRefreshBody,
   100,
 );
 
-int _serve_BohioAppSessionRefreshBody(Pointer<Void> ctx, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionRefreshBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.refresh', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2849,12 +3607,19 @@ int _serve_BohioAppSessionRefreshBody(Pointer<Void> ctx, Pointer<guatiao_provide
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionResizeScreenC>> _serve_BohioAppSessionResizeScreen = Pointer.fromFunction<_BohioAppSessionResizeScreenC>(
-  _serve_BohioAppSessionResizeScreenBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppSessionResizeScreenC>>
+_serve_BohioAppSessionResizeScreen =
+    Pointer.fromFunction<_BohioAppSessionResizeScreenC>(
+      _serve_BohioAppSessionResizeScreenBody,
+      100,
+    );
 
-int _serve_BohioAppSessionResizeScreenBody(Pointer<Void> ctx, int width, int height, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionResizeScreenBody(
+  Pointer<Void> ctx,
+  int width,
+  int height,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.resize_screen', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2868,12 +3633,18 @@ int _serve_BohioAppSessionResizeScreenBody(Pointer<Void> ctx, int width, int hei
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionPlaySoundC>> _serve_BohioAppSessionPlaySound = Pointer.fromFunction<_BohioAppSessionPlaySoundC>(
-  _serve_BohioAppSessionPlaySoundBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppSessionPlaySoundC>>
+_serve_BohioAppSessionPlaySound =
+    Pointer.fromFunction<_BohioAppSessionPlaySoundC>(
+      _serve_BohioAppSessionPlaySoundBody,
+      100,
+    );
 
-int _serve_BohioAppSessionPlaySoundBody(Pointer<Void> ctx, bool on_, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionPlaySoundBody(
+  Pointer<Void> ctx,
+  bool on_,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.play_sound', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2886,12 +3657,23 @@ int _serve_BohioAppSessionPlaySoundBody(Pointer<Void> ctx, bool on_, Pointer<gua
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionReadPictureC>> _serve_BohioAppSessionReadPicture = Pointer.fromFunction<_BohioAppSessionReadPictureC>(
-  _serve_BohioAppSessionReadPictureBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppSessionReadPictureC>>
+_serve_BohioAppSessionReadPicture =
+    Pointer.fromFunction<_BohioAppSessionReadPictureC>(
+      _serve_BohioAppSessionReadPictureBody,
+      100,
+    );
 
-int _serve_BohioAppSessionReadPictureBody(Pointer<Void> ctx, int x, int y, int width, int height, int stride, guatiao_bytes_mut pixels, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionReadPictureBody(
+  Pointer<Void> ctx,
+  int x,
+  int y,
+  int width,
+  int height,
+  int stride,
+  guatiao_bytes_mut pixels,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.read_picture', err);
   try {
     final target = s.held<BohioAppSession>(ctx);
@@ -2909,12 +3691,16 @@ int _serve_BohioAppSessionReadPictureBody(Pointer<Void> ctx, int x, int y, int w
   return s.close();
 }
 
-final Pointer<NativeFunction<_BohioAppSessionEndC>> _serve_BohioAppSessionEnd = Pointer.fromFunction<_BohioAppSessionEndC>(
-  _serve_BohioAppSessionEndBody,
-  100,
-);
+final Pointer<NativeFunction<_BohioAppSessionEndC>> _serve_BohioAppSessionEnd =
+    Pointer.fromFunction<_BohioAppSessionEndC>(
+      _serve_BohioAppSessionEndBody,
+      100,
+    );
 
-int _serve_BohioAppSessionEndBody(Pointer<Void> ctx, Pointer<guatiao_provider_error> err) {
+int _serve_BohioAppSessionEndBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_provider_error> err,
+) {
   final s = ServeScope('bohio_app_session.end', err);
   try {
     final target = s.held<BohioAppSession>(ctx);

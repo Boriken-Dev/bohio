@@ -52,6 +52,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/notices.json
+    - assets/icon/bohio-app_mark.png
 
 # The app ships one native file: the core with guatiao in it.
 hooks:

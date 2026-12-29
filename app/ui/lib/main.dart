@@ -26,7 +26,11 @@ Future<void> main(List<String> arguments) async {
   if (requestOf(arguments) case final request?) sessions.open(request);
   final phone = Platform.isAndroid || Platform.isIOS;
   WindowsHost.run(
-    BohioUi(sessions: sessions, layout: fileLayoutStore('$folder/layout.json')),
+    BohioUi(
+      sessions: sessions,
+      layout: fileLayoutStore('$folder/layout.json'),
+      television: arguments.contains('--television'),
+    ),
     mainWindow: phone
         ? null
         : MainWindow(size: const Size(1200, 800), title: brand.name),
@@ -61,12 +65,21 @@ Future<(String, String?)> _places() async {
 }
 
 class BohioUi extends StatefulWidget {
-  const BohioUi({super.key, required this.sessions, this.layout});
+  const BohioUi({
+    super.key,
+    required this.sessions,
+    this.layout,
+    this.television = false,
+  });
 
   final Sessions sessions;
 
   /// Where the arrangement of the window is kept; for as long as the app runs when absent.
   final LayoutStore? layout;
+
+  /// Seen from across a room and steered with a remote. It is dark there until the person says otherwise: a television
+  /// says that it is light whatever its person likes.
+  final bool television;
 
   @override
   State<BohioUi> createState() => _BohioUiState();
@@ -81,6 +94,7 @@ class _BohioUiState extends State<BohioUi> {
     words: pack,
     choice: appearanceIn(_shelf.choices),
     onChanged: _keep,
+    defaultMode: widget.television ? ThemeMode.dark : ThemeMode.system,
   );
 
   Shelf get _shelf => widget.sessions.shelf;
@@ -133,7 +147,12 @@ class _BohioUiState extends State<BohioUi> {
       locale: look.locale,
       supportedLocales: look.supportedLocales,
       localizationsDelegates: look.localizationsDelegates,
-      builder: look.builder,
+      builder: (context, child) => widget.television
+          ? ShellReachScope(
+              reach: const ShellReach.television(),
+              child: look.builder(context, child),
+            )
+          : look.builder(context, child),
       home: Home(
         sessions: widget.sessions,
         layout: _layout,

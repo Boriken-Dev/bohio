@@ -517,6 +517,7 @@ void main() {
     Size? size,
     LayoutStore? layout,
     Open? opens,
+    bool television = false,
   }) async {
     if (size != null) {
       tester.view
@@ -530,7 +531,7 @@ void main() {
     if (opens != null) sessions.open(opens);
     await tester.pumpWidget(
       WindowsHost.wrap(
-        BohioUi(sessions: sessions, layout: layout),
+        BohioUi(sessions: sessions, layout: layout, television: television),
         windows: InlineWindows(),
       ),
     );
@@ -588,6 +589,24 @@ void main() {
       TargetPlatform.windows,
     }),
   );
+
+  for (final (chosen, shown) in [
+    (null, Brightness.dark),
+    ('light', Brightness.light),
+  ]) {
+    testWidgets('a television that says it is light shows $shown', (
+      tester,
+    ) async {
+      await start(
+        tester,
+        first: (core) => core.kept.choose(Choices(mode: chosen)),
+        television: true,
+      );
+      final form = tester.element(find.byType(ConnectForm));
+      expect(Theme.of(form).brightness, shown);
+      expect(ShellReach.of(form).steering, Steering.arrows);
+    });
+  }
 
   testWidgets('a terminal opens after the person trusts the machine', (
     tester,

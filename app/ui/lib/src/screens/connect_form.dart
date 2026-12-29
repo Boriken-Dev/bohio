@@ -74,7 +74,22 @@ class _ConnectFormState extends State<ConnectForm> {
             mainAxisSize: MainAxisSize.min,
             spacing: look.gap,
             children: [
-              Text('Open another machine', style: words.headlineSmall),
+              Row(
+                spacing: look.gap,
+                children: [
+                  Image.asset(
+                    'assets/icon/bohio-app_mark.png',
+                    width: 56,
+                    excludeFromSemantics: true,
+                  ),
+                  Expanded(
+                    child: Text(
+                      'Open another machine',
+                      style: words.headlineSmall,
+                    ),
+                  ),
+                ],
+              ),
               TextField(
                 key: const ValueKey('address'),
                 controller: _address,

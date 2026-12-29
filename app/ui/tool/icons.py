@@ -212,6 +212,8 @@ def _save(file: Path, image: Image.Image, **how: object) -> None:
 def main() -> None:
     icon = APP / "assets" / "icon"
     _save(icon / "bohio-app_icon_1024.png", draw(1024))
+    # What the app shows of itself.
+    _save(icon / "bohio-app_mark.png", draw(224))
     _write(icon / "bohio-app.svg", svg(plain=False))
     _write(icon / "bohio-app_small.svg", svg(plain=True))
 
