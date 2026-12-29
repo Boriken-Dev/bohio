@@ -38,6 +38,12 @@ jobs:
         toolchain: [stable, "1.89"]
     timeout-minutes: 45
     runs-on: ${{ matrix.os }}
+    env:
+      # IronRDP needs a newer Rust than the rest.
+      NEWER: ${{ matrix.toolchain == '1.89' && '--exclude bohio-rdp --exclude bohio-rdp-plugin' || '' }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,14 +57,14 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y socat xvfb libpipewire-0.3-dev libclang-dev pkg-config
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo clippy --workspace $NEWER --all-targets --all-features -- -D warnings
       # The library alone: every feature off must build, as every feature on does.
-      - run: cargo check --workspace --no-default-features
+      - run: cargo check --workspace $NEWER --no-default-features
       # Alone, since another crate of the workspace turns `node` on for it.
       - run: cargo clippy -p bohio --no-default-features --lib -- -D warnings
       # The exec and shell tests start this helper by its plain name, which a test run does not build.
       - run: cargo build -p bohio --example exec_helper --example gui_probe_x11
-      - run: cargo test --workspace --all-features -- --nocapture
+      - run: cargo test --workspace $NEWER --all-features -- --nocapture
         env:
           # The desktop backends' live tests drive a window of their own (the X11 ones on an Xvfb they start); a
           # runner with no interactive desktop, or on macOS without the Screen Recording and Accessibility grants,
@@ -70,7 +76,7 @@ jobs:
         run: |
           git status --porcelain -- vectors
           test -z "$(git status --porcelain -- vectors)"
-      - run: cargo doc --workspace --no-deps --all-features
+      - run: cargo doc --workspace $NEWER --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
       - run: cargo doc -p bohio --no-deps --no-default-features
