@@ -1,0 +1,34 @@
+[package]
+name = "bohio-redfish"
+description = "Bohío sources for the servers behind a management controller that speaks Redfish: what it manages, power and virtual media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "redfish", "bmc", "power", "provider"]
+categories = ["network-programming"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api.workspace = true
+# The way to a controller, and whether its certificate is trusted.
+coqui-syshttp.workspace = true
+# Redfish is JSON (DMTF DSP0266): read into, and written from, the described types.
+guatiao-serde = { workspace = true, features = ["json"] }
+reqwest.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "time"] }
+
+[dev-dependencies]
+bohio-api = { workspace = true, features = ["testing"] }
+# The registry, to offer the provider as the core does.
+guatiao = { workspace = true, features = ["loader"] }
+rcgen.workspace = true
+rustls.workspace = true
+
+[lints]
+workspace = true

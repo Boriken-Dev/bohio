@@ -1,0 +1,24 @@
+[package]
+name = "bohio-android"
+description = "Bohío providers for an Android phone reached over adb: its shell, and its screen, sound and clipboard by scrcpy's server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "android", "adb", "scrcpy", "provider"]
+categories = ["network-programming"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api.workspace = true
+
+[dev-dependencies]
+bohio-api = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,35 @@
+[package]
+name = "bohio-vnc"
+description = "Bohío desktop providers for a machine that speaks VNC, and for the console of a Dell server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "vnc", "rfb", "idrac", "provider"]
+categories = ["network-programming"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api.workspace = true
+# The names of keys, which a request may use in place of their numbers.
+bohio-x11.workspace = true
+coqui-idrac-console.workspace = true
+# Who vouches for a certificate.
+coqui-syshttp.workspace = true
+coqui-vnc.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+[dev-dependencies]
+bohio-api = { workspace = true, features = ["testing"] }
+rcgen.workspace = true
+rustls.workspace = true
+# The server's end of the WebSocket in the tests.
+tungstenite.workspace = true
+
+[lints]
+workspace = true

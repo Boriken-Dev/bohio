@@ -59,6 +59,27 @@ later grants nobody anything. `info.access` lists, for a peer holding `info`, th
 `default`, `available`, the `reason` when not, and what each `offers` and `lacks`; it is asked of the providers at every `info`
 and never cached.
 
+## Providers in the tree
+
+| Crate, under `providers/` | Provider ids | Capabilities |
+| --- | --- | --- |
+| `bohio-serial` (`terminal/serial/`) | `serial` | terminal |
+| `bohio-ssh` (`ssh/`) | `ssh` | terminal, exec, fs, desktop |
+| `bohio-mdns` (`mdns/`) | `mdns` | discovery |
+| `bohio-telnet` (`telnet/`) | `telnet`, `rfc2217`, `serial-tcp` | terminal |
+| `bohio-ipmi` (`ipmi/`) | `ipmi` | terminal, power |
+| `bohio-redfish` (`redfish/`) | `redfish` | discovery, power, media |
+| `bohio-proxmox` (`proxmox/`) | `proxmox`, `proxmox-screen`, `proxmox-serial`, `proxmox-power` | discovery, desktop, terminal, power |
+| `bohio-vnc` (`vnc/`) | `vnc`, `idrac` | desktop |
+| `bohio-rdp` (`rdp/`) | `rdp` | desktop |
+| `bohio-android` (`android/`) | `adb-shell`, `android`, `adb-phones` | terminal, desktop, discovery |
+
+Each crate's `AGENTS.md` lists its settings. The `bohio` program builds `serial` and `ssh` in, by their features. It builds none of
+`telnet`, `ipmi`, `redfish`, `proxmox`, `vnc`, `rdp` and `android`: a node loads each as the library `providers/<name>/plugin/`
+([Loading a provider library](#loading-a-provider-library)), and a program links the crate. A node carries no discovery, and it opens
+a desktop with nobody to ask: a desktop's settings must hold all it needs, so `vnc` reaches only a server that asks for no password,
+and `idrac` opens nothing.
+
 ## A machine over SSH
 
 `provider = "ssh"` reaches another machine through its SSH server, with nothing of Bohío installed there: a **terminal** source (a pty

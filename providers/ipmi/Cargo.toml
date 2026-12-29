@@ -1,0 +1,30 @@
+[package]
+name = "bohio-ipmi"
+description = "Bohío providers for a server's management controller: its serial console over the LAN, and the server's power, with IPMI 2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "ipmi", "bmc", "serial-over-lan", "provider"]
+categories = ["network-programming"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api.workspace = true
+aes.workspace = true
+cbc.workspace = true
+hmac.workspace = true
+rand.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+bohio-api = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

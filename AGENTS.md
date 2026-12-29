@@ -15,6 +15,20 @@ Contributor guidance for this checkout. Each crate has an `AGENTS.md` API header
 | `providers/ssh/plugin/AGENTS.md` | the `ssh` provider as a library a node maps at run time |
 | `providers/terminal/serial/AGENTS.md` | the `serial` terminal provider: every setting of a serial console |
 | `providers/terminal/serial/plugin/AGENTS.md` | the `serial` provider as a library a node maps at run time |
+| `providers/android/AGENTS.md` | the adb providers: every setting of an Android phone's shell, screen and list |
+| `providers/android/plugin/AGENTS.md` | `bohio-android-plugin`: the same as a library a node maps at run time |
+| `providers/ipmi/AGENTS.md` | the `ipmi` provider: every setting of a server's management controller |
+| `providers/ipmi/plugin/AGENTS.md` | `bohio-ipmi-plugin`: the same as a library a node maps at run time |
+| `providers/proxmox/AGENTS.md` | the Proxmox VE providers: every setting of a cluster and its machines |
+| `providers/proxmox/plugin/AGENTS.md` | `bohio-proxmox-plugin`: the same as a library a node maps at run time |
+| `providers/rdp/AGENTS.md` | the `rdp` provider: every setting of a desktop reached over RDP |
+| `providers/rdp/plugin/AGENTS.md` | `bohio-rdp-plugin`: the same as a library a node maps at run time |
+| `providers/redfish/AGENTS.md` | the `redfish` provider: every setting of a Redfish management controller |
+| `providers/redfish/plugin/AGENTS.md` | `bohio-redfish-plugin`: the same as a library a node maps at run time |
+| `providers/telnet/AGENTS.md` | the `telnet`, `rfc2217` and `serial-tcp` providers: every setting |
+| `providers/telnet/plugin/AGENTS.md` | `bohio-telnet-plugin`: the same as a library a node maps at run time |
+| `providers/vnc/AGENTS.md` | the `vnc` and `idrac` providers: every setting |
+| `providers/vnc/plugin/AGENTS.md` | `bohio-vnc-plugin`: the same as a library a node maps at run time |
 
 ## Layout
 
@@ -41,6 +55,13 @@ One Cargo workspace (`Cargo.toml`, one committed `Cargo.lock`: the repository bu
 | `providers/mdns/` | `bohio-mdns`: the `mdns` discovery provider, the machines that announce themselves on the local network (Bonjour); for a program that searches in its own process, since a node does not carry the kind yet |
 | `providers/ssh/` | `bohio-ssh`: the `ssh` provider, another machine's terminal, processes and files through SSH (russh over ring), with `plugin/` as the same provider as a library |
 | `providers/terminal/serial/` | `bohio-serial`: the `serial` terminal provider, the console of a system reached through a serial line (a provider is an ordinary library; `plugin/` crates come with run-time loading) |
+| `providers/android/` | `bohio-android`: the adb providers: an Android phone's shell and screen, and the phones there are; `plugin/` is the same as a library, and the `bohio` program does not build it in |
+| `providers/ipmi/` | `bohio-ipmi`: the `ipmi` provider: a server's serial console and power through its management controller; `plugin/` is the same as a library, and the `bohio` program does not build it in |
+| `providers/proxmox/` | `bohio-proxmox`: the Proxmox VE providers: a cluster's machines, their screens, serial ports and power; `plugin/` is the same as a library, and the `bohio` program does not build it in |
+| `providers/rdp/` | `bohio-rdp`: the `rdp` desktop provider: a machine that speaks RDP (Rust 1.94); `plugin/` is the same as a library, and the `bohio` program does not build it in |
+| `providers/redfish/` | `bohio-redfish`: the `redfish` provider: the servers behind a Redfish controller, their power and virtual media; `plugin/` is the same as a library, and the `bohio` program does not build it in |
+| `providers/telnet/` | `bohio-telnet`: the `telnet`, `rfc2217` and `serial-tcp` terminal providers; `plugin/` is the same as a library, and the `bohio` program does not build it in |
+| `providers/vnc/` | `bohio-vnc`: the `vnc` and `idrac` desktop providers; `plugin/` is the same as a library, and the `bohio` program does not build it in |
 | `tools/` | `build.py`, a copy of the release overlay's build tool (edited there, never here; `self check` holds it equal), its `build.cfg` and `sdk.lock`: the `deps` branch, the SDK lock, offline and release builds; `own_desktop_units.sh` proves the own-desktop units, `wayland_headless.sh` runs a command inside a headless sway |
 | `vectors/` | the wire's messages as hex, written and checked by `crates/bohio-proto/tests/vectors.rs`; a clean tree after `cargo test` means they are current |
 

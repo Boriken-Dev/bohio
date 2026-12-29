@@ -70,7 +70,18 @@ cargo build --release
 | `bohio-x11` | the X11 desktop backend, which runs over any stream |
 | `bohio-ssh` | the `ssh` provider: a machine's terminal, processes and files over SSH; `providers/ssh/plugin` is the same provider as a library |
 | `bohio-serial` | the `serial` terminal provider; `providers/terminal/serial/plugin` is the same provider as a library |
+| `bohio-mdns` | the `mdns` discovery provider: the machines that announce themselves on the local network, for a program that searches in its own process |
+| `bohio-android` | the adb providers: an Android phone's shell and screen, and the phones there are; `providers/android/plugin` is the same as a library |
+| `bohio-ipmi` | the `ipmi` provider: a server's serial console and power through its management controller; `providers/ipmi/plugin` is the same as a library |
+| `bohio-proxmox` | the Proxmox VE providers: a cluster's machines, their screens, serial ports and power; `providers/proxmox/plugin` is the same as a library |
+| `bohio-rdp` | the `rdp` desktop provider: a machine that speaks RDP (Rust 1.94); `providers/rdp/plugin` is the same as a library |
+| `bohio-redfish` | the `redfish` provider: the servers behind a Redfish controller, their power and virtual media; `providers/redfish/plugin` is the same as a library |
+| `bohio-telnet` | the `telnet`, `rfc2217` and `serial-tcp` terminal providers; `providers/telnet/plugin` is the same as a library |
+| `bohio-vnc` | the `vnc` and `idrac` desktop providers; `providers/vnc/plugin` is the same as a library |
 | `bohio-bench` | the benchmark harness |
+
+The `bohio` program builds none of the providers of `bohio-android`, `bohio-ipmi`, `bohio-proxmox`, `bohio-rdp`, `bohio-redfish`, `bohio-telnet` or `bohio-vnc`
+in: a node loads their libraries (`[providers] paths`), and a program links the crate.
 
 ## Quick start
 
@@ -144,6 +155,14 @@ configuration search order, the exit statuses and the environment variables.
 | `bohio-x11` | [`crates/bohio-x11/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/crates/bohio-x11/AGENTS.md) |
 | `bohio-ssh` | [`providers/ssh/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/ssh/AGENTS.md) |
 | `bohio-serial` | [`providers/terminal/serial/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/terminal/serial/AGENTS.md) |
+| `bohio-mdns` | [`providers/mdns/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/mdns/AGENTS.md) |
+| `bohio-android` | [`providers/android/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/android/AGENTS.md) |
+| `bohio-ipmi` | [`providers/ipmi/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/ipmi/AGENTS.md) |
+| `bohio-proxmox` | [`providers/proxmox/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/proxmox/AGENTS.md) |
+| `bohio-rdp` | [`providers/rdp/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/rdp/AGENTS.md) |
+| `bohio-redfish` | [`providers/redfish/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/redfish/AGENTS.md) |
+| `bohio-telnet` | [`providers/telnet/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/telnet/AGENTS.md) |
+| `bohio-vnc` | [`providers/vnc/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/vnc/AGENTS.md) |
 
 ## Documentation
 

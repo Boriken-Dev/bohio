@@ -1,0 +1,23 @@
+[package]
+name = "bohio-telnet"
+description = "Bohío terminal providers for a machine that speaks telnet, and for a serial line behind a server on the network"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "telnet", "rfc2217", "serial", "provider"]
+categories = ["network-programming"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api.workspace = true
+coqui-rfc2217.workspace = true
+coqui-telnet.workspace = true
+coqui-transport.workspace = true
+
+[lints]
+workspace = true

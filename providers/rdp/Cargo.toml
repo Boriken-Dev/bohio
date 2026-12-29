@@ -1,0 +1,54 @@
+[package]
+name = "bohio-rdp"
+description = "A Bohío desktop provider for a machine that speaks RDP, the desktop of Windows"
+version.workspace = true
+edition.workspace = true
+# IronRDP needs it; the rest of the workspace builds with an older one.
+rust-version = "1.94"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "rdp", "remote-desktop", "windows", "provider"]
+categories = ["network-programming"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api.workspace = true
+# The names of keys, which a request may use in place of their numbers.
+bohio-x11.workspace = true
+# Who vouches for a certificate.
+coqui-syshttp.workspace = true
+# The client of RDP: the connection, the session and its channels.
+ironrdp-cliprdr = "0.10"
+ironrdp-connector = "0.14"
+ironrdp-core = "0.3"
+ironrdp-displaycontrol = "0.12"
+ironrdp-dvc = "0.11"
+ironrdp-graphics = "0.12"
+ironrdp-pdu = "0.12"
+# Device redirection with no device: Windows gives sound only to a client that has that channel.
+ironrdp-rdpdr = "0.10"
+ironrdp-rdpsnd = "0.12"
+ironrdp-session = "0.15"
+ironrdp-tokio = "0.14"
+sha2.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+# The public key of a certificate, which the sign-in is bound to.
+x509-cert = { version = "0.3", default-features = false }
+# The character that a keysym stands for.
+xkeysym = "0.2"
+
+[dev-dependencies]
+# The test server's handlers are traits with async methods.
+async-trait = "0.1"
+bohio-api = { workspace = true, features = ["testing"] }
+# A server of RDP in the test's own process.
+ironrdp-server = { version = "0.15", default-features = false, features = ["rustls-ring"] }
+rcgen.workspace = true
+rustls.workspace = true
+
+[lints]
+workspace = true

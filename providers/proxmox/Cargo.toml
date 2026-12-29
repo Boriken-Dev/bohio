@@ -1,0 +1,40 @@
+[package]
+name = "bohio-proxmox"
+description = "Bohío providers for the machines of a Proxmox VE cluster: discovery, screens, serial ports and power"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "proxmox", "virtual-machine", "vnc", "provider"]
+categories = ["network-programming"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api.workspace = true
+# A screen is VNC, which this opens over the connection made here.
+bohio-vnc.workspace = true
+# The way to a node, and whether its certificate is trusted.
+coqui-syshttp.workspace = true
+futures-util = { workspace = true, features = ["sink", "std"] }
+# What the API answers is read into typed models.
+guatiao-serde = { workspace = true, features = ["json"] }
+reqwest.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+tokio-tungstenite.workspace = true
+
+[dev-dependencies]
+bohio-api = { workspace = true, features = ["testing"] }
+# What the server of a screen expects of a password.
+coqui-vnc.workspace = true
+rcgen = { workspace = true, features = ["pem"] }
+rustls.workspace = true
+# The server's end of the WebSocket in the tests.
+tungstenite.workspace = true
+
+[lints]
+workspace = true
