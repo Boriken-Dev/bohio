@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "endpoints": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Where to listen: `pipe://NAME` for this user's programs on this computer, `tcp://127.0.0.1:PORT` with 0 for any port, or what else Bohío listens on."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "endpoints"
+  ]
+}

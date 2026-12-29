@@ -1,0 +1,51 @@
+//! The core of Batey.
+//!
+//! [`Batey`] opens sessions, each a terminal or the desktop of a Bohío node, or a terminal of a
+//! machine without Bohío that this program reaches itself, and keeps what happens in all of them in
+//! one bounded queue. An app opens, reads the queue with a wait, and acts on a session by its number; nothing here
+//! calls the app back.
+//!
+//! [`Batey::search`] looks for machines, and tells what it finds in the same queue.
+//!
+//! [`Batey::check`] looks whether the machines of kept connections answer, and tells it there too.
+//!
+//! [`Batey::collection`] is what the person keeps: the connections to open, and what was opened.
+//!
+//! An app in another language reaches the same through guatiao: [`CoreProvider`] serves the kinds of [`kinds`].
+
+#![forbid(unsafe_code)]
+
+mod address;
+mod batey;
+mod behind;
+mod clip;
+mod desktop;
+mod gate;
+mod hands;
+mod here;
+pub mod kinds;
+mod link;
+mod made;
+pub mod model;
+mod provider;
+mod questions;
+mod queue;
+mod reach;
+mod saved;
+mod search;
+mod sound;
+mod terminal;
+mod vault;
+mod video;
+
+pub use batey::{Batey, Error, Session};
+pub use behind::GatewayOptions;
+pub use provider::CoreProvider;
+pub use saved::{Carrier, NodeOptions, request_of};
+
+/// What an address a person typed shows when nothing else is said: a screen for a protocol whose machines show one, and
+/// a terminal for any other, a node too.
+#[must_use]
+pub fn usual_surface(address: &str) -> model::Surface {
+    here::usual(&address::own_scheme(address).unwrap_or_default())
+}

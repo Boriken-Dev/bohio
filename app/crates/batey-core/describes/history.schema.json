@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "openings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "connection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The connection; absent when the address was typed."
+          },
+          "name": {
+            "type": "string",
+            "description": "The connection's name then."
+          },
+          "scheme": {
+            "type": "string",
+            "description": "The protocol."
+          },
+          "address": {
+            "type": "string",
+            "description": "The address, never with a user name or a password."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When."
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How it went, once that is known."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "scheme",
+          "address",
+          "at"
+        ]
+      },
+      "description": "The openings."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "openings"
+  ]
+}

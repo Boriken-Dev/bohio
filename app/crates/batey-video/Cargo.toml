@@ -1,0 +1,25 @@
+[package]
+name = "batey-video"
+description = "Decodes the screen of another machine that comes as video"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Streams for tests.
+testing = []
+
+[dependencies]
+bohio-api.workspace = true
+cibucan.workspace = true
+cibucan-media.workspace = true
+cibucan-mf.workspace = true
+
+[dev-dependencies]
+batey-video = { path = ".", features = ["testing"] }
+
+[lints]
+workspace = true

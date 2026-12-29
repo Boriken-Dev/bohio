@@ -1,0 +1,28 @@
+[package]
+name = "batey-native"
+description = "The one native file Batey's app ships: the core and guatiao's C surface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Only a cdylib: it exports the entry a registry loads it by.
+[lib]
+name = "batey"
+crate-type = ["cdylib"]
+
+[dependencies]
+batey-core.workspace = true
+guatiao = { workspace = true, features = ["load"] }
+guatiao-intake.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+ndk-context = "0.1"
+# The version coqui-sslcontext checks certificates with: what is set up here is what it finds.
+rustls-platform-verifier = "0.7"
+
+[lints]
+workspace = true

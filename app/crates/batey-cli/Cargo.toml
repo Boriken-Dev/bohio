@@ -1,0 +1,41 @@
+[package]
+name = "batey-cli"
+description = "Batey's command line: what is kept, a terminal on a machine, and the gateway without a window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+batey-collection.workspace = true
+batey-core.workspace = true
+clap.workspace = true
+coqui-peer.workspace = true
+crossterm.workspace = true
+ctrlc.workspace = true
+guatiao.workspace = true
+guatiao-serde.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+crossterm_winapi.workspace = true
+
+[dev-dependencies]
+# A real node, in a test's own process.
+bohio.workspace = true
+bohio-client.workspace = true
+bohio-proto.workspace = true
+cabuya.workspace = true
+guacara.workspace = true
+guacara-providers.workspace = true
+guacara-sealed.workspace = true
+rand.workspace = true
+russh.workspace = true
+russh-sftp.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+
+[lints]
+workspace = true

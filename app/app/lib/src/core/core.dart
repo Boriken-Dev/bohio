@@ -1,0 +1,418 @@
+import 'dart:async';
+import 'dart:isolate';
+
+import 'package:flutter/foundation.dart';
+import 'package:guatiao/guatiao.dart' show GuatiaoException, Instance, Registry;
+
+import 'collection.dart';
+import 'kinds.g.dart';
+import 'news.g.dart';
+import 'open.g.dart';
+import 'protocols.dart';
+import 'protocols.g.dart';
+import 'served.g.dart';
+import 'serving.g.dart';
+import 'settings.g.dart';
+
+export 'collection.dart';
+export 'kinds.g.dart' show BateySession;
+export 'news.g.dart';
+export 'open.g.dart';
+export 'protocols.dart';
+export 'reply.g.dart';
+export 'served.g.dart';
+
+/// What the app asks of the native core. No call here waits for another machine.
+abstract interface class Core {
+  /// The id nodes know this app by.
+  String get clientId;
+
+  /// The protocols of machines without Bohío that [open] takes.
+  Spoken get spoken;
+
+  /// What happens in the sessions, in order.
+  Stream<NewsEventsItem> get news;
+
+  /// What looks for machines here.
+  List<ProtocolsSeekersItem> get seekers;
+
+  /// Begins to look for machines with [provider], on and on with [watch], and answers the search's number. What it finds
+  /// is in the [news].
+  int search(String provider, {bool watch = false});
+
+  /// Begins to look with the kept source [id].
+  int searchSaved(String id, {bool watch = false});
+
+  /// Begins to look whether the machines of the kept connections [ids] answer, and answers the check's number. How each is
+  /// comes in the [news]. A TCP connection is opened to each and closed again with nothing sent.
+  int check(List<String> ids);
+
+  /// Begins to read the password of the kept connection [id], to be given out in its address, and answers a number. The
+  /// person may be asked to unlock its vault. Once it has ended well, [takeAddress] has the address.
+  int addressWithPassword(String id);
+
+  /// The address with its password that [number] was for, once.
+  String takeAddress(int number);
+
+  /// Ends the search or the check [number].
+  void stopSearch(int number);
+
+  /// Begins to open a session and answers its number. What becomes of it is in the [news].
+  int open(Open request);
+
+  /// Begins to open the kept connection [id] with all it inherits, as [open] does.
+  int openSaved(String id);
+
+  /// Begins to open [connection], which is not kept, with all it would inherit, and answers the session's number.
+  int openOnce(Connection connection);
+
+  /// A connection that opens what [request] does, to be kept.
+  Connection connectionOf(Open request);
+
+  /// What the person keeps. Refused with the reason when it cannot be used, while sessions open all the same.
+  Collection collection();
+
+  /// Lets other apps see and open what is shared with them, at each of [endpoints]; what was served before ends first. An
+  /// app that is not let in is told of in the [news].
+  Served serve(List<String> endpoints);
+
+  /// Ends what [serve] began, and all that other apps have open.
+  void stopServing();
+
+  /// Keeps what is shared with an app that is let in: a new share, or a change to the one with its id.
+  void share(Share share);
+
+  /// The session [id], to act on; null once it is over.
+  BateySession? session(int id);
+
+  /// A part of the picture of session [id], in rows of BGRA with nothing between them; null when it has no such part any more.
+  Future<Uint8List?> picture(int id, NewsEventsItemPictureChanged area);
+
+  /// Ends what is open. Nothing is asked of it afterwards.
+  Future<void> close();
+}
+
+/// The core in the app's own native file.
+///
+/// Isolates share no objects, but the core gives those of one process that name the same settings one and the same core. So one
+/// isolate waits for the news and one copies pictures, and the app's own never waits.
+class NativeCore implements Core {
+  NativeCore._(_Opened opened, Settings settings)
+    : this._of(opened, settings, _protocolsOf(opened.core));
+
+  NativeCore._of(this._opened, this._settings, Protocols protocols)
+    : clientId = _opened.core.clientId(),
+      spoken = Spoken(protocols.protocols),
+      seekers = protocols.seekers ?? const [];
+
+  /// The core whose key is in [keyFile], which is made on first use. What is kept is in the file [collection], unless the
+  /// `batey.cfg` in [config], or without it the system's and the user's, names another place.
+  ///
+  /// With [vaults], passwords are read from and kept in the vaults that the `guacara.cfg` in [vaultsFile] names, or without
+  /// it the person's own.
+  static Future<NativeCore> start(
+    String keyFile, {
+    String? collection,
+    String? config,
+    bool vaults = false,
+    String? vaultsFile,
+  }) async {
+    final settings = Settings(
+      keyFile: keyFile,
+      collection: collection,
+      config: config,
+      vaults: vaults,
+      vaultsFile: vaultsFile,
+    );
+    final core = NativeCore._(_Opened(settings), settings);
+    await core._begin();
+    return core;
+  }
+
+  final _Opened _opened;
+  final Settings _settings;
+  final _news = StreamController<NewsEventsItem>();
+  final _told = ReceivePort();
+  final _handles = <int, BateySessionRemote>{};
+  final _reads = <int, Completer<Uint8List?>>{};
+  final _over = Completer<void>();
+  late final SendPort _waiter, _reader;
+  int _read = 0;
+  int _running = 0;
+
+  @override
+  final String clientId;
+
+  @override
+  final Spoken spoken;
+
+  @override
+  final List<ProtocolsSeekersItem> seekers;
+
+  static Protocols _protocolsOf(BateyCoreRemote core) {
+    final answer = core.protocols();
+    try {
+      return Protocols.fromValue(answer);
+    } finally {
+      answer.close();
+    }
+  }
+
+  @override
+  Stream<NewsEventsItem> get news => _news.stream;
+
+  Future<void> _begin() async {
+    final waiter = Completer<SendPort>(), reader = Completer<SendPort>();
+    _told.listen((message) {
+      switch (message) {
+        case _Ready(:final reads, :final port):
+          (reads ? reader : waiter).complete(port);
+        case final List<NewsEventsItem> events:
+          for (final event in events) {
+            if (event is NewsEventsItemEnded) {
+              _handles.remove(event.session.toInt())?.destroy();
+            }
+            _news.add(event);
+          }
+        case _Pixels(:final read, :final data):
+          _reads.remove(read)?.complete(data?.materialize().asUint8List());
+        case null:
+          _running--;
+          if (_running == 0 && !_over.isCompleted) _over.complete();
+        // An isolate that fails says so in a list of texts, and ends.
+        case [final String error, final String? stack]:
+          final failure = RemoteError(error, stack ?? '');
+          for (final waits in [waiter, reader]) {
+            if (!waits.isCompleted) waits.completeError(failure);
+          }
+          _news.addError(failure, failure.stackTrace);
+      }
+    });
+    for (final (work, name) in [(_wait, 'news'), (_copy, 'pictures')]) {
+      await Isolate.spawn(
+        work,
+        (_settings, _told.sendPort),
+        debugName: name,
+        onError: _told.sendPort,
+        onExit: _told.sendPort,
+      );
+      _running++;
+    }
+    _waiter = await waiter.future;
+    _reader = await reader.future;
+  }
+
+  @override
+  int open(Open request) => _opened.core.open(request.toDart());
+
+  @override
+  int openSaved(String id) => _opened.core.openSaved(id);
+
+  @override
+  int openOnce(Connection connection) =>
+      _opened.core.openOnce(connection.toDart());
+
+  @override
+  int search(String provider, {bool watch = false}) =>
+      _opened.core.search(provider, watch);
+
+  @override
+  int searchSaved(String id, {bool watch = false}) =>
+      _opened.core.searchSaved(id, watch);
+
+  @override
+  int check(List<String> ids) => _opened.core.check(ids);
+
+  @override
+  int addressWithPassword(String id) => _opened.core.addressWithPassword(id);
+
+  @override
+  String takeAddress(int number) {
+    final answer = _opened.core.takeAddress(number);
+    try {
+      return answer.toDart()! as String;
+    } finally {
+      answer.close();
+    }
+  }
+
+  @override
+  void stopSearch(int number) => _opened.core.stopSearch(number);
+
+  @override
+  Connection connectionOf(Open request) {
+    final answer = _opened.core.connectionOf(request.toDart());
+    try {
+      final fields = answer.toDart()! as Map<String, Object?>;
+      return Connection.fromDart({...fields, 'kind': 'connection'});
+    } finally {
+      answer.close();
+    }
+  }
+
+  BateyCollectionRemote? _collection;
+
+  @override
+  Collection collection() =>
+      NativeCollection(_collection ??= _opened.core.collection());
+
+  @override
+  Served serve(List<String> endpoints) {
+    final answer = _opened.core.serve(Serving(endpoints: endpoints).toDart());
+    try {
+      return Served.fromValue(answer);
+    } finally {
+      answer.close();
+    }
+  }
+
+  @override
+  void stopServing() => _opened.core.stopServing();
+
+  @override
+  void share(Share share) => _opened.core.share(share.toDart());
+
+  @override
+  BateySession? session(int id) {
+    if (_handles[id] case final held?) return held;
+    try {
+      return _handles[id] = _opened.core.session(id);
+    } on GuatiaoException {
+      return null;
+    }
+  }
+
+  @override
+  Future<Uint8List?> picture(int id, NewsEventsItemPictureChanged area) {
+    final answer = Completer<Uint8List?>();
+    final read = _read++;
+    _reads[read] = answer;
+    _reader.send(_Read(read, id, area.x, area.y, area.width, area.height));
+    return answer.future;
+  }
+
+  @override
+  Future<void> close() async {
+    for (final handle in _handles.values) {
+      handle
+        ..end()
+        ..destroy();
+    }
+    _handles.clear();
+    _collection?.destroy();
+    _collection = null;
+    _waiter.send(null);
+    _reader.send(null);
+    await _over.future;
+    for (final read in _reads.values) {
+      read.complete(null);
+    }
+    _reads.clear();
+    _told.close();
+    _opened.close();
+    // With no listener its future would never come.
+    unawaited(_news.close());
+  }
+}
+
+/// This isolate's own way to the core.
+class _Opened {
+  _Opened(Settings settings) {
+    // The core is in the app's one native file, with guatiao.
+    _registry.registerCore();
+    final key = _registry.best(BateyCore.kind.name)['key']! as String;
+    _instance = _registry.create(key, settings.toDart());
+    core = _instance.bind(BateyCore.kind);
+  }
+
+  final _registry = Registry('batey', '0');
+  late final Instance _instance;
+  late final BateyCoreRemote core;
+
+  void close() {
+    _instance.close();
+    _registry.close();
+  }
+}
+
+/// An isolate is ready to be spoken to at [port].
+class _Ready {
+  const _Ready(this.port, {required this.reads});
+  final SendPort port;
+  final bool reads;
+}
+
+class _Read {
+  const _Read(this.read, this.session, this.x, this.y, this.width, this.height);
+  final int read, session, x, y, width, height;
+}
+
+class _Pixels {
+  const _Pixels(this.read, this.data);
+  final int read;
+  final TransferableTypedData? data;
+}
+
+/// How long one wait for news takes at most, and so how long closing may.
+const _waitMs = 250;
+
+Future<void> _wait((Settings, SendPort) given) async {
+  final (settings, tell) = given;
+  final opened = _Opened(settings);
+  var over = false;
+  final asked = ReceivePort()..listen((_) => over = true);
+  tell.send(_Ready(asked.sendPort, reads: false));
+  while (!over) {
+    final value = opened.core.news(_waitMs);
+    final News news;
+    try {
+      news = News.fromValue(value);
+    } finally {
+      value.close();
+    }
+    if (news.events.isNotEmpty) tell.send(news.events);
+    // The port is heard between two waits.
+    await Future<void>.delayed(Duration.zero);
+  }
+  asked.close();
+  opened.close();
+}
+
+Future<void> _copy((Settings, SendPort) given) async {
+  final (settings, tell) = given;
+  final opened = _Opened(settings);
+  final asked = ReceivePort();
+  tell.send(_Ready(asked.sendPort, reads: true));
+  await for (final message in asked) {
+    if (message is! _Read) break;
+    tell.send(_Pixels(message.read, _pixels(opened.core, message)));
+  }
+  asked.close();
+  opened.close();
+}
+
+TransferableTypedData? _pixels(BateyCoreRemote core, _Read read) {
+  final BateySessionRemote session;
+  try {
+    session = core.session(read.session);
+  } on GuatiaoException {
+    return null;
+  }
+  try {
+    final pixels = Uint8List(read.width * read.height * 4);
+    session.readPicture(
+      read.x,
+      read.y,
+      read.width,
+      read.height,
+      read.width * 4,
+      pixels,
+    );
+    return TransferableTypedData.fromList([pixels]);
+  } on GuatiaoException {
+    // The screen has another size by now, and news of it is on its way.
+    return null;
+  } finally {
+    session.destroy();
+  }
+}

@@ -1,0 +1,27 @@
+# Nothing that begins with a dot at the root is tracked but these.
+/.*
+!/.gitignore
+!/.gitattributes
+!/.github/
+
+# Agent config and personal overrides, at any depth.
+.agents
+CLAUDE*
+.claude
+*.local.*
+
+# Built
+/target/
+build/
+.dart_tool/
+.flutter-plugins-dependencies
+**/flutter/ephemeral/
+**/*.rs.bk
+__pycache__/
+
+# Editors and systems
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

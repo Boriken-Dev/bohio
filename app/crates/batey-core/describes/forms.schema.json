@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "records": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "description": "The JSON Schema of the fields."
+          },
+          "form": {
+            "description": "Their sections and hints."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "schema",
+          "form"
+        ]
+      },
+      "description": "By kind of record: `folder`, `host`, `connection`, `profile`, `source`."
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "description": "The JSON Schema of the fields."
+          },
+          "form": {
+            "description": "Their sections and hints."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "schema",
+          "form"
+        ]
+      },
+      "description": "The settings of a connection, by protocol: those this version opens."
+    },
+    "seekers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "description": "The JSON Schema of the fields."
+          },
+          "form": {
+            "description": "Their sections and hints."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "schema",
+          "form"
+        ]
+      },
+      "description": "The settings of a source, by provider: those this version looks with.",
+      "default": {}
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "records",
+    "settings"
+  ]
+}

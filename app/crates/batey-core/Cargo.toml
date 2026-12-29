@@ -1,0 +1,60 @@
+[package]
+name = "batey-core"
+description = "The core of Batey: opens terminals and desktops of Bohío nodes and tells an app what happens in them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+batey-collection.workspace = true
+batey-sound.workspace = true
+batey-video.workspace = true
+bohio.workspace = true
+bohio-api.workspace = true
+bohio-client.workspace = true
+bohio-proto.workspace = true
+bohio-android.workspace = true
+bohio-ipmi.workspace = true
+bohio-mdns.workspace = true
+bohio-proxmox.workspace = true
+bohio-rdp.workspace = true
+bohio-redfish.workspace = true
+bohio-serial.workspace = true
+bohio-ssh.workspace = true
+bohio-telnet.workspace = true
+bohio-vnc.workspace = true
+bohio-x11.workspace = true
+cabuya.workspace = true
+coqui-peer.workspace = true
+coqui-transport.workspace = true
+guacara.workspace = true
+guacara-providers.workspace = true
+guatiao.workspace = true
+guatiao-intake = { workspace = true, features = ["derive"] }
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+async-trait = "0.1"
+guatiao-serde.workspace = true
+# A server of RDP in the test's own process.
+ironrdp-cliprdr = "0.10"
+ironrdp-core = "0.3"
+ironrdp-displaycontrol = "0.12"
+ironrdp-pdu = "0.12"
+ironrdp-rdpsnd = "0.12"
+ironrdp-server = { version = "0.15", default-features = false, features = ["rustls-ring"] }
+rand.workspace = true
+rcgen.workspace = true
+russh.workspace = true
+russh-sftp.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,150 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:caney/caney.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'src/collection/shelf.dart';
+import 'src/core/core.dart';
+import 'src/look.dart';
+import 'src/screens/home.dart';
+import 'src/screens/record_actions.dart';
+import 'src/sessions/sessions.dart';
+import 'src/start.dart';
+
+Future<void> main(List<String> arguments) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final (folder, config, vaults) = await _places();
+  final core = await NativeCore.start(
+    '$folder/client.key',
+    collection: '$folder/collection.sqlite3',
+    config: config,
+    vaults: true,
+    vaultsFile: vaults,
+  );
+  final sessions = Sessions(core);
+  if (requestOf(arguments) case final request?) sessions.open(request);
+  final phone = Platform.isAndroid || Platform.isIOS;
+  WindowsHost.run(
+    BateyApp(
+      sessions: sessions,
+      layout: fileLayoutStore('$folder/layout.json'),
+    ),
+    mainWindow: phone
+        ? null
+        : MainWindow(size: const Size(1200, 800), title: brand.name),
+    places: phone ? null : WindowPlaces(fileLayoutStore('$folder/window.json')),
+  );
+}
+
+/// The folder the app keeps what is its own in, and the `batey.cfg` and the `guacara.cfg` it reads in place of the system's
+/// and the user's.
+///
+/// `BATEY_HOME` names the folder, and then nothing outside of it is read. `BATEY_CONFIG` names the `batey.cfg`.
+Future<(String, String?, String?)> _places() async {
+  String? said(String name) => switch (Platform.environment[name]) {
+    null || '' => null,
+    final text => text,
+  };
+  final home = said('BATEY_HOME');
+  final folder =
+      await (home == null
+              ? await getApplicationSupportDirectory()
+              : Directory(home))
+          .create(recursive: true);
+  var config = said('BATEY_CONFIG');
+  if (config == null && home != null) {
+    final own = File('${folder.path}/batey.cfg');
+    if (!own.existsSync()) {
+      own.writeAsStringSync("# collection = 'collection.sqlite3'\n");
+    }
+    config = own.path;
+  }
+  final vaults = home == null ? null : '${folder.path}/guacara.cfg';
+  return (folder.path, config, vaults);
+}
+
+class BateyApp extends StatefulWidget {
+  const BateyApp({super.key, required this.sessions, this.layout});
+
+  final Sessions sessions;
+
+  /// Where the arrangement of the window is kept; for as long as the app runs when absent.
+  final LayoutStore? layout;
+
+  @override
+  State<BateyApp> createState() => _BateyAppState();
+}
+
+class _BateyAppState extends State<BateyApp> {
+  late final _layout = ShellLayout(store: widget.layout ?? MemoryLayoutStore());
+  final _notices = ShellNotices();
+  late final _appearance = Appearance(
+    looks: looks,
+    brand: brand,
+    words: pack,
+    choice: appearanceIn(_shelf.choices),
+    onChanged: _keep,
+  );
+
+  Shelf get _shelf => widget.sessions.shelf;
+
+  @override
+  void initState() {
+    super.initState();
+    _shelf.addListener(_follow);
+    // What the app was started to open is shown, whatever page was left open the last time.
+    if (widget.sessions.shown != null) _layout.select('sessions');
+    unawaited(_layout.load());
+  }
+
+  /// Another program may have chosen something else.
+  void _follow() {
+    final kept = appearanceIn(_shelf.choices);
+    if (_appearance.choice != kept) _appearance.choice = kept;
+  }
+
+  void _keep(AppearanceChoice choice) {
+    // With nowhere to keep it, it holds for as long as the app runs.
+    if (_shelf.why != null) return;
+    final chosen = {
+      for (final MapEntry(:key, :value) in choice.toMap().entries)
+        key: value.isEmpty ? null : value,
+    };
+    if (!tryFor(_notices, () => _shelf.chooseAll(chosen))) _follow();
+  }
+
+  @override
+  void dispose() {
+    _shelf.removeListener(_follow);
+    _appearance.dispose();
+    _notices.dispose();
+    _layout.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppearanceBuilder(
+    appearance: _appearance,
+    builder: (context, look) => MaterialApp(
+      title: brand.name,
+      debugShowCheckedModeBanner: false,
+      theme: look.theme,
+      darkTheme: look.darkTheme,
+      highContrastTheme: look.highContrastTheme,
+      highContrastDarkTheme: look.highContrastDarkTheme,
+      themeMode: look.themeMode,
+      locale: look.locale,
+      supportedLocales: look.supportedLocales,
+      localizationsDelegates: look.localizationsDelegates,
+      builder: look.builder,
+      home: Home(
+        sessions: widget.sessions,
+        layout: _layout,
+        appearance: _appearance,
+        notices: _notices,
+      ),
+    ),
+  );
+}

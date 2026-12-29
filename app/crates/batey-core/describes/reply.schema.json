@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "values": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {},
+      "description": "What was filled in, by the names of the question's fields; for a question about a machine, the fingerprint that is accepted, as `fingerprint`. Absent when the person does not answer it.",
+      "x-sensitive": true,
+      "writeOnly": true
+    },
+    "always": {
+      "type": "boolean",
+      "description": "Trust the machine from now on, not only this time.",
+      "default": false
+    },
+    "keep_in": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The vault to keep a password in, one of those the question named, once it let the person in."
+    }
+  },
+  "additionalProperties": false
+}

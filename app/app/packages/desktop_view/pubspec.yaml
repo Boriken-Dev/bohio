@@ -1,0 +1,17 @@
+name: desktop_view
+description: A view of another machine's screen that takes the keyboard and the pointer.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ">=3.15.0-293.0.dev <4.0.0"
+  flutter: ">=3.52.0-1.0.pre-447"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter

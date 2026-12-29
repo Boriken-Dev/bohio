@@ -1,0 +1,305 @@
+//! The commands that read and write what is kept, as the program is run.
+
+mod support;
+
+use std::collections::BTreeMap;
+
+use batey_collection::{Record, Trusted};
+use coqui_peer::PeerId;
+use guatiao::{Timestamp, Value};
+
+use support::*;
+
+/// An id as an app shows of itself.
+fn id() -> String {
+    let identity = cabuya::auth::Identity::generate(cabuya::auth::Method::DEFAULT).expect("a key");
+    let id: PeerId = identity.peer_id();
+    id.to_string()
+}
+
+#[test]
+fn what_reads_says_that_nothing_is_kept_and_makes_nothing() {
+    let home = Home::new();
+    for args in [
+        &["list"][..],
+        &["list", "--resolve"],
+        &["guests"],
+        &["guests", "list"],
+        &["trusted"],
+    ] {
+        let said = home.binary(args);
+        assert_eq!(said.status, 0, "{args:?}: {said:?}");
+        assert_eq!(said.err, "nothing is kept yet\n", "{args:?}");
+        assert_eq!(said.out, "", "{args:?}");
+    }
+    let said = home.binary(&["list", "--format", "json"]);
+    assert_eq!(said.status, 0);
+    assert!(said.out.contains("\"connections\": []"), "{said:?}");
+    for args in [
+        &["trusted", "forget", "ssh://x:22"][..],
+        &["guests", "remove", "x"],
+    ] {
+        assert_eq!(home.binary(args).status, 2, "{args:?}");
+    }
+    assert!(home.is_empty(), "nothing was made");
+}
+
+#[test]
+fn a_folder_that_is_not_there_is_not_made() {
+    let home = Home::new();
+    let gone = home.file("gone");
+    let said = home
+        .command(&["list"])
+        .env("BATEY_HOME", &gone)
+        .output()
+        .expect("it runs");
+    assert!(said.status.success());
+    assert!(!gone.exists());
+}
+
+#[test]
+fn wrong_use_is_two_and_about_says_the_build_only() {
+    let home = Home::new();
+    for args in [
+        &["fly"][..],
+        &["connect"],
+        &["list", "--format", "xml"],
+        &["guests", "allow", "x"],
+    ] {
+        assert_eq!(home.binary(args).status, 2, "{args:?}");
+    }
+    let help = home.binary(&["--help"]);
+    assert_eq!(help.status, 0);
+    assert!(help.out.contains("BATEY_HOME"), "{help:?}");
+
+    let about = home.binary(&["about"]);
+    assert_eq!(about.status, 0);
+    assert!(
+        about
+            .out
+            .starts_with(concat!("batey-cli ", env!("CARGO_PKG_VERSION")))
+    );
+    assert!(about.out.contains(std::env::consts::ARCH));
+    let here = home.path().to_str().expect("a path");
+    assert!(!about.out.contains(here), "{about:?}");
+
+    let licences = home.binary(&["licences"]);
+    assert_eq!(licences.status, 0);
+    assert!(
+        licences.out.contains("Permission is hereby granted") && licences.out.contains("crossterm"),
+        "{licences:?}"
+    );
+    assert!(home.is_empty());
+}
+
+/// A collection with a folder in a folder, a host, and connections that inherit from them.
+fn kept() -> Home {
+    let home = Home::new();
+    home.keep(folder("prod", "Prod", None));
+    home.keep(folder("web", "Web", Some("prod")));
+    let mut front = host("front", "front-1", "front.example", Some("web"));
+    front.tags = vec!["edge".to_owned()];
+    front.username = Some("ana".to_owned());
+    // Written by hand where a reference belongs.
+    front
+        .options
+        .insert("api_token".to_owned(), Value::from("t0ken-by-hand"));
+    front.secrets = BTreeMap::from([("password".to_owned(), "secret:home/front#pw".to_owned())]);
+    home.keep(Record::Host(front));
+    let mut shell = connection("c-shell", "shell", "ssh", Some("front"));
+    shell.port = Some(2222);
+    shell.tags = vec!["ops".to_owned()];
+    shell.options.insert("agent".to_owned(), Value::from(false));
+    home.keep(Record::Connection(shell));
+    let mut screen = connection("c-screen", "screen\u{1b}[2J", "vnc", None);
+    screen.address = Some("10.0.0.9".to_owned());
+    home.keep(Record::Connection(screen));
+    home
+}
+
+#[test]
+fn list_says_what_is_kept_and_never_a_password() {
+    let home = kept();
+    let said = home.binary(&["list"]);
+    assert_eq!(said.status, 0, "{said:?}");
+    let shell = said
+        .out
+        .lines()
+        .find(|line| line.starts_with("shell "))
+        .expect("the connection");
+    for word in [
+        "Prod / Web / front-1",
+        "ops,edge",
+        "ssh://ana@front.example:2222",
+        "kept",
+    ] {
+        assert!(shell.contains(word), "{word}: {said:?}");
+    }
+    assert!(!said.out.contains('\u{1b}'), "{said:?}");
+
+    let resolved = home.binary(&["list", "--resolve"]);
+    for words in [
+        "from host front-1",
+        "from connection shell",
+        "kept, from host front-1",
+        "a terminal",
+        "a screen",
+    ] {
+        assert!(resolved.out.contains(words), "{words}: {resolved:?}");
+    }
+
+    let json = home.binary(&["list", "--resolve", "--format", "json"]);
+    assert!(json.out.contains("\"id\": \"c-shell\""), "{json:?}");
+    assert!(json.out.contains("\"password\": true"), "{json:?}");
+
+    for said in [&said, &resolved, &json] {
+        // Where the password is kept is not said either.
+        assert!(!said.out.contains("secret:"), "{said:?}");
+        assert!(!said.out.contains("home/front"), "{said:?}");
+        assert!(!said.out.contains("t0ken-by-hand"), "{said:?}");
+    }
+    assert!(resolved.out.contains("(not shown)"), "{resolved:?}");
+}
+
+#[test]
+fn list_takes_tags_and_a_folder_by_name_or_id() {
+    let home = kept();
+    let names = |args: &[&str]| {
+        let said = home.binary(args);
+        assert_eq!(said.status, 0, "{said:?}");
+        let ids = ["c-shell", "c-screen"];
+        ids.into_iter()
+            .filter(|id| said.out.contains(&format!("\"id\": \"{id}\"")))
+            .collect::<Vec<_>>()
+    };
+    let json = ["list", "--format", "json"];
+    let with = |more: &[&'static str]| [&json[..], more].concat();
+    assert_eq!(names(&with(&["--tag", "edge"])), ["c-shell"]);
+    assert_eq!(
+        names(&with(&["--tag", "edge", "--tag", "ops"])),
+        ["c-shell"]
+    );
+    assert!(names(&with(&["--tag", "edge", "--tag", "none"])).is_empty());
+    assert_eq!(names(&with(&["--folder", "Prod"])), ["c-shell"]);
+    assert_eq!(names(&with(&["--folder", "web"])), ["c-shell"]);
+    let unknown = home.binary(&["list", "--folder", "Nowhere"]);
+    assert_eq!(unknown.status, 2, "{unknown:?}");
+}
+
+#[test]
+fn a_config_names_another_place() {
+    let home = kept();
+    let other = home.file("other.cfg");
+    std::fs::write(&other, "collection = 'other.sqlite3'\n").expect("written");
+    let other = other.to_str().expect("a path");
+    let said = home.binary(&["list", "--config", other]);
+    assert_eq!(said.status, 0, "{said:?}");
+    assert_eq!(said.out, "");
+    assert!(!home.file("other.sqlite3").exists());
+    let missing = home.binary(&["list", "--config", "no-such.cfg"]);
+    assert_eq!(missing.status, 1, "{missing:?}");
+}
+
+#[test]
+fn guests_are_let_in_given_folders_and_turned_away() {
+    let home = kept();
+    let app = id();
+    assert_eq!(home.binary(&["guests"]).status, 0);
+    let wrong = home.binary(&["guests", "allow", "not-an-id", "--name", "X"]);
+    assert_eq!(wrong.status, 2, "{wrong:?}");
+    let nowhere = home.binary(&[
+        "guests", "allow", &app, "--name", "Laptop", "--folder", "No",
+    ]);
+    assert_eq!(nowhere.status, 2, "{nowhere:?}");
+    assert_eq!(home.collection().shared().expect("shared").guests, []);
+
+    let allowed = home.binary(&[
+        "guests", "allow", &app, "--name", "Laptop", "--folder", "Web",
+    ]);
+    assert_eq!(allowed.status, 0, "{allowed:?}");
+    let shared = home.collection().shared().expect("shared");
+    assert_eq!(shared.guests[0].name, "Laptop");
+    assert_eq!(shared.shares[0].record.as_deref(), Some("web"));
+    assert_eq!(shared.shares[0].rights, ["operator"]);
+    let since = shared.guests[0].at;
+
+    // Again, by another name: the same guest, since when it was, with the same share.
+    let again = home.binary(&["guests", "allow", &app, "--name", "Desk", "--folder", "web"]);
+    assert_eq!(again.status, 0, "{again:?}");
+    let shared = home.collection().shared().expect("shared");
+    assert_eq!(shared.guests.len(), 1);
+    assert_eq!(shared.guests[0].at, since);
+    assert_eq!(shared.shares.len(), 1);
+
+    let listed = home.binary(&["guests", "list"]);
+    for words in ["Desk", app.as_str(), "operator on the folder Web"] {
+        assert!(listed.out.contains(words), "{words}: {listed:?}");
+    }
+    let removed = home.binary(&["guests", "remove", &app]);
+    assert_eq!(removed.status, 0, "{removed:?}");
+    assert_eq!(home.collection().shared().expect("shared").guests, []);
+    assert_eq!(home.binary(&["guests", "remove", &app]).status, 2);
+}
+
+#[test]
+fn trusted_machines_are_listed_and_forgotten() {
+    let home = Home::new();
+    let at = Timestamp::from_unix(0, 0).expect("a time");
+    let machine = "ssh://box.example:22";
+    home.collection()
+        .trust(&Trusted::new(machine, "ed25519", "sha256:abc", at))
+        .expect("trusted");
+    let listed = home.binary(&["trusted"]);
+    assert!(listed.out.contains(machine), "{listed:?}");
+    assert!(listed.out.contains("sha256:abc"), "{listed:?}");
+    assert_eq!(home.binary(&["trusted", "forget", "ssh://box"]).status, 2);
+    let forgotten = home.binary(&["trusted", "forget", machine]);
+    assert_eq!(forgotten.status, 0, "{forgotten:?}");
+    assert_eq!(home.collection().all_trusted().expect("read"), []);
+}
+
+#[test]
+fn connect_says_what_it_does_not_do() {
+    let home = kept();
+    // Nothing here is a console.
+    let said = home.binary(&["connect", "shell"]);
+    assert_eq!(said.status, 2, "{said:?}");
+    assert!(said.err.contains("--terminal"), "{said:?}");
+
+    let screen = home.binary(&["connect", "--terminal", "--id", "c-screen"]);
+    assert_eq!(screen.status, 1, "{screen:?}");
+    assert!(screen.err.contains("app"), "{screen:?}");
+    assert!(!screen.err.contains('\u{1b}'), "{screen:?}");
+    let address = home.binary(&["connect", "--terminal", "vnc://10.0.0.9"]);
+    assert_eq!(address.status, 1, "{address:?}");
+
+    let secret = home.binary(&["connect", "--terminal", "ssh://ana:hunter2@box.example"]);
+    assert_eq!(secret.status, 2, "{secret:?}");
+    let bare = home.binary(&["connect", "--terminal", "ana:hunter2@box.example"]);
+    assert_eq!(bare.status, 2, "{bare:?}");
+    for said in [&secret, &bare] {
+        assert!(!format!("{said:?}").contains("hunter2"), "{said:?}");
+    }
+
+    let unknown = home.binary(&["connect", "--terminal", "no such thing"]);
+    assert_eq!(unknown.status, 2, "{unknown:?}");
+    assert!(
+        unknown.err.contains("no connection is named"),
+        "{unknown:?}"
+    );
+    let id = home.binary(&["connect", "--terminal", "--id", "nope"]);
+    assert_eq!(id.status, 2, "{id:?}");
+
+    home.keep(Record::Connection({
+        let mut twin = connection("c-twin", "shell", "ssh", None);
+        twin.address = Some("twin.example".to_owned());
+        twin
+    }));
+    let several = home.binary(&["connect", "--terminal", "shell"]);
+    assert_eq!(several.status, 2, "{several:?}");
+    for word in ["c-shell", "c-twin", "--id"] {
+        assert!(several.err.contains(word), "{word}: {several:?}");
+    }
+    let other = home.binary(&["connect", "--terminal", "--id", "c-twin", "web"]);
+    assert_eq!(other.status, 2, "{other:?}");
+}

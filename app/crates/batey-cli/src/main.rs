@@ -1,0 +1,57 @@
+//! `batey-cli`: reads the arguments and the environment, and gives the library this process's streams and signals.
+
+#![forbid(unsafe_code)]
+
+mod log;
+
+use std::io::{self, IsTerminal};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use batey_cli::{Ask, Cli, Command, Device, Input, Places, World, run};
+use clap::Parser;
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let places = match Places::find(cli.config.as_deref(), |name| std::env::var_os(name)) {
+        Ok(places) => places,
+        Err(why) => {
+            eprintln!("batey-cli: {why}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    // Anything else ends at once on a signal, with nothing to put in order.
+    if matches!(cli.command, Command::Connect(_) | Command::Serve(_)) {
+        let stopped = Arc::clone(&stop);
+        if let Err(error) = ctrlc::set_handler(move || stopped.store(true, Ordering::SeqCst)) {
+            eprintln!("batey-cli: the signals cannot be taken: {error}");
+            return ExitCode::FAILURE;
+        }
+    }
+    // A session's console is the machine's, so nothing is logged into it unless asked for.
+    let usual = match cli.command {
+        Command::Serve(_) => tracing::Level::INFO,
+        _ => tracing::Level::ERROR,
+    };
+    log::start(std::env::var("BATEY_LOG").ok().as_deref(), usual);
+    let mut device = match cli.command {
+        Command::Connect(_) => Device::open(),
+        _ => None,
+    };
+    let (input, mut out, mut err) = (io::stdin(), io::stdout(), io::stderr());
+    let input = if input.is_terminal() && out.is_terminal() {
+        Input::Console
+    } else {
+        Input::Pipe(Box::new(input))
+    };
+    let world = World {
+        out: &mut out,
+        err: &mut err,
+        ask: device.as_mut().map(|device| device as &mut dyn Ask),
+        input,
+        stop,
+    };
+    ExitCode::from(run(&cli, &places, world))
+}

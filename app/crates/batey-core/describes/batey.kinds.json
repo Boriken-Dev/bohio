@@ -1,0 +1,771 @@
+{
+  "kinds": [
+    {
+      "name": "batey_core",
+      "floor_hash": 917144910,
+      "object": false,
+      "doc": "The core of one app: its key, its sessions and what happens in them.",
+      "slots": [
+        {
+          "name": "client_id",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "The id a node knows this app by, which a person approves there."
+        },
+        {
+          "name": "protocols",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The protocols of machines without Bohío that `open` takes. Any other address is one of a node."
+        },
+        {
+          "name": "open",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Begins to open a session and answers its number at once. What becomes of it is in the news. The history holds only\nwhat was opened with `open_saved`."
+        },
+        {
+          "name": "open_saved",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "id",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Begins to open the saved connection `id`, with all it inherits, as `open` does."
+        },
+        {
+          "name": "open_once",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "connection",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Begins to open `connection`, which is not kept, with all it would inherit, as `open` does."
+        },
+        {
+          "name": "search",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "provider",
+              "type": "str"
+            },
+            {
+              "name": "watch",
+              "type": "bool"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Begins to look for machines with `provider`, one of the seekers, and answers the search's number. What it finds is\nin the news. With `watch` it goes on and tells who comes and goes."
+        },
+        {
+          "name": "search_saved",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "id",
+              "type": "str"
+            },
+            {
+              "name": "watch",
+              "type": "bool"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Begins to look with the source `id` that is kept, as `search` does."
+        },
+        {
+          "name": "check",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "ids",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Begins to look whether the machines of the kept connections `ids` answer, and answers the check's number. How each is\ncomes in the news. A TCP connection is opened to each and closed again with nothing sent, a few at a time."
+        },
+        {
+          "name": "address_with_password",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "id",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Begins to read the password of the kept connection `id`, to be given out in its address, and answers a number. The\nperson may be asked to unlock its vault, as in a search. Once it has ended well, `take_address` has the address."
+        },
+        {
+          "name": "take_address",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "number",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The address with its password that `number` was for, once."
+        },
+        {
+          "name": "stop_search",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "number",
+              "type": "u64"
+            }
+          ],
+          "doc": "Ends the search or the check `number`. Its end is in the news."
+        },
+        {
+          "name": "connection_of",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "A connection that opens what `request` does, to be kept."
+        },
+        {
+          "name": "collection",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "object",
+            "kind": "batey_collection"
+          },
+          "doc": "What the person keeps. Refused with the reason when it cannot be used, while sessions open all the same."
+        },
+        {
+          "name": "serve",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "how",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Lets other apps see and open what is shared with them, where `how` says; what was served before ends first. An app\nthat is not let in is told of in the news."
+        },
+        {
+          "name": "stop_serving",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Ends what `serve` began, and all that other apps have open."
+        },
+        {
+          "name": "served",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Where other apps are served, if they are."
+        },
+        {
+          "name": "share",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "share",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Keeps what is shared with an app that is let in: a new share, or a change to the one with its id. Refused when it\nnames no role and no act there is."
+        },
+        {
+          "name": "news",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u32"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What happened since the last call, in every session. Waits up to `wait_ms` for something to. One caller at a\ntime: an event is told once."
+        },
+        {
+          "name": "session",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "id",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "batey_session"
+          },
+          "doc": "The session `id`, to act on. Letting go of it leaves the session open."
+        }
+      ]
+    },
+    {
+      "name": "batey_collection",
+      "floor_hash": 3834623117,
+      "object": true,
+      "doc": "What the person keeps: connections, hosts, folders, profiles and sources, and what was opened.",
+      "slots": [
+        {
+          "name": "contents",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Every record."
+        },
+        {
+          "name": "changes",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "i64"
+          },
+          "doc": "A number that grows with every change to a record, by any program."
+        },
+        {
+          "name": "save",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "record",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "revision",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          },
+          "doc": "Keeps a record: a new one without a revision, a change to the one read at `revision` with it. Answers its\nrevision. Refused as busy when somebody else changed it first."
+        },
+        {
+          "name": "remove",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "kind",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "id",
+              "type": "str"
+            },
+            {
+              "name": "with_contents",
+              "type": "bool"
+            }
+          ],
+          "doc": "Removes a record. What was in it moves out, unless `with_contents` removes that too."
+        },
+        {
+          "name": "resolve",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "connection",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What a connection, kept or not, opens with, and whose each value is."
+        },
+        {
+          "name": "typed",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "text",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Takes apart a whole address a person typed, `scheme://user@host:port/path` or a part of it, into the fields of a\nconnection. Refused with the reason when it does not read."
+        },
+        {
+          "name": "uri",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "connection",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "The whole address of what a connection opens, with no secret in it. Refused when it has none."
+        },
+        {
+          "name": "forms",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "How each kind of record is filled in. The same for as long as the program runs."
+        },
+        {
+          "name": "history",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What was opened."
+        },
+        {
+          "name": "clear_history",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Forgets what was opened."
+        },
+        {
+          "name": "trusted",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The machines the person trusts from now on."
+        },
+        {
+          "name": "forget",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "machine",
+              "type": "str"
+            }
+          ],
+          "doc": "Trusts a machine no longer."
+        },
+        {
+          "name": "shared",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The apps that are let in, and what is shared with each."
+        },
+        {
+          "name": "let_in",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "guest",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Lets an app in, with which nothing is shared yet, or changes what it is called."
+        },
+        {
+          "name": "turn_away",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "id",
+              "type": "str"
+            }
+          ],
+          "doc": "Lets the app `id` in no longer, and forgets all that was shared with it."
+        },
+        {
+          "name": "unshare",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "id",
+              "type": "str"
+            }
+          ],
+          "doc": "Takes back the share `id`."
+        },
+        {
+          "name": "choices",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What the person chose for all of it."
+        },
+        {
+          "name": "choose",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "choices",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Keeps what the person chose."
+        },
+        {
+          "name": "import",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "file",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Takes over the file of an earlier version, which stays as it is."
+        },
+        {
+          "name": "export",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "Every record as the text of a file that `look` reads. No password is in it, but where one is kept is."
+        },
+        {
+          "name": "look",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "file",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What a file of PuTTY, mRemoteNG, Remmina or Remote Desktop, or one that was exported, holds, or without a file this machine's own PuTTY sessions. Keeps\nnothing."
+        },
+        {
+          "name": "take",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "records",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Keeps all of these new records, or none, and answers how many. A record whose folder is neither among them nor\nkept goes to the top."
+        }
+      ]
+    },
+    {
+      "name": "batey_session",
+      "floor_hash": 2684542511,
+      "object": true,
+      "doc": "One session, open or on its way. No call waits for the node.",
+      "slots": [
+        {
+          "name": "answer",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "number",
+              "type": "u64"
+            },
+            {
+              "name": "reply",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Answers the question `number`."
+        },
+        {
+          "name": "write",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "doc": "Types into the terminal: the bytes as they go to it."
+        },
+        {
+          "name": "resize",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "columns",
+              "type": "u16"
+            },
+            {
+              "name": "rows",
+              "type": "u16"
+            }
+          ],
+          "doc": "Says how large the terminal is shown."
+        },
+        {
+          "name": "output_read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "bytes",
+              "type": "u32"
+            }
+          ],
+          "doc": "Says that `bytes` more of the terminal's output were read. With a megabyte of it unread the machine is not read\nfrom until this is said."
+        },
+        {
+          "name": "key",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "keysym",
+              "type": "u32"
+            },
+            {
+              "name": "code",
+              "type": "u32"
+            },
+            {
+              "name": "down",
+              "type": "bool"
+            }
+          ],
+          "doc": "Presses or lets go a key of the desktop: an X11 keysym, and a number that is the same for both, or 0."
+        },
+        {
+          "name": "pointer",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "x",
+              "type": "i32"
+            },
+            {
+              "name": "y",
+              "type": "i32"
+            },
+            {
+              "name": "buttons",
+              "type": "u16"
+            }
+          ],
+          "doc": "Moves the pointer to a pixel of the picture with these buttons down: left 1, middle 2, right 4, the wheel up 8,\ndown 16, left 32 and right 64, back 128, forward 256."
+        },
+        {
+          "name": "set_clipboard",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "clip",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Puts one content on the node's clipboard, in every format the node takes."
+        },
+        {
+          "name": "ask_clipboard",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Asks for what the node's clipboard holds, which comes in the news."
+        },
+        {
+          "name": "refresh",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Asks for the whole picture again."
+        },
+        {
+          "name": "resize_screen",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "width",
+              "type": "u32"
+            },
+            {
+              "name": "height",
+              "type": "u32"
+            }
+          ],
+          "doc": "Asks for the machine's screen to be this large, where the session said that it can be asked."
+        },
+        {
+          "name": "play_sound",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "on",
+              "type": "bool"
+            }
+          ],
+          "doc": "Plays the machine's sound here, or stops. The news say whether it is played, and whether there is any."
+        },
+        {
+          "name": "read_picture",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "x",
+              "type": "u32"
+            },
+            {
+              "name": "y",
+              "type": "u32"
+            },
+            {
+              "name": "width",
+              "type": "u32"
+            },
+            {
+              "name": "height",
+              "type": "u32"
+            },
+            {
+              "name": "stride",
+              "type": "u32"
+            },
+            {
+              "name": "pixels",
+              "type": "bytes_mut"
+            }
+          ],
+          "doc": "Copies a part of the picture into `pixels` as BGRA, rows `stride` bytes apart."
+        },
+        {
+          "name": "end",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Ends the session, lets go of every key it holds down on the node, and withdraws its question."
+        }
+      ]
+    }
+  ]
+}

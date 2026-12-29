@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "scheme": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The protocol, when the address names one."
+    },
+    "address": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The name or the IP address, without the brackets of an IPv6 one."
+    },
+    "port": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 65535,
+      "description": "The port."
+    },
+    "path": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What follows: the path, the query and the fragment, as written."
+    },
+    "username": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The user name."
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "Settings the address says by its protocol.",
+      "default": {}
+    },
+    "left_out": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The names of the secrets that were in it. They are in none of the fields.",
+      "default": []
+    }
+  },
+  "additionalProperties": false
+}

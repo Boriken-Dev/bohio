@@ -1,0 +1,593 @@
+//! A terminal on a machine, in this console or through pipes.
+
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+use std::{io, thread};
+
+use batey_collection::{Connection, Shelf, Typed};
+use batey_core::model::{Ending, Event, Open, Question, Reply, Surface};
+use batey_core::{Batey, Error, Session};
+
+use crate::console::{self, Keyboard, Output, Raw};
+use crate::editor::{Asked, Editor, Escapes, Line};
+use crate::questions::{self, Answer};
+use crate::{Ask, ConnectArgs, Failure, INTERRUPTED, Input, Places, World, kept, list, text};
+
+/// The longest the run waits for an event before it looks at the size, the escape and the signal.
+const PAUSE: Duration = Duration::from_millis(50);
+/// The longest an end that was asked for is waited for.
+const TO_END: Duration = Duration::from_secs(5);
+
+/// What the person named.
+enum Target {
+    Saved { id: String, surface: Surface },
+    Address(String),
+}
+
+pub(crate) fn connect(
+    places: &Places,
+    args: &ConnectArgs,
+    world: &mut World<'_>,
+) -> Result<u8, Failure> {
+    let console = matches!(world.input, Input::Console);
+    if !console && !args.terminal {
+        return Err(Failure::usage(
+            "connect opens a terminal in a console, and input or output is not one; \
+             --terminal passes the bytes through as they are",
+        ));
+    }
+    let target = find(places, args, world)?;
+    places.prepare()?;
+    let core = Batey::new(&places.settings()).map_err(Failure::failed)?;
+    let size = console.then(console::size).flatten();
+    let (id, address) = match target {
+        Target::Saved { id, surface } => {
+            let id = core
+                .open_saved_showing(&id, sized(surface, size))
+                .map_err(Failure::failed)?;
+            (id, None)
+        }
+        Target::Address(address) => {
+            let surface = sized(terminal(), size);
+            let id = core
+                .open(Open::new(&address, surface))
+                .map_err(|error| match error {
+                    Error::BadRequest(why) => Failure::usage(format!(
+                        "no connection is named {}, and as an address it does not open: {why}",
+                        quoted(&address)
+                    )),
+                    error => Failure::failed(error),
+                })?;
+            (id, Some(address))
+        }
+    };
+    Run {
+        core: &core,
+        id,
+        escape: args.escape.0,
+        console,
+        size,
+    }
+    .follow(address.as_deref(), world)
+}
+
+/// The kept connection or the address `args` name.
+fn find(places: &Places, args: &ConnectArgs, world: &mut World<'_>) -> Result<Target, Failure> {
+    let shelf = match kept::existing(places).and_then(|kept| match kept {
+        Some(collection) => kept::shelf(&collection),
+        None => Ok(Shelf::default()),
+    }) {
+        Ok(shelf) => shelf,
+        // An address opens without what is kept.
+        Err(failure) if args.id.is_none() => {
+            let why = text::clean(&failure.words);
+            writeln!(world.err, "batey-cli: what is kept cannot be read: {why}")?;
+            Shelf::default()
+        }
+        Err(failure) => return Err(failure),
+    };
+    let named = |connection: &&Connection| Some(&connection.name) == args.target.as_ref();
+    if let Some(id) = &args.id {
+        let Some(connection) = shelf.connections.get(id) else {
+            let words = format!("no connection has the id {}", text::clean(id));
+            return Err(Failure::usage(words));
+        };
+        if args.target.is_some() && !named(&connection) {
+            return Err(Failure::usage(format!(
+                "the connection with that id is named {}",
+                text::clean(&connection.name)
+            )));
+        }
+        return saved(&shelf, connection, args.terminal);
+    }
+    let found: Vec<&Connection> = shelf.connections.values().filter(named).collect();
+    let address = args.target.clone().unwrap_or_default();
+    match found.as_slice() {
+        [] => {}
+        [connection] => return saved(&shelf, connection, args.terminal),
+        several => {
+            let rows: Vec<Vec<String>> = several
+                .iter()
+                .map(|connection| {
+                    let resolved = shelf.resolve(connection);
+                    let folder = kept::path(&shelf, connection.parent.as_deref());
+                    [&connection.id, &folder, &list::address(&resolved)]
+                        .map(|cell| text::clean(cell))
+                        .to_vec()
+                })
+                .collect();
+            return Err(Failure::usage(format!(
+                "several connections are named {}; say which with --id:\n{}",
+                text::clean(&address),
+                text::table(&rows).trim_end()
+            )));
+        }
+    }
+    match Typed::read(&address) {
+        Ok(typed) if !typed.left_out.is_empty() => {
+            return Err(Failure::usage(
+                "an address with a secret in it is not taken here; leave it out and it is asked for",
+            ));
+        }
+        // What may hold a password is not said back.
+        Err(_) if address.contains('@') => {
+            return Err(Failure::usage(
+                "no connection has that name, and as an address it does not read",
+            ));
+        }
+        _ => {}
+    }
+    // No host has a space in it, so this was meant as a name.
+    if !address.contains("://") && address.contains(char::is_whitespace) {
+        let words = format!("no connection is named {}", quoted(&address));
+        return Err(Failure::usage(words));
+    }
+    if matches!(batey_core::usual_surface(&address), Surface::Desktop { .. }) {
+        return Err(screen(&quoted(&address)));
+    }
+    Ok(Target::Address(address))
+}
+
+fn saved(shelf: &Shelf, connection: &Connection, any: bool) -> Result<Target, Failure> {
+    let resolved = shelf.resolve(connection);
+    let request = batey_core::request_of(&resolved).map_err(Failure::failed)?;
+    let surface = match request.surface {
+        // A node has a terminal whatever its connection is set to show.
+        Surface::Desktop { .. } if any && resolved.scheme == "bohio" => terminal(),
+        Surface::Desktop { .. } => return Err(screen(&text::clean(&connection.name))),
+        surface => surface,
+    };
+    Ok(Target::Saved {
+        id: connection.id.clone(),
+        surface,
+    })
+}
+
+fn screen(what: &str) -> Failure {
+    Failure::failed(format!(
+        "{what} opens a screen, which the command line does not show; use the Batey app"
+    ))
+}
+
+/// `address` for a message, unless it may hold a password.
+fn quoted(address: &str) -> String {
+    if address.contains('@') {
+        "that".to_owned()
+    } else {
+        text::clean(address)
+    }
+}
+
+fn terminal() -> Surface {
+    Surface::Terminal {
+        shell: None,
+        folder: None,
+        term: None,
+        columns: None,
+        rows: None,
+    }
+}
+
+/// `surface`, starting as large as the console.
+fn sized(mut surface: Surface, size: Option<(u16, u16)>) -> Surface {
+    if let (Surface::Terminal { columns, rows, .. }, Some((wide, high))) = (&mut surface, size) {
+        *columns = Some(wide);
+        *rows = Some(high);
+    }
+    surface
+}
+
+/// Where the keys go while the person is asked something in the middle of a session.
+type Aside = Arc<Mutex<Option<Sender<Vec<u8>>>>>;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Takes what is typed, or what comes through the pipe, to the machine until there is no more of it.
+fn pass(
+    session: &Session,
+    mut read: impl FnMut() -> Option<Vec<u8>>,
+    escape: Option<u8>,
+    aside: &Aside,
+    asked: &Sender<Asked>,
+    escaped: &AtomicBool,
+) {
+    let mut escapes = Escapes::new(escape);
+    while let Some(typed) = read() {
+        if let Some(asking) = &*lock(aside) {
+            // The question may be over already, and then the keys have nowhere to go.
+            let _ = asking.send(typed);
+            continue;
+        }
+        let (send, asks) = escapes.feed(&typed);
+        if !write(session, &send) {
+            return;
+        }
+        for each in asks {
+            if each == Asked::End {
+                escaped.store(true, Ordering::SeqCst);
+                session.end();
+                return;
+            }
+            // The run has ended when nobody takes it.
+            let _ = asked.send(each);
+        }
+    }
+}
+
+/// Writes `data` to the machine, waiting while it has much to take; `false` once it takes nothing more.
+fn write(session: &Session, data: &[u8]) -> bool {
+    loop {
+        match session.write(data) {
+            Ok(()) => return true,
+            Err(Error::Busy) => thread::sleep(Duration::from_millis(5)),
+            Err(_) => return false,
+        }
+    }
+}
+
+/// Asks in the middle of a session, whose console is raw and whose keys another thread reads.
+struct Midway<'a> {
+    err: &'a mut dyn Write,
+    aside: &'a Aside,
+    stop: &'a AtomicBool,
+}
+
+impl Ask for Midway<'_> {
+    fn tell(&mut self, words: &str) {
+        for line in words.lines() {
+            // A console that takes nothing has nobody at it.
+            let _ = write!(self.err, "\r\n{line}");
+        }
+        let _ = self.err.flush();
+    }
+
+    fn line(&mut self, prompt: &str, secret: bool) -> Option<String> {
+        let (send, typed): (_, Receiver<Vec<u8>>) = mpsc::channel();
+        *lock(self.aside) = Some(send);
+        let _ = write!(self.err, "\r\n{prompt}");
+        let _ = self.err.flush();
+        let mut editor = Editor::new(secret);
+        let line = loop {
+            match typed.recv_timeout(PAUSE) {
+                Ok(keys) => {
+                    let (echo, _, line) = editor.feed(&keys);
+                    let _ = self.err.write_all(&echo);
+                    let _ = self.err.flush();
+                    match line {
+                        Some(Line::Typed(line)) => break Some(line),
+                        Some(Line::GivenUp) => break None,
+                        None => {}
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) if !self.stop.load(Ordering::SeqCst) => {}
+                Err(_) => break None,
+            }
+        };
+        *lock(self.aside) = None;
+        let _ = write!(self.err, "\r\n");
+        line
+    }
+}
+
+/// One session, followed to its end.
+struct Run<'a> {
+    core: &'a Batey,
+    id: u64,
+    escape: Option<u8>,
+    console: bool,
+    size: Option<(u16, u16)>,
+}
+
+/// How a session went.
+struct Ended {
+    ending: Ending,
+    code: Option<i32>,
+    words: String,
+}
+
+#[derive(Default)]
+struct Went {
+    opened: bool,
+    /// The person gave up at a question.
+    gave_up: bool,
+    /// What was asked with nobody to ask.
+    unasked: Vec<String>,
+}
+
+impl Run<'_> {
+    /// `address` is what was typed, when it named no kept connection.
+    fn follow(mut self, address: Option<&str>, world: &mut World<'_>) -> Result<u8, Failure> {
+        // It may have ended already, and then only its end is left to hear.
+        let session = self.core.session(self.id).ok();
+        let aside = Aside::default();
+        let escaped = Arc::new(AtomicBool::new(false));
+        let (asks, asked) = mpsc::channel();
+        let mut pipe = match std::mem::replace(&mut world.input, Input::Console) {
+            Input::Pipe(pipe) => Some(pipe),
+            Input::Console => None,
+        };
+        let mut raw = None;
+        let mut went = Went::default();
+        let mut ending: Option<Instant> = None;
+        let mut interrupted = false;
+        let mut output = Output::new(self.console);
+        let ended = loop {
+            if !interrupted && world.stop.load(Ordering::SeqCst) {
+                interrupted = true;
+                ending = Some(Instant::now());
+                if let Some(session) = &session {
+                    session.end();
+                }
+            }
+            if ending.is_some_and(|since| since.elapsed() > TO_END) {
+                break None;
+            }
+            for each in asked.try_iter() {
+                if each == Asked::Help {
+                    help(&mut *world.err, self.escape)?;
+                }
+            }
+            if went.opened && self.console {
+                let now = console::size();
+                if let (Some((columns, rows)), Some(session)) = (now, &session)
+                    && now != self.size
+                {
+                    self.size = now;
+                    // A session that is ending takes no size.
+                    let _ = session.resize(columns, rows);
+                }
+            }
+            let mut end = None;
+            for event in self.core.events(PAUSE) {
+                if event.session() != self.id {
+                    continue;
+                }
+                match event {
+                    Event::Asked {
+                        number,
+                        question,
+                        keepable,
+                        vaults,
+                        ..
+                    } => {
+                        let midway = raw.is_some().then_some(&aside);
+                        let reply = answer(world, midway, &question, keepable, &vaults, &mut went);
+                        if let Some(session) = &session {
+                            match reply {
+                                // A question nobody waits on any more takes no answer.
+                                Some(reply) => drop(session.answer(number, reply)),
+                                None => session.end(),
+                            }
+                        }
+                    }
+                    Event::Opened { .. } => {
+                        went.opened = true;
+                        let Some(session) = session.clone() else {
+                            continue;
+                        };
+                        if self.console {
+                            raw = Some(Raw::session()?);
+                            if let Some(key) = self.escape {
+                                let key = key_name(key);
+                                write!(world.err, "Connected. {key} then . ends, ? helps.\r\n")?;
+                                world.err.flush()?;
+                            }
+                        }
+                        let source = match pipe.take() {
+                            Some(pipe) => Source::Pipe(pipe),
+                            None => Source::Console(Keyboard::input()?),
+                        };
+                        // Only keys that a person types have an escape.
+                        let escape = self.escape.filter(|_| self.console);
+                        let (aside, asks) = (Arc::clone(&aside), asks.clone());
+                        let escaped = Arc::clone(&escaped);
+                        thread::Builder::new()
+                            .name("batey-input".to_owned())
+                            .spawn(move || {
+                                let read = source.reader();
+                                pass(&session, read, escape, &aside, &asks, &escaped);
+                            })?;
+                    }
+                    Event::Output { data, .. } => {
+                        let data = data.as_ref();
+                        output.print(&mut *world.out, data)?;
+                        if let Some(session) = &session {
+                            session.output_read(data.len());
+                        }
+                    }
+                    Event::Notice { words, .. } => {
+                        let end = if raw.is_some() { "\r\n" } else { "\n" };
+                        write!(world.err, "batey-cli: {}{end}", text::clean(&words))?;
+                        world.err.flush()?;
+                    }
+                    Event::Ended {
+                        ending,
+                        code,
+                        words,
+                        ..
+                    } => {
+                        end = Some(Ended {
+                            ending,
+                            code,
+                            words,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(end) = end {
+                break Some(end);
+            }
+        };
+        // The console is put back before anything is said of the end.
+        drop(raw);
+        if went.gave_up || interrupted {
+            return Ok(INTERRUPTED);
+        }
+        if escaped.load(Ordering::SeqCst) {
+            return Ok(0);
+        }
+        let Some(ended) = ended else {
+            return Err(Failure::failed("the session did not end"));
+        };
+        conclude(&ended, &went, address, &mut *world.err)
+    }
+}
+
+/// Puts `question` where there is somebody to put it to, and answers the reply; `None` when the person gave up.
+fn answer(
+    world: &mut World<'_>,
+    midway: Option<&Aside>,
+    question: &Question,
+    keepable: bool,
+    vaults: &[String],
+    went: &mut Went,
+) -> Option<Reply> {
+    let answered = match (midway, &mut world.ask) {
+        (Some(aside), _) => {
+            let mut ask = Midway {
+                err: &mut *world.err,
+                aside,
+                stop: &world.stop,
+            };
+            questions::put(&mut ask, question, keepable, vaults)
+        }
+        (None, Some(ask)) => questions::put(&mut **ask, question, keepable, vaults),
+        (None, None) => {
+            went.unasked.push(questions::said(question));
+            return Some(Reply::declined());
+        }
+    };
+    match answered {
+        Answer::Reply(reply) => Some(*reply),
+        Answer::GaveUp => {
+            went.gave_up = true;
+            None
+        }
+    }
+}
+
+/// How a session ended, for a person.
+pub(crate) fn how(ending: &Ending) -> &'static str {
+    match ending {
+        Ending::Closed => "closed",
+        Ending::Exited => "the program ended",
+        Ending::ByNode => "the machine ended the session",
+        Ending::Lost => "the link was lost",
+        Ending::Unreachable => "the machine was not reached",
+        Ending::NotTrusted => "the machine is not trusted",
+        Ending::Refused => "it was not allowed",
+        _ => "it failed",
+    }
+}
+
+/// Says how the session ended, and answers the exit status.
+fn conclude(
+    ended: &Ended,
+    went: &Went,
+    address: Option<&str>,
+    err: &mut dyn Write,
+) -> Result<u8, Failure> {
+    let words = text::clean(&ended.words);
+    match ended.ending {
+        Ending::Closed => return Ok(0),
+        Ending::Exited => {
+            if !words.is_empty() {
+                writeln!(err, "batey-cli: {words}")?;
+            }
+            return Ok(match ended.code {
+                Some(code) => u8::try_from(code).unwrap_or(1),
+                None => u8::from(!words.is_empty()),
+            });
+        }
+        _ => {}
+    }
+    let failed = how(&ended.ending);
+    let mut said = if words.is_empty() {
+        failed.to_owned()
+    } else {
+        format!("{failed}: {words}")
+    };
+    if let Some(address) = address
+        && ended.ending == Ending::Unreachable
+        && !went.opened
+    {
+        let address = quoted(address);
+        said = format!("{said}\nno connection is named {address}, so it was taken as an address");
+    }
+    for asked in &went.unasked {
+        said = format!("{said}\nit asked this, and there is no terminal to ask at: {asked}");
+    }
+    Err(Failure::failed(said))
+}
+
+/// Where the input thread reads.
+enum Source {
+    Console(Keyboard),
+    Pipe(Box<dyn Read + Send>),
+}
+
+impl Source {
+    fn reader(mut self) -> impl FnMut() -> Option<Vec<u8>> {
+        move || {
+            let typed = match &mut self {
+                Self::Console(keyboard) => keyboard.read(),
+                Self::Pipe(pipe) => {
+                    let mut data = vec![0; 4096];
+                    loop {
+                        match pipe.read(&mut data) {
+                            Ok(read) => {
+                                data.truncate(read);
+                                break Ok(data);
+                            }
+                            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                            Err(error) => break Err(error),
+                        }
+                    }
+                }
+            };
+            typed.ok().filter(|typed| !typed.is_empty())
+        }
+    }
+}
+
+fn key_name(key: u8) -> String {
+    format!("Ctrl-{}", char::from(key + b'@').to_ascii_lowercase())
+}
+
+fn help(err: &mut dyn Write, escape: Option<u8>) -> io::Result<()> {
+    let Some(key) = escape else {
+        return Ok(());
+    };
+    let key = key_name(key);
+    write!(
+        err,
+        "\r\n{key} then .    ends the session\r\n{key} twice     sends {key}\r\n{key} then ?    shows this\r\n"
+    )?;
+    err.flush()
+}

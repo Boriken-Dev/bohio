@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "guests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id its key proves."
+          },
+          "name": {
+            "type": "string",
+            "description": "What the person calls it."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "at"
+        ]
+      },
+      "description": "The apps that are let in, by name."
+    },
+    "shares": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "guest": {
+            "type": "string",
+            "description": "The guest's id."
+          },
+          "record": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder, host or connection that is shared; absent for everything there is and will be."
+          },
+          "rights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it allows: `viewer`, `operator`, or single acts by the names Bohío has for them, as `exec`. Nothing is found without `machine.see`, which both of those hold."
+          },
+          "denied": {
+            "type": "boolean",
+            "description": "Whether it takes them away instead.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "guest",
+          "rights"
+        ]
+      },
+      "description": "What each may do, and with what."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "guests",
+    "shares"
+  ]
+}

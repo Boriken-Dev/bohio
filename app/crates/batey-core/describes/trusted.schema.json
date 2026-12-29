@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "machines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "The machine, as the protocol and the address it is reached by: `ssh://HOST:PORT`."
+          },
+          "algorithm": {
+            "type": "string",
+            "description": "What its key is."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "The key's fingerprint, as the protocol writes it."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "machine",
+          "algorithm",
+          "fingerprint",
+          "at"
+        ]
+      },
+      "description": "The machines."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "machines"
+  ]
+}

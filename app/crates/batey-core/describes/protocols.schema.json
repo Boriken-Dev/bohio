@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "protocols": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "scheme": {
+            "type": "string",
+            "description": "What an address of it begins with, without `://`."
+          },
+          "screen": {
+            "type": "boolean",
+            "description": "Its machines show a screen, so what to open there is [`Surface::Desktop`]; else a terminal.",
+            "default": false
+          },
+          "in_the_clear": {
+            "type": "boolean",
+            "description": "All that crosses can be read on the way, whatever the machine is set to.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "scheme"
+        ]
+      },
+      "description": "The protocols of machines without Bohío."
+    },
+    "seekers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "Its provider, which a source that is kept names."
+          },
+          "name": {
+            "type": "string",
+            "description": "What a person calls it."
+          },
+          "needs_settings": {
+            "type": "boolean",
+            "description": "It cannot look before a person says where, so it is used by a source that is kept."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "provider",
+          "name",
+          "needs_settings"
+        ]
+      },
+      "description": "What looks for machines.",
+      "default": []
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "protocols"
+  ]
+}

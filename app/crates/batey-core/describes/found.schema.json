@@ -1,0 +1,646 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "tool": {
+      "type": "string",
+      "enum": [
+        "putty",
+        "mremoteng",
+        "remmina",
+        "remotedesktop",
+        "batey"
+      ],
+      "x-enum-labels": {
+        "putty": "PuTTY",
+        "mremoteng": "mRemoteNG",
+        "remmina": "Remmina",
+        "remotedesktop": "Remote Desktop",
+        "batey": "Batey"
+      },
+      "description": "The tool."
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "x-variant-tag": "kind",
+        "oneOf": [
+          {
+            "description": "A folder.",
+            "properties": {
+              "kind": {
+                "const": "folder"
+              },
+              "id": {
+                "type": "string",
+                "description": "Its id."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Name",
+                "description": "What a person calls it."
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "batey-parent",
+                "title": "In",
+                "description": "The folder it is in."
+              },
+              "username": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "User name",
+                "description": "The user name. Empty says there is none, and that none is inherited.",
+                "x-section": "account"
+              },
+              "secrets": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "References to secrets, by what each is for: `password`, or the name of an option.",
+                "default": {}
+              },
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Relay",
+                "description": "The relay to go through. Empty goes direct, whatever is inherited.",
+                "x-section": "way",
+                "x-advanced": true
+              },
+              "driver": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Provider",
+                "description": "The provider that opens it, when not the usual one.",
+                "x-section": "way",
+                "x-advanced": true
+              },
+              "options": {
+                "type": "object",
+                "additionalProperties": {},
+                "title": "Settings",
+                "description": "Settings of the provider that opens it.",
+                "x-section": "settings",
+                "default": {}
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id",
+              "name"
+            ]
+          },
+          {
+            "description": "A machine.",
+            "properties": {
+              "kind": {
+                "const": "host"
+              },
+              "id": {
+                "type": "string",
+                "description": "Its id."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Name",
+                "description": "What a person calls it."
+              },
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Address",
+                "description": "Where it is: a name or an IP address.",
+                "x-section": "where"
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "batey-parent",
+                "title": "In",
+                "description": "The folder it is in."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Tags",
+                "description": "What a person or a profile finds it by.",
+                "x-section": "finding",
+                "default": []
+              },
+              "username": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "User name",
+                "description": "The user name. Empty says there is none, and that none is inherited.",
+                "x-section": "account"
+              },
+              "secrets": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "References to secrets, by what each is for: `password`, or the name of an option.",
+                "default": {}
+              },
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Relay",
+                "description": "The relay to go through. Empty goes direct, whatever is inherited.",
+                "x-section": "way",
+                "x-advanced": true
+              },
+              "driver": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Provider",
+                "description": "The provider that opens it, when not the usual one.",
+                "x-section": "way",
+                "x-advanced": true
+              },
+              "options": {
+                "type": "object",
+                "additionalProperties": {},
+                "title": "Settings",
+                "description": "Settings of the provider that opens it.",
+                "x-section": "settings",
+                "default": {}
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id",
+              "name"
+            ]
+          },
+          {
+            "description": "A way into something.",
+            "properties": {
+              "kind": {
+                "const": "connection"
+              },
+              "id": {
+                "type": "string",
+                "description": "Its id."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Name",
+                "description": "What a person calls it."
+              },
+              "scheme": {
+                "type": "string",
+                "minLength": 1,
+                "format": "batey-scheme",
+                "title": "Protocol",
+                "description": "The protocol: `ssh`, `vnc`, `bohio` and so on.",
+                "x-section": "where"
+              },
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Address",
+                "description": "Where it is; the host's address when absent.",
+                "x-section": "where"
+              },
+              "port": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 65535,
+                "title": "Port",
+                "description": "The port; the protocol's own when absent.",
+                "x-section": "where"
+              },
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Path",
+                "description": "What follows the address: a path, a query, a fragment.",
+                "x-section": "where"
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "batey-parent",
+                "title": "In",
+                "description": "The host or the folder it is in."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Tags",
+                "description": "What a person or a profile finds it by.",
+                "x-section": "finding",
+                "default": []
+              },
+              "username": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "User name",
+                "description": "The user name. Empty says there is none, and that none is inherited.",
+                "x-section": "account"
+              },
+              "secrets": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "References to secrets, by what each is for: `password`, or the name of an option.",
+                "default": {}
+              },
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Relay",
+                "description": "The relay to go through. Empty goes direct, whatever is inherited.",
+                "x-section": "way",
+                "x-advanced": true
+              },
+              "driver": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Provider",
+                "description": "The provider that opens it, when not the usual one.",
+                "x-section": "way",
+                "x-advanced": true
+              },
+              "options": {
+                "type": "object",
+                "additionalProperties": {},
+                "title": "Settings",
+                "description": "Settings of the provider that opens it.",
+                "x-section": "settings",
+                "default": {}
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The source that found it, whose account it signs in with when nothing nearer states one."
+              },
+              "found": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What that source calls it."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id",
+              "name",
+              "scheme"
+            ]
+          },
+          {
+            "description": "A rule.",
+            "properties": {
+              "kind": {
+                "const": "profile"
+              },
+              "id": {
+                "type": "string",
+                "description": "Its id."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Name",
+                "description": "What a person calls it."
+              },
+              "scheme": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "batey-scheme",
+                "title": "Protocol",
+                "description": "The protocol whose settings it was written with. It changes no connection's protocol."
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": -9223372036854775808,
+                "maximum": 9223372036854775807,
+                "title": "Priority",
+                "description": "Its rank: a connection's own statements are at 256, its source's at 192, its host's and folders' at 128.",
+                "default": 0
+              },
+              "matches": {
+                "type": "object",
+                "properties": {
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "title": "Tags",
+                    "description": "Tags it must have, all of them.",
+                    "default": []
+                  },
+                  "folder": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "title": "Folder",
+                    "description": "The folder it must be in, as names joined by `/`; a last part `*` takes the folders inside it too."
+                  },
+                  "host": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "title": "Host",
+                    "description": "The whole host name, ignoring case; `*` is any run of characters and `?` any one."
+                  },
+                  "scheme": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "batey-scheme",
+                    "title": "Protocol",
+                    "description": "The protocol or, for a source, the provider, with the same `*` and `?`."
+                  },
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "folder",
+                          "host",
+                          "connection",
+                          "profile",
+                          "source"
+                        ],
+                        "x-enum-labels": {
+                          "folder": "Folders",
+                          "host": "Hosts",
+                          "connection": "Connections",
+                          "profile": "Profiles",
+                          "source": "Sources"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Kind",
+                    "description": "The kind of record."
+                  }
+                },
+                "additionalProperties": false,
+                "title": "Applies to",
+                "description": "What it applies to.",
+                "x-section": "matches",
+                "default": {
+                  "tags": []
+                }
+              },
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Address",
+                "description": "The address, for what has none.",
+                "x-section": "where"
+              },
+              "port": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 65535,
+                "title": "Port",
+                "description": "The port, for what has none.",
+                "x-section": "where"
+              },
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Path",
+                "description": "What follows the address, for what has nothing there.",
+                "x-section": "where"
+              },
+              "username": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "User name",
+                "description": "The user name. Empty says there is none, and that none is inherited.",
+                "x-section": "account"
+              },
+              "secrets": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "References to secrets, by what each is for: `password`, or the name of an option.",
+                "default": {}
+              },
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Relay",
+                "description": "The relay to go through. Empty goes direct, whatever is inherited.",
+                "x-section": "way",
+                "x-advanced": true
+              },
+              "driver": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "Provider",
+                "description": "The provider that opens it, when not the usual one.",
+                "x-section": "way",
+                "x-advanced": true
+              },
+              "options": {
+                "type": "object",
+                "additionalProperties": {},
+                "title": "Settings",
+                "description": "Settings of the provider that opens it.",
+                "x-section": "settings",
+                "default": {}
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id",
+              "name"
+            ]
+          },
+          {
+            "description": "Something that finds connections.",
+            "properties": {
+              "kind": {
+                "const": "source"
+              },
+              "id": {
+                "type": "string",
+                "description": "Its id."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Name",
+                "description": "What a person calls it."
+              },
+              "provider": {
+                "type": "string",
+                "minLength": 1,
+                "format": "batey-provider",
+                "title": "Provider",
+                "description": "The provider that does the finding."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Tags",
+                "description": "What a profile finds it by.",
+                "x-section": "finding",
+                "default": []
+              },
+              "username": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "title": "User name",
+                "description": "The user name.",
+                "x-section": "account"
+              },
+              "secrets": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "References to secrets, by what each is for: `password`, or the name of an option.",
+                "default": {}
+              },
+              "options": {
+                "type": "object",
+                "additionalProperties": {},
+                "title": "Settings",
+                "description": "The provider's settings.",
+                "x-section": "settings",
+                "default": {}
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id",
+              "name",
+              "provider"
+            ]
+          }
+        ]
+      },
+      "description": "The connections and the folders they are in, none of them kept yet. Another Batey's are records of every kind with the ids they have there."
+    },
+    "leftovers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "section": {
+            "type": "string",
+            "description": "The part of the file."
+          },
+          "entry": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Which entry of it, counted from 1; 0 for the section itself."
+          },
+          "field": {
+            "type": "string",
+            "description": "The field; empty for the whole entry."
+          },
+          "words": {
+            "type": "string",
+            "description": "Why, for a person."
+          },
+          "value": {
+            "description": "What was there. Absent for a secret, which stays in the file alone."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "section",
+          "entry",
+          "field",
+          "words"
+        ]
+      },
+      "description": "What no record took, and why."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "tool",
+    "records",
+    "leftovers"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "key_file": {
+      "type": "string",
+      "description": "The file with the key this app proves itself with to a node, made on first use."
+    },
+    "collection": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The file the collection is in, unless `batey.cfg` names another place. Without one nothing is kept."
+    },
+    "config": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The `batey.cfg` to read in place of the system's and the user's."
+    },
+    "vaults": {
+      "type": "boolean",
+      "description": "Whether passwords are read from and kept in the person's vaults, the ones of the Guácara app.",
+      "default": false
+    },
+    "vaults_file": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The `guacara.cfg` that names the vaults, in place of the person's own."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "key_file"
+  ]
+}

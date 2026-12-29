@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "show": {
+      "anyOf": [
+        {
+          "type": "object",
+          "x-variant-tag": "surface",
+          "oneOf": [
+            {
+              "title": "A terminal",
+              "description": "A new terminal, which ends with the session.",
+              "properties": {
+                "surface": {
+                  "const": "terminal"
+                },
+                "shell": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "title": "Shell",
+                  "description": "A shell the node offers (`sh`, `bash`, `zsh`, `cmd`, `powershell`, `pwsh`); the node's own when absent."
+                },
+                "folder": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "title": "Folder",
+                  "description": "Where it starts, as the node writes paths."
+                },
+                "term": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "title": "Terminal type",
+                  "description": "The `TERM` it starts with.",
+                  "x-advanced": true
+                },
+                "columns": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 65535,
+                  "title": "Columns",
+                  "description": "The first size, in columns.",
+                  "x-advanced": true
+                },
+                "rows": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 65535,
+                  "title": "Rows",
+                  "description": "The first size, in rows.",
+                  "x-advanced": true
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "surface"
+              ]
+            },
+            {
+              "title": "A running session",
+              "description": "A session the node already runs, which outlives this one.",
+              "properties": {
+                "surface": {
+                  "const": "attached"
+                },
+                "id": {
+                  "type": "string",
+                  "title": "Its id",
+                  "description": "The node's id of it."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "surface",
+                "id"
+              ]
+            },
+            {
+              "title": "The screen",
+              "description": "The node's screen, with its keyboard, pointer and clipboard as far as the node allows them.",
+              "properties": {
+                "surface": {
+                  "const": "desktop"
+                },
+                "display": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "title": "Display",
+                  "description": "The id of the display; the primary one when absent."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "surface"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Opens",
+      "description": "What to open there; a terminal when absent."
+    },
+    "carrier": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "ws",
+            "wss",
+            "webtransport"
+          ],
+          "x-enum-labels": {
+            "tcp": "A plain connection",
+            "ws": "A WebSocket",
+            "wss": "A WebSocket over TLS",
+            "webtransport": "WebTransport"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reached by",
+      "description": "How the node is reached; `tcp` when absent."
+    },
+    "node": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "title": "Id of the machine",
+      "description": "The id the node must prove. Without one the person is asked whether to trust the node."
+    }
+  },
+  "additionalProperties": false
+}

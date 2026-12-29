@@ -1,0 +1,1030 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "x-variant-tag": "event",
+        "oneOf": [
+          {
+            "description": "Something only the person knows is needed: whether a machine is the one they mean, a password. The session waits for the answer.",
+            "properties": {
+              "event": {
+                "const": "asked"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "number": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The number to answer with."
+              },
+              "question": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "description": "What kind of question it is: `identity`, `password`, `passphrase` or `prompts` ([`crate::vocab::ask`])."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "The question in one line, in the provider's words."
+                  },
+                  "detail": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "What else there is to know, in the provider's words."
+                  },
+                  "said": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "What the far machine said (a banner, the reason it gives). A host shows it as that machine's words."
+                  },
+                  "schema": {
+                    "description": "What is to be filled in: the schema of an object, a secret field marked `x-sensitive`. In a `prompts` question the titles of the fields are the far machine's words too."
+                  },
+                  "identity": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "machine": {
+                        "type": "string",
+                        "description": "The machine, as `HOST:PORT` or what else its provider reaches it by."
+                      },
+                      "algorithm": {
+                        "type": "string",
+                        "description": "What the key is (`ssh-ed25519`, `x509`)."
+                      },
+                      "fingerprint": {
+                        "type": "string",
+                        "description": "The key's fingerprint, `sha256:HEX`."
+                      },
+                      "shown": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "The same as the machine's own tools print it (`SHA256:BASE64` by OpenSSH), for a person who compares."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "machine",
+                      "algorithm",
+                      "fingerprint"
+                    ],
+                    "description": "Who the far machine says it is, in an `identity` question. The provider keeps to an accepted identity for as long as what it opened with it lasts; remembering it for longer is the host's."
+                  },
+                  "machine": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The machine the answer is for, as [`Identity::machine`] names it. What answers from a store goes by this and `account`, never by the title."
+                  },
+                  "account": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The account on that machine."
+                  },
+                  "key": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The key a passphrase opens: the path of its file, on the machine the provider runs on."
+                  },
+                  "again": {
+                    "type": "boolean",
+                    "description": "The last answer to this question was wrong. What answers from a store does not give the same entry again: an account locks after a few.",
+                    "default": false
+                  },
+                  "time_ms": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 18446744073709551615,
+                    "description": "How long an answer is of use, in milliseconds. A host may give up sooner."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "title"
+                ],
+                "description": "The question."
+              },
+              "keepable": {
+                "type": "boolean",
+                "description": "Whether the answer can be kept for the next time."
+              },
+              "vaults": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The vaults a password that is typed can be kept in; empty for what cannot be.",
+                "default": []
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "number",
+              "question",
+              "keepable"
+            ]
+          },
+          {
+            "description": "The question is of no use any more, and its answer would not be taken.",
+            "properties": {
+              "event": {
+                "const": "withdrawn"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "number": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The question's number."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "number"
+            ]
+          },
+          {
+            "description": "The session is open.",
+            "properties": {
+              "event": {
+                "const": "opened"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "node": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The id a node proved; absent for a machine without Bohío."
+              },
+              "controls": {
+                "type": "boolean",
+                "description": "Whether the node takes input."
+              },
+              "clipboard": {
+                "type": "boolean",
+                "description": "Whether the node shares its clipboard."
+              },
+              "resizes": {
+                "type": "boolean",
+                "description": "Whether the size of its screen can be asked for.",
+                "default": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "controls",
+              "clipboard"
+            ]
+          },
+          {
+            "description": "The terminal printed.",
+            "properties": {
+              "event": {
+                "const": "output"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "data": {
+                "type": "bytes",
+                "description": "What it printed."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "data"
+            ]
+          },
+          {
+            "description": "A part of the picture changed. Read it from the session.",
+            "properties": {
+              "event": {
+                "const": "picture"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The size of the whole picture."
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The size of the whole picture."
+              },
+              "changed": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "Its left edge."
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "Its top edge."
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "Its width."
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "Its height."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "description": "The part that changed."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "width",
+              "height",
+              "changed"
+            ]
+          },
+          {
+            "description": "What the node's clipboard holds, which was asked for.",
+            "properties": {
+              "event": {
+                "const": "copied"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "clip": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "It as text."
+                  },
+                  "html": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "It as HTML, as the program it was copied in wrote it."
+                  },
+                  "picture": {
+                    "type": [
+                      "bytes",
+                      "null"
+                    ],
+                    "description": "It as a picture, a PNG."
+                  },
+                  "private": {
+                    "type": "boolean",
+                    "description": "Whoever copied it asked that it is not kept, as password managers do.",
+                    "default": false
+                  }
+                },
+                "additionalProperties": false,
+                "description": "What it holds."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "clip"
+            ]
+          },
+          {
+            "description": "Something else was put on the machine's clipboard. It comes when it is asked for.",
+            "properties": {
+              "event": {
+                "const": "clipboard_changed"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session"
+            ]
+          },
+          {
+            "description": "The machine's pointer looks like this from now on, and is not in the picture. Without this event it is.",
+            "properties": {
+              "event": {
+                "const": "pointer"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Its width in pixels; 0 for one that is hidden."
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Its height in pixels."
+              },
+              "hot_x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The pixel that points, from the left edge."
+              },
+              "hot_y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The pixel that points, from the top edge."
+              },
+              "rgba": {
+                "type": "bytes",
+                "description": "Its rows with nothing between them: red, green, blue and opacity."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "width",
+              "height",
+              "hot_x",
+              "hot_y",
+              "rgba"
+            ]
+          },
+          {
+            "description": "What the machine says of itself.",
+            "properties": {
+              "event": {
+                "const": "screen"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What the desktop is called."
+              },
+              "locks": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "caps": {
+                    "type": "boolean",
+                    "description": "Caps Lock."
+                  },
+                  "num": {
+                    "type": "boolean",
+                    "description": "Num Lock."
+                  },
+                  "scroll": {
+                    "type": "boolean",
+                    "description": "Scroll Lock."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "caps",
+                  "num",
+                  "scroll"
+                ],
+                "description": "Which locks of its keyboard are on; absent when it does not tell."
+              },
+              "sound": {
+                "type": "boolean",
+                "description": "Whether it has sound that can be played here.",
+                "default": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session"
+            ]
+          },
+          {
+            "description": "Whether the machine's sound is played here.",
+            "properties": {
+              "event": {
+                "const": "sound"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "playing": {
+                "type": "boolean",
+                "description": "It is, from now on."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "playing"
+            ]
+          },
+          {
+            "description": "The machine rang its bell.",
+            "properties": {
+              "event": {
+                "const": "bell"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session"
+            ]
+          },
+          {
+            "description": "Something the person should be told, while the session goes on.",
+            "properties": {
+              "event": {
+                "const": "notice"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "words": {
+                "type": "string",
+                "description": "The words."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "words"
+            ]
+          },
+          {
+            "description": "A search found a machine, or has more to say of it: it takes the place of the one with its id.",
+            "properties": {
+              "event": {
+                "const": "found"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The search."
+              },
+              "machine": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The same each time it is found, also in another search with the same provider."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "What it calls itself. It is the machine's word, or that of whoever announces it."
+                  },
+                  "group": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "What it is part of."
+                  },
+                  "detail": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "More of it, for a person."
+                  },
+                  "state": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "How it is, in the provider's own word."
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "What else is known of it, as `name:value` or one word.",
+                    "default": []
+                  },
+                  "ways": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string",
+                          "description": "Its address, with the protocol."
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "A name for this way, where there are several."
+                        },
+                        "open": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "address": {
+                              "type": "string",
+                              "description": "Where the machine is. A node: a host with or without a port, or `tcp`, `ws`, `wss` or `webtransport` `://` and an address; with `#` and an id after it, the machine that node leads to by that id. A machine without Bohío: `ssh://user@host:port`, `vnc://host:port`, or a device of this one, `serial://COM3`."
+                            },
+                            "node": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The id the node at `address` must prove. Without one the core asks whether to trust the node."
+                            },
+                            "username": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The account on a machine without Bohío, in place of one in the address."
+                            },
+                            "settings": {
+                              "type": "object",
+                              "additionalProperties": {},
+                              "description": "The settings of what opens a machine without Bohío.",
+                              "default": {}
+                            },
+                            "surface": {
+                              "type": "object",
+                              "x-variant-tag": "surface",
+                              "oneOf": [
+                                {
+                                  "title": "A terminal",
+                                  "description": "A new terminal, which ends with the session.",
+                                  "properties": {
+                                    "surface": {
+                                      "const": "terminal"
+                                    },
+                                    "shell": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ],
+                                      "title": "Shell",
+                                      "description": "A shell the node offers (`sh`, `bash`, `zsh`, `cmd`, `powershell`, `pwsh`); the node's own when absent."
+                                    },
+                                    "folder": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ],
+                                      "title": "Folder",
+                                      "description": "Where it starts, as the node writes paths."
+                                    },
+                                    "term": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ],
+                                      "title": "Terminal type",
+                                      "description": "The `TERM` it starts with.",
+                                      "x-advanced": true
+                                    },
+                                    "columns": {
+                                      "type": [
+                                        "integer",
+                                        "null"
+                                      ],
+                                      "minimum": 0,
+                                      "maximum": 65535,
+                                      "title": "Columns",
+                                      "description": "The first size, in columns.",
+                                      "x-advanced": true
+                                    },
+                                    "rows": {
+                                      "type": [
+                                        "integer",
+                                        "null"
+                                      ],
+                                      "minimum": 0,
+                                      "maximum": 65535,
+                                      "title": "Rows",
+                                      "description": "The first size, in rows.",
+                                      "x-advanced": true
+                                    }
+                                  },
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "surface"
+                                  ]
+                                },
+                                {
+                                  "title": "A running session",
+                                  "description": "A session the node already runs, which outlives this one.",
+                                  "properties": {
+                                    "surface": {
+                                      "const": "attached"
+                                    },
+                                    "id": {
+                                      "type": "string",
+                                      "title": "Its id",
+                                      "description": "The node's id of it."
+                                    }
+                                  },
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "surface",
+                                    "id"
+                                  ]
+                                },
+                                {
+                                  "title": "The screen",
+                                  "description": "The node's screen, with its keyboard, pointer and clipboard as far as the node allows them.",
+                                  "properties": {
+                                    "surface": {
+                                      "const": "desktop"
+                                    },
+                                    "display": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ],
+                                      "title": "Display",
+                                      "description": "The id of the display; the primary one when absent."
+                                    }
+                                  },
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "surface"
+                                  ]
+                                }
+                              ],
+                              "description": "What to open there."
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "address",
+                            "surface"
+                          ],
+                          "description": "What opens it; absent when this version has no such protocol."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "address"
+                      ]
+                    },
+                    "description": "How it can be opened, the usual way first. None when it cannot be opened now.",
+                    "default": []
+                  },
+                  "advice": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "What a person can do so that it can be opened."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "description": "The machine."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "machine"
+            ]
+          },
+          {
+            "description": "A machine a search found is not there any more.",
+            "properties": {
+              "event": {
+                "const": "gone"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The search."
+              },
+              "id": {
+                "type": "string",
+                "description": "The machine's id."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "id"
+            ]
+          },
+          {
+            "description": "A search that goes on has told everything there is now.",
+            "properties": {
+              "event": {
+                "const": "looked"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The search."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session"
+            ]
+          },
+          {
+            "description": "How the machine of a kept connection is, which was asked for.",
+            "properties": {
+              "event": {
+                "const": "checked"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The check."
+              },
+              "id": {
+                "type": "string",
+                "description": "The connection's id."
+              },
+              "reach": {
+                "type": "string",
+                "enum": [
+                  "answers",
+                  "refused",
+                  "silent",
+                  "not_found",
+                  "unusable",
+                  "unchecked"
+                ],
+                "x-enum-labels": {
+                  "answers": "It took the connection.",
+                  "refused": "It is there, and nothing listens on the port.",
+                  "silent": "Nothing came back in time.",
+                  "not_found": "There is no machine of that name.",
+                  "unusable": "There is no way to its address from here.",
+                  "unchecked": "It cannot be told this way."
+                },
+                "description": "How it is."
+              },
+              "words": {
+                "type": "string",
+                "description": "Why, for a person; empty when there is no more to say."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "id",
+              "reach",
+              "words"
+            ]
+          },
+          {
+            "description": "An app that is not let in came and proved its key. It heard nothing, and may be let in for the next time.",
+            "properties": {
+              "event": {
+                "const": "knocked"
+              },
+              "app": {
+                "type": "string",
+                "description": "The id its key proves, to be compared with what the app shows of itself."
+              },
+              "from": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where it came from, when that is known."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "app"
+            ]
+          },
+          {
+            "description": "An app that is let in opened a machine the person shares with it, or let go of it.",
+            "properties": {
+              "event": {
+                "const": "visited"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The number the machine's questions come under. Its end is told as a session's."
+              },
+              "app": {
+                "type": "string",
+                "description": "The app's id."
+              },
+              "connection": {
+                "type": "string",
+                "description": "The connection's id."
+              },
+              "here": {
+                "type": "boolean",
+                "description": "Whether it is there now."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "app",
+              "connection",
+              "here"
+            ]
+          },
+          {
+            "description": "The session is over. Nothing about it follows.",
+            "properties": {
+              "event": {
+                "const": "ended"
+              },
+              "session": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615,
+                "description": "The session."
+              },
+              "ending": {
+                "type": "string",
+                "enum": [
+                  "closed",
+                  "exited",
+                  "by_node",
+                  "lost",
+                  "unreachable",
+                  "not_trusted",
+                  "refused",
+                  "failed"
+                ],
+                "x-enum-labels": {
+                  "closed": "This side closed it.",
+                  "exited": "The program in the terminal ended, or a search found all there is.",
+                  "by_node": "The node ended it.",
+                  "lost": "The link was lost.",
+                  "unreachable": "The node was not reached.",
+                  "not_trusted": "The node is not trusted, or proved another id than the one expected.",
+                  "refused": "The node does not allow it.",
+                  "failed": "The request, or what the node answered, cannot be used."
+                },
+                "description": "How."
+              },
+              "code": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -2147483648,
+                "maximum": 2147483647,
+                "description": "The exit code, for a program that ended with one."
+              },
+              "words": {
+                "type": "string",
+                "description": "The detail, for a person; empty when there is none."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "event",
+              "session",
+              "ending",
+              "words"
+            ]
+          }
+        ]
+      },
+      "description": "The events."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "events"
+  ]
+}

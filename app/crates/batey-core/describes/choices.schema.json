@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "keep_history": {
+      "type": "boolean",
+      "description": "Whether what is opened is remembered.",
+      "default": true
+    },
+    "unlock": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "When the store of secrets asks to be unlocked."
+    },
+    "lock_with_system": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Whether it locks when the system does."
+    },
+    "terminal_size": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 65535,
+      "description": "How large a terminal's letters are, in logical pixels; absent, as large as the app draws them."
+    },
+    "ctrl_v_typed": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Whether Ctrl+V goes to the program in a terminal, instead of pasting; absent, it pastes."
+    },
+    "lines_unasked": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Whether several lines are pasted into a terminal without asking; absent, it asks."
+    },
+    "look": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The look the app is drawn in, by its id; absent, the app's own."
+    },
+    "mode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "`light` or `dark`; absent, as the system has it."
+    },
+    "language": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The language the app speaks, as `es` or `pt-BR`; absent, the system's."
+    },
+    "share_at": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Where other apps are let in while the app runs, as `pipe://batey`; absent, nowhere."
+    },
+    "shortcuts": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "The keys of the app's shortcuts that are not the standard ones, as `Ctrl+Alt+K`, by the shortcut's id; `none` for one that has no keys."
+    }
+  },
+  "additionalProperties": false
+}

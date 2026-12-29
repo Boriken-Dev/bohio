@@ -1,0 +1,409 @@
+import 'dart:async';
+
+import 'package:caney/caney.dart';
+import 'package:guatiao/guatiao.dart' show GuatiaoException;
+import 'package:material_ui/material_ui.dart';
+
+import '../collection/new_id.dart';
+import '../collection/shelf.dart';
+import '../core/core.dart';
+import '../sessions/secret_address.dart';
+import '../sessions/sessions.dart';
+import 'import_dialog.dart';
+import 'question_view.dart';
+import 'record_form.dart';
+import 'sharing_page.dart';
+
+/// What can be done with a record, from its row and from its page.
+class RecordActions {
+  RecordActions(this.context, this.sessions, this.onSelect);
+
+  final BuildContext context;
+  final Sessions sessions;
+  final ValueChanged<Record> onSelect;
+
+  Shelf get _shelf => sessions.shelf;
+
+  void open(Connection connection) => _try(() => sessions.openKept(connection));
+
+  /// What can be made in [parent], or at the top.
+  List<ShellMenuItem> toAdd(Record? parent) => [
+    ShellMenuItem(
+      label: 'New connection',
+      icon: Icons.add_link,
+      onPressed: () => _fill(
+        Connection(id: newId(), name: '', scheme: 'bohio', parent: parent?.id),
+      ),
+    ),
+    if (parent is! Host) ...[
+      ShellMenuItem(
+        label: 'New folder',
+        icon: Icons.create_new_folder_outlined,
+        onPressed: () =>
+            _fill(Folder(id: newId(), name: '', parent: parent?.id)),
+      ),
+      ShellMenuItem(
+        label: 'New host',
+        icon: Icons.dns_outlined,
+        onPressed: () => _fill(Host(id: newId(), name: '', parent: parent?.id)),
+      ),
+      ShellMenuItem(
+        label: 'Import connections',
+        icon: Icons.move_to_inbox_outlined,
+        onPressed: () =>
+            unawaited(importInto(context, _shelf, parent as Folder?)),
+      ),
+    ],
+  ];
+
+  List<ShellMenuItem> of(Record record) => [
+    if (record case final Connection connection)
+      ShellMenuItem(
+        label: 'Open',
+        icon: Icons.play_arrow,
+        onPressed: () => open(connection),
+      ),
+    if (record is Folder || record is Host) ...toAdd(record),
+    if (record is Folder || record is Host) const ShellMenuItem.divider(),
+    ShellMenuItem(
+      label: 'Edit',
+      icon: Icons.tune,
+      onPressed: () => edit(record),
+    ),
+    ShellMenuItem(
+      label: 'Rename',
+      icon: Icons.edit_outlined,
+      onPressed: () => rename(record),
+    ),
+    if (record is! Profile && record is! Source)
+      ShellMenuItem(
+        label: 'Move',
+        icon: Icons.drive_file_move_outlined,
+        onPressed: () => move(record),
+      ),
+    ShellMenuItem(
+      label: 'Copy',
+      icon: Icons.copy_all_outlined,
+      onPressed: () => copy(record),
+    ),
+    if (record case final Connection connection)
+      ShellMenuItem(
+        label: 'Copy its address',
+        icon: Icons.link,
+        onPressed: () => unawaited(copyAddress(connection)),
+      ),
+    if (record case final Connection connection when _hasPassword(connection))
+      ShellMenuItem(
+        label: 'Copy its address with the password',
+        icon: Icons.key_outlined,
+        onPressed: () => unawaited(copyWithPassword(connection)),
+      ),
+    if (record is! Profile && record is! Source)
+      for (final guest in _shelf.shared().guests)
+        ShellMenuItem(
+          label: 'Share with ${guest.name}',
+          icon: Icons.share_outlined,
+          onPressed: () =>
+              unawaited(shareWith(context, sessions, guest, record)),
+        ),
+    const ShellMenuItem.divider(),
+    ShellMenuItem(
+      label: 'Remove',
+      icon: Icons.delete_outline,
+      onPressed: () => remove(record),
+    ),
+  ];
+
+  Future<void> edit(Record record) => _fill(record);
+
+  Future<void> _fill(Record record) async {
+    final kept = await fillIn(context, _shelf, record);
+    if (kept != null) onSelect(kept);
+  }
+
+  Future<void> rename(Record record) async {
+    final name = await askName(
+      context,
+      title: 'Rename ${record.name}',
+      action: 'Rename',
+      before: record.name,
+    );
+    if (name != null) _save(record, {'name': name});
+  }
+
+  void copy(Record record) {
+    final copy = record.changed({
+      'id': newId(),
+      'name': '${record.name} (copy)',
+    });
+    if (_try(() => _shelf.save(copy))) onSelect(copy);
+  }
+
+  Future<void> copyAddress(Connection connection) async {
+    String? address;
+    if (!_try(() => address = _shelf.uri(connection))) return;
+    final copied = await copyText(context, address!);
+    if (!context.mounted) return;
+    ShellNotices.maybeOf(context)?.show(
+      copied ? 'Copied $address' : 'This machine did not take the text',
+      kind: copied ? NoticeKind.info : NoticeKind.error,
+    );
+  }
+
+  bool _hasPassword(Connection connection) {
+    try {
+      return _shelf.resolve(connection).secrets['password'] != null;
+    } on GuatiaoException {
+      return false;
+    }
+  }
+
+  /// Copies the address with the password in it, which is taken off the clipboard again after a while.
+  Future<void> copyWithPassword(Connection connection) async {
+    final notices = ShellNotices.maybeOf(context);
+    String? why;
+    final answer = await copySecret(context, () async {
+      final SecretAddress reads;
+      try {
+        reads = sessions.addressWithPassword(connection);
+      } on GuatiaoException catch (refusal) {
+        why = refusal.message;
+        return null;
+      }
+      final closes = _askFor(reads, connection.name);
+      final address = await reads.address;
+      closes();
+      why = reads.why;
+      return address;
+    });
+    final name = connection.name;
+    switch (answer) {
+      case SecretCopied(clearing: SecretClearing.never):
+        notices?.show(
+          'Copied with its password, which stays on the clipboard until something else is copied',
+          kind: NoticeKind.warning,
+        );
+      case SecretCopied(:final after):
+        notices?.show(
+          'Copied with its password, for ${after?.inSeconds ?? 0} seconds',
+          kind: NoticeKind.warning,
+        );
+      case SecretNotGiven():
+        if (why case final why? when why.isNotEmpty) {
+          notices?.show('$name was not copied: $why', kind: NoticeKind.error);
+        }
+      case SecretFetchFailed() || SecretCopyRefused():
+        notices?.show('$name was not copied', kind: NoticeKind.error);
+    }
+  }
+
+  /// Puts what [reads] asks before the person as it comes. Answers how to take it away again.
+  VoidCallback _askFor(SecretAddress reads, String name) {
+    NavigatorState? shown;
+    void follow() {
+      if (shown != null || reads.question == null || !context.mounted) return;
+      shown = Navigator.of(context, rootNavigator: true);
+      unawaited(
+        showShellDialog<void>(
+          context,
+          builder: (_) => ShellDialog(
+            title: 'The password of $name',
+            body: ListenableBuilder(
+              listenable: reads,
+              builder: (_, _) => switch (reads.question) {
+                final question? => QuestionView(
+                  session: reads,
+                  question: question,
+                ),
+                null => const LinearProgressIndicator(minHeight: 2),
+              },
+            ),
+          ),
+        ).whenComplete(() {
+          shown = null;
+          // The person closed it: nothing is copied behind their back.
+          reads.stop();
+        }),
+      );
+    }
+
+    reads.addListener(follow);
+    follow();
+    return () {
+      reads.removeListener(follow);
+      if (shown case final shown? when shown.mounted) shown.pop();
+    };
+  }
+
+  /// Asks where [record] goes, by the whole way to each place.
+  Future<void> move(Record record) async {
+    final places = placesFor(_shelf, record);
+    await showCommandPalette(
+      context,
+      items: [
+        CommandItem(
+          label: 'At the top',
+          icon: Icons.vertical_align_top,
+          run: () => _save(record, {'parent': null}),
+        ),
+        for (final place in places)
+          CommandItem(
+            id: place.id,
+            label: _shelf.pathOf(place),
+            icon: place is Host ? Icons.dns_outlined : Icons.folder_outlined,
+            run: () => _save(record, {'parent': place.id}),
+          ),
+      ],
+    );
+  }
+
+  /// Removes [record] once the person has read what goes with it.
+  Future<void> remove(Record record) async {
+    final inside = _shelf.inside(record.id);
+    final names = inside.map((each) => each.name).join(', ');
+    // A connection inside a host is a way into it, and means nothing without it.
+    final goes = record is Host;
+    final sure = await askWhether(
+      context,
+      title: 'Remove ${record.name}?',
+      words: inside.isEmpty
+          ? 'It is not kept any more. An open session stays open.'
+          : goes
+          ? 'What is in it is removed too: $names.'
+          : 'What is in it moves out of it: $names.',
+      yes: 'Remove',
+    );
+    if (sure) {
+      _try(() => _shelf.remove(record, withContents: goes));
+    }
+  }
+
+  void _save(Record record, Map<String, Object?> fields) =>
+      _try(() => _shelf.save(record.changed(fields)));
+
+  bool _try(void Function() act) => tryIt(context, act);
+}
+
+/// Where [record] can be: a folder, or a host for a connection, and nothing that is in it. By the way to each.
+List<Record> placesFor(Shelf shelf, Record record) => [
+  for (final each in shelf.all)
+    if (each is Folder || each is Host && record is Connection)
+      if (each.id != record.id &&
+          !shelf.above(each).any((above) => above.id == record.id))
+        each,
+]..sort((one, two) => shelf.pathOf(one).compareTo(shelf.pathOf(two)));
+
+/// Does [act], and tells the person why when it is refused.
+bool tryIt(BuildContext context, void Function() act) =>
+    tryFor(ShellNotices.maybeOf(context), act);
+
+/// [tryIt], told in [notices].
+bool tryFor(ShellNotices? notices, void Function() act) {
+  try {
+    act();
+    return true;
+  } on GuatiaoException catch (refusal) {
+    notices?.show(refusal.message, kind: NoticeKind.error);
+    return false;
+  }
+}
+
+/// Asks before something that cannot be taken back.
+Future<bool> askWhether(
+  BuildContext context, {
+  required String title,
+  required String words,
+  required String yes,
+}) async =>
+    await showShellDialog<bool>(
+      context,
+      builder: (context) => ShellDialog(
+        title: title,
+        body: Text(words),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(yes),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+/// Asks for a name; null when the person thought better of it.
+Future<String?> askName(
+  BuildContext context, {
+  required String title,
+  required String action,
+  String before = '',
+}) => showShellDialog<String>(
+  context,
+  maxWidth: 420,
+  builder: (_) => _Name(title: title, action: action, before: before),
+);
+
+class _Name extends StatefulWidget {
+  const _Name({
+    required this.title,
+    required this.action,
+    required this.before,
+  });
+
+  final String title;
+  final String action;
+  final String before;
+
+  @override
+  State<_Name> createState() => _NameState();
+}
+
+class _NameState extends State<_Name> {
+  late final _name = TextEditingController(text: widget.before)
+    ..selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: widget.before.length,
+    );
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    final name = _name.text.trim();
+    if (name.isNotEmpty) Navigator.of(context).pop(name);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _name,
+    builder: (context, _) => ShellDialog(
+      title: widget.title,
+      body: TextField(
+        key: const ValueKey('name'),
+        controller: _name,
+        autofocus: true,
+        onSubmitted: (_) => _done(),
+        decoration: const InputDecoration(
+          labelText: 'Name',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _name.text.trim().isEmpty ? null : _done,
+          child: Text(widget.action),
+        ),
+      ],
+    ),
+  );
+}

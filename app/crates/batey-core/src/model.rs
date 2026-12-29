@@ -1,0 +1,645 @@
+//! What crosses between the core and an app: plain data, described by guatiao.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+pub use batey_collection::others::{Found, Tool};
+use batey_collection::{Leftover, Opening, RecordForm, Trusted};
+pub use bohio_api::ask::{Identity, Question};
+use guatiao::{Bytes, FromValue, Schema, ToValue, Value};
+
+/// What the core is built from.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Settings {
+    /// The file with the key this app proves itself with to a node, made on first use.
+    pub key_file: PathBuf,
+    /// The file the collection is in, unless `batey.cfg` names another place. Without one nothing is kept.
+    pub collection: Option<PathBuf>,
+    /// The `batey.cfg` to read in place of the system's and the user's.
+    pub config: Option<PathBuf>,
+    /// Whether passwords are read from and kept in the person's vaults, the ones of the Guácara app.
+    #[map(default)]
+    pub vaults: bool,
+    /// The `guacara.cfg` that names the vaults, in place of the person's own.
+    pub vaults_file: Option<PathBuf>,
+}
+
+impl Settings {
+    /// A core whose key is in `key_file`.
+    #[must_use]
+    pub fn new(key_file: impl Into<PathBuf>) -> Self {
+        Self {
+            key_file: key_file.into(),
+            collection: None,
+            config: None,
+            vaults: false,
+            vaults_file: None,
+        }
+    }
+
+    /// This, with the vaults the `guacara.cfg` in `file` names, or without one the person's own.
+    #[must_use]
+    pub fn vaults(mut self, file: Option<PathBuf>) -> Self {
+        self.vaults = true;
+        self.vaults_file = file;
+        self
+    }
+
+    /// This, with a collection in `file` unless `config`, or without one the system's and the user's `batey.cfg`, names
+    /// another place.
+    #[must_use]
+    pub fn collection(mut self, file: impl Into<PathBuf>, config: Option<PathBuf>) -> Self {
+        self.collection = Some(file.into());
+        self.config = config;
+        self
+    }
+}
+
+/// A session to open.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Open {
+    /// Where the machine is. A node: a host with or without a port, or `tcp`, `ws`, `wss` or `webtransport` `://` and an
+    /// address; with `#` and an id after it, the machine that node leads to by that id. A machine without Bohío: `ssh://user@host:port`, `vnc://host:port`, or a device of this one,
+    /// `serial://COM3`.
+    pub address: String,
+    /// The id the node at `address` must prove. Without one the core asks whether to trust the node.
+    pub node: Option<String>,
+    /// The account on a machine without Bohío, in place of one in the address.
+    pub username: Option<String>,
+    /// The settings of what opens a machine without Bohío.
+    #[map(default)]
+    pub settings: BTreeMap<String, Value>,
+    /// What to open there.
+    pub surface: Surface,
+}
+
+impl Open {
+    /// Opens `surface` of the node at `address`.
+    #[must_use]
+    pub fn new(address: impl Into<String>, surface: Surface) -> Self {
+        Self {
+            address: address.into(),
+            node: None,
+            username: None,
+            settings: BTreeMap::new(),
+            surface,
+        }
+    }
+
+    /// This, for the node `id` and no other.
+    #[must_use]
+    pub fn node(mut self, id: impl Into<String>) -> Self {
+        self.node = Some(id.into());
+        self
+    }
+}
+
+/// Where other apps are to be let in.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Serving {
+    /// Where to listen: `pipe://NAME` for this user's programs on this computer, `tcp://127.0.0.1:PORT` with 0 for any
+    /// port, or what else Bohío listens on.
+    pub endpoints: Vec<String>,
+}
+
+impl Serving {
+    /// Listens at `endpoints`.
+    #[must_use]
+    pub fn at(endpoints: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            endpoints: endpoints.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// Where other apps are let in.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Served {
+    /// The id this program proves to them.
+    pub id: String,
+    /// Where it listens, with the ports it was given.
+    pub endpoints: Vec<String>,
+}
+
+/// What a session shows.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(tag = "surface", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Surface {
+    /// A new terminal, which ends with the session.
+    #[schema(title = "A terminal")]
+    Terminal {
+        /// A shell the node offers (`sh`, `bash`, `zsh`, `cmd`, `powershell`, `pwsh`); the node's own when absent.
+        #[schema(title = "Shell")]
+        shell: Option<String>,
+        /// Where it starts, as the node writes paths.
+        #[schema(title = "Folder")]
+        folder: Option<String>,
+        /// The `TERM` it starts with.
+        #[schema(title = "Terminal type", advanced)]
+        term: Option<String>,
+        /// The first size, in columns.
+        #[schema(title = "Columns", advanced)]
+        columns: Option<u16>,
+        /// The first size, in rows.
+        #[schema(title = "Rows", advanced)]
+        rows: Option<u16>,
+    },
+    /// A session the node already runs, which outlives this one.
+    #[schema(title = "A running session")]
+    Attached {
+        /// The node's id of it.
+        #[schema(title = "Its id")]
+        id: String,
+    },
+    /// The node's screen, with its keyboard, pointer and clipboard as far as the node allows them.
+    #[schema(title = "The screen")]
+    Desktop {
+        /// The id of the display; the primary one when absent.
+        #[schema(title = "Display")]
+        display: Option<String>,
+    },
+}
+
+/// Something that happened in a session, or in a search: its number is told as the session's.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[map(tag = "event", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Event {
+    /// Something only the person knows is needed: whether a machine is the one they mean, a password. The session waits
+    /// for the answer.
+    Asked {
+        /// The session.
+        session: u64,
+        /// The number to answer with.
+        number: u64,
+        /// The question.
+        question: Question,
+        /// Whether the answer can be kept for the next time.
+        keepable: bool,
+        /// The vaults a password that is typed can be kept in; empty for what cannot be.
+        #[map(default)]
+        vaults: Vec<String>,
+    },
+    /// The question is of no use any more, and its answer would not be taken.
+    Withdrawn {
+        /// The session.
+        session: u64,
+        /// The question's number.
+        number: u64,
+    },
+    /// The session is open.
+    Opened {
+        /// The session.
+        session: u64,
+        /// The id a node proved; absent for a machine without Bohío.
+        node: Option<String>,
+        /// Whether the node takes input.
+        controls: bool,
+        /// Whether the node shares its clipboard.
+        clipboard: bool,
+        /// Whether the size of its screen can be asked for.
+        #[map(default)]
+        resizes: bool,
+    },
+    /// The terminal printed.
+    Output {
+        /// The session.
+        session: u64,
+        /// What it printed.
+        data: Bytes,
+    },
+    /// A part of the picture changed. Read it from the session.
+    Picture {
+        /// The session.
+        session: u64,
+        /// The size of the whole picture.
+        width: u32,
+        /// The size of the whole picture.
+        height: u32,
+        /// The part that changed.
+        changed: Area,
+    },
+    /// What the node's clipboard holds, which was asked for.
+    Copied {
+        /// The session.
+        session: u64,
+        /// What it holds.
+        clip: Clip,
+    },
+    /// Something else was put on the machine's clipboard. It comes when it is asked for.
+    ClipboardChanged {
+        /// The session.
+        session: u64,
+    },
+    /// The machine's pointer looks like this from now on, and is not in the picture. Without this event it is.
+    Pointer {
+        /// The session.
+        session: u64,
+        /// Its width in pixels; 0 for one that is hidden.
+        width: u32,
+        /// Its height in pixels.
+        height: u32,
+        /// The pixel that points, from the left edge.
+        hot_x: u32,
+        /// The pixel that points, from the top edge.
+        hot_y: u32,
+        /// Its rows with nothing between them: red, green, blue and opacity.
+        rgba: Bytes,
+    },
+    /// What the machine says of itself.
+    Screen {
+        /// The session.
+        session: u64,
+        /// What the desktop is called.
+        name: Option<String>,
+        /// Which locks of its keyboard are on; absent when it does not tell.
+        locks: Option<Locks>,
+        /// Whether it has sound that can be played here.
+        #[map(default)]
+        sound: bool,
+    },
+    /// Whether the machine's sound is played here.
+    Sound {
+        /// The session.
+        session: u64,
+        /// It is, from now on.
+        playing: bool,
+    },
+    /// The machine rang its bell.
+    Bell {
+        /// The session.
+        session: u64,
+    },
+    /// Something the person should be told, while the session goes on.
+    Notice {
+        /// The session.
+        session: u64,
+        /// The words.
+        words: String,
+    },
+    /// A search found a machine, or has more to say of it: it takes the place of the one with its id.
+    Found {
+        /// The search.
+        session: u64,
+        /// The machine.
+        machine: Machine,
+    },
+    /// A machine a search found is not there any more.
+    Gone {
+        /// The search.
+        session: u64,
+        /// The machine's id.
+        id: String,
+    },
+    /// A search that goes on has told everything there is now.
+    Looked {
+        /// The search.
+        session: u64,
+    },
+    /// How the machine of a kept connection is, which was asked for.
+    Checked {
+        /// The check.
+        session: u64,
+        /// The connection's id.
+        id: String,
+        /// How it is.
+        reach: Reach,
+        /// Why, for a person; empty when there is no more to say.
+        words: String,
+    },
+    /// An app that is not let in came and proved its key. It heard nothing, and may be let in for the next time.
+    Knocked {
+        /// The id its key proves, to be compared with what the app shows of itself.
+        app: String,
+        /// Where it came from, when that is known.
+        from: Option<String>,
+    },
+    /// An app that is let in opened a machine the person shares with it, or let go of it.
+    Visited {
+        /// The number the machine's questions come under. Its end is told as a session's.
+        session: u64,
+        /// The app's id.
+        app: String,
+        /// The connection's id.
+        connection: String,
+        /// Whether it is there now.
+        here: bool,
+    },
+    /// The session is over. Nothing about it follows.
+    Ended {
+        /// The session.
+        session: u64,
+        /// How.
+        ending: Ending,
+        /// The exit code, for a program that ended with one.
+        code: Option<i32>,
+        /// The detail, for a person; empty when there is none.
+        words: String,
+    },
+}
+
+impl Event {
+    /// The session it is about; 0 for none.
+    #[must_use]
+    pub fn session(&self) -> u64 {
+        match self {
+            Self::Asked { session, .. }
+            | Self::Withdrawn { session, .. }
+            | Self::Opened { session, .. }
+            | Self::Output { session, .. }
+            | Self::Picture { session, .. }
+            | Self::Copied { session, .. }
+            | Self::ClipboardChanged { session }
+            | Self::Pointer { session, .. }
+            | Self::Screen { session, .. }
+            | Self::Bell { session }
+            | Self::Sound { session, .. }
+            | Self::Notice { session, .. }
+            | Self::Found { session, .. }
+            | Self::Gone { session, .. }
+            | Self::Looked { session }
+            | Self::Checked { session, .. }
+            | Self::Visited { session, .. }
+            | Self::Ended { session, .. } => *session,
+            Self::Knocked { .. } => 0,
+        }
+    }
+}
+
+/// Whether a machine answers, as far as opening a TCP connection to it tells. Answering does not mean that it lets
+/// anybody in, and one that does not may still be opened.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Reach {
+    /// It took the connection.
+    Answers,
+    /// It is there, and nothing listens on the port.
+    Refused,
+    /// Nothing came back in time.
+    Silent,
+    /// There is no machine of that name.
+    NotFound,
+    /// There is no way to its address from here.
+    Unusable,
+    /// It cannot be told this way.
+    Unchecked,
+}
+
+/// The locks of a keyboard that are on.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Locks {
+    /// Caps Lock.
+    pub caps: bool,
+    /// Num Lock.
+    pub num: bool,
+    /// Scroll Lock.
+    pub scroll: bool,
+}
+
+/// The answer to a question.
+#[derive(ToValue, FromValue, Schema, Clone, PartialEq, Default)]
+#[non_exhaustive]
+pub struct Reply {
+    /// What was filled in, by the names of the question's fields; for a question about a machine, the fingerprint that is
+    /// accepted, as `fingerprint`. Absent when the person does not answer it.
+    #[schema(sensitive)]
+    pub values: Option<BTreeMap<String, Value>>,
+    /// Trust the machine from now on, not only this time.
+    #[map(default)]
+    pub always: bool,
+    /// The vault to keep a password in, one of those the question named, once it let the person in.
+    pub keep_in: Option<String>,
+}
+
+impl Reply {
+    /// The person does not answer.
+    #[must_use]
+    pub fn declined() -> Self {
+        Self::default()
+    }
+
+    /// The person filled in `values`.
+    #[must_use]
+    pub fn filled(values: impl IntoIterator<Item = (String, Value)>) -> Self {
+        Self {
+            values: Some(values.into_iter().collect()),
+            always: false,
+            keep_in: None,
+        }
+    }
+
+    /// This, to be kept in `vault`.
+    #[must_use]
+    pub fn kept_in(mut self, vault: impl Into<String>) -> Self {
+        self.keep_in = Some(vault.into());
+        self
+    }
+
+    /// The machine with this fingerprint is the one they mean, this time or `always`.
+    #[must_use]
+    pub fn trusting(fingerprint: &str, always: bool) -> Self {
+        let accepted = (Question::TRUSTED.to_owned(), Value::from(fingerprint));
+        Self {
+            always,
+            ..Self::filled([accepted])
+        }
+    }
+}
+
+impl std::fmt::Debug for Reply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // What was filled in may be a password.
+        f.debug_struct("Reply")
+            .field("answered", &self.values.is_some())
+            .field("always", &self.always)
+            .field("keep_in", &self.keep_in)
+            .finish()
+    }
+}
+
+/// How a session ended.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Ending {
+    /// This side closed it.
+    Closed,
+    /// The program in the terminal ended, or a search found all there is.
+    Exited,
+    /// The node ended it.
+    ByNode,
+    /// The link was lost.
+    Lost,
+    /// The node was not reached.
+    Unreachable,
+    /// The node is not trusted, or proved another id than the one expected.
+    NotTrusted,
+    /// The node does not allow it.
+    Refused,
+    /// The request, or what the node answered, cannot be used.
+    Failed,
+}
+
+/// What a clipboard holds: one content in each format it can be pasted as.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
+pub struct Clip {
+    /// It as text.
+    pub text: Option<String>,
+    /// It as HTML, as the program it was copied in wrote it.
+    pub html: Option<String>,
+    /// It as a picture, a PNG.
+    pub picture: Option<Bytes>,
+    /// Whoever copied it asked that it is not kept, as password managers do.
+    #[map(default)]
+    pub private: bool,
+}
+
+/// A part of a picture, in its pixels.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Area {
+    /// Its left edge.
+    pub x: u32,
+    /// Its top edge.
+    pub y: u32,
+    /// Its width.
+    pub width: u32,
+    /// Its height.
+    pub height: u32,
+}
+
+impl Area {
+    /// The smallest area that holds both.
+    #[must_use]
+    pub fn with(self, other: Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let right = |area: Self| area.x.saturating_add(area.width);
+        let bottom = |area: Self| area.y.saturating_add(area.height);
+        Self {
+            x,
+            y,
+            width: right(self).max(right(other)) - x,
+            height: bottom(self).max(bottom(other)) - y,
+        }
+    }
+}
+
+/// What happened since the last call, in order.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
+pub struct News {
+    /// The events.
+    pub events: Vec<Event>,
+}
+
+/// What was opened, the newest first.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
+pub struct History {
+    /// The openings.
+    pub openings: Vec<Opening>,
+}
+
+/// The machines the person trusts, by address.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
+pub struct TrustedMachines {
+    /// The machines.
+    pub machines: Vec<Trusted>,
+}
+
+/// How the records are filled in by a person.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Forms {
+    /// By kind of record: `folder`, `host`, `connection`, `profile`, `source`.
+    pub records: BTreeMap<String, RecordForm>,
+    /// The settings of a connection, by protocol: those this version opens.
+    pub settings: BTreeMap<String, RecordForm>,
+    /// The settings of a source, by provider: those this version looks with.
+    #[map(default)]
+    pub seekers: BTreeMap<String, RecordForm>,
+}
+
+/// What this version opens and looks with.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
+pub struct Protocols {
+    /// The protocols of machines without Bohío.
+    pub protocols: Vec<Protocol>,
+    /// What looks for machines.
+    #[map(default)]
+    pub seekers: Vec<Seeker>,
+}
+
+/// Something that looks for machines.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct Seeker {
+    /// Its provider, which a source that is kept names.
+    pub provider: String,
+    /// What a person calls it.
+    pub name: String,
+    /// It cannot look before a person says where, so it is used by a source that is kept.
+    pub needs_settings: bool,
+}
+
+/// A machine a search found.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
+#[non_exhaustive]
+pub struct Machine {
+    /// The same each time it is found, also in another search with the same provider.
+    pub id: String,
+    /// What it calls itself. It is the machine's word, or that of whoever announces it.
+    pub name: String,
+    /// What it is part of.
+    pub group: Option<String>,
+    /// More of it, for a person.
+    pub detail: Option<String>,
+    /// How it is, in the provider's own word.
+    pub state: Option<String>,
+    /// What else is known of it, as `name:value` or one word.
+    #[map(default)]
+    pub tags: Vec<String>,
+    /// How it can be opened, the usual way first. None when it cannot be opened now.
+    #[map(default)]
+    pub ways: Vec<Way>,
+    /// What a person can do so that it can be opened.
+    pub advice: Option<String>,
+}
+
+/// A way to open a machine that was found.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
+#[non_exhaustive]
+pub struct Way {
+    /// Its address, with the protocol.
+    pub address: String,
+    /// A name for this way, where there are several.
+    pub name: Option<String>,
+    /// What opens it; absent when this version has no such protocol.
+    pub open: Option<Open>,
+}
+
+/// A protocol of machines without Bohío.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct Protocol {
+    /// What an address of it begins with, without `://`.
+    pub scheme: String,
+    /// Its machines show a screen, so what to open there is [`Surface::Desktop`]; else a terminal.
+    #[map(default)]
+    pub screen: bool,
+    /// All that crosses can be read on the way, whatever the machine is set to.
+    #[map(default)]
+    pub in_the_clear: bool,
+}
+
+/// What became of an earlier version's file.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
+pub struct Imported {
+    /// How many records and openings were new.
+    pub new: u64,
+    /// What no record took, and why.
+    pub leftovers: Vec<Leftover>,
+}
