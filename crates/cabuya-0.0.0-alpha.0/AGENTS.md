@@ -7,8 +7,9 @@ Header-file-style reference for the `cabuya` crate: every public item with its s
 | `sealed` | `auth` and `pairing`; `coqui-peer`, `coqui-peer-noise` and `coqui-peer-webcrypto` (each with `pin`), `coqui-builder` | no |
 | `forward` | `forward`; `socket2`, `coqui-net-acl` | no |
 | `cli` | the `cabuya` program (`sealed`, `forward`, `clap`); no library item | no |
+| `pack` | messages packed with raw deflate: without it `pack_from` does nothing and it never says it unpacks; `miniz_oxide` | no |
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published. A default build depends on `coqui-transport` (by revision, no default features; its `Channel` and `Failure` are what every link and stream is generic over) and `serde_json`. Nothing is re-exported at the root but `Error`; the public modules are `mux`, `link` and `peers`, with `auth` and `pairing` under `sealed` and `forward` under `forward`. No `unsafe` code.
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published. A default build depends on `coqui-transport` (by revision, no default features; its `Channel` and `Failure` are what every link and stream is generic over) and `serde_json`. Nothing is re-exported at the root but `Error`; the public modules are `ask`, `mux`, `link` and `peers`, with `auth` and `pairing` under `sealed` and `forward` under `forward`. No `unsafe` code.
 
 ## `cabuya::mux`
 
@@ -20,7 +21,7 @@ pub const MAX_REASON: usize = 256;
 pub struct Limits { pub max_streams: usize, pub max_per_protocol: usize, pub max_ended: usize, pub window: u32, pub max_window: u32, pub auto_window: bool, pub max_message: usize, pub max_frame: usize, pub max_metadata: usize, pub max_pending_opens: usize, pub max_opens_per_minute: u32, pub send_wait: Duration, pub open_wait: Duration, pub heartbeat: Option<Heartbeat> }  // non_exhaustive, Default
 pub struct Heartbeat { pub interval: Duration, pub misses: u32 }    // non_exhaustive; Heartbeat::new(interval, misses)
 pub enum Side { Dialed, Answered }
-pub enum Frame { Open { stream, protocol, metadata }, Data { stream, body }, More { stream, body }, Credit { stream, bytes }, Finish { stream }, Close { stream, reason, text }, Ping, Pong }  // non_exhaustive
+pub enum Frame { Open { stream, protocol, metadata }, Data { stream, body }, More { stream, body }, Credit { stream, bytes }, Finish { stream }, Close { stream, reason, text }, Ping, Pong, Packed { stream, body } }  // non_exhaustive; Credit on stream 0 is the codings the sender unpacks, bit 0: raw deflate
 pub enum CloseReason { Done, Refused, Broken, Superseded, Revoked }  // non_exhaustive
 pub enum StreamEnd { PeerClosed, Refused(String), Broken, Superseded(String), Revoked(String), LinkLost(Failure) }  // non_exhaustive
 pub enum LinkState { Up, Closed, Lost(Failure, SystemTime) }  // non_exhaustive
@@ -36,16 +37,22 @@ pub fn Mux::accept(&self, timeout: Option<Duration>) -> Result<Option<Incoming<'
 pub fn Mux::poll_accept(&self, context: &mut Context<'_>) -> Poll<Result<Option<Incoming<'c, C>>, Failure>>   // accept for a task: std alone, no thread, no runtime
 pub async fn Mux::accept_async(&self) -> Result<Option<Incoming<'c, C>>, Failure>   // poll_accept as a future; no timeout of its own
 pub fn Mux::link_state(&self) -> LinkState
+pub struct EndSignal;                                // Clone, Debug; a stream's end, which a `finish` does not set
+EndSignal::wait(&self, timeout: Option<Duration>) -> bool          // blocks; false when the timeout passes first
+EndSignal::poll(&self, context: &mut Context<'_>) -> Poll<()>      // std alone; keeps the waker until the end
+EndSignal::wait_async(&self).await                                  // dropping it removes its waker
 impl Channel for Stream<'_, C>   // send, send_timeout, receive, close, wake, unwake, can_wake (true); closes on drop
 pub enum StreamLife { Open, Draining, Gone }   // Draining: the peer closed in order, what it sent can still be read
-pub trait LinkStream: Channel { fn life(&self) -> StreamLife; fn finish(&self) -> Result<(), Failure>; fn finished_by_peer(&self) -> bool /* default false */; fn grant(&self, bytes: u32) -> Result<u32, Failure> /* default Err(Unsupported) */; fn close_with(&self, reason: CloseReason, text: &str); fn end(&self) -> Option<StreamEnd> /* default None */; fn closed_here(&self) -> Option<(CloseReason, String)> /* default None: what this side closed it with */; fn send_within(&self, message: &[u8], wait: Duration) -> Result<(), Failure> /* default send */; }   // what a service is given; implemented by Stream
+pub trait LinkStream: Channel { fn life(&self) -> StreamLife; fn finish(&self) -> Result<(), Failure>; fn finished_by_peer(&self) -> bool /* default false */; fn grant(&self, bytes: u32) -> Result<u32, Failure> /* default Err(Unsupported) */; fn pack_from(&self, least: Option<usize>) /* default: nothing */; fn close_with(&self, reason: CloseReason, text: &str); fn end(&self) -> Option<StreamEnd> /* default None */; fn end_signal(&self) -> Result<EndSignal, Failure> /* default Err(Unsupported): cannot tell */; fn closed_here(&self) -> Option<(CloseReason, String)> /* default None: what this side closed it with */; fn send_within(&self, message: &[u8], wait: Duration) -> Result<(), Failure> /* default send */; }   // what a service is given; implemented by Stream
 pub fn Stream::try_send(&self, message: &[u8]) -> Result<(), Failure>    // NoProgress at once when full, uncharged
 pub fn Stream::finish(&self) -> Result<(), Failure>                      // sends nothing more, goes on reading; the peer's receive answers None
 pub fn Stream::close_with(&self, reason: CloseReason, text: &str)        // refused, superseded or revoked, saying why
 pub fn Stream::end(&self) -> Option<StreamEnd>
+pub fn Stream::end_signal(&self) -> EndSignal                           // set when the stream or link ends, or the mux stops; already set for a stream already over
 pub fn Stream::window(&self) -> u32                                       // what this side lets the peer have in flight: `Limits::window` at first
 pub fn Stream::grant(&self, bytes: u32) -> Result<u32, Failure>          // widens it by `bytes`, capped at the larger of `max_window` and `window`; one credit frame; answers the new window; the stream's end as Err once it has ended
 pub fn Stream::finished_by_peer(&self) -> bool                            // the peer sent `finish`; also on LinkStream (default false)
+pub fn Stream::pack_from(&self, least: Option<usize>)                     // pack messages of at least `least` bytes from here on; None (at first) packs none; also on LinkStream
 ```
 
 - `Mux::start` is the same mux owning its channel: it reads on a thread of its own and answers at once with a `Mux<'static, C>`, whose streams are `Stream<'static, C>` and outlive the `Mux` (which only `open` and `accept` need). The mux and its streams share the link; when the last of them is dropped the reader and the heartbeat are stopped and joined and the channel is closed, so nothing keeps running. Over `Sealed::owning` that close sends the seal's close record, so the peer reads the link ended in order.
@@ -54,18 +61,95 @@ pub fn Stream::finished_by_peer(&self) -> bool                            // the
 - `Stream` as a `Channel` is woken by itself: `wake` ends a `receive` of that stream only, whatever carries the link, so a mux over a stream stops at once.
 - `poll_accept` and `accept_async` take streams beside each other and beside `accept`: every waiter is woken for each stream, one takes it, and the link's end reaches all. Dropping an `accept_async` loses neither a stream nor another waiter's wake-up. A waker given to `poll_accept` is kept until the next stream or the end, so a task that may stop waiting uses `accept_async`.
 - `Stream::send` waits up to `send_wait` for credit, then answers `Failure::NoProgress`, uncharged, so a caller may try again. `Channel::send_timeout(message, timeout)` waits up to `timeout` instead (`None`: as long as the stream lives), for credit and then for room on the link for the first part, and answers `Failure::Timeout`, uncharged and not sent, past it; a mux that has stopped answers at once. A stream refused, superseded or revoked answers `Failure::Permission`, one that broke its bounds `Failure::Protocol`, and a lost link the link's own failure; `Stream::end` says which.
-- `Mux::open_with` (and `open`) waits up to `open_wait` (default 250 ms; zero refuses at once) for a stream to end when this side already holds `max_streams`, or `max_per_protocol` of that protocol, then answers `Failure::NoProgress`. Rust only: Dart and JavaScript refuse at once. Opens keep their order while one waits.
+- `Mux::open_with` (and `open`) waits up to `open_wait` (default 250 ms; zero refuses at once) for a stream to end when this side already holds `max_streams`, or `max_per_protocol` of that protocol, then answers `Failure::NoProgress`. Rust only: Dart and JavaScript refuse at once. Opens keep their order while one waits. On a link the peer has ended it answers `Failure::PathLost`.
 - A stream the peer has ended does not count against `max_streams` and `max_per_protocol` when the peer opens another, though this side still holds it, up to `max_ended` of them (default 32; `maxEnded` in Dart and JavaScript): the peer stopped counting it when it closed it. So a host may hold `max_streams + max_ended` handlers. Past that an open is refused `over a limit`, so a peer opening and closing in a loop is still bounded.
 - `receive` answers `None` for a peer that called `finish` and for a stream or link closed in order alike. `finished_by_peer` tells them apart: `false` after a `None` means what arrived may be part of what the peer meant to send. In JavaScript it is `stream.finishedByPeer`, in Dart `MuxStream.finishedByPeer`.
 - Opens leave in id order whatever the thread count, and an open whose frame could not be sent leaves nothing in the stream table. In JavaScript and Dart `open` is one at a time for the same reason.
+- Packed messages (feature `pack`). Off until a stream asks: `pack_from(Some(n))` packs each later message of `n` bytes or more, by itself, and it can change between messages. A packed message is its length, a u32 little-endian, then the message in raw deflate; it goes plain when those together are not shorter than the message, when the peer has not said it unpacks (nothing fails; what is sent before it says so is plain), and always without the feature. Every build decodes `packed`; a build without `pack` never says it unpacks.
+- The window and credit count the bytes on the link, and a message is unpacked when `receive` takes it, so what waits unread stays packed. A length of 0 or over the receiver's `max_message` is refused before anything is unpacked, unpacking stops once it passes the length, and anything but exactly that many bytes makes `receive` answer `Failure::Protocol`: the stream is `Broken` and the peer is told; other streams go on. The sender's `max_message` holds for the message before packing. `join` and `forward` move messages as before: packed only if the stream they are sent on asks.
+- Do not pack a message that holds a secret beside text someone else chose: the packed length tells them how much of their text matched it. What is compressed already (images, video, archives) gains nothing.
+- A side says it unpacks with a `credit` on stream 0, which is no stream, `bytes` being the codings: the side that was connected to when its mux starts, the side that connected after its first `open` or answer, never as its first frame. A peer that does not know packed messages ignores it, as any credit for a stream it does not hold, and is sent no `packed`: there is nothing to set. A `packed` to a side that has not said it unpacks ends the link.
 - A long message is cut into frames of `max_frame`, so another stream's message passes between its parts. Only the first part can be taken back: past that, a link that will not take the rest is lost.
 - A stream delivers in order or fails, and never skips. Nothing is ordered across streams. Nothing replays: to survive a drop, reopen with your own cursor in `metadata`. Either side opens streams, whoever connected.
 - `Limits::heartbeat` is off by default, and a zero interval or zero misses turns it off too. It loses a link only when nothing at all is heard, so a stream silent for hours is fine. `link_state` says when a link went; what that means is the host's to decide.
 - Credit for what was read goes back in one frame once it reaches half the stream's window, or once a reader has found nothing to read for 2 ms (counted across calls, so a reader that polls with short timeouts counts too), so a request and its answer are two frames; Dart and JavaScript give it back at each message, and either kind of receiver works with any sender.
 - `Limits::window` is the credit both sides assume at a stream's start (not negotiated), so keep it the same on both. A receiver that wants more on one stream grants it with `Stream::grant`: credit past what was read is already accepted by every sender (Rust, Dart, JavaScript, `agentic-peer`), so no peer needs to change. `max_window` bounds it (below `window` means `window`, so nothing grows by default). `auto_window` (off) grows a stream by itself: while data arrives it sends one `ping` at a time, and a stream that received over two thirds of its window before the `pong` doubles, up to `max_window`; it never shrinks. A grown stream can hold `max_window` unread, so set it to what each stream may cost in memory. Dart and JavaScript have `grant` and `maxWindow` (`stream.window`), not `auto_window`.
+- In JavaScript and Dart the setting is `stream.packFrom` (a number or null) and `MuxStream.packFrom` (`int?`). A platform without the codec (a browser without `CompressionStream` or `DecompressionStream`) never says it unpacks, or packs nothing. Packing and unpacking are asynchronous in JavaScript and on the Dart web, and keep each stream's messages in order both ways without holding other streams; natively Dart packs on the calling isolate, inside `send`. A stream closed in order (`done`) while a message is still being packed sends it first.
 - What one stream does wrong ends that stream. What no peer may send ends the link.
 - A channel whose `receive` answers `Failure::Permission` (what `Sealed::with_check` does) says its peer may no longer be on the link: the mux closes every stream still open with `CloseReason::Revoked` before the link is lost, so the peer reads `StreamEnd::Revoked` and not a lost link. The owner closes the channel afterwards.
 - A proof admits a peer to the link and grants no protocol. Deciding who may open what is the caller's: `accept`, then serve, or `close_with(CloseReason::Refused, why)`. `metadata` is kept nowhere, and is not a credential of the link's.
+
+## `cabuya::ask`
+
+One question and a finished answer over a stream, in Rust, JavaScript and Dart. Nothing of it is on the wire: the rules are in `docs/link.md`, "One question, one answer".
+
+```rust
+pub struct Limits { pub max_question: usize /*1 MiB*/, pub max_part: usize /*1 MiB*/, pub max_answer: usize /*4 MiB*/, pub timeout: Duration /*30 s*/, pub pack_from: Option<usize> /*None*/ }   // non_exhaustive, Default; Copy
+pub fn ask<'c, C: Channel>(mux: &Mux<'c, C>, protocol: &str, metadata: &[u8], question: &[u8], limits: Limits) -> Result<Answer<'c, C>, Error>   // opens, sends the question, finishes
+pub struct Answer<'c, C>;   // must_use; dropping it before the answer is whole closes the stream
+Answer::next_part(&mut self) -> Result<Option<Vec<u8>>, Error>   // Ok(None) only when the server's finish arrived; an error is answered again after
+Answer::read_all(self) -> Result<Vec<Vec<u8>>, Error>            // every remaining part, only of a whole answer
+pub struct Answerer<'s>;    // must_use; dropping it without finishing closes the stream, which the asker reads as cut short
+Answerer::read(stream: &'s dyn LinkStream, limits: Limits) -> Result<(Vec<u8>, Answerer<'s>), Error>   // the one question and its finish, under max_question and timeout; refuses on failure
+Answerer::send(&self, part: &[u8]) -> Result<(), Error>
+Answerer::finish(&mut self) -> Result<(), Error>                 // the answer is whole; closes the stream
+Answerer::refuse(&mut self, text: &str)                          // before or after parts
+Answerer::given_up(&self) -> bool                                // the stream ended before this side finished or refused: asker gone or link lost
+Answerer::wait_given_up(&self, timeout: Option<Duration>) -> Result<bool, Failure>       // false on the timeout or once finished
+Answerer::poll_given_up(&self, context: &mut Context<'_>) -> Poll<Result<bool, Failure>>
+Answerer::given_up_async(&self).await -> Result<bool, Failure>
+pub enum Limit { Question(usize), Part(usize), Answer(usize), Time(Duration) }           // non_exhaustive: which one, and its maximum
+pub enum Error { Rejected(StreamEnd), CutShort(Option<StreamEnd>), Limit(Limit), BadQuestion, Channel(Failure) }   // non_exhaustive, Display, Error; Rejected is Refused, Superseded or Revoked, with the peer's words
+```
+
+- The words in `Error::Rejected` are the peer's: untrusted text.
+- The question and each part are one mux message: never empty, at most `mux::Limits::max_message`. A send of an empty one is `Error::Channel(Failure::Protocol)`.
+- The asker's time runs from the stream's opening to reading the end. There is no thread of its own: it is checked while the question is sent and at each read, so an `Answer` nobody reads stays open until it is read or dropped. A limit passed closes the stream.
+- `Answerer::send` waits `mux::Limits::send_wait` for credit, as `Stream::send` does, then fails with `Error::Channel(Failure::NoProgress)`.
+- The `wait_given_up` family answers `Failure::Unsupported` over a `LinkStream` that cannot tell (the trait's default `end_signal`).
+- One asker message, no reconnect, no retry, bodies are bytes.
+- `Limits::pack_from` packs what this side sends of the call, `mux::Stream::pack_from`'s way: the asker's question (`ask`) or the answering side's parts (`Answerer::read`; `None` leaves what the handler set on the stream). The other side asks for itself. `max_question`, `max_part` and `max_answer` count unpacked bytes.
+
+```rust
+let parts = ask(&mux, "echo/1", b"", b"hello", Limits::default())?.read_all()?;
+// In a `link` handler, given `stream: &dyn LinkStream`:
+let (question, mut reply) = Answerer::read(stream, Limits::default())?;
+reply.send(&question)?;
+reply.finish()?;
+```
+
+JavaScript (`cabuya/ask`; times in milliseconds, bodies `Uint8Array`):
+
+```js
+DEFAULT_LIMITS   // { maxQuestion, maxPart, maxAnswer, timeout: 30000 }
+ask(mux, protocol, question, { metadata, limits, signal, packFrom }) -> Promise<answer>   // signal: an AbortSignal that gives up
+answer.nextPart() -> Promise<Uint8Array | null>   // null only for a whole answer; one read at a time
+answer.readAll() -> Promise<Uint8Array[]>
+answer.cancel()
+for await (const part of answer) {}                // leaving it early gives up
+answer(stream, async (question, reply) => {}, { limits, packFrom }) -> Promise   // reads the question, runs the handler, closes the stream
+reply.send(part); reply.finish(); reply.refuse(text)   // send and finish are async
+reply.givenUp                                      // flag
+reply.whenGivenUp                                  // Promise<boolean>: resolves when the stream ends
+class AskError extends Error { kind: 'rejected'|'cut-short'|'limit'|'cancelled'|'bad-question'|'channel'; reason; text; limit; maximum }
+```
+
+Dart (`package:cabuya/cabuya.dart`):
+
+```dart
+const AskLimits({maxQuestion, maxPart, maxAnswer, timeout})
+Future<Answer> ask(Mux mux, String protocol, Uint8List question, {Uint8List? metadata, AskLimits limits, int? packFrom})
+Future<Uint8List?> Answer.nextPart()      // null only for a whole answer; one read at a time
+Future<List<Uint8List>> Answer.readAll()
+Stream<Uint8List> Answer.parts            // cancelling the subscription gives up
+void Answer.cancel()
+Future<T> answer<T>(MuxStream stream, FutureOr<T> Function(Uint8List question, Answerer reply) handler, {AskLimits limits, int? packFrom})
+Answerer.send(part); Answerer.finish(); Answerer.refuse(text)
+bool Answerer.givenUp; Future<bool> Answerer.whenGivenUp   // `.timeout(...)` for a bounded wait
+final class AskError implements Exception { String kind; String? reason, text, limit; Object? maximum, cause; }
+```
+
+Both also have the stream's end alone: `stream.whenEnded` and `MuxStream.whenEnded`, which a `finish` does not complete.
 
 ## `cabuya::link`
 
@@ -279,4 +363,4 @@ Gotchas: a link is `u32` little-endian length-prefixed messages over TCP, proved
 - A frame adds 5 bytes, so the link's own limit has to be at least `max_frame + 5`. `Mux` blocks a thread: on Tokio, run it on `spawn_blocking`.
 - A browser takes a self-signed certificate only for WebTransport with `serverCertificateHashes`.
 - A key file's permissions are set only on Unix; elsewhere it takes its directory's. Nothing checks them on reading.
-- A link of `cabuya` and one of `agentic-peer` talk to each other: the protocol names (`link/1`, `tcp/1`) and every frame byte are the same.
+- A link of `cabuya` and one of `agentic-peer` talk to each other: the protocol names (`link/1`, `tcp/1`) and the bytes of every frame both have are the same. Only `cabuya` packs messages: an `agentic-peer` ignores what `cabuya` says it unpacks and is sent plain ones.

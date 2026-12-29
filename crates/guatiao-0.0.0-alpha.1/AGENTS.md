@@ -514,7 +514,9 @@ visible), an absent node `absent`, an unknown tag `<unknown tag N>`, text, a
 number or a map key that is not UTF-8 `<not utf-8>` (a bad key hides only
 itself), a number outside JSON's grammar `<not a number>`, and a node
 `MAX_DEPTH` (128) levels below the root `...`; none fails. Placeholders are
-bare, never quoted. `Debug` stays tag-only. C: `guatiao_value_display(value,
+bare, never quoted. `Debug` stays tag-only, also inside a type that holds a
+value, so a test that searches `{:?}` for a secret always passes: search the
+`Dump` or this text. C: `guatiao_value_display(value,
 alloc, out)` writes a string value; `GUATIAO_ERR_NULL` for a null `value` or
 `out`, `GUATIAO_ERR_ALLOC` for a null or unusable allocator or when it refuses
 the string. The text is in `docs/encodings.md`, "A value's display text".
@@ -808,8 +810,10 @@ happened, the same way.
 An `Option<T>` field is omitted when `None` rather than written as null,
 and both spellings read back as `None`. `#[map(none = null)]` keeps the
 member there instead: `None` is written as null, the schema requires it
-and takes null, and a reader refuses it absent. `#[map(default = <expr>, none =
-"text")]` writes the `None` as that text instead (the inner type must read
+and takes null, and a reader refuses it absent. `#[map(none = null,
+default)]` writes it the same way and also reads it absent as `None`: the
+schema does not require it, takes null and carries `default: null`.
+`#[map(default = <expr>, none = "text")]` writes the `None` as that text instead (the inner type must read
 no string), reads the text as `None` and any other value as the inner
 one, and describes the field as `anyOf` the text and the inner kind with
 the inner value as `default`. `#[map(as_text)]` on a `Vec<T>` or
@@ -854,7 +858,7 @@ one's grammar exactly; these types are one implementation of them.
 | `Value` | itself, deep-copied | `{}` |
 | `Map`, `List` | itself | `{type: object, additionalProperties: {}}`, `{type: array, items: {}}` |
 | `Text`, `Number`, `Buffer` | itself | `string`, `number`, `bytes` |
-| `Option<T>` | `T`, or omitted / null (null alone with `none = null`) | `T` accepting null |
+| `Option<T>` | `T`, or omitted / null (written as null, never omitted, with `none = null`; refused absent unless it has `default`) | `T` accepting null |
 | `Box<T>`, `Arc<T>`, `Rc<T>`, `Cow<'_, T>`, `&T` (write only) | as `T` | as `T` |
 | `Box<str>`, `Arc<str>`, `Rc<str>`, `Box<[T]>`, `Arc<[T]>`, `Rc<[T]>` | string, list | as `String`, `Vec<T>` |
 | `char` | text of one code point | `string`, `minLength` = `maxLength` = 1 |

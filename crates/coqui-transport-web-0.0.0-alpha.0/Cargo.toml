@@ -1,4 +1,4 @@
-# coqui-transport-web/. at 3658e278d9772bcff522e51a1cf9a2bbd005c614, with what it inherits written out.
+# coqui-transport-web/. at 796ef0bba925861dd892b2920183240efb863c48, with what it inherits written out.
 example = [{ name = "echo", required-features = ["websocket", "webtransport"] }, { name = "ladder", required-features = ["webrtc"] }]
 test = [{ name = "ladder", required-features = ["webrtc"] }, { name = "ladder_idle", required-features = ["webrtc"] }, { name = "ladder_peers", required-features = ["webrtc"] }]
 [package]
@@ -22,7 +22,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 [features]
 default = []
-websocket = ["dep:tungstenite", "dep:rustls", "dep:mio", "dep:socket2"]
+websocket = ["dep:tungstenite", "dep:httparse", "dep:rustls", "dep:mio", "dep:socket2"]
 webtransport = ["dep:wtransport", "dep:tokio", "dep:rustls"]
 webrtc = ["websocket", "webtransport", "dep:str0m"]
 [dependencies]
@@ -40,6 +40,9 @@ version = "0.30"
 optional = true
 default-features = false
 features = ["handshake"]
+[dependencies.httparse]
+version = "1"
+optional = true
 [dependencies.rustls]
 version = ">=0.23, <0.23.49"
 optional = true

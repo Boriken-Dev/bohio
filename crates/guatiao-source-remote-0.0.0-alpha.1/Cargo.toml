@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-source-remote at 846de4a43e17be6b7e3c146279be2c799d2128c2, with what it inherits written out.
+# guatiao/crates/guatiao-source-remote at bb8157dae8ffe2aee6a101d6c907fe87e28730f3, with what it inherits written out.
 bin = [{ name = "guatiao-remote-server", path = "src/bin/guatiao-remote-server.rs" }]
 example = [{ name = "datagram_echo", required-features = ["webtransport"] }]
 [package]
@@ -96,7 +96,7 @@ version = "0.9"
 optional = true
 [dependencies.coqui-transport-web]
 git = "https://github.com/Boriken-Dev/coqui-transport-web"
-rev = "3658e278d9772bcff522e51a1cf9a2bbd005c614"
+rev = "796ef0bba925861dd892b2920183240efb863c48"
 optional = true
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"

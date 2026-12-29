@@ -169,7 +169,8 @@ test('a long message arrives whole, cut into frames', async () => {
   assert.equal(message.length, 4106);
   assert.ok(message.every((byte) => byte === 9));
   const kinds = a.sent.map((frame) => decodeFrame(frame).kind);
-  assert.deepEqual(kinds, ['open', 'more', 'more', 'more', 'more', 'data']);
+  assert.deepEqual(kinds, ['open', 'credit', 'more', 'more', 'more', 'more', 'data']);
+  assert.equal(decodeFrame(a.sent[1]).stream, 0, 'what this side unpacks, not credit');
   assert.equal(await Promise.race([incoming.receive(), Promise.resolve('nothing yet')]), 'nothing yet');
 });
 
@@ -231,13 +232,16 @@ test('a refusal reaches the opener as a refusal, and the link goes on', async ()
   assert.equal(text(await within(acp.receive())), 'still here');
 });
 
-/** A hostile peer, by frames, against a real mux. */
+/** A hostile peer, by frames, against a real mux. What the mux says it unpacks is left out of `sent`. */
 function against(limits = {}) {
   const sent = [];
   let listen;
   let onClose;
   const mux = createMux({
-    send: async (message) => sent.push(decodeFrame(message)),
+    send: async (message) => {
+      const frame = decodeFrame(message);
+      if (frame.kind !== 'credit' || frame.stream !== 0) sent.push(frame);
+    },
     onMessage: (handler) => {
       listen = handler;
     },
@@ -260,6 +264,22 @@ test('a peer ignoring credit loses that stream and not the link', async () => {
   await assert.rejects(first.receive(), (error) => error.reason === 'broken');
   assert.equal((await second.receive()).length, 1);
   assert.deepEqual(sent.find((item) => item.kind === 'close'), { kind: 'close', stream: 1, reason: 'broken', text: '' });
+});
+
+test('a credit on stream 0 changes no stream\'s credit', async () => {
+  const { mux, sent, frame } = against({ window: 8 });
+  frame({ kind: 'open', stream: 1, protocol: 'x' });
+  frame({ kind: 'open', stream: 3, protocol: 'x' });
+  const streams = [await mux.accept(), await mux.accept()];
+  for (const stream of streams) assert.equal(stream.trySend(new Uint8Array(8)), true);
+  frame({ kind: 'credit', stream: 0, bytes: 0xffffffff });
+  for (const stream of streams) {
+    assert.equal(stream.trySend(new Uint8Array(1)), false);
+    assert.equal(stream.window, 8);
+    assert.equal(stream.ended, null);
+  }
+  assert.equal(mux.linkState().up, true);
+  assert.deepEqual(sent.map((item) => item.kind), ['data', 'data']);
 });
 
 test('a widened stream is not broken by a peer that uses the credit', async () => {

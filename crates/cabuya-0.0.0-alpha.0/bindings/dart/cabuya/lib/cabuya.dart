@@ -9,6 +9,10 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'src/pack.dart' as pack;
+
+part 'ask.dart';
+
 const int _open = 0;
 const int _data = 1;
 const int _credit = 2;
@@ -17,6 +21,10 @@ const int _ping = 4;
 const int _pong = 5;
 const int _more = 6;
 const int _finish = 7;
+const int _packed = 8;
+
+/// The bit, in a `credit` on stream 0, that says raw deflate is unpacked.
+const int _deflate = 1;
 const int _header = 5;
 const int _maxProtocol = 64;
 const int _maxReason = 256;
@@ -72,6 +80,10 @@ sealed class Frame {
       case _more:
         return body.isNotEmpty
             ? MoreFrame(stream, Uint8List.fromList(body))
+            : null;
+      case _packed:
+        return body.isNotEmpty
+            ? PackedFrame(stream, Uint8List.fromList(body))
             : null;
       case _credit:
         if (body.length != 4) return null;
@@ -139,6 +151,19 @@ final class MoreFrame extends Frame {
   Uint8List get _body => body;
 }
 
+/// The last or only part of a packed message. With the [MoreFrame]s before it, it is the message's length, a u32,
+/// little-endian, then the message in raw deflate.
+final class PackedFrame extends Frame {
+  const PackedFrame(super.stream, this.body);
+  final Uint8List body;
+  @override
+  int get _kind => _packed;
+  @override
+  Uint8List get _body => body;
+}
+
+/// How many bytes more the peer may send on a stream. On stream 0, which is no stream, it is instead the codings the
+/// sending side unpacks, one bit each: bit 0 is raw deflate.
 final class CreditFrame extends Frame {
   const CreditFrame(super.stream, this.bytes);
   final int bytes;
@@ -256,7 +281,21 @@ final class MuxStream {
 
   /// What the peer sent with it, opaque to the link: a token, a session key, a resume cursor.
   final Uint8List metadata;
-  final Queue<Uint8List> _incoming = Queue();
+
+  /// Pack messages of at least this many bytes, when the peer unpacks them and packing makes them smaller. Null packs none.
+  int? packFrom;
+  final Queue<({Uint8List bytes, bool packed})> _incoming = Queue();
+
+  /// What leaves this stream, one after another, so that a message being packed is not passed by the next.
+  Future<void> _tail = Future.value();
+  int _queued = 0;
+
+  /// Messages accepted and not yet on the link.
+  int _unstarted = 0;
+
+  /// Closed here in order while messages were still unsent: they go first.
+  bool _draining = false;
+  Future<void> _reads = Future.value();
   final BytesBuilder _partial = BytesBuilder(copy: false);
   int _held = 0;
   int _creditLeft;
@@ -267,6 +306,7 @@ final class MuxStream {
   String _endedText = '';
   bool _closed = false;
   Completer<void> _changed = Completer();
+  Completer<void>? _ending;
 
   void _wake() {
     final changed = _changed;
@@ -283,7 +323,7 @@ final class MuxStream {
       await _changed.future;
     }
     _creditLeft -= message.length;
-    await _sendParts(message);
+    await _dispatch(message);
   }
 
   /// Sends now or says it cannot: false means full, for a host that would rather drop a slow reader than wait.
@@ -292,7 +332,7 @@ final class MuxStream {
     _checkOpen();
     if (_creditLeft <= 0) return false;
     _creditLeft -= message.length;
-    unawaited(_sendParts(message).catchError((Object _) {}));
+    unawaited(_dispatch(message).catchError((Object _) {}));
     return true;
   }
 
@@ -312,17 +352,70 @@ final class MuxStream {
     if (_finished) throw StateError('this side said it was done');
   }
 
+  void _checkEnded() {
+    final ended = _ended;
+    if (ended != null && !_draining) throw StreamEnded(ended, _endedText);
+  }
+
+  /// Runs [job] once what was queued before it is done, and at once when nothing was.
+  Future<void> _inTurn(Future<void> Function() job) {
+    final turn = _queued == 0 ? job() : _tail.then((_) => job());
+    _queued += 1;
+    _tail = turn.then((_) => _queued -= 1, onError: (Object _) => _queued -= 1);
+    return turn;
+  }
+
+  /// Sends one admitted message, its plain length already taken from the credit.
+  Future<void> _dispatch(Uint8List message) {
+    final least = packFrom;
+    final packing =
+        least != null &&
+        message.length >= least &&
+        _mux._peerUnpacks &&
+        _mux._packs;
+    // A copy where the bytes are read later, since the caller may use its buffer again after trySend.
+    final kept = packing || _queued > 0 ? Uint8List.fromList(message) : message;
+    _unstarted += 1;
+    return _inTurn(() async {
+      var bytes = kept;
+      try {
+        _checkEnded();
+        if (packing) {
+          // Awaited only where packing takes a turn, so that natively the message is on the link before send returns.
+          final made = pack.deflate(kept);
+          final small = made is Future<Uint8List?> ? await made : made;
+          _checkEnded();
+          if (small != null && small.length < kept.length) {
+            bytes = small;
+            // Credit counts what crosses the link.
+            _creditLeft = min(
+              _creditLeft + kept.length - small.length,
+              0xffffffff,
+            );
+            _wake();
+          }
+        }
+      } finally {
+        _unstarted -= 1;
+      }
+      await _sendParts(bytes, packed: !identical(bytes, kept));
+    });
+  }
+
   /// In parts, so another stream's message can pass between them.
-  Future<void> _sendParts(Uint8List message) async {
+  Future<void> _sendParts(Uint8List message, {required bool packed}) async {
     final size = max(1, _mux.limits.maxFrame);
     var at = 0;
     while (message.length - at > size) {
+      _checkEnded();
       await _mux._send(
         MoreFrame(id, Uint8List.sublistView(message, at, at + size)),
       );
       at += size;
     }
-    await _mux._send(DataFrame(id, Uint8List.sublistView(message, at)));
+    _checkEnded();
+    final last = Uint8List.sublistView(message, at);
+    await _mux._send(packed ? PackedFrame(id, last) : DataFrame(id, last));
   }
 
   /// What this side lets the peer have in flight on the stream: [MuxLimits.window] at first, and more after [grant].
@@ -347,24 +440,44 @@ final class MuxStream {
   Future<void> finish() async {
     _checkOpen();
     _finished = true;
-    await _mux._send(FinishFrame(id));
+    await _inTurn(() async {
+      _checkEnded();
+      await _mux._send(FinishFrame(id));
+    });
   }
 
   /// Whether the peer said it was done sending with [finish]. [receive] answers null both for that and for a stream or link closed
   /// in order, and this tells them apart: false after a null means what the peer sent may be a part of what it meant to.
   bool get finishedByPeer => _peerFinished;
 
+  /// Completes when the stream or link ends. A half-close leaves it pending.
+  Future<void> get whenEnded =>
+      _ended == null ? (_ending ??= Completer()).future : Future<void>.value();
+
   /// The next message, or null when the stream ended in order. Throws [StreamEnded] otherwise.
-  Future<Uint8List?> receive() async {
+  Future<Uint8List?> receive() {
+    // One read at a time, so that a message being unpacked is not passed by the next. The next starts a microtask after this one
+    // ends: started at once, one with nothing to wait for would reach its caller first.
+    final read = _reads.then((_) => _next());
+    Future<void> after(Object? _) => Future.microtask(() {});
+    _reads = read.then(after, onError: after);
+    return read;
+  }
+
+  Future<Uint8List?> _next() async {
     for (;;) {
       if (_incoming.isNotEmpty) {
-        final message = _incoming.removeFirst();
-        _held -= message.length;
+        final (:bytes, :packed) = _incoming.removeFirst();
+        _held -= bytes.length;
         // Reading frees room, so this is where credit goes back.
         unawaited(
-          _mux._send(CreditFrame(id, message.length)).catchError((Object _) {}),
+          _mux._send(CreditFrame(id, bytes.length)).catchError((Object _) {}),
         );
-        return message;
+        if (!packed) return bytes;
+        final message = await pack.inflate(bytes, _mux.limits.maxMessage);
+        if (message != null) return message;
+        _mux._breakStream(this);
+        throw StreamEnded(_ended!, _endedText);
       }
       final ended = _ended;
       if (ended == 'done') return null;
@@ -377,24 +490,28 @@ final class MuxStream {
   /// Ends it from this side, saying why: refused, superseded or revoked, so the other side knows not to simply try again.
   void close([CloseReason reason = CloseReason.done, String text = '']) {
     if (_closed) return;
-    _closed = true;
     final tell = _ended == null;
+    final after = tell && reason == CloseReason.done && _unstarted > 0;
+    if (after) _draining = true;
+    _release();
+    if (!tell) return;
+    Future<void> send() => _mux._send(CloseFrame(id, reason, _bounded(text)));
+    unawaited((after ? _inTurn(send) : send()).catchError((Object _) {}));
+  }
+
+  void _release() {
+    if (_closed) return;
+    _closed = true;
     _mux._streams.remove(id);
-    _ended ??= 'done';
-    _wake();
-    if (tell) {
-      unawaited(
-        _mux
-            ._send(CloseFrame(id, reason, _bounded(text)))
-            .catchError((Object _) {}),
-      );
-    }
+    _end('done');
   }
 
   void _end(String why, [String text = '']) {
     if (_ended == null) {
       _ended = why;
       _endedText = text;
+      _ending?.complete();
+      _ending = null;
     }
     _wake();
   }
@@ -422,6 +539,9 @@ final class Mux {
   }) : _sendRaw = send,
        _side = side,
        _nextStream = side == Side.dialed ? 1 : 2 {
+    _unpacks = pack.canUnpack;
+    _told = !_unpacks;
+    if (side == Side.answered) _tell();
     if (first != null) _take(first);
     _subscription = incoming.listen(
       _take,
@@ -460,6 +580,12 @@ final class Mux {
   DateTime? _endedAt;
   Completer<void> _accepting = Completer();
   Future<void> _opening = Future.value();
+  final bool _packs = pack.canPack;
+  late final bool _unpacks;
+
+  /// Whether nothing is left to say about unpacking.
+  late bool _told;
+  bool _peerUnpacks = false;
 
   /// Why the link ended, or null while it is up.
   String? get ended => _ended;
@@ -467,10 +593,20 @@ final class Mux {
   /// When the link ended, for a host deciding what is lost.
   DateTime? get endedAt => _endedAt;
 
-  Future<void> _send(Frame frame) {
+  Future<void> _send(Frame frame) async {
     final ended = _ended;
-    if (ended != null) return Future.error(StreamEnded(ended));
-    return _sendRaw(frame.encode());
+    if (ended != null) throw StreamEnded(ended);
+    if (_told || frame is PingFrame) return _sendRaw(frame.encode());
+    // The side that connected says it after its first frame, which a host reads to tell a mux by.
+    await _sendRaw(frame.encode());
+    _tell();
+  }
+
+  void _tell() {
+    if (_told || _ended != null) return;
+    _told = true;
+    final unpacks = const CreditFrame(0, _deflate).encode();
+    unawaited(Future.sync(() => _sendRaw(unpacks)).catchError((Object _) {}));
   }
 
   int _countOf(String protocol) =>
@@ -542,18 +678,29 @@ final class Mux {
         if (stream != null) _part(stream, body, last: true);
       case MoreFrame(body: final body):
         if (stream != null) _part(stream, body, last: false);
+      case PackedFrame(body: final body):
+        if (!(_unpacks && _told)) {
+          _lost('protocol');
+        } else if (stream != null) {
+          _part(stream, body, last: true, packed: true);
+        }
+      // No stream has id 0: what its credit counts is codings.
+      case CreditFrame(stream: 0, bytes: final codings):
+        _peerUnpacks = codings & _deflate != 0;
       case CreditFrame(bytes: final bytes):
         if (stream != null) {
-          stream._creditLeft = (stream._creditLeft + bytes).clamp(
-            -1 << 40,
-            0xffffffff,
-          );
+          // No lower bound: it goes below zero by a long message, and a shift that wide is zero on the web.
+          stream._creditLeft = min(stream._creditLeft + bytes, 0xffffffff);
           stream._wake();
         }
       case FinishFrame():
-        if (stream != null) {
-          stream._peerFinished = true;
-          stream._wake();
+        if (stream != null && stream._ended == null) {
+          if (stream._partial.isNotEmpty) {
+            _breakStream(stream);
+          } else {
+            stream._peerFinished = true;
+            stream._wake();
+          }
         }
       case CloseFrame(reason: final reason, text: final text):
         stream?._end(reason.name, text);
@@ -603,29 +750,43 @@ final class Mux {
     _wakeAccept();
   }
 
-  void _part(MuxStream stream, Uint8List body, {required bool last}) {
+  void _part(
+    MuxStream stream,
+    Uint8List body, {
+    required bool last,
+    bool packed = false,
+  }) {
     if (stream._ended != null) return;
     // A sender may start a message only while it has credit, so what is held before a new one is under the window.
     final starting = stream._partial.isEmpty;
     if (stream._partial.length + body.length > limits.maxMessage ||
         (starting && stream._held >= stream._window) ||
         stream._peerFinished) {
-      stream._incoming.clear();
-      stream._partial.clear();
-      stream._held = 0;
-      stream._end('broken');
-      unawaited(
-        _send(
-          CloseFrame(stream.id, CloseReason.broken),
-        ).catchError((Object _) {}),
-      );
+      _breakStream(stream);
       return;
     }
     stream._held += body.length;
     stream._partial.add(body);
     if (!last) return;
-    stream._incoming.add(stream._partial.takeBytes());
+    stream._incoming.add((bytes: stream._partial.takeBytes(), packed: packed));
     stream._wake();
+  }
+
+  /// Also a stream already over, when what was left to read of it turns out not to unpack.
+  void _breakStream(MuxStream stream) {
+    final tell = stream._ended == null;
+    stream._incoming.clear();
+    stream._partial.clear();
+    stream._held = 0;
+    stream._end('broken');
+    stream._ended = 'broken';
+    stream._endedText = '';
+    if (!tell) return;
+    unawaited(
+      _send(
+        CloseFrame(stream.id, CloseReason.broken),
+      ).catchError((Object _) {}),
+    );
   }
 
   void _lost(String why) {

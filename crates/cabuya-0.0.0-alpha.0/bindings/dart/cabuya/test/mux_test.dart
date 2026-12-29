@@ -19,6 +19,11 @@ Uint8List _bytes(String text) => Uint8List.fromList(utf8.encode(text));
 
 const _wait = Duration(seconds: 2);
 
+void _record(List<Frame> sent, Uint8List message) {
+  final frame = Frame.decode(message)!;
+  if (frame is! CreditFrame || frame.stream != 0) sent.add(frame);
+}
+
 /// Two ends in memory.
 (Mux, Mux) _pair({MuxLimits limits = const MuxLimits()}) {
   final toA = StreamController<Uint8List>();
@@ -38,12 +43,12 @@ const _wait = Duration(seconds: 2);
   return (a, b);
 }
 
-/// A hostile peer, by frames, against a real mux.
+/// A hostile peer, by frames, against a real mux. What the mux says it unpacks is left out of `sent`.
 final class _Against {
   _Against({MuxLimits limits = const MuxLimits()}) {
     mux = Mux(
       incoming: _in.stream,
-      send: (message) async => sent.add(Frame.decode(message)!),
+      send: (message) async => _record(sent, message),
       side: Side.answered,
       limits: limits,
     );
@@ -73,6 +78,8 @@ void main() {
           expect((frame as MoreFrame).body, _unhex(vector['body'] as String));
         case 'data':
           expect((frame as DataFrame).body, _unhex(vector['body'] as String));
+        case 'packed':
+          expect((frame as PackedFrame).body, _unhex(vector['body'] as String));
         case 'credit':
           expect((frame as CreditFrame).bytes, vector['bytes']);
         case 'close':
@@ -359,6 +366,28 @@ void main() {
     expect([told.stream, told.reason], [1, CloseReason.broken]);
   });
 
+  test('a credit on stream 0 changes no stream\'s credit', () async {
+    final peer = _Against(limits: const MuxLimits(window: 8));
+    peer
+      ..frame(OpenFrame(1, 'x'))
+      ..frame(OpenFrame(3, 'x'));
+    final streams = [
+      (await peer.mux.accept().timeout(_wait))!,
+      (await peer.mux.accept().timeout(_wait))!,
+    ];
+    for (final stream in streams) {
+      expect(stream.trySend(Uint8List(8)), isTrue);
+    }
+    peer.frame(const CreditFrame(0, 0xffffffff));
+    await pumpEventQueue();
+    for (final stream in streams) {
+      expect(stream.trySend(Uint8List(1)), isFalse);
+      expect(stream.window, 8);
+    }
+    expect(peer.mux.ended, isNull);
+    expect(peer.sent.map((frame) => frame.runtimeType), [DataFrame, DataFrame]);
+  });
+
   test(
     'a widened stream is not broken by a peer that uses the credit',
     () async {
@@ -511,7 +540,7 @@ void main() {
         final link = StreamController<Uint8List>(sync: true);
         final mux = Mux(
           incoming: link.stream,
-          send: (message) async => sent.add(Frame.decode(message)!),
+          send: (message) async => _record(sent, message),
           side: Side.answered,
           limits: limits,
         );
