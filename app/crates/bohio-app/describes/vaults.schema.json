@@ -1,0 +1,391 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "description": "The file a change is written to."
+    },
+    "revision": {
+      "type": "string",
+      "description": "Which content of it this is, to be handed back with a change."
+    },
+    "toml": {
+      "type": "boolean",
+      "description": "Whether it is TOML, and so changed in place. Another format is written whole only when the person says so, and loses its comments and layout."
+    },
+    "vaults": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/VaultRow"
+      },
+      "description": "The vaults, by name."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "file",
+    "revision",
+    "toml",
+    "vaults"
+  ],
+  "$defs": {
+    "VaultState": {
+      "type": "string",
+      "enum": [
+        "unlocked",
+        "locked",
+        "unavailable",
+        "unknown",
+        "broken"
+      ],
+      "x-enum-labels": {
+        "unlocked": "It answers.",
+        "locked": "It answers once it is opened.",
+        "unavailable": "It cannot answer here, and opening it would not change that.",
+        "unknown": "It says something this version does not know.",
+        "broken": "Its table cannot be used, or its provider failed: `why` says which."
+      },
+      "properties": {}
+    },
+    "VaultAction": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "What `act` is told."
+        },
+        "title": {
+          "type": "string",
+          "description": "Its name for people."
+        },
+        "form": {
+          "description": "The schema of what it asks for, when it asks."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "title"
+      ]
+    },
+    "VaultRow": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its name, as a reference says it."
+        },
+        "provider": {
+          "type": "string",
+          "description": "The provider its table names."
+        },
+        "provider_name": {
+          "type": "string",
+          "description": "The provider's name for people."
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What its provider calls this one."
+        },
+        "state": {
+          "$ref": "#/$defs/VaultState",
+          "description": "How it stands."
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it does not answer, in words that hold no value."
+        },
+        "takes_secret": {
+          "type": "boolean",
+          "description": "Whether `unlock` takes a password. A locked vault that takes none is opened by an action, or outside this app."
+        },
+        "can_lock": {
+          "type": "boolean",
+          "description": "Whether `lock` does something."
+        },
+        "can_write": {
+          "type": "boolean",
+          "description": "Whether a password can be kept in it."
+        },
+        "locks_in": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "In how many seconds it locks itself, when it does."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultAction"
+          },
+          "description": "What can be done to it now."
+        },
+        "fixed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The system's file it comes from, when it does: it is then changed there and not here."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "provider",
+        "provider_name",
+        "state",
+        "takes_secret",
+        "can_lock",
+        "can_write",
+        "actions"
+      ]
+    },
+    "VaultProvider": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "What a vault's `provider` names."
+        },
+        "name": {
+          "type": "string",
+          "description": "Its name for people."
+        },
+        "available": {
+          "type": "boolean",
+          "description": "Whether it can run here."
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it cannot, when it cannot."
+        },
+        "settings": {
+          "description": "The schema of its own settings, with no reference left in it, for a form."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "available"
+      ]
+    },
+    "VaultProviders": {
+      "type": "object",
+      "properties": {
+        "providers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultProvider"
+          },
+          "description": "One each."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "providers"
+      ]
+    },
+    "VaultForm": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its name."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Its provider."
+        },
+        "settings": {
+          "description": "The provider's settings. Where one is a secret, or nothing says it is not, `placeholder` stands for it; a setting that names where a secret is kept is shown."
+        },
+        "placeholder": {
+          "type": "string",
+          "description": "What stands for a secret. Handed back where it stands, what is kept is kept."
+        },
+        "unlock_with": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The secret of another vault that opens this one."
+        },
+        "revision": {
+          "type": "string",
+          "description": "Which content of the file this was read from, to be handed back with a change."
+        },
+        "toml": {
+          "type": "boolean",
+          "description": "Whether the file is TOML, as [`VaultList::toml`] says."
+        },
+        "fixed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The system's file it comes from, when it does."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "provider",
+        "settings",
+        "placeholder",
+        "revision",
+        "toml"
+      ]
+    },
+    "VaultSaving": {
+      "type": "object",
+      "properties": {
+        "was": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The name it has now; absent for a new one."
+        },
+        "name": {
+          "type": "string",
+          "description": "The name it is to have. It holds no slash."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Its provider."
+        },
+        "settings": {
+          "description": "The provider's settings. A secret is never one: it is `secret:NAME/ITEM#FIELD` or `file:PATH`.",
+          "x-sensitive": true,
+          "writeOnly": true
+        },
+        "unlock_with": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The secret of another vault that opens this one."
+        },
+        "revision": {
+          "type": "string",
+          "description": "The content of the file the change was made from."
+        },
+        "write_whole": {
+          "type": "boolean",
+          "description": "Write a file that is not TOML whole, which loses its comments and layout.",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "provider",
+        "revision"
+      ]
+    },
+    "VaultUnlocking": {
+      "type": "object",
+      "properties": {
+        "secret": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "writeOnly": true,
+          "x-sensitive": true,
+          "description": "Its password."
+        },
+        "input": {
+          "description": "What the form of an earlier answer asked for.",
+          "x-sensitive": true,
+          "writeOnly": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "VaultActing": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "The action, by its name.",
+          "default": ""
+        },
+        "input": {
+          "description": "What its form asked for.",
+          "x-sensitive": true,
+          "writeOnly": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "VaultOutcome": {
+      "type": "string",
+      "enum": [
+        "done",
+        "refused",
+        "needs_input",
+        "waiting",
+        "locked",
+        "unavailable",
+        "unreachable",
+        "conflict",
+        "other"
+      ],
+      "x-enum-labels": {
+        "done": "It was done.",
+        "refused": "A password that is not the right one, or the vault's own rules say no.",
+        "needs_input": "The vault asks for more: `form` says what, and the same call with it goes on.",
+        "waiting": "Somebody else must act first, such as the person at a window of the system's.",
+        "locked": "It is still locked.",
+        "unavailable": "It cannot be done here.",
+        "unreachable": "The vault cannot be reached just now.",
+        "conflict": "What was to be done is done already, or cannot be done as it stands.",
+        "other": "Another end, said in `why`."
+      },
+      "properties": {}
+    },
+    "VaultAnswer": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/VaultOutcome",
+          "description": "How it ended."
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it was not done, in words that hold no value."
+        },
+        "form": {
+          "description": "When it needs input: the schema of what to give."
+        },
+        "vault": {
+          "$ref": "#/$defs/VaultRow",
+          "description": "How the vault stands now."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "vault"
+      ]
+    }
+  }
+}
