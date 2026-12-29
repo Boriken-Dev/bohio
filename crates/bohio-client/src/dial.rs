@@ -288,6 +288,10 @@ pub enum EndpointError {
     /// A `ws://`, `wss://` or `webtransport://` endpoint is not a URL; the text is the parser's reason.
     #[error("the endpoint is not a URL: {0}")]
     Url(String),
+    /// A `ws://`, `wss://` or `webtransport://` endpoint holds a user or a password, which none takes: an endpoint is
+    /// shown and logged as it stands.
+    #[error("an endpoint holds no user and no password")]
+    Credentials,
     /// A `ws://` or `wss://` endpoint names no host.
     #[error("the endpoint names no host")]
     NoHost,
@@ -404,16 +408,14 @@ impl Endpoint {
                     .map_err(|error| EndpointError::Pipe(error.to_string()))
             }
             "ws" | "wss" => {
-                let url =
-                    Url::parse(text).map_err(|error| EndpointError::Url(error.to_string()))?;
+                let url = web_url(text)?;
                 if url.host_str().is_none() || url.port_or_known_default().is_none() {
                     return Err(EndpointError::NoHost);
                 }
                 Ok(Self::WebSocket(url))
             }
             "webtransport" => {
-                let url =
-                    Url::parse(text).map_err(|error| EndpointError::Url(error.to_string()))?;
+                let url = web_url(text)?;
                 if url.host_str().is_none() || url.port().is_none() {
                     return Err(EndpointError::NoUdpPort);
                 }
@@ -596,6 +598,15 @@ impl core::fmt::Display for Endpoint {
             }
         }
     }
+}
+
+/// The URL of a web endpoint, without a user or a password.
+fn web_url(text: &str) -> Result<Url, EndpointError> {
+    let url = Url::parse(text).map_err(|error| EndpointError::Url(error.to_string()))?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(EndpointError::Credentials);
+    }
+    Ok(url)
 }
 
 /// A WebSocket dialer for `url`: TLS from `trust` for `wss`, binary frames, the unproven peer limits.

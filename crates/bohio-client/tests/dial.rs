@@ -28,6 +28,21 @@ fn each_scheme_parses_and_prints_back() {
 }
 
 #[test]
+fn a_user_or_a_password_in_an_endpoint_is_refused_and_not_told() {
+    for text in [
+        "ws://ana:hunter2@127.0.0.1:7621/",
+        "wss://ana:hunter2@box.example/",
+        "wss://:hunter2@box.example/",
+        "wss://hunter2@box.example/",
+        "webtransport://ana:hunter2@box.example:4433/",
+    ] {
+        let error = Endpoint::parse(text).expect_err(text);
+        assert_eq!(error, EndpointError::Credentials);
+        assert!(!error.to_string().contains("hunter2"));
+    }
+}
+
+#[test]
 fn a_serial_query_sets_the_line_and_refuses_what_it_does_not_know() {
     let Endpoint::Serial { path, options } = Endpoint::parse(
         "serial:///dev/ttyS1?baud=57600&parity=even&stop_bits=2&data_bits=8&flow_control=hardware",

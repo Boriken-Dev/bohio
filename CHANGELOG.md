@@ -447,6 +447,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- A `ws://`, `wss://` or `webtransport://` endpoint that holds a user or a password is refused when it is read (`EndpointError::Credentials`). None was ever dialled, but the text was shown and logged with the password in it.
 - `[gui] helper_upload_sticky_dir` (default `false`, lowest layer only): a sticky upload directory other accounts can write to (such as `/tmp`) is refused even with `helper_upload_shared_dir = true`, as `docs/security.md` said it was; the setting accepts one, logged `non-default:`.
 - `[source.native] own_runtime_dir_check` (default `true`, logged `non-default:` when `false`) keeps the own session's runtime-directory link and directory test and drops the uid and mode tests.
 - `[gui] helper_shared_dir` (default `false`, lowest layer only, logged `non-default:`) lets the helper socket be bound in a directory the node's account does not own or another account may write.
