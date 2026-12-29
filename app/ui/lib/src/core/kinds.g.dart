@@ -2893,6 +2893,10 @@ abstract interface class BohioAppVaults {
 
   /// Locks a vault again.
   Object? lock(String name);
+
+  /// What [`Vaults::list`] answers with no vault asked how it stands, for what can be shown at once. A row's state is
+  /// `unknown`, or `broken` with why.
+  Object? outline();
 }
 
 /// A caller's handle on a `bohio_app_vaults` object: a method per slot.
@@ -3113,6 +3117,27 @@ final class BohioAppVaultsRemote extends KindRemote implements BohioAppVaults {
       c.close();
     }
   }
+
+  /// What [`Vaults::list`] answers with no vault asked how it stands, for what can be shown at once. A row's state is
+  /// `unknown`, or `broken` with why.
+  @override
+  Value outline() {
+    final c = CallScope();
+    try {
+      final out = c.valueOut();
+      final err = c.errorOut();
+      final fn = slot(10)
+          .cast<NativeFunction<_BohioAppVaultsOutlineC>>()
+          .asFunction<_BohioAppVaultsOutlineD>();
+      gateEnter();
+      final status = fn(ctx, out, err);
+      gateLeave();
+      c.check(status, err, 'outline');
+      return c.valueAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
 }
 
 /// The `bohio_app_vaults` kind as data: its slots, and the glue that calls and serves them.
@@ -3120,7 +3145,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
   BohioAppVaultsKind._()
     : super(
         name: 'bohio_app_vaults',
-        floorHash: 2047882799,
+        floorHash: 2636174168,
         isObject: true,
         slots: const [
           KindSlot('providers', required: true, fallible: true),
@@ -3133,6 +3158,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
           KindSlot('unlock', required: true, fallible: true),
           KindSlot('act', required: true, fallible: true),
           KindSlot('lock', required: true, fallible: true),
+          KindSlot('outline', required: true, fallible: true),
         ],
       );
 
@@ -3164,6 +3190,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     7 => target is BohioAppVaults,
     8 => target is BohioAppVaults,
     9 => target is BohioAppVaults,
+    10 => target is BohioAppVaults,
     _ => false,
   };
 
@@ -3179,6 +3206,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     7 => <T>[] is List<BohioAppVaults>,
     8 => <T>[] is List<BohioAppVaults>,
     9 => <T>[] is List<BohioAppVaults>,
+    10 => <T>[] is List<BohioAppVaults>,
     _ => false,
   };
 
@@ -3194,6 +3222,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     7 => _serve_BohioAppVaultsUnlock.cast(),
     8 => _serve_BohioAppVaultsAct.cast(),
     9 => _serve_BohioAppVaultsLock.cast(),
+    10 => _serve_BohioAppVaultsOutline.cast(),
     _ => throw RangeError.index(index, slots),
   };
 
@@ -3209,6 +3238,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     7 => 'u(p{pz}ppp)',
     8 => 'u(p{pz}ppp)',
     9 => 'u(p{pz}pp)',
+    10 => 'u(ppp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -3328,6 +3358,16 @@ typedef _BohioAppVaultsLockC = Uint32 Function(
 typedef _BohioAppVaultsLockD = int Function(
   Pointer<Void>,
   guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsOutlineC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsOutlineD = int Function(
+  Pointer<Void>,
   Pointer<guatiao_value>,
   Pointer<guatiao_provider_error>,
 );
@@ -3574,6 +3614,29 @@ int _serve_BohioAppVaultsLockBody(
     final name$ = s.str(name);
     s.running();
     final result = target.lock(name$);
+    s.valueAnswer(out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsOutlineC>>
+_serve_BohioAppVaultsOutline = Pointer.fromFunction<_BohioAppVaultsOutlineC>(
+  _serve_BohioAppVaultsOutlineBody,
+  100,
+);
+
+int _serve_BohioAppVaultsOutlineBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.outline', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    s.running();
+    final result = target.outline();
     s.valueAnswer(out, result);
   } on Object catch (e) {
     s.fail(e);

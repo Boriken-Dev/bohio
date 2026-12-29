@@ -720,3 +720,25 @@ mod app_local {
     use super::CoreProvider;
     guatiao::local_providers!(CoreProvider);
 }
+
+#[test]
+fn an_outline_asks_no_vault_how_it_stands() {
+    let (app, folder, _file) = managing("[vault.odd]\nprovider = \"no-such-provider\"\n");
+    let vaults = app.core.vaults().expect("they are used");
+    let new = saving(vaults, None, "home", sealed(&folder, "home.sealed"));
+    vaults.save(&new).expect("it is kept");
+    let outline = vaults.outline().expect("an outline");
+    let states: Vec<_> = outline
+        .vaults
+        .iter()
+        .map(|row| (row.name.as_str(), row.state, row.why.is_some()))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("home", VaultState::Unknown, false),
+            ("odd", VaultState::Broken, true)
+        ]
+    );
+    assert_eq!(outline.revision, vaults.list().expect("listed").revision);
+}

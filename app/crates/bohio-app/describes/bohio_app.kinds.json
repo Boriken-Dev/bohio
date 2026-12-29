@@ -581,7 +581,7 @@
     },
     {
       "name": "bohio_app_vaults",
-      "floor_hash": 2047882799,
+      "floor_hash": 2636174168,
       "object": true,
       "doc": "The `[vault.NAME]` tables of `bohio-app.cfg` and what they reach. No answer holds a secret. A call may wait for a\nvault that is far away.",
       "slots": [
@@ -735,6 +735,16 @@
             "type": "value"
           },
           "doc": "Locks a vault again."
+        },
+        {
+          "name": "outline",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What [`Vaults::list`] answers with no vault asked how it stands, for what can be shown at once. A row's state is\n`unknown`, or `broken` with why."
         }
       ]
     },

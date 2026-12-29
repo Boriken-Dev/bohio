@@ -406,4 +406,8 @@ impl kinds::Vaults for Held {
     fn lock(&self, name: &str) -> Result<VaultRow, ProviderError> {
         Ok(self.0.lock(name)?)
     }
+
+    fn outline(&self) -> Result<VaultList, ProviderError> {
+        Ok(self.0.outline()?)
+    }
 }

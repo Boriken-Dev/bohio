@@ -124,28 +124,38 @@ impl One {
     }
 }
 
-/// How the vault `name` stands; nobody is asked anything for it.
-fn row(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>) -> VaultRow {
+/// What is known of the vault `name` without asking it: its provider, and why its table cannot be used.
+fn unasked(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>) -> VaultRow {
     let library = &built.library;
     let provider_name = library
         .providers()
         .into_iter()
         .find(|entry| entry.id == table.provider)
         .map_or_else(|| table.provider.clone(), |entry| entry.name);
-    let mut row = VaultRow {
+    let why = built.broken.get(name).cloned();
+    VaultRow {
         name: name.to_owned(),
         provider: table.provider.clone(),
         provider_name,
         title: None,
-        state: VaultState::Broken,
-        why: built.broken.get(name).cloned(),
+        state: match why {
+            Some(_) => VaultState::Broken,
+            None => VaultState::Unknown,
+        },
+        why,
         takes_secret: false,
         can_lock: false,
         can_write: false,
         locks_in: None,
         actions: Vec::new(),
         fixed,
-    };
+    }
+}
+
+/// How the vault `name` stands; nobody is asked anything for it.
+fn row(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>) -> VaultRow {
+    let library = &built.library;
+    let mut row = unasked(built, name, table, fixed);
     if row.why.is_some() {
         return row;
     }
@@ -153,6 +163,7 @@ fn row(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>) -> 
     let info = match library.describe(name, &caller) {
         Ok(info) => info,
         Err(error) => {
+            row.state = VaultState::Broken;
             row.why = Some(said(&error));
             return row;
         }
@@ -402,6 +413,22 @@ impl Vaults {
     ///
     /// [`VaultError::Refused`] when a file cannot be read; a vault that cannot be used is a row that says why.
     pub fn list(&self) -> Result<VaultList, VaultError> {
+        self.listed(row)
+    }
+
+    /// [`Vaults::list`] with no vault asked how it stands, so that it answers at once whatever a vault does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vaults::list`].
+    pub fn outline(&self) -> Result<VaultList, VaultError> {
+        self.listed(unasked)
+    }
+
+    fn listed(
+        &self,
+        row: fn(&Built, &str, &VaultTable, Option<String>) -> VaultRow,
+    ) -> Result<VaultList, VaultError> {
         let files = self.files()?;
         // Read before the tables: a change in between is then refused, not overwritten.
         let revision = files.revision().map_err(refused)?;

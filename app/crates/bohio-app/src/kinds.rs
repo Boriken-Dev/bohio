@@ -260,4 +260,8 @@ pub trait Vaults: Send + Sync {
 
     /// Locks a vault again.
     fn lock(&self, name: &str) -> Result<VaultRow, ProviderError>;
+
+    /// What [`Vaults::list`] answers with no vault asked how it stands, for what can be shown at once. A row's state is
+    /// `unknown`, or `broken` with why.
+    fn outline(&self) -> Result<VaultList, ProviderError>;
 }
