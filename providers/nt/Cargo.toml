@@ -1,0 +1,30 @@
+[package]
+name = "bohio-nt"
+description = "A Bohío provider for one Windows machine as one source: its desktop, commands, prompt, files and power, with one account"
+version.workspace = true
+edition.workspace = true
+# The highest of its parts': bohio-winrm's.
+rust-version = "1.100"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "windows", "rdp", "winrm", "provider"]
+categories = ["network-programming", "command-line-utilities"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api = { workspace = true, features = ["shared-password"] }
+bohio-rdp.workspace = true
+bohio-smb.workspace = true
+bohio-winrm.workspace = true
+
+[dev-dependencies]
+# The asker a test answers with.
+bohio-api = { workspace = true, features = ["testing"] }
+# The messages of the fake server of `tests/sign_in.rs`.
+smb2.workspace = true
+
+[lints]
+workspace = true

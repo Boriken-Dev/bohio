@@ -1094,6 +1094,10 @@ fn builtin_registry() -> Registry {
     registry
         .register_local("bohio-winrm", bohio_winrm::library)
         .expect("the winrm provider registers");
+    #[cfg(feature = "nt")]
+    registry
+        .register_local("bohio-nt", bohio_nt::library)
+        .expect("the nt provider registers");
     registry
 }
 

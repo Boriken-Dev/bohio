@@ -513,6 +513,7 @@ dependencies = [
  "block2",
  "bohio-api",
  "bohio-client",
+ "bohio-nt",
  "bohio-proto",
  "bohio-serial",
  "bohio-serial-plugin",
@@ -682,6 +683,25 @@ version = "0.0.0-alpha.0"
 dependencies = [
  "bohio-api",
  "mdns-sd",
+]
+
+[[package]]
+name = "bohio-nt"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "bohio-api",
+ "bohio-rdp",
+ "bohio-smb",
+ "bohio-winrm",
+ "smb2",
+]
+
+[[package]]
+name = "bohio-nt-plugin"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "bohio-api",
+ "bohio-nt",
 ]
 
 [[package]]

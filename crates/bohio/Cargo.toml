@@ -67,6 +67,8 @@ ssh = ["node", "dep:bohio-ssh"]
 smb = ["node", "dep:bohio-smb"]
 # The winrm provider (`[source.NAME] provider = "winrm"`): a Windows machine over WinRM as terminal and exec sources, registered with the built-in providers. Not in `default`: it needs Rust 1.100, newer than the rest. A build without it can load the same provider as a library (`[providers] paths`).
 winrm = ["node", "dep:bohio-winrm"]
+# The nt provider (`[source.NAME] provider = "nt"`): one Windows machine as desktop, exec, terminal, files and power sources with one account, registered with the built-in providers. Not in `default`: it needs Rust 1.100, as `winrm` does. A build without it can load the same provider as a library (`[providers] paths`).
+nt = ["node", "dep:bohio-nt"]
 # The `bohio` command: arguments, output and the diagnostics subscriber. An embedding host takes the library alone.
 cli = ["node", "programs", "dep:clap", "dep:tracing-subscriber", "dep:crossterm", "dep:crossterm_winapi", "dep:ctrlc", "dep:windows-service", "notify"]
 # `secret:` references in the command: a source's password read from the vaults of `[secrets.vault.<name>]` (a sealed file, the
@@ -87,6 +89,7 @@ bohio-serial = { workspace = true, optional = true }
 bohio-ssh = { workspace = true, optional = true }
 bohio-smb = { workspace = true, optional = true }
 bohio-winrm = { workspace = true, optional = true }
+bohio-nt = { workspace = true, optional = true }
 # The registry that holds the node's providers: the kinds crate brings guatiao without it.
 guatiao.workspace = true
 guatiao-serde = { workspace = true, optional = true }

@@ -76,11 +76,11 @@ fn smb_plugin() -> Option<PathBuf> {
     Some(artifacts::find(&file).unwrap_or_else(|| panic!("{file} is not built")))
 }
 
-/// Built here, not as a dev-dependency: `bohio-winrm` needs a newer Rust than this crate, whose other tests an older one
-/// still runs. None when the toolchain is that older one.
-fn winrm_plugin() -> Option<PathBuf> {
+/// The plugin of provider `id`, built here, not as a dev-dependency: it needs a newer Rust than this crate, whose other
+/// tests an older one still runs. None when the toolchain is that older one.
+fn newer_plugin(id: &str) -> Option<PathBuf> {
     let file = format!(
-        "{}bohio_winrm_plugin{}",
+        "{}bohio_{id}_plugin{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     );
@@ -92,7 +92,7 @@ fn winrm_plugin() -> Option<PathBuf> {
     }
     let profile = artifacts::profile_dir().expect("a target profile folder");
     let built = std::process::Command::new(env!("CARGO"))
-        .args(["build", "-p", "bohio-winrm-plugin", "--target-dir"])
+        .args(["build", "-p", &format!("bohio-{id}-plugin"), "--target-dir"])
         .arg(profile.parent().expect("a target directory"))
         .output()
         .expect("cargo runs");
@@ -256,7 +256,7 @@ fn the_smb_library_loads_and_offers_the_smb_provider() {
 
 #[test]
 fn the_winrm_library_loads_and_offers_the_winrm_provider() {
-    let Some(plugin) = winrm_plugin() else {
+    let Some(plugin) = newer_plugin("winrm") else {
         eprintln!("SKIPPED: bohio-winrm needs a newer Rust than this one");
         return;
     };
@@ -272,6 +272,34 @@ fn the_winrm_library_loads_and_offers_the_winrm_provider() {
     );
     if cfg!(feature = "winrm") {
         // The node has `winrm` built in, and a library never replaces a built-in provider.
+        assert!(
+            library.detail.contains("already registered"),
+            "{}",
+            library.detail
+        );
+    } else {
+        assert!(library.detail.contains("1 provider"), "{}", library.detail);
+    }
+}
+
+#[test]
+fn the_nt_library_loads_and_offers_the_nt_provider() {
+    let Some(plugin) = newer_plugin("nt") else {
+        eprintln!("SKIPPED: bohio-nt needs a newer Rust than this one");
+        return;
+    };
+    let dir = private_directory();
+    let file = put(dir.path(), "nt", &plugin);
+    let report = started(providers(&[&file], true));
+    let library = entry(&report, &file);
+    assert_eq!(library.state, LibraryState::Loaded, "{library:?}");
+    assert!(
+        library.detail.contains("bohio-nt-plugin"),
+        "{}",
+        library.detail
+    );
+    if cfg!(feature = "nt") {
+        // The node has `nt` built in, and a library never replaces a built-in provider.
         assert!(
             library.detail.contains("already registered"),
             "{}",

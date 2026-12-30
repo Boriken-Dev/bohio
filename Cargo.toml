@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/bohio/tests/plugin_other", "crates/bohio/tests/plugin_exec", "crates/bohio/tests/plugin_echo", "crates/bohio-api", "crates/bohio-x11", "providers/terminal/serial", "providers/terminal/serial/plugin", "providers/mdns", "providers/ssh", "providers/ssh/plugin", "providers/smb", "providers/smb/plugin", "providers/winrm", "providers/winrm/plugin", "providers/android", "providers/android/plugin", "providers/ipmi", "providers/ipmi/plugin", "providers/proxmox", "providers/proxmox/plugin", "providers/rdp", "providers/rdp/plugin", "providers/redfish", "providers/redfish/plugin", "providers/telnet", "providers/telnet/plugin", "providers/vnc", "providers/vnc/plugin", "crates/bohio-proto", "crates/bohio-transfer", "crates/bohio-client", "crates/bohio", "crates/bohio-bench"]
+members = ["crates/bohio/tests/plugin_other", "crates/bohio/tests/plugin_exec", "crates/bohio/tests/plugin_echo", "crates/bohio-api", "crates/bohio-x11", "providers/terminal/serial", "providers/terminal/serial/plugin", "providers/mdns", "providers/ssh", "providers/ssh/plugin", "providers/smb", "providers/smb/plugin", "providers/winrm", "providers/winrm/plugin", "providers/nt", "providers/nt/plugin", "providers/android", "providers/android/plugin", "providers/ipmi", "providers/ipmi/plugin", "providers/proxmox", "providers/proxmox/plugin", "providers/rdp", "providers/rdp/plugin", "providers/redfish", "providers/redfish/plugin", "providers/telnet", "providers/telnet/plugin", "providers/vnc", "providers/vnc/plugin", "crates/bohio-proto", "crates/bohio-transfer", "crates/bohio-client", "crates/bohio", "crates/bohio-bench"]
 
 [workspace.package]
 version = "0.0.0-alpha.0"
@@ -192,6 +192,7 @@ bohio-ssh = { path = "providers/ssh" }
 bohio-ssh-plugin = { path = "providers/ssh/plugin" }
 bohio-smb = { path = "providers/smb" }
 bohio-winrm = { path = "providers/winrm" }
+bohio-nt = { path = "providers/nt" }
 bohio-android = { path = "providers/android" }
 bohio-ipmi = { path = "providers/ipmi" }
 bohio-proxmox = { path = "providers/proxmox" }
