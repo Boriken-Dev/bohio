@@ -1086,6 +1086,10 @@ fn builtin_registry() -> Registry {
     registry
         .register_local("bohio-ssh", bohio_ssh::library)
         .expect("the ssh provider registers");
+    #[cfg(feature = "smb")]
+    registry
+        .register_local("bohio-smb", bohio_smb::library)
+        .expect("the smb provider registers");
     registry
 }
 

@@ -53,6 +53,7 @@ cargo add bohio --git https://github.com/Boriken-Dev/bohio
 | `zstdmt` | zstd worker threads (`[compression] workers` above 0) | off |
 | `serial` | the `serial` terminal provider | on |
 | `ssh` | the `ssh` provider: a machine's terminal, processes and files over SSH | on |
+| `smb` | the `smb` provider: the files of a share of an SMB server (needs Rust 1.90) | off |
 | `gui` | snapshot encoding and a watch's tile encodings for `bohio-gui/1` | on |
 | `gui-wayland` | the Linux Wayland desktop (portal and PipeWire) | off |
 | `notify` | the desktop notice of the GUI presence indicator | on with `cli` |

@@ -63,6 +63,8 @@ programs = ["node", "dep:guatiao-source-remote"]
 serial = ["node", "dep:bohio-serial"]
 # The ssh provider (`[source.NAME] provider = "ssh"`): a machine reached over SSH as terminal and exec sources, registered with the built-in providers. In `default`, not in `cli`: a build without it can load the same provider as a library (`[providers] paths`).
 ssh = ["node", "dep:bohio-ssh"]
+# The smb provider (`[source.NAME] provider = "smb"`): a share of an SMB 2 or 3 server as a files source, registered with the built-in providers. Not in `default`: it needs Rust 1.90, newer than the rest. A build without it can load the same provider as a library (`[providers] paths`).
+smb = ["node", "dep:bohio-smb"]
 # The `bohio` command: arguments, output and the diagnostics subscriber. An embedding host takes the library alone.
 cli = ["node", "programs", "dep:clap", "dep:tracing-subscriber", "dep:crossterm", "dep:crossterm_winapi", "dep:ctrlc", "dep:windows-service", "notify"]
 # `secret:` references in the command: a source's password read from the vaults of `[secrets.vault.<name>]` (a sealed file, the
@@ -81,6 +83,7 @@ bohio-api.workspace = true
 bohio-x11 = { workspace = true, features = ["logind"] }
 bohio-serial = { workspace = true, optional = true }
 bohio-ssh = { workspace = true, optional = true }
+bohio-smb = { workspace = true, optional = true }
 # The registry that holds the node's providers: the kinds crate brings guatiao without it.
 guatiao.workspace = true
 guatiao-serde = { workspace = true, optional = true }

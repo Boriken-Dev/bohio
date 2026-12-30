@@ -1,0 +1,24 @@
+[package]
+name = "bohio-smb"
+description = "A Bohío provider for a share of an SMB 2 or 3 server (Windows, Samba, a NAS): its files"
+version.workspace = true
+edition.workspace = true
+# smb2 needs it; the rest of the workspace builds with an older one.
+rust-version = "1.90"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "smb", "cifs", "provider"]
+categories = ["network-programming", "filesystem"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api.workspace = true
+smb2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

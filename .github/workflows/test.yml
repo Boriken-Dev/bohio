@@ -39,8 +39,8 @@ jobs:
     timeout-minutes: 45
     runs-on: ${{ matrix.os }}
     env:
-      # IronRDP needs a newer Rust than the rest.
-      NEWER: ${{ matrix.toolchain == '1.89' && '--exclude bohio-rdp --exclude bohio-rdp-plugin' || '' }}
+      # IronRDP and smb2 need a newer Rust than the rest.
+      NEWER: ${{ matrix.toolchain == '1.89' && '--exclude bohio-rdp --exclude bohio-rdp-plugin --exclude bohio-smb --exclude bohio-smb-plugin' || '' }}
     defaults:
       run:
         shell: bash
@@ -56,15 +56,27 @@ jobs:
       - name: Install socat (the serial test's null-modem cable), Xvfb (the X11 desktop tests start one of their own) and the libraries of feature gui-wayland
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y socat xvfb libpipewire-0.3-dev libclang-dev pkg-config
+      - name: The features this toolchain builds
+        # `--all-features` turns on `bohio/smb`, so the older toolchain is given every other feature by name.
+        run: |
+          features=--all-features
+          if [ "${{ matrix.toolchain }}" = "1.89" ]; then
+            list=$(cargo metadata --no-deps --format-version 1 \
+              | jq -r '[.packages[] | select(.name | test("^bohio-(rdp|smb)") | not) | .name as $p
+                        | .features | keys[] | "\($p)/\(.)" | select(. != "bohio/smb")] | join(",")' \
+              | tr -d '\r')
+            features="--features $list"
+          fi
+          echo "FEATURES=$features" >> "$GITHUB_ENV"
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace $NEWER --all-targets --all-features -- -D warnings
+      - run: cargo clippy --workspace $NEWER --all-targets $FEATURES -- -D warnings
       # The library alone: every feature off must build, as every feature on does.
       - run: cargo check --workspace $NEWER --no-default-features
       # Alone, since another crate of the workspace turns `node` on for it.
       - run: cargo clippy -p bohio --no-default-features --lib -- -D warnings
       # The exec and shell tests start this helper by its plain name, which a test run does not build.
       - run: cargo build -p bohio --example exec_helper --example gui_probe_x11
-      - run: cargo test --workspace $NEWER --all-features -- --nocapture
+      - run: cargo test --workspace $NEWER $FEATURES -- --nocapture
         env:
           # The desktop backends' live tests drive a window of their own (the X11 ones on an Xvfb they start); a
           # runner with no interactive desktop, or on macOS without the Screen Recording and Accessibility grants,
@@ -76,7 +88,7 @@ jobs:
         run: |
           git status --porcelain -- vectors
           test -z "$(git status --porcelain -- vectors)"
-      - run: cargo doc --workspace $NEWER --no-deps --all-features
+      - run: cargo doc --workspace $NEWER --no-deps $FEATURES
         env:
           RUSTDOCFLAGS: -D warnings
       - run: cargo doc -p bohio --no-deps --no-default-features
