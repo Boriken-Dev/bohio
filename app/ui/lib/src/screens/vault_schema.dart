@@ -35,11 +35,27 @@ Map<String, Object?> formOfVault(Object? settings) {
   };
 }
 
-/// What a new vault starts with: one that offers to make its store does, where it is not there.
-Map<String, Object?> offeredToNew(Object? settings) => {
+/// What a new vault starts with: one that offers to make its store does, where it is not there. [files] are
+/// the paths its [storesOf] start with.
+Map<String, Object?> offeredToNew(
+  Object? settings, {
+  Map<String, String> files = const {},
+}) => {
   if (settings case {'properties': {'create': {'type': 'boolean'}}})
     'create': true,
+  ...files,
 };
+
+/// The settings without which there is no vault and that name a file it makes: what it is kept in.
+List<String> storesOf(Object? settings) => [
+  if (settings case {
+    'properties': final Map<Object?, Object?> properties,
+    'required': final List<Object?> required,
+  })
+    for (final MapEntry(:key, :value) in properties.entries)
+      if (required.contains(key))
+        if (value case {'format': 'new-file-path'}) '$key',
+];
 
 /// The form's words, where the app has its own.
 class VaultWords extends FormWords {

@@ -8,7 +8,7 @@ const held = '\u{1}held\u{1}';
 const fileSettings = <String, Object?>{
   'type': 'object',
   'properties': {
-    'path': {'type': 'string', 'title': 'File'},
+    'path': {'type': 'string', 'title': 'File', 'format': 'new-file-path'},
     'create': {'type': 'boolean', 'title': 'Offer to make the file'},
     'key': {'type': 'string', 'title': 'Key', 'x-sensitive': true},
   },

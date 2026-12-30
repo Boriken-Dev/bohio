@@ -298,6 +298,41 @@ void main() {
     expect(inDialog(find.text('Make the file: passwords')), findsOne);
   });
 
+  testWidgets(
+    'without a dialog for it, a new vault gets a file of the app that goes by its name',
+    (tester) async {
+      await start(tester, first: two);
+      await tap(tester, find.widgetWithText(OutlinedButton, 'Add'));
+      String path() => tester.widget<TextField>(field('File')).controller!.text;
+      expect(path(), '/home/ana/passwords.vault');
+      await tester.enterText(field('Name'), 'mis contraseñas');
+      await tester.pumpAndSettle();
+      expect(path(), '/home/ana/mis-contraseñas.vault');
+      // One that was typed stays.
+      await tester.enterText(field('File'), '/sdcard/mine');
+      await tester.enterText(field('Name'), 'home-2');
+      await tester.pumpAndSettle();
+      expect(path(), '/sdcard/mine');
+      await tap(
+        tester,
+        inDialog(find.byTooltip('Choose where to make the file')),
+      );
+      expect(path(), '/home/ana/home-2.vault');
+      await tap(tester, button('Add'));
+      expect(
+        (vaults.saved.single.settings! as Map)['path'],
+        '/home/ana/home-2.vault',
+      );
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets('on a desktop a new vault starts without a file', (tester) async {
+    await start(tester, first: two);
+    await tap(tester, find.widgetWithText(OutlinedButton, 'Add'));
+    expect(tester.widget<TextField>(field('File')).controller!.text, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets('what is typed for a secret and names no place is hidden', (
     tester,
   ) async {

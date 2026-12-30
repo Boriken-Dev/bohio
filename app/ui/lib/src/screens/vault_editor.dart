@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../collection/shelf.dart';
 import '../collection/vault_uses.dart';
 import '../core/core.dart';
+import 'pick_path.dart';
 import 'vault_board.dart';
 import 'vault_schema.dart';
 import 'vault_secret_field.dart';
@@ -81,6 +82,7 @@ class _EditorState extends State<_Editor> {
   @override
   void initState() {
     super.initState();
+    _name.addListener(_followName);
     unawaited(_load());
   }
 
@@ -144,6 +146,54 @@ class _EditorState extends State<_Editor> {
     );
   }
 
+  /// What the file that the setting [key] names is called when it is new.
+  String _fileName(String key) {
+    final typed = _name.text.trim().replaceAll(
+      RegExp(r'[^\p{L}\p{N}_.-]+', unicode: true),
+      '-',
+    );
+    final name = typed.isEmpty ? 'passwords' : typed;
+    return storesOf(_chosen?.settings).contains(key)
+        ? '$name.vault'
+        : '$name.$key';
+  }
+
+  /// That file in the app's own folder, where the system has no dialog that answers with a path.
+  String? _ownFile(String key) {
+    final file = widget.board.file;
+    final end = file.lastIndexOf('/');
+    return choosesPaths || end < 0
+        ? null
+        : '${file.substring(0, end)}/${_fileName(key)}';
+  }
+
+  /// The files of the app's own folder that were put into the form, by their settings.
+  final _offered = <String, String>{};
+
+  /// A file nobody changed goes by the vault's name, so that two vaults do not get one file.
+  void _followName() {
+    final model = _model;
+    if (model == null) return;
+    for (final MapEntry(:key, value: was) in _offered.entries.toList()) {
+      final now = _ownFile(key);
+      if (now == null || now == was) continue;
+      if (model.text(memberPath('', key)) == was) {
+        model.setText(memberPath('', key), now);
+      }
+      _offered[key] = now;
+    }
+  }
+
+  Future<String?> _pickPath(String key, PathKind kind) async {
+    if (choosesPaths) return pickPath(context, kind, name: _fileName(key));
+    if (kind == PathKind.newFile) {
+      if (_ownFile(key) case final own?) return _offered[key] = own;
+    }
+    ShellNotices.maybeOf(context)
+        ?.show('This device names no place for it: type its path.');
+    return null;
+  }
+
   VaultProvider? get _chosen =>
       _providers?.where((each) => each.id == _provider).firstOrNull;
 
@@ -162,12 +212,18 @@ class _EditorState extends State<_Editor> {
     final stored = _stored;
     final same = stored != null && stored.provider == _provider;
     if (same) _kept = _held(stored.settings, stored.placeholder);
+    _offered.clear();
+    if (!same) {
+      for (final key in storesOf(chosen.settings)) {
+        if (_ownFile(key) case final own?) _offered[key] = own;
+      }
+    }
     _model = FormModel(
       schema: formOfVault(chosen.settings),
       value: {
         ...same
             ? (stored.settings as Map<Object?, Object?>? ?? const {})
-            : offeredToNew(chosen.settings),
+            : offeredToNew(chosen.settings, files: _offered),
         unlockSetting: ?_unlockWith,
       },
       held: _kept,
@@ -302,6 +358,7 @@ class _EditorState extends State<_Editor> {
                 model: model,
                 problems: _problems,
                 onSubmitted: (_) => unawaited(_save()),
+                onPickPath: (path, _, kind) => _pickPath(path, kind),
                 fieldBuilder: _field,
               ),
           ] else if (_said == null)
