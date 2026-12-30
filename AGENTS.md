@@ -15,6 +15,8 @@ Contributor guidance for this checkout. Each crate has an `AGENTS.md` API header
 | `providers/ssh/plugin/AGENTS.md` | the `ssh` provider as a library a node maps at run time |
 | `providers/smb/AGENTS.md` | the `smb` provider: every setting of a share reached over SMB |
 | `providers/smb/plugin/AGENTS.md` | the `smb` provider as a library a node maps at run time |
+| `providers/winrm/AGENTS.md` | the `winrm` provider: every setting of a Windows machine reached over WinRM |
+| `providers/winrm/plugin/AGENTS.md` | the `winrm` provider as a library a node maps at run time |
 | `providers/terminal/serial/AGENTS.md` | the `serial` terminal provider: every setting of a serial console |
 | `providers/terminal/serial/plugin/AGENTS.md` | the `serial` provider as a library a node maps at run time |
 | `providers/android/AGENTS.md` | the adb providers: every setting of an Android phone's shell, screen and list |
@@ -58,6 +60,7 @@ One Cargo workspace (`Cargo.toml`, one committed `Cargo.lock`: the repository bu
 | `providers/mdns/` | `bohio-mdns`: the `mdns` discovery provider, the machines that announce themselves on the local network (Bonjour); for a program that searches in its own process, since a node does not carry the kind yet |
 | `providers/ssh/` | `bohio-ssh`: the `ssh` provider, another machine's terminal, processes and files through SSH (russh over ring), with `plugin/` as the same provider as a library |
 | `providers/smb/` | `bohio-smb`: the `smb` provider, the files of a share of an SMB 2 or 3 server (`smb2`; Rust 1.90), with `plugin/` as the same provider as a library; `bohio` builds it in only with feature `smb` |
+| `providers/winrm/` | `bohio-winrm`: the `winrm` provider, a Windows machine's PowerShell prompt and processes over WinRM (`psrp-rs`, `sspi`; Rust 1.100), with `plugin/` as the same provider as a library; `bohio` builds it in only with feature `winrm` |
 | `providers/terminal/serial/` | `bohio-serial`: the `serial` terminal provider, the console of a system reached through a serial line (a provider is an ordinary library; `plugin/` crates come with run-time loading) |
 | `providers/android/` | `bohio-android`: the adb providers: an Android phone's shell and screen, and the phones there are; `plugin/` is the same as a library, and the `bohio` program does not build it in |
 | `providers/ipmi/` | `bohio-ipmi`: the `ipmi` provider: a server's serial console and power through its management controller; `plugin/` is the same as a library, and the `bohio` program does not build it in |

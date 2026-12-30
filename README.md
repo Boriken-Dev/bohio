@@ -75,6 +75,7 @@ cargo build --release
 | `bohio-x11` | the X11 desktop backend, which runs over any stream |
 | `bohio-ssh` | the `ssh` provider: a machine's terminal, processes and files over SSH; `providers/ssh/plugin` is the same provider as a library |
 | `bohio-smb` | the `smb` provider: the files of a share of an SMB server (Windows, Samba, a NAS) (Rust 1.90); `providers/smb/plugin` is the same provider as a library |
+| `bohio-winrm` | the `winrm` provider: processes and a PowerShell prompt on a Windows machine over WinRM (Rust 1.100); `providers/winrm/plugin` is the same provider as a library |
 | `bohio-serial` | the `serial` terminal provider; `providers/terminal/serial/plugin` is the same provider as a library |
 | `bohio-mdns` | the `mdns` discovery provider: the machines that announce themselves on the local network, for a program that searches in its own process |
 | `bohio-android` | the adb providers: an Android phone's shell and screen, and the phones there are; `providers/android/plugin` is the same as a library |
@@ -87,8 +88,8 @@ cargo build --release
 | `bohio-bench` | the benchmark harness |
 
 The `bohio` program builds none of the providers of `bohio-android`, `bohio-ipmi`, `bohio-proxmox`, `bohio-rdp`, `bohio-redfish`, `bohio-telnet` or `bohio-vnc`
-in: a node loads their libraries (`[providers] paths`), and a program links the crate. It builds `smb` in only with feature
-`smb`, which is not on by default since it needs Rust 1.90.
+in: a node loads their libraries (`[providers] paths`), and a program links the crate. It builds `smb` and `winrm` in only with the features of
+those names, which are not on by default since they need Rust 1.90 and 1.100.
 
 ## Quick start
 
@@ -162,6 +163,7 @@ configuration search order, the exit statuses and the environment variables.
 | `bohio-x11` | [`crates/bohio-x11/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/crates/bohio-x11/AGENTS.md) |
 | `bohio-ssh` | [`providers/ssh/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/ssh/AGENTS.md) |
 | `bohio-smb` | [`providers/smb/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/smb/AGENTS.md) |
+| `bohio-winrm` | [`providers/winrm/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/winrm/AGENTS.md) |
 | `bohio-serial` | [`providers/terminal/serial/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/terminal/serial/AGENTS.md) |
 | `bohio-mdns` | [`providers/mdns/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/mdns/AGENTS.md) |
 | `bohio-android` | [`providers/android/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/android/AGENTS.md) |

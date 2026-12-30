@@ -403,6 +403,13 @@ A desktop helper that the node starts through an exec source (a session named `e
   Encryption is used when the server or the share asks for it; `require_encryption = true` refuses a server that cannot encrypt before anything
   is signed in. A sign-in the server refuses is not tried again until the source is made again, since accounts lock. The server is not
   otherwise authenticated: SMB with a password has no pinned server key, so the address is what decides who is signed in to.
+- **A winrm source is the account it signs in as.** A peer with `terminal` or `exec` on it runs PowerShell or any program that account
+  may run on that machine, and reaches from there what the account reaches. The program list of an `exec` grant is checked against the
+  name asked for, which the server finds on its own `PATH`; a `terminal` grant is a whole PowerShell session, which no list limits.
+- **What a winrm sign-in protects.** Over HTTP every message is sealed with the sign-in's session key and an unsealed answer is refused;
+  there is no setting to send one. With NTLM the server is not proven to be the one named beyond holding the account's password hash
+  (or relaying to what does); Kerberos proves the service. Over HTTPS the system's trust, or `public_key_pin`, decides who is signed in
+  to. A sign-in the server refuses is sent once, since accounts lock.
 
 ## What a gateway gives a peer
 
