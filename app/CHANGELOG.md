@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Machines with a Bohío node, and machines without one: ssh, telnet, serial lines, VNC, RDP, Android phones over adb, IPMI's
   serial console, the virtual machines of Proxmox VE and the console of a Dell iDRAC9.
 - Search on the local network, in Proxmox VE, behind a Redfish controller, among phones and behind other nodes.
-- The app as a gateway: another app or Bohío node may be let in, and reaches what this one reaches.
+- The app as a gateway: another app or Bohío node may be let in, and reaches what this one reaches. While other computers are let in it
+  is announced on the local network, without the computer's name, and another app finds it there; this can be turned off.
 - Passwords in the person's own vaults, the `[vault.NAME]` tables of `bohio-app.cfg`: a connection holds only the reference.
 - Vaults in the settings: how each stands, opening and locking them, what their providers offer (such as making their file),
   adding, changing, renaming and removing them. A vault's file is chosen in the system's dialog; on Android and televisions, which

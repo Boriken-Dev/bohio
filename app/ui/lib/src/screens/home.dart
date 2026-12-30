@@ -351,6 +351,18 @@ class _HomeState extends State<Home> {
           ),
       ],
       onOpened: () => _frame.frame?.select('sessions'),
+      onLeads: _sessions.shelf.why != null
+          ? null
+          : (machine, leads) => unawaited(
+              actions.edit(
+                Source(
+                  id: newId(),
+                  name: machine.name,
+                  provider: 'bohio',
+                  options: {'address': leads.address, 'node': ?leads.node},
+                ),
+              ),
+            ),
       onKeep: _sessions.shelf.why == null
           ? (machine, way) =>
                 unawaited(_keepFound(context, machine, way, source))

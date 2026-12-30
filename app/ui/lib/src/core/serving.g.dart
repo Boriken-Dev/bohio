@@ -9,6 +9,7 @@ import 'package:guatiao/types.dart' as g;
 final class Serving {
   const Serving({
     required this.endpoints,
+    this.announce,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -21,15 +22,20 @@ final class Serving {
     final map = g.readMap(plain, path);
     return Serving(
       endpoints: g.required(map, 'endpoints', path, g.listOf(g.readString)),
+      announce: g.optional(map, 'announce', path, g.readBool),
     );
   }
 
   /// Where to listen: `pipe://NAME` for this user's programs on this computer, `tcp://127.0.0.1:PORT` with 0 for any port, or what else Bohío listens on.
   final List<String> endpoints;
 
+  /// Whether a place that other computers reach is announced on the local network.
+  final bool? announce;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'endpoints': endpoints,
+    'announce': ?announce,
   };
 
   /// This as a value.
@@ -39,15 +45,18 @@ final class Serving {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is Serving &&
-          g.equal(endpoints, other.endpoints);
+          g.equal(endpoints, other.endpoints) &&
+          g.equal(announce, other.announce);
 
   @override
   int get hashCode => g.hashAll([
     Serving,
     endpoints,
+    announce,
   ]);
 
   @override
   String toString() =>
-      'Serving(endpoints: $endpoints)';
+      'Serving(endpoints: $endpoints, '
+      'announce: $announce)';
 }

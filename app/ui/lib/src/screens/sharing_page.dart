@@ -79,6 +79,18 @@ class SharingPage extends StatelessWidget {
             onChanged: (on) =>
                 tryIt(context, () => _sharing.turn(on: true, anywhere: on)),
           ),
+          if (_sharing.anywhere)
+            SettingsSwitch(
+              title: 'Say so on the local network',
+              description: switch (served) {
+                Served(:final announcedAs?) =>
+                  'Another Bohío finds this one as "$announcedAs". The name of this computer is not told.',
+                Served(:final notAnnounced?) => notAnnounced,
+                _ => 'Another Bohío finds this one without its address. The name of this computer is not told.',
+              },
+              value: _sharing.announce,
+              onChanged: (on) => tryIt(context, () => _sharing.tellOthers(on)),
+            ),
           if (_sharing.why case final why?)
             SettingsRow(
               title: 'It did not work',

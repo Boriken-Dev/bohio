@@ -18,6 +18,7 @@ class SearchView extends StatefulWidget {
     required this.title,
     required this.onOpened,
     required this.onKeep,
+    required this.onLeads,
     required this.onChoose,
     this.about,
     this.tools = const [],
@@ -38,6 +39,9 @@ class SearchView extends StatefulWidget {
 
   /// Keeps a way to a machine; null while nothing can be kept.
   final void Function(Machine machine, Way way)? onKeep;
+
+  /// Looks at the machines that one leads to; null while nothing can be kept.
+  final void Function(Machine machine, WayLeads leads)? onLeads;
 
   /// Shows a connection that is kept.
   final ValueChanged<Connection> onChoose;
@@ -213,6 +217,15 @@ class _SearchViewState extends State<SearchView> {
                   icon: Icons.play_arrow,
                   tooltip: 'Open ${oneLine(row.name)}',
                   onPressed: () => _open(way),
+                )
+              else if ((widget.onLeads, _leads(row)) case (
+                final look?,
+                final leads?,
+              ))
+                ToolButton(
+                  icon: Icons.manage_search,
+                  tooltip: 'Look at the machines of ${oneLine(row.name)}',
+                  onPressed: () => look(row, leads),
                 ),
               ToolMenu(
                 icon: Icons.more_vert,
@@ -246,6 +259,9 @@ class _SearchViewState extends State<SearchView> {
   static Way? _first(Machine row) =>
       (row.ways ?? const []).where((way) => way.open != null).firstOrNull;
 
+  static WayLeads? _leads(Machine row) =>
+      (row.ways ?? const []).map((way) => way.leads).nonNulls.firstOrNull;
+
   /// The connection that is kept of it.
   Connection? _keptOf(Machine row) {
     final source = _search.source;
@@ -277,13 +293,23 @@ class _SearchViewState extends State<SearchView> {
     final kept = _keptOf(row);
     return [
       for (final way in ways)
-        ShellMenuItem(
-          label: way.open == null
-              ? '${_nameOf(way)} cannot be opened by this version'
-              : 'Open ${_nameOf(way)}',
-          icon: Icons.play_arrow,
-          onPressed: way.open == null ? null : () => _open(way),
-        ),
+        if (way.leads case final leads?)
+          ShellMenuItem(
+            label: 'Look at its machines through ${_nameOf(way)}',
+            icon: Icons.manage_search,
+            onPressed: switch (widget.onLeads) {
+              final look? => () => look(row, leads),
+              null => null,
+            },
+          )
+        else
+          ShellMenuItem(
+            label: way.open == null
+                ? '${_nameOf(way)} cannot be opened by this version'
+                : 'Open ${_nameOf(way)}',
+            icon: Icons.play_arrow,
+            onPressed: way.open == null ? null : () => _open(way),
+          ),
       if (ways.isNotEmpty) const ShellMenuItem.divider(),
       if (kept != null)
         ShellMenuItem(

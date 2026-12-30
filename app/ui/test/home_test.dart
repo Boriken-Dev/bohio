@@ -180,10 +180,14 @@ class PlayedCore implements Core {
   String? servesNobody;
 
   @override
-  Served serve(List<String> endpoints) {
+  Served serve(List<String> endpoints, {bool announce = true}) {
     if (servesNobody case final words?) throw BadValue(1, words);
-    asked.add('serve ${endpoints.join(' ')}');
-    return Served(id: clientId, endpoints: endpoints);
+    asked.add('serve ${endpoints.join(' ')}${announce ? '' : ' quietly'}');
+    return Served(
+      id: clientId,
+      endpoints: endpoints,
+      announcedAs: announce ? 'Bohío a1b2c3' : null,
+    );
   }
 
   @override
@@ -226,6 +230,7 @@ class PlayedCore implements Core {
     String name,
     List<String> addresses, {
     List<String> names = const [],
+    String? leads,
   }) => _news.add(
     NewsEventsItem.fromDart({
       'event': 'found',
@@ -244,7 +249,9 @@ class PlayedCore implements Core {
             {
               'address': address,
               'name': ?name,
-              if (!address.startsWith('rdp'))
+              if (leads != null)
+                'leads': {'address': address, 'node': leads}
+              else if (!address.startsWith('rdp'))
                 'open': {
                   'address': address,
                   'settings': <String, Object?>{},
@@ -1645,6 +1652,23 @@ void main() {
     expect(find.text('Go on'), findsNothing);
   });
 
+  testWidgets('another app that was found is a source to look with', (
+    tester,
+  ) async {
+    await start(tester, size: wide);
+    core.kept.real = real;
+    await lookWith(tester, 'Local network');
+    core
+      ..finds('hut', 'Bohío a1b2c3', ['tcp://192.0.2.7:7630'], leads: 'the-id')
+      ..hasLooked();
+    await tester.pump();
+    expect(find.byTooltip('Open Bohío a1b2c3'), findsNothing);
+    await tester.tap(find.byTooltip('Look at the machines of Bohío a1b2c3'));
+    await tester.pumpAndSettle();
+    expect(find.text('tcp://192.0.2.7:7630'), findsWidgets);
+    expect(find.text('the-id'), findsOne);
+  });
+
   testWidgets('a machine that was found is kept under a name', (tester) async {
     await start(tester, size: wide);
     await lookWith(tester, 'Local network');
@@ -2805,6 +2829,15 @@ void main() {
       await tester.tap(find.text('Also from other computers'));
       await tester.pumpAndSettle();
       expect(core.asked.last, 'serve pipe://bohio-app tcp://0.0.0.0:7630');
+      expect(find.textContaining('Bohío a1b2c3'), findsOne);
+      await tester.tap(find.text('Say so on the local network'));
+      await tester.pumpAndSettle();
+      expect(
+        core.asked.last,
+        'serve pipe://bohio-app tcp://0.0.0.0:7630 quietly',
+      );
+      expect(core.kept.chosen.announce, isFalse);
+      expect(find.textContaining('Bohío a1b2c3'), findsNothing);
       await tester.tap(
         find.text('Let other apps use what you share with them'),
       );

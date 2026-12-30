@@ -47,6 +47,16 @@ pub struct GatewayOptions {
     pub node: Option<String>,
 }
 
+impl GatewayOptions {
+    /// What listens at `address`, and proves `node`.
+    pub(crate) fn new(address: &str, node: Option<&str>) -> Self {
+        Self {
+            address: address.to_owned(),
+            node: node.map(str::to_owned),
+        }
+    }
+}
+
 pub(crate) fn form() -> Result<RecordForm, String> {
     RecordForm::of::<GatewayOptions>().map_err(|error| error.to_string())
 }
@@ -153,6 +163,7 @@ impl Look {
             address: address.clone(),
             name: Some(name.to_owned()),
             open: Some(Open::new(address.clone(), surface).node(node.to_string())),
+            leads: None,
         };
         let mut ways = Vec::new();
         if !away && (unknown || may("shell")) {

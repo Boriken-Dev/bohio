@@ -435,6 +435,8 @@ pub struct Choices {
     pub language: Option<String>,
     /// Where other apps are let in while the app runs, as `pipe://bohio-app`; absent, nowhere.
     pub share_at: Option<Vec<String>>,
+    /// Whether the app is announced on the local network while other computers' apps are let in; absent, it is.
+    pub announce: Option<bool>,
     /// The keys of the app's shortcuts that are not the standard ones, as `Ctrl+Alt+K`, by the shortcut's id; `none` for
     /// one that has no keys.
     pub shortcuts: Option<BTreeMap<String, String>>,
@@ -453,6 +455,7 @@ impl Default for Choices {
             mode: None,
             language: None,
             share_at: None,
+            announce: None,
             shortcuts: None,
         }
     }

@@ -18,6 +18,7 @@ final class Choices {
     this.mode,
     this.language,
     this.shareAt,
+    this.announce,
     this.shortcuts,
   });
 
@@ -75,6 +76,12 @@ final class Choices {
         path,
         g.nullable(g.listOf(g.readString)),
       ),
+      announce: g.optional<bool?>(
+        map,
+        'announce',
+        path,
+        g.nullable(g.readBool),
+      ),
       shortcuts: g.optional<Map<String, String>?>(
         map,
         'shortcuts',
@@ -114,6 +121,9 @@ final class Choices {
   /// Where other apps are let in while the app runs, as `pipe://bohio-app`; absent, nowhere.
   final List<String>? shareAt;
 
+  /// Whether the app is announced on the local network while other computers' apps are let in; absent, it is.
+  final bool? announce;
+
   /// The keys of the app's shortcuts that are not the standard ones, as `Ctrl+Alt+K`, by the shortcut's id; `none` for one that has no keys.
   final Map<String, String>? shortcuts;
 
@@ -129,6 +139,7 @@ final class Choices {
     'mode': ?mode,
     'language': ?language,
     'share_at': ?shareAt,
+    'announce': ?announce,
     'shortcuts': ?shortcuts,
   };
 
@@ -149,6 +160,7 @@ final class Choices {
           g.equal(mode, other.mode) &&
           g.equal(language, other.language) &&
           g.equal(shareAt, other.shareAt) &&
+          g.equal(announce, other.announce) &&
           g.equal(shortcuts, other.shortcuts);
 
   @override
@@ -164,6 +176,7 @@ final class Choices {
     mode,
     language,
     shareAt,
+    announce,
     shortcuts,
   ]);
 
@@ -179,5 +192,6 @@ final class Choices {
       'mode: $mode, '
       'language: $language, '
       'shareAt: $shareAt, '
+      'announce: $announce, '
       'shortcuts: $shortcuts)';
 }

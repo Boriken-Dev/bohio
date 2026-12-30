@@ -14,9 +14,9 @@ use guatiao::{Provider, Secret};
 use crate::app::{self, BohioApp, Error};
 use crate::kinds::{self, Core, Session};
 use crate::model::{
-    Area, Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving,
-    Settings, TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders,
-    VaultRow, VaultSaving, VaultUnlocking,
+    Area, Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, Settings,
+    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders, VaultRow,
+    VaultSaving, VaultUnlocking,
 };
 use crate::saved;
 use crate::vault::{VaultError, Vaults};

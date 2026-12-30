@@ -10,6 +10,9 @@ typedef Machine = NewsEventsItemFoundMachine;
 /// A way to open one.
 typedef Way = NewsEventsItemFoundMachineWaysItem;
 
+/// What a way that leads to other machines is looked at with.
+typedef WayLeads = NewsEventsItemFoundMachineWaysItemLeads;
+
 /// Looks for machines, again and again if asked to. What was found stays until a later look has not found it.
 class Search extends ChangeNotifier with Asking {
   Search(this.core, this.provider, {this.source});

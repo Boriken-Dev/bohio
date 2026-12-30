@@ -10,6 +10,8 @@ final class Served {
   const Served({
     required this.id,
     required this.endpoints,
+    this.announcedAs,
+    this.notAnnounced,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -23,6 +25,18 @@ final class Served {
     return Served(
       id: g.required(map, 'id', path, g.readString),
       endpoints: g.required(map, 'endpoints', path, g.listOf(g.readString)),
+      announcedAs: g.optional<String?>(
+        map,
+        'announced_as',
+        path,
+        g.nullable(g.readString),
+      ),
+      notAnnounced: g.optional<String?>(
+        map,
+        'not_announced',
+        path,
+        g.nullable(g.readString),
+      ),
     );
   }
 
@@ -32,10 +46,18 @@ final class Served {
   /// Where it listens, with the ports it was given.
   final List<String> endpoints;
 
+  /// The name it is announced under on the local network; absent when it is not.
+  final String? announcedAs;
+
+  /// Why it is not announced, though it was to be.
+  final String? notAnnounced;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'id': id,
     'endpoints': endpoints,
+    'announced_as': ?announcedAs,
+    'not_announced': ?notAnnounced,
   };
 
   /// This as a value.
@@ -46,17 +68,23 @@ final class Served {
       identical(this, other) ||
       other is Served &&
           g.equal(id, other.id) &&
-          g.equal(endpoints, other.endpoints);
+          g.equal(endpoints, other.endpoints) &&
+          g.equal(announcedAs, other.announcedAs) &&
+          g.equal(notAnnounced, other.notAnnounced);
 
   @override
   int get hashCode => g.hashAll([
     Served,
     id,
     endpoints,
+    announcedAs,
+    notAnnounced,
   ]);
 
   @override
   String toString() =>
       'Served(id: $id, '
-      'endpoints: $endpoints)';
+      'endpoints: $endpoints, '
+      'announcedAs: $announcedAs, '
+      'notAnnounced: $notAnnounced)';
 }

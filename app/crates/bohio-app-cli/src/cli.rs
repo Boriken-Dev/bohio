@@ -129,6 +129,9 @@ pub struct ServeArgs {
     /// Where to listen, as `tcp://127.0.0.1:7630` or `pipe://bohio-app`; without one, where the app was told to
     #[arg(long = "at", value_name = "ENDPOINT")]
     pub at: Vec<String>,
+    /// Do not announce it on the local network, whatever the app was told to
+    #[arg(long)]
+    pub unannounced: bool,
 }
 
 /// What to do with the apps that may come.

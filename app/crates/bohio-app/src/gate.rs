@@ -21,6 +21,7 @@ use bohio::listen;
 use bohio::node::{Grants, Node};
 use bohio::{Grant, Permission};
 use bohio_app_collection::{Collection, Resolved, Share, Shared, Shelf};
+use bohio_mdns::{Announced, Announcement};
 use cabuya::auth::Identity;
 use coqui_peer::{KeyMaterial, PeerId};
 use sha2::{Digest as _, Sha256};
@@ -33,6 +34,9 @@ use crate::made::{self, Asks};
 use crate::model::{Event, Served, Serving};
 use crate::saved;
 use crate::vault::Keeper;
+
+#[cfg(test)]
+mod tests;
 
 /// How long a node that was made for a machine is kept for the next app after the last one left.
 const KEPT: Duration = Duration::from_secs(60);
@@ -310,6 +314,24 @@ impl Gate {
     }
 }
 
+/// How `served` is announced: the first place that other computers reach over plain TCP. The computer's name is not in it.
+fn announced(served: &Served) -> Option<Announced> {
+    let at = served.endpoints.iter().find_map(|endpoint| {
+        let at: SocketAddr = endpoint.strip_prefix("tcp://")?.parse().ok()?;
+        (!at.ip().is_loopback()).then_some(at)
+    })?;
+    let letters: Vec<char> = served
+        .id
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    let end: String = letters[letters.len().saturating_sub(6)..].iter().collect();
+    let host = format!("bohio-{}", end.to_ascii_lowercase());
+    let mut what = Announced::new("_bohio._tcp", &format!("Boh\u{ed}o {end}"), &host, at);
+    what.id = Some(served.id.clone());
+    Some(what)
+}
+
 /// Whether this program can lead to a connection of `scheme`.
 fn can_lead(scheme: &str) -> bool {
     scheme == saved::SCHEME || here::opens(scheme)
@@ -581,6 +603,8 @@ pub(crate) struct Open {
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
     pub(crate) served: Served,
+    /// Taken back when this is closed.
+    announcement: Mutex<Option<Announcement>>,
 }
 
 impl Open {
@@ -645,7 +669,10 @@ impl Open {
             served: Served {
                 id: own.to_string(),
                 endpoints,
+                announced_as: None,
+                not_announced: None,
             },
+            announcement: Mutex::default(),
         };
         for listener in listening {
             let (node, stop) = (Arc::clone(&node), Arc::clone(&open.stop));
@@ -663,6 +690,17 @@ impl Open {
                 gate.tidy();
             }
         })?;
+        if how.announce
+            && let Some(what) = announced(&open.served)
+        {
+            match Announcement::start(&what) {
+                Ok(announcement) => {
+                    open.served.announced_as = Some(what.name);
+                    *lock(&open.announcement) = Some(announcement);
+                }
+                Err(why) => open.served.not_announced = Some(why),
+            }
+        }
         Ok(open)
     }
 
@@ -679,6 +717,8 @@ impl Open {
     pub(crate) fn close(&self) {
         self.gate.closed.store(true, Ordering::SeqCst);
         self.stop.store(true, Ordering::SeqCst);
+        let announcement = lock(&self.announcement).take();
+        drop(announcement);
         // The nodes hold the gate, so it would keep itself.
         let made = std::mem::take(&mut *lock(&self.gate.made));
         drop(made);

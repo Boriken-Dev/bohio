@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+pub use crate::behind::GatewayOptions;
 pub use bohio_api::ask::{Identity, Question};
 pub use bohio_app_collection::others::{Found, Tool};
 use bohio_app_collection::{Opening, RecordForm, Trusted};
@@ -99,15 +100,26 @@ pub struct Serving {
     /// Where to listen: `pipe://NAME` for this user's programs on this computer, `tcp://127.0.0.1:PORT` with 0 for any
     /// port, or what else Bohío listens on.
     pub endpoints: Vec<String>,
+    /// Whether a place that other computers reach is announced on the local network.
+    #[map(default = true)]
+    pub announce: bool,
 }
 
 impl Serving {
-    /// Listens at `endpoints`.
+    /// Listens at `endpoints`, and is announced where other computers reach one.
     #[must_use]
     pub fn at(endpoints: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {
             endpoints: endpoints.into_iter().map(Into::into).collect(),
+            announce: true,
         }
+    }
+
+    /// The same, announced or not.
+    #[must_use]
+    pub fn announced(mut self, announce: bool) -> Self {
+        self.announce = announce;
+        self
     }
 }
 
@@ -119,6 +131,10 @@ pub struct Served {
     pub id: String,
     /// Where it listens, with the ports it was given.
     pub endpoints: Vec<String>,
+    /// The name it is announced under on the local network; absent when it is not.
+    pub announced_as: Option<String>,
+    /// Why it is not announced, though it was to be.
+    pub not_announced: Option<String>,
 }
 
 /// What a session shows.
@@ -616,6 +632,8 @@ pub struct Way {
     pub name: Option<String>,
     /// What opens it; absent when this version has no such protocol.
     pub open: Option<Open>,
+    /// Set when it is no machine to open but leads to others: what a source that looks there is set up with.
+    pub leads: Option<GatewayOptions>,
 }
 
 /// A protocol of machines without Bohío.

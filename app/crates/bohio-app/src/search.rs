@@ -85,14 +85,17 @@ pub(crate) enum Job {
 pub(crate) struct Offered {
     offer: Offer<dyn DiscoverySource>,
     settings: Value,
+    /// The id of this program, which is not to be found.
+    own: String,
 }
 
 impl Job {
     /// A search with `provider` as it comes.
-    pub(crate) fn new(provider: &str) -> Result<Self, String> {
+    pub(crate) fn new(provider: &str, identity: &Identity) -> Result<Self, String> {
         Ok(Self::Offered(Box::new(Offered {
             offer: offer(provider)?,
             settings: Map::new().into(),
+            own: identity.peer_id().to_string(),
         })))
     }
 
@@ -125,6 +128,7 @@ impl Job {
         Ok(Self::Offered(Box::new(Offered {
             offer,
             settings: settings.into(),
+            own: identity.peer_id().to_string(),
         })))
     }
 
@@ -160,7 +164,9 @@ impl Offered {
             }
             asking.tell(|queue| {
                 for found in news.found {
-                    queue.found(session, self.machine(found));
+                    if id_of(&found) != Some(&self.own) {
+                        queue.found(session, self.machine(found));
+                    }
                 }
                 for gone in news.gone {
                     queue.gone(session, gone);
@@ -203,7 +209,9 @@ impl Offered {
     }
 
     fn machine(&self, found: Found) -> Machine {
-        let mut ways: Vec<Way> = found.ways.into_iter().map(way).collect();
+        let id = id_of(&found).map(str::to_owned);
+        let ways = found.ways.into_iter();
+        let mut ways: Vec<Way> = ways.map(|found| way(found, id.as_deref())).collect();
         if let Ok(said) = <&Map>::try_from(&self.settings) {
             let schema = self.offer.config_schema().and_then(SchemaRef::new);
             let usual = schema
@@ -222,15 +230,34 @@ impl Offered {
             group: found.group,
             detail: found.detail,
             state: found.state,
-            tags: found.tags,
+            tags: found
+                .tags
+                .into_iter()
+                .filter(|tag| !tag.starts_with(ID))
+                .collect(),
             ways,
             advice: found.advice,
         }
     }
 }
 
-fn way(found: Reachable) -> Way {
+/// What the tag with the id that a machine says it proves begins with.
+const ID: &str = "id:";
+
+fn id_of(found: &Found) -> Option<&str> {
+    found.tags.iter().find_map(|tag| tag.strip_prefix(ID))
+}
+
+fn way(found: Reachable, id: Option<&str>) -> Way {
     let shown = found.shows.as_deref();
+    if shown == Some(vocab::discovery::MACHINES) {
+        return Way {
+            leads: Some(GatewayOptions::new(&found.address, id)),
+            address: found.address,
+            name: found.name,
+            open: None,
+        };
+    }
     let open = address::own_scheme(&found.address).and_then(|scheme| {
         let surface = here::usual(&scheme);
         let screen = matches!(surface, Surface::Desktop { .. });
@@ -242,6 +269,7 @@ fn way(found: Reachable) -> Way {
         address: found.address,
         name: found.name,
         open,
+        leads: None,
     }
 }
 
@@ -253,6 +281,7 @@ mod tests {
     use bohio_api::discovery::finds;
     use bohio_api::model::SourceInfo;
     use bohio_api::vocab::ask as word;
+    use cabuya::auth::Method;
     use guatiao::library::{ProviderError, Registry};
     use guatiao::{FromValue, Provider, Schema, ToValue};
 
@@ -318,6 +347,7 @@ mod tests {
                 .unwrap()
                 .unwrap(),
             settings: Map::new().into(),
+            own: "me".to_owned(),
         }))
     }
 
@@ -394,6 +424,7 @@ mod tests {
         let job = Offered {
             offer: offer("mdns").unwrap(),
             settings: Map::new().into(),
+            own: "me".to_owned(),
         };
         let ways = job.machine(found).ways;
         let opens: Vec<_> = ways
@@ -404,6 +435,24 @@ mod tests {
         assert!(matches!(opens[1], Some(Surface::Terminal { .. })));
         assert_eq!(opens[2..], [None, None]);
         assert_eq!(ways[2].address, "gopher://attic.local:70");
+    }
+
+    #[test]
+    fn what_leads_to_other_machines_is_a_source_to_look_with_and_not_opened() {
+        let mut found =
+            Found::new("hut", "Hut").way("tcp://hut.local:7630", vocab::discovery::MACHINES);
+        found.tags = vec!["id:the-id".to_owned(), "quiet".to_owned()];
+        assert_eq!(id_of(&found), Some("the-id"));
+        let job = Offered {
+            offer: offer("mdns").unwrap(),
+            settings: Map::new().into(),
+            own: "me".to_owned(),
+        };
+        let machine = job.machine(found);
+        assert_eq!(machine.tags, ["quiet"]);
+        assert_eq!(machine.ways[0].open, None);
+        let leads = GatewayOptions::new("tcp://hut.local:7630", Some("the-id"));
+        assert_eq!(machine.ways[0].leads, Some(leads));
     }
 
     #[test]
@@ -420,6 +469,7 @@ mod tests {
         let job = Offered {
             offer: offer("proxmox").unwrap(),
             settings: said.into(),
+            own: "me".to_owned(),
         };
         let found = Found::new("vm/100", "attic")
             .way(
@@ -460,6 +510,7 @@ mod tests {
         let need: Vec<_> = need.map(|each| each.provider).collect();
         assert_eq!(need, ["proxmox", "redfish", "bohio"]);
         assert_eq!(forms().unwrap().len(), ids.len());
-        assert!(Job::new("ssh").is_err());
+        let identity = cabuya::auth::Identity::generate(Method::DEFAULT).unwrap();
+        assert!(Job::new("ssh", &identity).is_err());
     }
 }

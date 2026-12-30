@@ -75,6 +75,13 @@
       },
       "description": "Where other apps are let in while the app runs, as `pipe://bohio-app`; absent, nowhere."
     },
+    "announce": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Whether the app is announced on the local network while other computers' apps are let in; absent, it is."
+    },
     "shortcuts": {
       "type": [
         "object",

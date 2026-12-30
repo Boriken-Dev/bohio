@@ -342,7 +342,7 @@ impl BohioApp {
     /// [`Error::BadRequest`] when nothing here looks for machines so.
     pub fn search(&self, provider: &str, watch: bool) -> Result<u64, Error> {
         self.look(
-            search::Job::new(provider).map_err(Error::BadRequest)?,
+            search::Job::new(provider, &self.identity).map_err(Error::BadRequest)?,
             watch,
             None,
         )

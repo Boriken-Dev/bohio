@@ -36,7 +36,7 @@ final class News {
 
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
-    'events': [for (final x34 in events) x34.toDart()],
+    'events': [for (final x36 in events) x36.toDart()],
   };
 
   /// This as a value.
@@ -1882,7 +1882,7 @@ final class NewsEventsItemFoundMachine {
     'detail': ?detail,
     'state': ?state,
     'tags': ?tags,
-    if (ways case final v?) 'ways': [for (final x30 in v) x30.toDart()],
+    if (ways case final v?) 'ways': [for (final x32 in v) x32.toDart()],
     'advice': ?advice,
   };
 
@@ -1932,6 +1932,7 @@ final class NewsEventsItemFoundMachineWaysItem {
     required this.address,
     this.name,
     this.open,
+    this.leads,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -1951,6 +1952,12 @@ final class NewsEventsItemFoundMachineWaysItem {
         path,
         g.nullable(NewsEventsItemFoundMachineWaysItemOpen.fromDart),
       ),
+      leads: g.optional<NewsEventsItemFoundMachineWaysItemLeads?>(
+        map,
+        'leads',
+        path,
+        g.nullable(NewsEventsItemFoundMachineWaysItemLeads.fromDart),
+      ),
     );
   }
 
@@ -1963,11 +1970,15 @@ final class NewsEventsItemFoundMachineWaysItem {
   /// What opens it; absent when this version has no such protocol.
   final NewsEventsItemFoundMachineWaysItemOpen? open;
 
+  /// Set when it is no machine to open but leads to others: what a source that looks there is set up with.
+  final NewsEventsItemFoundMachineWaysItemLeads? leads;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'address': address,
     'name': ?name,
     if (open case final v?) 'open': v.toDart(),
+    if (leads case final v?) 'leads': v.toDart(),
   };
 
   /// This as a value.
@@ -1979,7 +1990,8 @@ final class NewsEventsItemFoundMachineWaysItem {
       other is NewsEventsItemFoundMachineWaysItem &&
           g.equal(address, other.address) &&
           g.equal(name, other.name) &&
-          g.equal(open, other.open);
+          g.equal(open, other.open) &&
+          g.equal(leads, other.leads);
 
   @override
   int get hashCode => g.hashAll([
@@ -1987,13 +1999,15 @@ final class NewsEventsItemFoundMachineWaysItem {
     address,
     name,
     open,
+    leads,
   ]);
 
   @override
   String toString() =>
       'NewsEventsItemFoundMachineWaysItem(address: $address, '
       'name: $name, '
-      'open: $open)';
+      'open: $open, '
+      'leads: $leads)';
 }
 
 /// What opens it; absent when this version has no such protocol.
@@ -2149,7 +2163,7 @@ final class NewsEventsItemFoundMachineWaysItemOpenSurfaceTerminal extends NewsEv
     );
   }
 
-  /// A shell the node offers (`sh`, `bash`, `zsh`, `cmd`, `powershell`, `pwsh`); the node's own when absent.
+  /// A shell the node offers (`sh`, `bash`, `zsh`, `cmd`, `powershell`, `pwsh`), or `console` for the terminal that everybody on the node shares. When absent, a new terminal with the node's usual shell.
   final String? shell;
 
   /// Where it starts, as the node writes paths.
@@ -2301,6 +2315,62 @@ final class NewsEventsItemFoundMachineWaysItemOpenSurfaceDesktop extends NewsEve
   @override
   String toString() =>
       'NewsEventsItemFoundMachineWaysItemOpenSurfaceDesktop(display: $display)';
+}
+
+/// Set when it is no machine to open but leads to others: what a source that looks there is set up with.
+final class NewsEventsItemFoundMachineWaysItemLeads {
+  const NewsEventsItemFoundMachineWaysItemLeads({
+    required this.address,
+    this.node,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory NewsEventsItemFoundMachineWaysItemLeads.fromValue(guatiao.Ref value) =>
+      NewsEventsItemFoundMachineWaysItemLeads.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory NewsEventsItemFoundMachineWaysItemLeads.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return NewsEventsItemFoundMachineWaysItemLeads(
+      address: g.required(map, 'address', path, g.readString),
+      node: g.optional<String?>(map, 'node', path, g.nullable(g.readString)),
+    );
+  }
+
+  /// The host and the port, as in `hut.lan:7630`, where another Bohío app listens, or a whole address such as `wss://hut.lan/bohio`
+  final String address;
+
+  /// The id it must prove. Without one the person is asked whether to trust it.
+  final String? node;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'address': address,
+    'node': ?node,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NewsEventsItemFoundMachineWaysItemLeads &&
+          g.equal(address, other.address) &&
+          g.equal(node, other.node);
+
+  @override
+  int get hashCode => g.hashAll([
+    NewsEventsItemFoundMachineWaysItemLeads,
+    address,
+    node,
+  ]);
+
+  @override
+  String toString() =>
+      'NewsEventsItemFoundMachineWaysItemLeads(address: $address, '
+      'node: $node)';
 }
 
 /// How it is.

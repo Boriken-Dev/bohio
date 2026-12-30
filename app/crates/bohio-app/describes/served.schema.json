@@ -12,6 +12,20 @@
         "type": "string"
       },
       "description": "Where it listens, with the ports it was given."
+    },
+    "announced_as": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The name it is announced under on the local network; absent when it is not."
+    },
+    "not_announced": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why it is not announced, though it was to be."
     }
   },
   "additionalProperties": false,

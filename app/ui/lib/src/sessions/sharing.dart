@@ -39,6 +39,7 @@ class Sharing extends ChangeNotifier {
   final _knocks = <String, Knock>{};
   final _visits = <int, Visit>{};
   List<String> _at = const [];
+  bool _announce = true;
   Served? _served;
   String? _why;
 
@@ -51,6 +52,9 @@ class Sharing extends ChangeNotifier {
   /// Whether they are to be let in, and also from other computers.
   bool get on => _at.isNotEmpty;
   bool get anywhere => _at.any((each) => !each.startsWith('pipe:'));
+
+  /// Whether other computers on the local network are told of it.
+  bool get announce => _announce;
 
   /// The apps that came and are not let in.
   List<Knock> get knocks => _knocks.values.toList();
@@ -71,11 +75,17 @@ class Sharing extends ChangeNotifier {
     on ? [hereOnly, if (anywhere) fromAnywhere] : null,
   );
 
+  /// Tells the local network of it, or not.
+  void tellOthers(bool announce) =>
+      shelf.choose('announce', announce ? null : false);
+
   /// Follows what the person chose, here or in another program.
   void _follow() {
     final at = shelf.choices.shareAt ?? const [];
-    if (!listEquals(at, _at)) {
+    final announce = shelf.choices.announce ?? true;
+    if (!listEquals(at, _at) || announce != _announce) {
       _at = at;
+      _announce = announce;
       _served = null;
       _why = null;
       try {
@@ -83,7 +93,7 @@ class Sharing extends ChangeNotifier {
           core.stopServing();
           _knocks.clear();
         } else {
-          _served = core.serve(at);
+          _served = core.serve(at, announce: announce);
         }
       } on GuatiaoException catch (refusal) {
         _why = refusal.message;

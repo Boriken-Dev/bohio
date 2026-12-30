@@ -776,6 +776,33 @@
                             "surface"
                           ],
                           "description": "What opens it; absent when this version has no such protocol."
+                        },
+                        "leads": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "address": {
+                              "type": "string",
+                              "minLength": 1,
+                              "title": "Address",
+                              "description": "The host and the port, as in `hut.lan:7630`, where another Bohío app listens, or a whole address such as `wss://hut.lan/bohio`"
+                            },
+                            "node": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "title": "Its id",
+                              "description": "The id it must prove. Without one the person is asked whether to trust it."
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "address"
+                          ],
+                          "description": "Set when it is no machine to open but leads to others: what a source that looks there is set up with."
                         }
                       },
                       "additionalProperties": false,

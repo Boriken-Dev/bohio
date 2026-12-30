@@ -21,15 +21,22 @@ pub(crate) fn serve(
     world: &mut World<'_>,
 ) -> Result<u8, Failure> {
     let endpoints = endpoints(places, args)?;
+    let announce = !args.unannounced && announces(places)?;
     places.prepare()?;
     let core = BohioApp::new(&places.settings()).map_err(Failure::failed)?;
     let served = core
-        .serve(&Serving::at(endpoints))
+        .serve(&Serving::at(endpoints).announced(announce))
         .map_err(Failure::failed)?;
     for endpoint in &served.endpoints {
         writeln!(world.out, "listening at {endpoint}")?;
     }
     writeln!(world.out, "id: {}", served.id)?;
+    if let Some(name) = &served.announced_as {
+        writeln!(world.out, "announced on the local network as {name}")?;
+    }
+    if let Some(why) = &served.not_announced {
+        writeln!(world.err, "{why}")?;
+    }
     world.out.flush()?;
     let mut log = Log {
         core: &core,
@@ -48,6 +55,13 @@ pub(crate) fn serve(
     }
     log.line("stopped")?;
     Ok(0)
+}
+
+/// Whether the person lets the app be announced.
+fn announces(places: &Places) -> Result<bool, Failure> {
+    let kept = kept::existing(places)?;
+    let chosen = kept.map(|collection| collection.choices()).transpose()?;
+    Ok(chosen.and_then(|chosen| chosen.announce).unwrap_or(true))
 }
 
 /// The ones given, else those the person told the app.

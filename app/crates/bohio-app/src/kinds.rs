@@ -14,9 +14,9 @@ use bohio_app_collection::{
 };
 
 use crate::model::{
-    Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving,
-    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders, VaultRow,
-    VaultSaving, VaultUnlocking,
+    Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, TrustedMachines,
+    VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders, VaultRow, VaultSaving,
+    VaultUnlocking,
 };
 
 /// The kinds of this module, for `guatiao::library::kind_document`.

@@ -80,7 +80,7 @@ abstract interface class Core {
 
   /// Lets other apps see and open what is shared with them, at each of [endpoints]; what was served before ends first. An
   /// app that is not let in is told of in the [news].
-  Served serve(List<String> endpoints);
+  Served serve(List<String> endpoints, {bool announce = true});
 
   /// Ends what [serve] began, and all that other apps have open.
   void stopServing();
@@ -263,8 +263,10 @@ class NativeCore implements Core {
   late final Vaults vaults = _NativeVaults(_settings);
 
   @override
-  Served serve(List<String> endpoints) {
-    final answer = _opened.core.serve(Serving(endpoints: endpoints).toDart());
+  Served serve(List<String> endpoints, {bool announce = true}) {
+    final answer = _opened.core.serve(
+      Serving(endpoints: endpoints, announce: announce).toDart(),
+    );
     try {
       return Served.fromValue(answer);
     } finally {

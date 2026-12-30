@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use coqui_db::records::{
-    AnyTable, ColumnKind, Expr, Filter, Order, Query, RecordSchema, RecordTx, Store, Stored,
+    AnyTable, ColumnKind, Expr, Filter, Order, Query, RecordSchema, RecordTx, Step, Store, Stored,
     Table,
 };
 use coqui_db::{Database, ErrorKind, Location, Value as Cell};
@@ -12,8 +12,8 @@ use guatiao::value::visit::{FromWalk, Walk};
 use guatiao::{FromValue, Schema, ToValue};
 
 use crate::record::{
-    Choices, Connection, Folder, Guest, Host, Kind, Opening, Profile, Record, Share,
-    Source, Trusted,
+    Choices, Connection, Folder, Guest, Host, Kind, Opening, Profile, Record, Share, Source,
+    Trusted,
 };
 
 /// How many openings are remembered.
@@ -155,8 +155,9 @@ impl Tables {
     }
 
     fn schema(&self) -> Result<RecordSchema, coqui_db::Error> {
-        RecordSchema::builder("bohio_app_collection", 4)
+        RecordSchema::builder("bohio_app_collection", 5)
             .oldest(4)
+            .step(5, Step::add_column("choices", "announce"))
             .table(&self.folders)
             .table(&self.hosts)
             .table(&self.connections)
