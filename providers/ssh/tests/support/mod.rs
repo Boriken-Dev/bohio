@@ -48,6 +48,8 @@ pub struct Seen {
     pub commands: Vec<String>,
     /// How many connections were accepted.
     pub connections: usize,
+    /// How many of them logged in.
+    pub logins: usize,
     /// The most session channels one connection had open at once.
     pub most_open: usize,
     /// How many connections have ended.
@@ -432,6 +434,7 @@ impl russh::server::Handler for Connection {
     }
 
     async fn auth_succeeded(&mut self, session: &mut Session) -> Result<(), Self::Error> {
+        self.seen.lock().unwrap().logins += 1;
         self.handles.lock().unwrap().push(session.handle());
         Ok(())
     }

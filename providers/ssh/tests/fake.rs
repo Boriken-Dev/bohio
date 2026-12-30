@@ -606,14 +606,24 @@ fn a_channel_open_that_times_out_keeps_the_connection_and_makes_no_new_one() {
         settings.reconnect = reconnect;
         settings.operation_timeout = Interval::from_millis(500);
         let source = ssh(settings);
-        for _ in 0..2 {
-            let message = first_error(&source);
-            assert!(!message.contains("was lost"), "{message}");
-        }
+        let messages = [first_error(&source), first_error(&source)];
+        // Another program of the machine can come upon the port, so those that log in are counted.
+        let seen = server.seen.lock().unwrap();
+        let (accepted, logins, ended) = (seen.connections, seen.logins, seen.ended);
+        // Held, a failure below would fail the server's threads too.
+        drop(seen);
+        let told = format!(
+            "reconnect = {reconnect}, {accepted} accepted, {logins} logged in, {ended} ended: {messages:?}"
+        );
+        assert!(
+            messages
+                .iter()
+                .all(|message| message.contains("did not open a channel in time")),
+            "{told}"
+        );
         assert_eq!(
-            server.seen.lock().unwrap().connections,
-            1,
-            "reconnect = {reconnect}: a slow server does not cost the healthy connection"
+            logins, 1,
+            "a slow server does not cost the healthy connection: {told}"
         );
     }
 }
