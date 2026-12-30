@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   is announced on the local network, without the computer's name, and another app finds it there; this can be turned off.
 - Passwords in the person's own vaults, the `[vault.NAME]` tables of `bohio-app.cfg`: a connection holds only the reference.
 - Vaults in the settings: how each stands, opening and locking them, what their providers offer (such as making their file),
-  adding, changing, renaming and removing them. A vault's file is chosen in the system's dialog; on Android and televisions, which
-  have none that names a file, one in the app's own folder is offered.
+  adding, changing, renaming and removing them. A new vault is offered a file in the app's own folder that goes by its name;
+  another one is chosen in the system's dialog, where there is one that names a file.
 - Import from PuTTY, mRemoteNG, Remmina, `.rdp` files and this app's own export. Passwords are never taken over.
 - `bohio-app-cli`: the same connections in a console, and a gateway without a window.
