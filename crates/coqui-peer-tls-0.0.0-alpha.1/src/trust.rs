@@ -1,6 +1,5 @@
 use alloc::sync::Arc;
 use core::net::SocketAddr;
-#[cfg(feature = "ca")]
 use core::time::Duration;
 #[cfg(feature = "ca")]
 use std::sync::{Mutex, PoisonError};
@@ -319,7 +318,7 @@ impl Trust {
     /// under `policy`; [`PeerError::Io`] of kind `InvalidData` wrapping the rustls error when
     /// the chain is refused, from which [`PeerError::refusal`] takes the [`Refusal`]
     /// (`NotPinned`, `NotAccepted`, `NotTrusted`, `ChainWhenPinned`); an expired or not yet
-    /// valid pinned certificate is rustls's `Expired` / `NotValidYet` there.
+    /// valid pinned certificate is rustls's `ExpiredContext` / `NotValidYetContext` there.
     pub fn verify_client_chain(
         &self,
         policy: &Policy,
@@ -863,15 +862,24 @@ fn check_pinned(
     }
     let (not_before, not_after) = crate::x509::validity(certificate.as_ref())
         .map_err(|_| rustls::Error::InvalidCertificate(rustls::CertificateError::BadEncoding))?;
-    let now = i64::try_from(now.as_secs()).unwrap_or(i64::MAX);
-    if now < not_before {
+    let seconds = i64::try_from(now.as_secs()).unwrap_or(i64::MAX);
+    let date = |seconds: i64| {
+        UnixTime::since_unix_epoch(Duration::from_secs(u64::try_from(seconds).unwrap_or(0)))
+    };
+    if seconds < not_before {
         return Err(rustls::Error::InvalidCertificate(
-            rustls::CertificateError::NotValidYet,
+            rustls::CertificateError::NotValidYetContext {
+                time: now,
+                not_before: date(not_before),
+            },
         ));
     }
-    if now > not_after {
+    if seconds > not_after {
         return Err(rustls::Error::InvalidCertificate(
-            rustls::CertificateError::Expired,
+            rustls::CertificateError::ExpiredContext {
+                time: now,
+                not_after: date(not_after),
+            },
         ));
     }
     Ok(())

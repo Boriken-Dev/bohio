@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-source-remote at 66e2cbd98226135d48e1f5af10fb2950e689efd2, with what it inherits written out.
+# guatiao/crates/guatiao-source-remote at 79c9a64b01e60d3d44edd3fdc5939d329a4fec40, with what it inherits written out.
 bin = [{ name = "guatiao-remote-server", path = "src/bin/guatiao-remote-server.rs" }]
 example = [{ name = "datagram_echo", required-features = ["webtransport"] }]
 [package]
@@ -23,11 +23,11 @@ crate-type = ["rlib", "cdylib"]
 [features]
 default = []
 entry = []
-tcp = ["dep:coqui-peer-psk", "dep:sha2", "dep:getrandom", "dep:coqui-net-acl", "dep:windows-sys"]
+tcp = ["dep:coqui-peer-psk", "dep:sha2", "dep:getrandom", "dep:coqui-net-acl", "dep:windows-sys", "dep:cabuya"]
 tls = ["tcp", "dep:coqui-peer", "coqui-peer/folder", "dep:coqui-peer-tls", "dep:rustls"]
 platform-roots = ["tls", "coqui-peer-tls/platform-roots"]
 quic = ["tls", "dep:quinn", "dep:tokio"]
-local = ["dep:interprocess", "dep:windows-sys"]
+local = ["dep:interprocess", "dep:windows-sys", "dep:cabuya"]
 shm = ["local", "dep:memmap2"]
 rdma = ["tcp", "dep:libloading", "dep:libc"]
 ws = ["tcp", "dep:coqui-transport-web", "coqui-transport-web/websocket", "dep:coqui-builder", "dep:url", "dep:coqui-peer"]
@@ -51,10 +51,10 @@ default-features = false
 features = ["anycfg", "json", "toml", "yaml"]
 [dependencies.anycfg]
 git = "https://github.com/jose-pr/anycfg-rs"
-rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840"
+rev = "840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1"
 [dependencies.coqui-peer-psk]
 git = "https://github.com/Boriken-Dev/coqui-peer-psk"
-rev = "0ea006dc16e70e3bf81f13d01efc9b451f057bac"
+rev = "99161ea6b42a7a2d4e97f0c9f4fe753e5bb1b256"
 optional = true
 [dependencies.sha2]
 version = "0.10"
@@ -69,11 +69,11 @@ optional = true
 features = ["serde"]
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "9e9f20669ce15b90265617901d583bc831ad446d"
+rev = "5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2"
 optional = true
 [dependencies.coqui-peer-tls]
 git = "https://github.com/Boriken-Dev/coqui-peer-tls"
-rev = "e00885ec1f05eeec7f9b7ddceaefa9070b15f76f"
+rev = "54284147fd7202742c5091e471a7851e5bf5cb94"
 optional = true
 features = ["generate", "serde", "acl"]
 [dependencies.rustls]
@@ -104,6 +104,12 @@ rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 optional = true
 [dependencies.url]
 version = "2.5"
+optional = true
+[dependencies.cabuya]
+git = "https://github.com/Boriken-Dev/cabuya"
+rev = "958a0b4f9a3c65eb849e90abfbd1a59344fa03fa"
+default-features = false
+features = ["places"]
 optional = true
 [target]
 [target."cfg(windows)"]
@@ -140,10 +146,10 @@ path = "../../examples/shelf_kind"
 path = "../../examples/shelf_kind/born"
 [dev-dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "9e9f20669ce15b90265617901d583bc831ad446d"
+rev = "5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2"
 [dev-dependencies.coqui-peer-tls]
 git = "https://github.com/Boriken-Dev/coqui-peer-tls"
-rev = "e00885ec1f05eeec7f9b7ddceaefa9070b15f76f"
+rev = "54284147fd7202742c5091e471a7851e5bf5cb94"
 features = ["generate"]
 [dev-dependencies.rustls]
 version = "0.23"

@@ -1,10 +1,14 @@
-//! TOML text edited in place: what is set or removed changes, and every other byte stays.
+//! TOML text edited in place: what is set, removed or renamed changes, and every other byte
+//! stays.
 
 mod lines;
 mod node;
+mod written;
 
 use serde::Serialize;
-use toml_edit::{Array, Decor, DocumentMut, InlineTable, Item, RawString, Table, TableLike, Value};
+use toml_edit::{
+    Array, Decor, DocumentMut, InlineTable, Item, Key, RawString, Table, TableLike, Value,
+};
 
 use crate::codec::CodecError;
 use crate::convert::escape;
@@ -12,6 +16,7 @@ use crate::error::Error;
 use crate::formats::{Formats, Options};
 use crate::update::FileUpdate;
 use node::Node;
+use written::{Lifted, Written};
 
 /// The name a registry must know TOML by for [`Formats::edit_file`].
 const TOML: &str = "toml";
@@ -44,6 +49,10 @@ pub struct Document {
     meant: Node,
     /// Whether any line ends in `\r\n`.
     carriage: bool,
+    /// How the text writes its names, when the editor's printing would not give it back.
+    written: Option<Written>,
+    /// Whether the text can be printed as it is.
+    faithful: bool,
 }
 
 impl Document {
@@ -54,7 +63,7 @@ impl Document {
     /// [`Error::Parse`] with the line and column when it is not TOML.
     pub fn parse(text: &str) -> Result<Self, Error> {
         let (head, body) = lines::split_head(text);
-        let document = body.parse::<DocumentMut>().map_err(|error| {
+        let parsed = toml_edit::Document::parse(body).map_err(|error| {
             let offset = head.len() + error.span().map_or(0, |span| span.start);
             let place = CodecError::at_offset(text.as_bytes(), offset);
             Error::Parse {
@@ -64,12 +73,20 @@ impl Document {
                 message: Some(error.message().to_owned()),
             }
         })?;
+        let mut document = parsed.clone().into_mut();
+        let kept = |printed: String| lines::restore(body, &printed) == body;
+        let written = (!kept(document.to_string())).then(|| Written::mark(&parsed, &mut document));
+        let faithful = written
+            .as_ref()
+            .is_none_or(|written| kept(written.print(&document)));
         Ok(Self {
             head: head.len(),
             meant: Node::read_table(document.as_table()),
             carriage: text.contains("\r\n"),
             original: text.to_owned(),
             document,
+            written,
+            faithful,
         })
     }
 
@@ -104,13 +121,29 @@ impl Document {
             });
         }
         let had_keys = has_keys(self.document.as_table());
+        let apart = self.lift();
+        let done = self.write(path, node, drop_others);
+        let loose = self.put_back(apart);
+        done?;
+        self.keep_loose(loose);
+        self.settle_opening(had_keys);
+        Ok(())
+    }
+
+    /// [`Document::put`] without what keeps the comments and the opening where they are.
+    fn write(&mut self, path: &[&str], node: Node, drop_others: bool) -> Result<(), Error> {
         let mut edit = Edit::of(&self.document, self.carriage, drop_others);
+        if let Some(written) = &self.written {
+            // Past the headers taken out too, whose spelling a new one must not be given.
+            edit.next = edit.next.max(written.next_position());
+        }
         match path.split_last() {
             None => edit.table(self.document.as_table_mut(), &node, None),
             Some((last, parents)) => {
                 let (at, position) = walk(self.document.as_table_mut(), parents, true)?
                     .ok_or_else(|| not_a_table(parents))?;
                 edit.key(at, last, &node, position);
+                place_first(self.document.as_table_mut(), parents);
             }
         }
         if drop_others {
@@ -119,7 +152,6 @@ impl Document {
             self.meant.merge(path, node);
         }
         self.keep_loose(edit.loose);
-        self.settle_opening(had_keys);
         Ok(())
     }
 
@@ -130,6 +162,15 @@ impl Document {
     ///
     /// [`Error::NotATable`] when a name on the way is a value.
     pub fn remove(&mut self, path: &[&str]) -> Result<bool, Error> {
+        let apart = self.lift();
+        let taken = self.take(path);
+        let loose = self.put_back(apart);
+        self.keep_loose(loose);
+        taken
+    }
+
+    /// [`Document::remove`] without what keeps the comments where they are.
+    fn take(&mut self, path: &[&str]) -> Result<bool, Error> {
         let Some((last, parents)) = path.split_last() else {
             return Ok(false);
         };
@@ -161,15 +202,63 @@ impl Document {
         Ok(true)
     }
 
+    /// Gives the key or table at `path` the name `name` in the same table, and says whether it was
+    /// there. Every other byte of the text stays: its place among its neighbours, comments,
+    /// spacing and sub-tables. Renaming to the same name changes nothing and returns `Ok(true)`.
+    ///
+    /// ```
+    /// use anycfg::Document;
+    ///
+    /// let mut document = Document::parse("[old]\nport = 80 # keep\n[old.tls]\non = true\n")?;
+    /// assert!(document.rename(&["old"], "server")?);
+    /// assert_eq!(
+    ///     document.to_text()?,
+    ///     "[server]\nport = 80 # keep\n[server.tls]\non = true\n",
+    /// );
+    /// # Ok::<(), anycfg::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotATable`] when a name on the way is a value; [`Error::AlreadyExists`] when the
+    /// table already has `name`. The document is then as it was.
+    pub fn rename(&mut self, path: &[&str], name: &str) -> Result<bool, Error> {
+        let Some((last, parents)) = path.split_last() else {
+            return Ok(false);
+        };
+        let Some(at) = walk_holding(self.document.as_table_mut(), parents)? else {
+            return Ok(false);
+        };
+        if !at.contains_key(last) {
+            return Ok(false);
+        }
+        if *last == name {
+            return Ok(true);
+        }
+        if at.contains_key(name) {
+            return Err(already_exists(parents, name));
+        }
+        at.rename(last, name);
+        self.meant.rename(path, name);
+        Ok(true)
+    }
+
     /// The text, once it is read again and says what was meant.
     ///
     /// # Errors
     ///
-    /// [`Error::EditMismatch`] when it would say something else: nothing should then be written.
+    /// [`Error::EditMismatch`] when it would say something else, or when the text that was read
+    /// cannot be printed as it was: nothing should then be written. No valid TOML is known to be
+    /// such; a dotted key reaching into an array of tables from another header is.
     pub fn to_text(&self) -> Result<String, Error> {
         let (head, body) = self.original.split_at(self.head);
         let mut head = head.to_owned();
-        let edited = self.document.to_string();
+        let edited = match &self.written {
+            None => self.document.to_string(),
+            // Refused rather than rearranged.
+            Some(_) if !self.faithful => return Err(Error::EditMismatch),
+            Some(written) => written.print(&self.document),
+        };
         if !edited.is_empty() && head.trim_start_matches('\u{feff}').starts_with('#') {
             // A `#!` line that was the whole file has no ending yet.
             if !head.ends_with('\n') {
@@ -181,6 +270,21 @@ impl Document {
             Ok(read) if read.meant == self.meant => Ok(text),
             _ => Err(Error::EditMismatch),
         }
+    }
+
+    /// In a text printed here, a comment standing apart is left where it is by an edit that takes
+    /// out what is under it: the editor would move it within its table of dotted keys, past what
+    /// stood between.
+    fn lift(&mut self) -> Option<Lifted> {
+        self.written
+            .is_some()
+            .then(|| written::lift(&mut self.document))
+    }
+
+    fn put_back(&mut self, lifted: Option<Lifted>) -> Vec<Loose> {
+        lifted.map_or_else(Vec::new, |lifted| {
+            written::put_back(&mut self.document, lifted)
+        })
     }
 
     /// Puts each comment whose neighbour went before the table that now follows, or at the end.
@@ -442,10 +546,116 @@ fn on_one_line(text: &str) -> Value {
     written.parse().unwrap_or_else(|_| Value::from(text))
 }
 
+fn dotted_path<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+    parts.into_iter().map(escape).collect::<Vec<_>>().join(".")
+}
+
 fn not_a_table(path: &[&str]) -> Error {
-    let path: Vec<String> = path.iter().map(|name| escape(name)).collect();
     Error::NotATable {
-        path: path.join("."),
+        path: dotted_path(path.iter().copied()),
+    }
+}
+
+fn already_exists(parents: &[&str], name: &str) -> Error {
+    Error::AlreadyExists {
+        path: dotted_path(parents.iter().copied().chain([name])),
+    }
+}
+
+enum Holding<'a> {
+    Table(&'a mut Table),
+    Inline(&'a mut InlineTable),
+}
+
+impl Holding<'_> {
+    fn contains_key(&self, key: &str) -> bool {
+        match self {
+            Self::Table(table) => table.contains_key(key),
+            Self::Inline(table) => table.contains_key(key),
+        }
+    }
+
+    fn rename(self, old: &str, new: &str) {
+        match self {
+            Self::Table(table) => rename_in_table(table, old, new),
+            Self::Inline(table) => rename_in_inline(table, old, new),
+        }
+    }
+}
+
+fn walk_holding<'a>(root: &'a mut Table, path: &[&str]) -> Result<Option<Holding<'a>>, Error> {
+    let mut at = Holding::Table(root);
+    for (index, key) in path.iter().enumerate() {
+        let item = match at {
+            Holding::Table(table) => table.get_mut(key),
+            Holding::Inline(table) => match table.get_mut(key) {
+                Some(Value::InlineTable(inner)) => {
+                    at = Holding::Inline(inner);
+                    continue;
+                }
+                Some(_) => return Err(not_a_table(&path[..=index])),
+                None => return Ok(None),
+            },
+        };
+        let Some(item) = item else {
+            return Ok(None);
+        };
+        at = match item {
+            Item::Table(table) => Holding::Table(table),
+            Item::Value(Value::InlineTable(table)) => Holding::Inline(table),
+            _ => return Err(not_a_table(&path[..=index])),
+        };
+    }
+    Ok(Some(at))
+}
+
+fn renamed_key(old: &Key, name: &str) -> Key {
+    Key::new(name)
+        .with_leaf_decor(old.leaf_decor().clone())
+        .with_dotted_decor(old.dotted_decor().clone())
+}
+
+/// Replaces `old` with `new` without changing the order or formatting of the entries around it.
+fn rename_in_table(table: &mut Table, old: &str, new: &str) {
+    let keys: Vec<String> = table.iter().map(|(key, _)| key.to_owned()).collect();
+    let Some(at) = keys.iter().position(|key| key == old) else {
+        return;
+    };
+    let mut tail = Vec::with_capacity(keys.len() - at);
+    for key in &keys[at..] {
+        if let Some(entry) = table.remove_entry(key) {
+            tail.push(entry);
+        }
+    }
+    for (index, (key, item)) in tail.into_iter().enumerate() {
+        let key = if index == 0 {
+            renamed_key(&key, new)
+        } else {
+            key
+        };
+        table.insert_formatted(&key, item);
+    }
+}
+
+/// Replaces `old` with `new` in an inline table without changing order or surrounding formatting.
+fn rename_in_inline(table: &mut InlineTable, old: &str, new: &str) {
+    let keys: Vec<String> = table.iter().map(|(key, _)| key.to_owned()).collect();
+    let Some(at) = keys.iter().position(|key| key == old) else {
+        return;
+    };
+    let mut tail = Vec::with_capacity(keys.len() - at);
+    for key in &keys[at..] {
+        if let Some(entry) = table.remove_entry(key) {
+            tail.push(entry);
+        }
+    }
+    for (index, (key, value)) in tail.into_iter().enumerate() {
+        let key = if index == 0 {
+            renamed_key(&key, new)
+        } else {
+            key
+        };
+        table.insert_formatted(&key, value);
     }
 }
 
@@ -486,6 +696,24 @@ fn own_position(item: &Item) -> Option<isize> {
 /// Whether a table shows a header, and so has a place among the others.
 fn has_header(table: &Table) -> bool {
     !table.is_dotted() && (!table.is_implicit() || has_keys(table))
+}
+
+/// Gives the table at `path` a place when it is the only one with a header, as one made on the way
+/// to a key has none, and what opens the file is kept above the first table by its place.
+fn place_first(root: &mut Table, path: &[&str]) {
+    if !positions(root).is_empty() {
+        return;
+    }
+    let mut table = root;
+    for name in path {
+        let Some(inner) = table.get_mut(name).and_then(Item::as_table_mut) else {
+            return;
+        };
+        table = inner;
+    }
+    if !path.is_empty() && has_header(table) {
+        table.set_position(Some(0));
+    }
 }
 
 fn has_keys(table: &Table) -> bool {

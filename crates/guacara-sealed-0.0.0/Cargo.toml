@@ -1,4 +1,4 @@
-# guacara/crates/guacara-sealed at 71f1d7364db620af6fe85a83764d0aa98948aa3c, with what it inherits written out.
+# guacara/crates/guacara-sealed at b3f1597b866a8824a13748d0d7d23d1f833c6724, with what it inherits written out.
 [package]
 name = "guacara-sealed"
 description = "An encrypted file with one master key and key slots that each wrap it, like LUKS"

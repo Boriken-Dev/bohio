@@ -15,9 +15,6 @@ pub mod connection;
 pub mod dialect;
 mod error;
 mod percent;
-#[cfg(feature = "guatiao")]
-#[cfg_attr(docsrs, doc(cfg(feature = "guatiao")))]
-pub mod schema;
 mod split;
 pub mod uri;
 

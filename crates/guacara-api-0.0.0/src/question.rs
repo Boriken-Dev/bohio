@@ -10,7 +10,7 @@ pub const MAX_TEXT: usize = 200;
 /// The most entries of a list (hosts, fields) in a question; the rest is counted.
 pub const MAX_LISTED: usize = 5;
 
-/// `text` on one line: without control, format, line and paragraph separator characters, trimmed, and at most `most`
+/// `text` on one line: without control, format, blank, line and paragraph separator characters, trimmed, and at most `most`
 /// characters (one or more), the last of them `…` when something was cut.
 #[must_use]
 pub fn plain(text: &str, most: usize) -> String {
@@ -80,27 +80,35 @@ pub fn site(text: &str, most: usize) -> String {
     }
 }
 
-/// Whether `c` is of the category format (Cf), a line or paragraph separator, or in a block Unicode keeps for
-/// characters nobody sees.
+/// Whether `c` is of the category format (Cf), a line or paragraph separator, a letter or mark that draws nothing, or in
+/// a block Unicode keeps for characters nobody sees.
 const fn is_hidden(c: char) -> bool {
     matches!(c,
         '\u{ad}'
+        | '\u{34f}'
         | '\u{600}'..='\u{605}'
         | '\u{61c}'
         | '\u{6dd}'
         | '\u{70f}'
         | '\u{890}'..='\u{891}'
         | '\u{8e2}'
-        | '\u{180e}'
+        | '\u{115f}'..='\u{1160}'
+        | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}'
         | '\u{200b}'..='\u{200f}'
         | '\u{2028}'..='\u{202e}'
         | '\u{2060}'..='\u{206f}'
+        | '\u{2800}'
+        | '\u{3164}'
+        | '\u{fe00}'..='\u{fe0f}'
         | '\u{feff}'
+        | '\u{ffa0}'
         | '\u{fff0}'..='\u{fffb}'
         | '\u{110bd}'
         | '\u{110cd}'
         | '\u{13430}'..='\u{1343f}'
         | '\u{1bca0}'..='\u{1bca3}'
+        | '\u{1d159}'
         | '\u{1d173}'..='\u{1d17a}'
         | '\u{e0000}'..='\u{e0fff}')
 }
@@ -136,6 +144,16 @@ mod tests {
             '\u{206f}',
             '\u{feff}',
             '\u{fff9}',
+            '\u{34f}',
+            '\u{115f}',
+            '\u{17b4}',
+            '\u{180b}',
+            '\u{2800}',
+            '\u{3164}',
+            '\u{fe0f}',
+            '\u{ffa0}',
+            '\u{1d159}',
+            '\u{e0100}',
             '\u{e0041}',
         ] {
             let text: String = ['a', hidden, 'b'].into_iter().collect();
@@ -146,6 +164,11 @@ mod tests {
             "Correo de José 日本 العربية"
         );
         assert_eq!(plain("\u{200b}\u{2028} ", 5), "");
+        assert_eq!(
+            plain("\u{3164}\u{2800}", 5),
+            "",
+            "a name of blank letters is none"
+        );
     }
 
     #[test]

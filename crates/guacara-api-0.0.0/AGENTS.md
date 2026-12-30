@@ -318,8 +318,8 @@ page a `Listing` asks for from infos in the order of their ids, starting after `
 ## What a provider says of its settings (`guacara_api::SettingUse`)
 
 ```rust
-pub enum SettingUse { MachineId, MachineAddress, MachineCertificate, MachineIdentity, DemonstrationItems }   // non_exhaustive; Copy
-SettingUse::KEY == "x-guacara-use";   SettingUse::{MACHINE_ID, MACHINE_ADDRESS, MACHINE_CERTIFICATE, MACHINE_IDENTITY, DEMONSTRATION_ITEMS}: &str
+pub enum SettingUse { MachineId, MachineAddress, MachineCertificate, MachineIdentity, InstallationId, DemonstrationItems }   // non_exhaustive; Copy
+SettingUse::KEY == "x-guacara-use";   SettingUse::{MACHINE_ID, MACHINE_ADDRESS, MACHINE_CERTIFICATE, MACHINE_IDENTITY, INSTALLATION_ID, DEMONSTRATION_ITEMS}: &str
 SettingUse::word(self) -> &'static str
 SettingUse::find(self, schema: &Value) -> Option<String>   // the name of the top-level setting said to be for this
 ```
@@ -327,6 +327,7 @@ SettingUse::find(self, schema: &Value) -> Option<String>   // the name of the to
 A host never compares a provider's id. A provider writes `#[schema(annotate("x-guacara-use", SettingUse::MACHINE_ID))]` on
 a setting a host can do more for than draw a field: the id and the address of the paired machine it asks (a host offers
 the machines it is paired with in place of both), the file of this machine's identity (a host fills in its own), the
+UUID a server knows this installation by (a host keeps one and fills it in where it is left out), the
 items themselves (it keeps nothing: for demonstrations, which a release does not offer). A provider that writes none is
 drawn from its schema like any other.
 

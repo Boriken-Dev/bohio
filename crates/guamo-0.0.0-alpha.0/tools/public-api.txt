@@ -139,50 +139,12 @@ pub fn guamo::dialect::Standard::plus_is_space(&self) -> bool
 pub fn guamo::dialect::Standard::repeated(&self) -> guamo::dialect::Repeated
 pub fn guamo::dialect::Standard::several_hosts(&self) -> bool
 pub fn guamo::dialect::Standard::undeclared(&self) -> guamo::dialect::Undeclared
-impl<D: guamo::dialect::Dialect> guamo::dialect::Dialect for guamo::schema::SchemaDialect<'_, D>
-pub fn guamo::schema::SchemaDialect<'_, D>::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
-pub fn guamo::schema::SchemaDialect<'_, D>::host(&self) -> guamo::dialect::HostRule
-pub fn guamo::schema::SchemaDialect<'_, D>::key_case(&self) -> guamo::dialect::KeyCase
-pub fn guamo::schema::SchemaDialect<'_, D>::option(&self, &str) -> guamo::dialect::OptionKind
-pub fn guamo::schema::SchemaDialect<'_, D>::owns_rest(&self, &str) -> bool
-pub fn guamo::schema::SchemaDialect<'_, D>::plus_is_space(&self) -> bool
-pub fn guamo::schema::SchemaDialect<'_, D>::repeated(&self) -> guamo::dialect::Repeated
-pub fn guamo::schema::SchemaDialect<'_, D>::several_hosts(&self) -> bool
-pub fn guamo::schema::SchemaDialect<'_, D>::undeclared(&self) -> guamo::dialect::Undeclared
 pub trait guamo::dialect::Resolver
 pub fn guamo::dialect::Resolver::dialect(&self, &str) -> core::option::Option<&dyn guamo::dialect::Dialect>
 pub fn guamo::dialect::Resolver::schemes(&self) -> alloc::vec::Vec<alloc::string::String>
 impl guamo::dialect::Resolver for [(&str, &dyn guamo::dialect::Dialect)]
 pub fn [(&str, &dyn guamo::dialect::Dialect)]::dialect(&self, &str) -> core::option::Option<&dyn guamo::dialect::Dialect>
 pub fn [(&str, &dyn guamo::dialect::Dialect)]::schemes(&self) -> alloc::vec::Vec<alloc::string::String>
-pub mod guamo::schema
-#[non_exhaustive] pub enum guamo::schema::OptionError
-pub guamo::schema::OptionError::Memory
-pub guamo::schema::OptionError::Refused(guatiao::schema::ValidationError)
-pub guamo::schema::OptionError::Repeated
-pub guamo::schema::OptionError::Repeated::key: alloc::string::String
-impl core::error::Error for guamo::schema::OptionError
-impl core::fmt::Display for guamo::schema::OptionError
-pub fn guamo::schema::OptionError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct guamo::schema::SchemaDialect<'a, D>
-impl<'a, D: guamo::dialect::Dialect> guamo::schema::SchemaDialect<'a, D>
-pub fn guamo::schema::SchemaDialect<'a, D>::over(guatiao::schema::read::SchemaRef<'a>, D) -> Self
-impl<'a> guamo::schema::SchemaDialect<'a>
-pub fn guamo::schema::SchemaDialect<'a>::new(guatiao::schema::read::SchemaRef<'a>) -> Self
-impl<D: core::fmt::Debug> core::fmt::Debug for guamo::schema::SchemaDialect<'_, D>
-pub fn guamo::schema::SchemaDialect<'_, D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl<D: guamo::dialect::Dialect> guamo::dialect::Dialect for guamo::schema::SchemaDialect<'_, D>
-pub fn guamo::schema::SchemaDialect<'_, D>::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
-pub fn guamo::schema::SchemaDialect<'_, D>::host(&self) -> guamo::dialect::HostRule
-pub fn guamo::schema::SchemaDialect<'_, D>::key_case(&self) -> guamo::dialect::KeyCase
-pub fn guamo::schema::SchemaDialect<'_, D>::option(&self, &str) -> guamo::dialect::OptionKind
-pub fn guamo::schema::SchemaDialect<'_, D>::owns_rest(&self, &str) -> bool
-pub fn guamo::schema::SchemaDialect<'_, D>::plus_is_space(&self) -> bool
-pub fn guamo::schema::SchemaDialect<'_, D>::repeated(&self) -> guamo::dialect::Repeated
-pub fn guamo::schema::SchemaDialect<'_, D>::several_hosts(&self) -> bool
-pub fn guamo::schema::SchemaDialect<'_, D>::undeclared(&self) -> guamo::dialect::Undeclared
-pub fn guamo::schema::read<'p>(impl core::iter::traits::collect::IntoIterator<Item = guamo::connection::Pair<'p>>, guatiao::schema::read::SchemaRef<'_>) -> core::result::Result<guatiao::value::value::Value, guamo::schema::OptionError>
-pub fn guamo::schema::read_in<'p>(impl core::iter::traits::collect::IntoIterator<Item = guamo::connection::Pair<'p>>, guatiao::schema::read::SchemaRef<'_>, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guamo::schema::OptionError>
 pub mod guamo::uri
 pub struct guamo::uri::Component<'a>
 impl<'a> guamo::uri::Component<'a>
@@ -388,16 +350,6 @@ pub fn guamo::dialect::Standard::plus_is_space(&self) -> bool
 pub fn guamo::dialect::Standard::repeated(&self) -> guamo::dialect::Repeated
 pub fn guamo::dialect::Standard::several_hosts(&self) -> bool
 pub fn guamo::dialect::Standard::undeclared(&self) -> guamo::dialect::Undeclared
-impl<D: guamo::dialect::Dialect> guamo::dialect::Dialect for guamo::schema::SchemaDialect<'_, D>
-pub fn guamo::schema::SchemaDialect<'_, D>::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
-pub fn guamo::schema::SchemaDialect<'_, D>::host(&self) -> guamo::dialect::HostRule
-pub fn guamo::schema::SchemaDialect<'_, D>::key_case(&self) -> guamo::dialect::KeyCase
-pub fn guamo::schema::SchemaDialect<'_, D>::option(&self, &str) -> guamo::dialect::OptionKind
-pub fn guamo::schema::SchemaDialect<'_, D>::owns_rest(&self, &str) -> bool
-pub fn guamo::schema::SchemaDialect<'_, D>::plus_is_space(&self) -> bool
-pub fn guamo::schema::SchemaDialect<'_, D>::repeated(&self) -> guamo::dialect::Repeated
-pub fn guamo::schema::SchemaDialect<'_, D>::several_hosts(&self) -> bool
-pub fn guamo::schema::SchemaDialect<'_, D>::undeclared(&self) -> guamo::dialect::Undeclared
 pub trait guamo::Resolver
 pub fn guamo::Resolver::dialect(&self, &str) -> core::option::Option<&dyn guamo::dialect::Dialect>
 pub fn guamo::Resolver::schemes(&self) -> alloc::vec::Vec<alloc::string::String>

@@ -1,5 +1,6 @@
 //! The Bitwarden provider's settings.
 
+use guacara_api::SettingUse;
 use guacara_api::guatiao::{FromValue, Schema, Secret, ToValue};
 
 /// What an instance of the Bitwarden provider is built from.
@@ -72,12 +73,14 @@ pub struct BitwardenSettings {
         advanced
     )]
     pub client_secret: Option<Secret<String>>,
-    /// The identifier this instance gives the server as its device: a UUID. Not a secret. One is made when the
-    /// instance is built if absent; keep it in the configuration, or the server sees a new device every time.
+    /// The identifier this instance gives the server as its device: a UUID. Not a secret. A host
+    /// that keeps an installation id fills it in where it is absent; without either one is made when the instance is built,
+    /// and the server sees a new device every time.
     #[schema(
         title = "Device ID",
-        description = "How this app names itself to the server. One is made for you; keep it, or the server shows a new device every time.",
-        advanced
+        description = "How this app names itself to the server. Leave it empty: one is made for you and kept.",
+        advanced,
+        annotate("x-guacara-use", SettingUse::INSTALLATION_ID)
     )]
     pub device_id: Option<String>,
     /// How many seconds one exchange with the server may take. Default 60.

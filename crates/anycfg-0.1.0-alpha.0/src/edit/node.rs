@@ -141,6 +141,31 @@ impl Node {
             entries.retain(|(name, _)| name != last);
         }
     }
+
+    /// The same change [`Document::rename`](super::Document::rename) makes.
+    pub(super) fn rename(&mut self, path: &[&str], name: &str) {
+        if let Some((last, parents)) = path.split_last()
+            && let Some(entries) = self.find_table(parents)
+            && let Some((key, _)) = entries.iter_mut().find(|(key, _)| key == last)
+        {
+            *key = name.to_owned();
+        }
+    }
+
+    fn find_table(&mut self, path: &[&str]) -> Option<&mut Vec<(String, Self)>> {
+        let mut at = self;
+        for key in path {
+            let Self::Table(entries) = at else {
+                return None;
+            };
+            let (_, child) = entries.iter_mut().find(|(name, _)| name == key)?;
+            at = child;
+        }
+        match at {
+            Self::Table(entries) => Some(entries),
+            _ => None,
+        }
+    }
 }
 
 /// A table's order is not part of what it says; a float is compared by its bits, so a `nan` is itself.

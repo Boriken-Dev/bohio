@@ -362,12 +362,13 @@ impl Guacara {
         }
     }
 
-    /// Opens the offline copy by its key, once, the first time the cache is used. A failure is logged and leaves it
-    /// locked.
-    pub(crate) fn cache_open_by_key(&self, caller: &Caller) {
+    /// Opens the offline copy by its key, else by the password a person is asked for, each once, the first time the cache is used.
+    /// A failure is logged and leaves it locked.
+    pub(crate) fn cache_open_first(&self, caller: &Caller) {
         #[cfg(feature = "cache-file")]
         if self.cache_file_off().is_none() {
             file::open_by_key(self, caller);
+            file::open_by_asking(self, caller);
         }
         #[cfg(not(feature = "cache-file"))]
         let _ = caller;

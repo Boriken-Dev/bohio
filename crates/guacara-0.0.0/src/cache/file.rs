@@ -9,12 +9,13 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use guacara_api::guatiao::value::wire;
-use guacara_api::guatiao::{Alloc, FromValue, Secret, ToValue};
+use guacara_api::guatiao::{Alloc, FromValue, Schema, Secret, ToValue, Value};
 use guacara_api::{Caller, Field, Outcome, Reference};
 use guacara_sealed::{DEFAULT_LOCK_TIMEOUT, Error as SealedError, NewSlot, Sealed, create_within};
 use zeroize::Zeroizing;
 
 use super::{Cache, Entry, Forgotten, Key};
+use crate::ask::{Ask, Asked};
 use crate::error::Error;
 use crate::guacara::Guacara;
 
@@ -36,6 +37,8 @@ struct State {
     sealed: Option<Sealed>,
     /// The key was tried, or the cache was locked by hand: the key opens it again only through `cache_unlock`.
     key_done: bool,
+    /// The person was asked for the password, or closed the file: they are not asked again by themselves.
+    asked: bool,
     /// What was forgotten here and has not reached the file yet.
     forgotten: Vec<Forgotten>,
     limits: Limits,
@@ -110,6 +113,7 @@ impl Shelf {
         let mut state = self.state();
         state.sealed = None;
         state.key_done = true;
+        state.asked = true;
         state.forgotten.clear();
     }
 
@@ -493,5 +497,53 @@ pub(super) fn open_by_key(guacara: &Guacara, caller: &Caller) {
             tracing::warn!("cache.file.key opens no slot of the cache file; it stays locked")
         }
         Err(error) => tracing::warn!(%error, "the cache file was not opened by its key"),
+    }
+}
+
+/// How often a password that does not open the file is asked for again.
+const TRIES: usize = 3;
+
+/// Opens a file that is there with the password a person gives, where `cache.file.ask` wants it.
+pub(super) fn open_by_asking(guacara: &Guacara, caller: &Caller) {
+    let Some(file) = guacara.cache_settings.file.as_ref().filter(|file| file.ask) else {
+        return;
+    };
+    let Some(asker) = guacara.asker.as_ref().filter(|_| caller.attended) else {
+        return;
+    };
+    // One that is not there is made by `cache_unlock` alone, never with a password mistyped here.
+    if !file.path.exists() {
+        return;
+    }
+    {
+        let mut state = guacara.cache.file.state();
+        if state.asked || state.sealed.is_some() {
+            return;
+        }
+        state.asked = true;
+    }
+    let mut why = None;
+    for _ in 0..TRIES {
+        let Asked::Answered(given) = asker.ask(Ask {
+            title: "Password of the offline copy".to_owned(),
+            wants: <Secret<String> as Schema>::schema_in(Alloc::wiping())
+                .unwrap_or_else(|_| Value::null()),
+            instance: String::new(),
+            item: None,
+            why: why.take(),
+        }) else {
+            return;
+        };
+        let Ok(password) = <&str>::try_from(&given) else {
+            return;
+        };
+        match unlock(guacara, Some(&Secret::new(password.to_owned())), caller) {
+            Ok(Outcome::Done) => return,
+            Ok(_) => why = Some("that password does not open it".to_owned()),
+            Err(error) => {
+                tracing::warn!(%error, "the cache file was not opened by its password");
+                return;
+            }
+        }
     }
 }

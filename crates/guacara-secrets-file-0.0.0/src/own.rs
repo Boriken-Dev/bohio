@@ -27,7 +27,7 @@ pub const PASSPHRASE: &str = "passphrase";
 #[map(crate = ::guacara_api::guatiao)]
 pub(crate) struct SetUp {
     /// The password that opens the file.
-    #[schema(title = "Password")]
+    #[schema(title = "Password", format = "new-password")]
     password: Secret<String>,
 }
 
@@ -39,7 +39,7 @@ pub(crate) struct AddPassword {
     #[schema(title = "Label")]
     label: String,
     /// The new password.
-    #[schema(title = "Password")]
+    #[schema(title = "Password", format = "new-password")]
     password: Secret<String>,
 }
 
@@ -51,7 +51,7 @@ pub(crate) struct ChangePassword {
     #[schema(title = "Current password")]
     current: Secret<String>,
     /// The password it becomes.
-    #[schema(title = "New password")]
+    #[schema(title = "New password", format = "new-password")]
     password: Secret<String>,
 }
 

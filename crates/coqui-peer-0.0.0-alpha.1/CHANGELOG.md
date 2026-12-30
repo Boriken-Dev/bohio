@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `Folder::lock` can lock an existing read-only lock file and returns `Ok(None)` when locking reports `Unsupported` or `ENOLCK`.
 - A removed peer cannot put itself back. `TrustStore::remove` during an `announce_successor`, `prove_successor`, `promote_successor` or `accept` of the same peer could be written over, so a peer whose session was still open could stay accepted by announcing successors in a loop. These, `accept_key` and `retire_now` now read and write under one lock, a mutex of the store and then the storage's lock on `accepted.lock`; between processes that needs a storage that can lock.
 - A new file is made where hard links are refused, as they are to an app on Android (`storage::Folder`'s `create`, `file::write_new` before): the finished file is renamed into place under a lock on its directory, so an identity can be made and kept there.
 - On Android a lock on `waiting.lock` is taken whatever the Rust release: `rustix` is a dependency there, and only there, with the feature `folder`.

@@ -17,8 +17,9 @@ use crate::file;
 ///   record so and checks it. On Windows a file inherits its directory's access control list,
 ///   whichever the access.
 /// - Nothing is created until a record is written or a lock taken; the directories are then.
-/// - [`lock`](Storage::lock) locks an empty file of that name, which stays; `None` where the file
-///   system has no locks.
+/// - [`lock`](Storage::lock) locks an empty file of that name, which stays, opening it for reading
+///   if writing is denied. It returns `None` where the file system has no locks. On such a file
+///   system, two programs that change the same file at once may lose one change.
 /// - On Unix, where hard links are refused (an Android app's own files, a FAT volume), a
 ///   [`create`](Storage::create) holds back other creates by a lock on the directory. A
 ///   [`replace`](Storage::replace) of the same name at that instant can be written over there.
@@ -226,14 +227,17 @@ impl Storage for Folder {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(false);
+        let file = file::retried(|| match options.open(&path) {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                fs::File::open(&path).map_err(|_| error)
+            }
+            result => result,
+        })?;
         match file::lock(&file) {
             Ok(()) => Ok(Some(Box::new(file))),
-            Err(error) if error.kind() == io::ErrorKind::Unsupported => Ok(None),
+            Err(error) if file::no_locks(&error) => Ok(None),
             Err(error) => Err(error),
         }
     }

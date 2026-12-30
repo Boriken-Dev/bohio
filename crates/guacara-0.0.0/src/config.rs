@@ -8,10 +8,10 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::Instant;
 
-use anycfg::Formats;
+use anycfg::{Document, FileUpdate, Formats};
 use guacara_api::guatiao::schema::validate_map;
-use guacara_api::guatiao::{FromValue, Schema, ToValue, Value};
-use guatiao_serde::Presentation;
+use guacara_api::guatiao::{FromValue, Map, Schema, ToValue, Value};
+use guatiao_serde::{Presentation, Serializable};
 
 use crate::error::Error;
 use crate::settings::Settings;
@@ -46,17 +46,76 @@ fn detect<'a>(bytes: &'a [u8], name: &str) -> Result<(&'static str, Option<&'a s
     Ok((format, line.map(|line| line.trim_start_matches('\u{feff}'))))
 }
 
-/// Whether configuration text is TOML, which can be edited a line at a time. `name` is the file's.
-///
-/// # Errors
-///
-/// [`Error::Config`] when its first line or the extension names no format that is read.
-pub fn is_toml(bytes: &[u8], name: &str) -> Result<bool, Error> {
-    Ok(detect(bytes, name)?.0 == TOML)
-}
-
 fn config(why: impl Into<String>) -> Error {
     Error::Config { why: why.into() }
+}
+
+impl From<anycfg::Error> for Error {
+    fn from(error: anycfg::Error) -> Self {
+        config(error.to_string())
+    }
+}
+
+/// The name of the file at `path`, which with its first line says its format.
+fn file_name(path: &Path) -> &str {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(FILE_NAME)
+}
+
+/// The TOML text `held`, which says `was`, made to say `next`: only what differs is written, and the rest stays as a person wrote
+/// it. `None` when it cannot be edited so.
+fn edited(held: &[u8], was: &Settings, next: &Settings, name: &str) -> Option<Vec<u8>> {
+    let mut document = Document::parse(core::str::from_utf8(held).ok()?).ok()?;
+    // A new table is compared with the defaults, so it says only what is none.
+    let mut was = was.clone();
+    for name in next.instances.keys() {
+        was.instances.entry(name.clone()).or_default();
+    }
+    for name in next.peers.keys() {
+        was.peers.entry(name.clone()).or_default();
+    }
+    for name in next.programs.keys() {
+        was.programs.entry(name.clone()).or_default();
+    }
+    let (before, after) = (was.to_value().ok()?, next.to_value().ok()?);
+    let (before, after) = (
+        <&Map>::try_from(&before).ok()?,
+        <&Map>::try_from(&after).ok()?,
+    );
+    write_changes(&mut document, &mut Vec::new(), before, after).ok()?;
+    let text = document.to_text().ok()?;
+    let read = Settings::from_slice(text.as_bytes(), name).ok()?;
+    (read == *next).then(|| text.into_bytes())
+}
+
+/// Writes in the table `at` what `after` says otherwise than `before`.
+fn write_changes<'a>(
+    document: &mut Document,
+    at: &mut Vec<&'a str>,
+    before: &'a Map,
+    after: &'a Map,
+) -> Result<(), anycfg::Error> {
+    for entry in before {
+        if after.get(entry.key()).is_none() {
+            at.push(entry.key());
+            document.remove(at)?;
+            at.pop();
+        }
+    }
+    for entry in after {
+        let (key, now) = (entry.key(), entry.value());
+        at.push(key);
+        match before.get(key) {
+            Some(was) if was == now => {}
+            was => match (was.map(<&Map>::try_from), <&Map>::try_from(now)) {
+                (Some(Ok(was)), Ok(now)) => write_changes(document, at, was, now)?,
+                _ => document.set(at, &Serializable::new(now, Presentation::new()))?,
+            },
+        }
+        at.pop();
+    }
+    Ok(())
 }
 
 /// What `step` answers, tried again for a second while Windows refuses it: so it does at the moment the file is replaced, and
@@ -103,14 +162,11 @@ impl Settings {
         let shown = path.display();
         let bytes = unless_held(|| std::fs::read(path))
             .map_err(|error| config(format!("{shown}: {}", error.kind())))?;
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or(FILE_NAME);
-        let mut settings = Self::from_slice(&bytes, name).map_err(|error| match error {
-            Error::Config { why } => config(format!("{shown}: {why}")),
-            other => other,
-        })?;
+        let mut settings =
+            Self::from_slice(&bytes, file_name(path)).map_err(|error| match error {
+                Error::Config { why } => config(format!("{shown}: {why}")),
+                other => other,
+            })?;
         if let Some(dir) = path.parent() {
             settings.make_absolute(dir);
         }
@@ -226,58 +282,66 @@ impl Settings {
         Ok(text)
     }
 
-    /// Writes the settings to `path` in the format of the file there, else the one its name says (see
-    /// [`Settings::to_text`]), replacing the file whole: the text is written beside it and renamed into place, so a reader sees the old file or the new one.
-    /// The folder is made when it is not there. A path the file there writes relative stays so while it is the same place.
+    /// What the file at `path`, which holds `held`, holds once it says these settings.
+    fn over(&self, held: &[u8], path: &Path) -> Result<Vec<u8>, Error> {
+        let name = file_name(path);
+        let (format, _) = detect(held, name)?;
+        let Ok(was) = Self::from_slice(held, name) else {
+            return Ok(self.to_text_like(held, name)?.into_bytes());
+        };
+        let next = match path.parent() {
+            Some(dir) => self.relative_as(&was, dir),
+            None => self.clone(),
+        };
+        if next == was {
+            return Ok(held.to_vec());
+        }
+        let edited = (format == TOML)
+            .then(|| edited(held, &was, &next, name))
+            .flatten();
+        match edited {
+            Some(text) => Ok(text),
+            None => Ok(next.to_text_like(held, name)?.into_bytes()),
+        }
+    }
+
+    /// Makes the file at `path` say these settings, in the format of the file there, else the one its name says. In TOML only what
+    /// differs is written: comments, order and spelling stay. JSON is written whole. A path the file writes relative stays so while
+    /// it is the same place.
+    ///
+    /// The file is replaced by a rename, so a reader sees the old one or the new one, and is held meanwhile by a lock on
+    /// `.<name>.lock` beside it. The folder is made when it is not there.
     ///
     /// # Errors
     ///
     /// [`Error::Config`] with the path and what failed; what was there stays.
     pub fn write_file(&self, path: &Path) -> Result<(), Error> {
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or(FILE_NAME);
-        let held = match unless_held(|| std::fs::read(path)) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            held => {
-                held.map_err(|error| config(format!("{}: {}", path.display(), error.kind())))?
-            }
-        };
-        let text = match (Self::from_slice(&held, name), path.parent()) {
-            (Ok(was), Some(dir)) => self.relative_as(&was, dir).to_text_like(&held, name),
-            _ => self.to_text_like(&held, name),
-        }?;
-        replace_file(path, &text)
+        FileUpdate::new(path).run(|bytes| {
+            *bytes = self.over(bytes, path)?;
+            Ok(())
+        })
     }
-}
 
-/// Replaces the file at `path` with `text` whole: written beside it with the permissions it has, and renamed into place.
-///
-/// # Errors
-///
-/// [`Error::Config`] with the path and what failed; what was there stays.
-pub fn replace_file(path: &Path, text: &str) -> Result<(), Error> {
-    let shown = path.display();
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(FILE_NAME);
-    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir)
-            .map_err(|error| config(format!("{}: {}", dir.display(), error.kind())))?;
+    /// Changes the settings the file at `path` holds now, with nobody else writing it between the reading and the writing. They are
+    /// those of [`Settings::from_file`], the defaults when there is no file, and are written as [`Settings::write_file`] does.
+    /// Nothing is written when `change` changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Config`] with the path and what failed; what was there stays.
+    pub fn change_file<T>(path: &Path, change: impl FnOnce(&mut Self) -> T) -> Result<T, Error> {
+        FileUpdate::new(path).run(|bytes| {
+            let mut settings =
+                Self::from_slice(bytes, file_name(path)).map_err(|error| match error {
+                    Error::Config { why } => config(format!("{}: {why}", path.display())),
+                    other => other,
+                })?;
+            if let Some(dir) = path.parent() {
+                settings.make_absolute(dir);
+            }
+            let answer = change(&mut settings);
+            *bytes = settings.over(bytes, path)?;
+            Ok(answer)
+        })
     }
-    let beside = path.with_file_name(format!(".{name}.new"));
-    let write = || {
-        let mut file = std::fs::File::create(&beside)?;
-        if let Ok(held) = std::fs::metadata(path) {
-            file.set_permissions(held.permissions())?;
-        }
-        std::io::Write::write_all(&mut file, text.as_bytes())
-    };
-    write().map_err(|error| config(format!("{}: {}", beside.display(), error.kind())))?;
-    unless_held(|| std::fs::rename(&beside, path)).map_err(|error| {
-        let _ = std::fs::remove_file(&beside);
-        config(format!("{shown}: {}", error.kind()))
-    })
 }

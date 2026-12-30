@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-bridge at 66e2cbd98226135d48e1f5af10fb2950e689efd2, with what it inherits written out.
+# guatiao/crates/guatiao-bridge at 79c9a64b01e60d3d44edd3fdc5939d329a4fec40, with what it inherits written out.
 [package]
 name = "guatiao-bridge"
 description = "What every guatiao bridge to a language runtime shares: an engine trait, its thread, manifests and stamps, the glue to a source, and kinds served from their descriptions"
@@ -32,7 +32,7 @@ default-features = false
 features = ["anycfg", "json", "toml"]
 [dependencies.anycfg]
 git = "https://github.com/jose-pr/anycfg-rs"
-rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840"
+rev = "840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1"
 [dev-dependencies]
 [dev-dependencies.guatiao]
 path = "../guatiao"

@@ -66,7 +66,7 @@ guacara get --show secret:vault/6b1e4f2a-...#password
 | `email` | none | the account's e-mail address; needed: the master key is salted with it |
 | `password` | none | the master password the instance unlocks with when first needed, a secret |
 | `client_id`, `client_secret` | none | a personal API key, to log in without two-step login; set together; the master password still unlocks |
-| `device_id` | made per instance | the UUID the instance gives the server as its device; not a secret. Keep one in the configuration: without it each instance is a new device to the server, which may ask to confirm it by e-mail |
+| `device_id` | made per instance | the UUID the instance gives the server as its device; not a secret. The command and the app keep one for you (`guacara.installation`); a program that uses the library does with `Builder::installation`. Without either each instance is a new device to the server, which may ask to confirm it by e-mail |
 | `timeout_secs` | `60` | how long one exchange with the server may take |
 | `ttl_secs` | none | how long the encrypted vault is kept in memory before it is fetched again, and how long a host may keep what it read (`ask_again_in`); a code's own end wins when sooner. Absent: the vault is fetched for every call |
 

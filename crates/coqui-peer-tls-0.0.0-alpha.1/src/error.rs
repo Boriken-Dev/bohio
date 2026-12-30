@@ -169,8 +169,10 @@ impl PeerError {
 /// [`PeerError::refusal`] take it back out. [`AddressDenied`](Refusal::AddressDenied) and an
 /// [`AddressUnknown`](Refusal::AddressUnknown) found at the `ClientHello` stop the handshake
 /// before any certificate: rustls sends `access_denied`, and the accept helpers report the
-/// refusal the same way. Expired and not-yet-valid certificates are rustls's own
-/// `CertificateError::Expired` and `NotValidYet`.
+/// refusal the same way. Expired and not-yet-valid certificates are rustls's own: a pinned one,
+/// and one checked against given roots, `CertificateError::ExpiredContext` and
+/// `NotValidYetContext`, which name the date; one checked by the operating system's verifier may
+/// be the plain `Expired` or `NotValidYet`. Match both forms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Refusal {

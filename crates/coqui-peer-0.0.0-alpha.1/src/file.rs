@@ -86,6 +86,22 @@ pub(crate) fn lock(file: &fs::File) -> io::Result<()> {
     file.lock()
 }
 
+pub(crate) fn no_locks(error: &io::Error) -> bool {
+    let raw = error.raw_os_error();
+    #[cfg(target_os = "android")]
+    let enolck = raw == Some(rustix::io::Errno::NOLCK.raw_os_error());
+    #[cfg(not(target_os = "android"))]
+    let enolck = (cfg!(target_os = "linux") && raw == Some(37))
+        || (cfg!(any(
+            target_vendor = "apple",
+            target_os = "dragonfly",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd",
+        )) && raw == Some(77));
+    error.kind() == io::ErrorKind::Unsupported || enolck
+}
+
 /// Runs `operation`, and on Windows runs it again while it fails with `PermissionDenied`, for
 /// up to about a second: a file another handle holds open without delete sharing (a scanner
 /// that opens a file just written, a concurrent rename of it) cannot be renamed, linked or
@@ -151,14 +167,37 @@ pub(crate) fn temporary_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::sync::Arc;
-    use std::sync::Barrier;
 
     #[test]
+    fn only_unavailable_locks_are_ignored() {
+        assert!(no_locks(&io::ErrorKind::Unsupported.into()));
+        assert!(!no_locks(&io::ErrorKind::PermissionDenied.into()));
+        assert!(!no_locks(&io::ErrorKind::WouldBlock.into()));
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        assert!(no_locks(&io::Error::from_raw_os_error(37)));
+        #[cfg(any(
+            target_vendor = "apple",
+            target_os = "dragonfly",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd",
+        ))]
+        assert!(no_locks(&io::Error::from_raw_os_error(77)));
+        #[cfg(windows)]
+        for raw in [37, 77] {
+            assert!(!no_locks(&io::Error::from_raw_os_error(raw)));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_rename_never_replaces_and_one_of_many_wins() -> io::Result<()> {
+        use alloc::sync::Arc;
+        use std::sync::Barrier;
+
         let directory = tempfile::tempdir()?;
         let path = Arc::new(directory.path().join("once"));
         for round in 0..50 {

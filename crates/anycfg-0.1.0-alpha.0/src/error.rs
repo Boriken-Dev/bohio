@@ -102,9 +102,14 @@ pub enum Error {
     HomeUnavailable,
     /// A default configuration filename was missing or invalid.
     InvalidConfigName,
-    /// A name on the way to what an edit sets or removes is a value, not a table.
+    /// A name on the way to what an edit sets, removes or renames is a value, not a table.
     NotATable {
         /// The names down to it, such as `server.tls`.
+        path: String,
+    },
+    /// A table already has the name a rename asks for.
+    AlreadyExists {
+        /// The names down to it, such as `server.port`.
         path: String,
     },
     /// A file is in a format that has no edit in place.
@@ -196,6 +201,7 @@ impl fmt::Display for Error {
                 f.write_str("configuration filename must be nonempty and relative")
             }
             Self::NotATable { path } => write!(f, "`{path}` is a value, not a table"),
+            Self::AlreadyExists { path } => write!(f, "`{path}` already exists"),
             Self::NotEditable { format } => {
                 write!(f, "a {format} configuration cannot be edited in place")
             }

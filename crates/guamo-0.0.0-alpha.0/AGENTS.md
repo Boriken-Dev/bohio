@@ -8,9 +8,8 @@ package and is self-contained. Development documentation lives with the source a
 | Feature | Adds | Default |
 | --- | --- | --- |
 | `std` | `Uri::from_path` and `Uri::to_path`, by the rules of the system the crate is built for | yes |
-| `guatiao` | the module `schema`: a dialect whose options a guatiao schema declares, and the typed value they say; adds `guatiao` and `guatiao-intake`, turns `std` on, needs Rust 1.89 | no |
 
-MSRV 1.85, edition 2024. No dependency by default. Without `std` the crate is `no_std` and needs `alloc`;
+MSRV 1.85, edition 2024. No dependency. Without `std` the crate is `no_std` and needs `alloc`;
 everything but `from_path` and `to_path` is there, the Windows and Unix conversions included, so
 one system's rules can be used and tested on another. The crate holds no `unsafe`
 (`#![forbid(unsafe_code)]`), no `static`, does no I/O and logs nothing.
@@ -184,42 +183,6 @@ with the text after `scheme:`, so one scheme can own its rest in one spelling an
 follows (`serial:///COM3`); `Optional` allows none (`shell://`, `unix:/run/a.sock`). `option`
 is asked with the key as `key_case` reads it. A dialect is asked while parsing and its answers
 are kept: the string does not hold the dialect.
-
-## Options by a schema (`guamo::schema`, feature `guatiao`)
-
-```rust
-pub struct SchemaDialect<'a, D = Standard>;   // Clone, Copy; Debug shows the base only
-impl<'a> SchemaDialect<'a> { pub fn new(schema: SchemaRef<'a>) -> Self; }          // over Standard
-impl<'a, D: Dialect> SchemaDialect<'a, D> { pub fn over(schema: SchemaRef<'a>, base: D) -> Self; }
-impl<D: Dialect> Dialect for SchemaDialect<'_, D>;
-
-pub fn read<'p>(options: impl IntoIterator<Item = Pair<'p>>, schema: SchemaRef<'_>)
-    -> Result<Value, OptionError>;
-pub fn read_in<'p>(options: impl IntoIterator<Item = Pair<'p>>, schema: SchemaRef<'_>, alloc: Alloc)
-    -> Result<Value, OptionError>;             // Alloc::wiping() for options that hold a secret
-
-pub enum OptionError {                         // non_exhaustive; Clone, PartialEq, core::error::Error
-    Repeated { key: String },
-    Refused(guatiao::schema::ValidationError), // names the option, the keyword and its limit
-    Memory,
-}
-```
-
-`SchemaRef`, `Value`, `Alloc` and `ValidationError` are guatiao's: a program using them needs the
-same guatiao. **The dialect** answers `option` by the schema: `Secret` for a field marked
-`x-sensitive` or `writeOnly`, or under one that is, `Plain` for any other it declares. What the
-schema does not declare, and everything else, is the base's answer: a program's own options
-(a pin it keeps in the address) are declared there.
-
-**`read`** gives a map of the options that are written, each typed and within its limits. A key
-with no `=` is `true`. A list is an option written once for each item, in order, or by position
-(`tag[0]=a`); `tag=[]` is the empty one; anything else written twice is `Repeated`. A nested field is written by its path in guatiao-intake's grammar
-(`tls.ca=…`, `env[PATH]=…`, `auth=userpass&auth.username=…`); bytes are base64. An undeclared option is refused
-with the ones there are: filter out the program's own first
-(`whole.options().filter(|pair| …)`). A field left out is left out of the value, its default and
-`required` not looked at: the host and the caller's own settings are put in after, and the whole is
-judged by `guatiao::schema::validate` or by the provider it is given to. An error names the
-option and never the text it was given.
 
 ## Path addresses (`guamo::uri`)
 

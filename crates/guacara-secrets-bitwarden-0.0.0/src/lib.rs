@@ -117,6 +117,27 @@ struct State {
     pending: Option<Pending>,
     /// Set by `lock`: the configured password opens the vault again only once a caller unlocks it.
     locked_by_caller: bool,
+    /// What the configured password or API key led to when the login did not go through: neither is sent again until a caller
+    /// unlocks, since a server counts refused logins and mails a code for each.
+    stopped: Option<Stopped>,
+}
+
+/// Why the configured login is not tried again.
+#[derive(Clone)]
+enum Stopped {
+    /// A caller can still unlock the vault.
+    Locked(&'static str),
+    /// No caller can: the login needs what this provider cannot give.
+    NoWay(String),
+}
+
+impl From<Stopped> for Fail {
+    fn from(stopped: Stopped) -> Self {
+        match stopped {
+            Stopped::Locked(why) => Self::Locked(why.to_owned()),
+            Stopped::NoWay(why) => Self::NoWay(why),
+        }
+    }
 }
 
 /// Why a call did not give what was asked. Holds nothing the server sent and no secret.
@@ -126,7 +147,13 @@ enum Fail {
     Missing,
     Unavailable(String),
     Unreachable(String),
-    NeedsInput { why: String, token: Secret<String> },
+    NeedsInput {
+        why: String,
+        token: Secret<String>,
+    },
+    /// The account's login needs a method this provider cannot answer.
+    NoWay(String),
+    KeyRefused,
     Fault(ProviderError),
 }
 
@@ -310,7 +337,11 @@ fn outcome_of(fail: Fail) -> Result<(Outcome, String), ProviderError> {
         Fail::Locked(why) => (Outcome::Locked, why),
         Fail::Refused(why) => (Outcome::Refused, why),
         Fail::Missing => (Outcome::Missing, "no such item".to_owned()),
-        Fail::Unavailable(why) => (Outcome::Unavailable, why),
+        Fail::Unavailable(why) | Fail::NoWay(why) => (Outcome::Unavailable, why),
+        Fail::KeyRefused => (
+            Outcome::Unavailable,
+            "the Bitwarden server refused the API key (client_id, client_secret)".to_owned(),
+        ),
         Fail::Unreachable(why) => (Outcome::Unreachable, why),
         Fail::NeedsInput { why, .. } => (Outcome::Locked, why),
         Fail::Fault(error) => return Err(error),
@@ -483,9 +514,7 @@ impl Bitwarden {
                 state.login = Some(Login::of(granted, None)?);
                 Ok(())
             }
-            _ => Err(Fail::Unavailable(
-                "the Bitwarden server refused the API key (client_id, client_secret)".to_owned(),
-            )),
+            _ => Err(Fail::KeyRefused),
         }
     }
 
@@ -511,7 +540,7 @@ impl Bitwarden {
                 match CODE_METHODS.into_iter().find(|kind| kinds.contains(kind)) {
                     Some(kind) => Step::TwoStep(kind),
                     None => {
-                        return Err(Fail::Unavailable(
+                        return Err(Fail::NoWay(
                         "the account's two-step login needs a method this provider cannot answer (Duo, WebAuthn): log in with an API key (client_id, client_secret)"
                             .to_owned(),
                     ));
@@ -596,6 +625,7 @@ impl Bitwarden {
                     organizations: BTreeMap::new(),
                 });
                 state.locked_by_caller = false;
+                state.stopped = None;
                 Ok(())
             }
             Err(CryptoError::Mac) => {
@@ -703,11 +733,14 @@ impl Bitwarden {
         }
         state.login = None;
         if self.account.api_key.is_some() {
-            self.login_api_key(client, state)?;
+            if let Err(fail) = self.login_api_key(client, state) {
+                return Err(Self::stop(state, fail));
+            }
         } else if let (Some(password), false) = (&self.account.password, state.locked_by_caller) {
             let email = self.email()?.to_owned();
-            self.login_password(client, state, &email, password)
-                .map_err(Self::needs_a_person)?;
+            if let Err(fail) = self.login_password(client, state, &email, password) {
+                return Err(Self::stop(state, fail));
+            }
         } else {
             state.keys = None;
             return Err(Fail::Locked(
@@ -721,15 +754,26 @@ impl Bitwarden {
             .ok_or_else(|| Fail::Locked("the vault is locked".to_owned()))
     }
 
-    /// A second step met where no caller can answer it: locked, for a caller to unlock.
-    fn needs_a_person(fail: Fail) -> Fail {
-        match fail {
-            Fail::NeedsInput { .. } => Fail::Locked(
-                "the login needs a second step: unlock with the master password to give its code"
-                    .to_owned(),
+    /// What a login with the configured password or API key failed with, for a caller. One the server answered, and will answer the
+    /// same again, is remembered and locks the vault; one that never reached it is tried again.
+    fn stop(state: &mut State, fail: Fail) -> Fail {
+        state.pending = None;
+        let stopped = match fail {
+            Fail::NeedsInput { .. } => Stopped::Locked(
+                "the login needs a second step, which only an unlock with the master password can answer: with an API key (client_id, client_secret) it needs none",
             ),
-            other => other,
-        }
+            Fail::Refused(_) => Stopped::Locked(
+                "the configured master password does not open the vault: unlock it with the right one, or correct the settings",
+            ),
+            Fail::KeyRefused => Stopped::Locked(
+                "the server refused the API key (client_id, client_secret): correct it in the settings, or unlock with the master password to try it again",
+            ),
+            Fail::NoWay(why) => Stopped::NoWay(why),
+            other => return other,
+        };
+        state.keys = None;
+        state.stopped = Some(stopped.clone());
+        stopped.into()
     }
 
     /// Fetches the vault and keeps it.
@@ -764,11 +808,13 @@ impl Bitwarden {
         if state.keys.is_some() {
             return Ok(());
         }
+        if let Some(stopped) = &state.stopped {
+            return Err(stopped.clone().into());
+        }
         match &self.account.password {
-            Some(password) => self.open(client, state, password).map_err(|fail| {
-                state.pending = None;
-                Self::needs_a_person(fail)
-            }),
+            Some(password) => self
+                .open(client, state, password)
+                .map_err(|fail| Self::stop(state, fail)),
             None => Err(Fail::Locked("the vault is locked".to_owned())),
         }
     }
@@ -959,15 +1005,9 @@ impl SecretProvider for Bitwarden {
         if state.keys.is_some() {
             return Ok(Lock::unlocked());
         }
-        if self.account.password.is_none() {
-            return Ok(Lock::locked("the vault is locked", true));
-        }
         match self.ensure_open(&client, &mut state) {
             Ok(()) => Ok(Lock::unlocked()),
             Err(Fail::Locked(why)) => Ok(Lock::locked(why, true)),
-            Err(Fail::Refused(_)) => Ok(Lock::unavailable(
-                "the configured master password does not open the vault",
-            )),
             Err(Fail::Fault(error)) => Err(error),
             Err(fail) => {
                 let (_, why) = outcome_of(fail)?;

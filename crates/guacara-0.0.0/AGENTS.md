@@ -8,6 +8,7 @@ Development documentation lives with the source at <https://github.com/Boriken-D
 | --- | --- | --- |
 | `cache-file` | the cache's offline copy (`cache.file`; `guacara-sealed`) | off |
 | `http` | `ProcessHost::fetch` (`ureq` through `coqui-syshttp`: system proxy, OS certificate verifier) | off |
+| `installation` | `Builder::installation`: the id a server knows this installation by, kept in a file (`getrandom`) | off |
 | `config-file` | `Settings::{default_path, from_file, from_slice}` (TOML, JSON; `anycfg`, `guatiao-serde`) | off |
 | `inject` | `guacara::inject`: run a program with secrets handed to it and its output masked, and generate a value (`getrandom`) | off |
 | `mcp` | `guacara::mcp`: the tool server for agents (the Model Context Protocol over a reader and a writer; JSON through `guatiao-serde`); implies `inject` | off |
@@ -23,8 +24,8 @@ MSRV 1.89, edition 2024. A default build depends on `guacara-api`, `guatiao` (fe
 forbids `unsafe`.
 
 Imports: the root re-exports `Guacara`, `Builder`, `Library`, `Settings`, `InstanceSettings`, `CacheSettings`,
-`CacheFileSettings`, `CacheState`, `Asker`, `Ask`, `Asked`, `ProcessHost`, `Report`, `Line`, `ProviderEntry`, `InstanceInfo`, `Error`, `SshAgentSettings`, `PeerSettings`, `ProgramSettings`, `Access`, `ServeSettings`, `field_of`, with `sign` `KeyInfo`, and the crate
-`guacara_api` (which re-exports `guatiao`). With `config-file`, `replace_file`. The module `view` describes an item
+`CacheFileSettings`, `CacheState`, `Asker`, `Ask`, `Asked`, `ProcessHost`, `Report`, `Line`, `ProviderEntry`, `InstanceInfo`, `Error`, `SshAgentSettings`, `PeerSettings`, `ProgramSettings`, `Access`, `ServeSettings`, `field_of`, with `sign` `KeyInfo`, with `http` `fetch_through`, with `share` `Identity` and `PeerId` of `guacara-link` (`Identity::open_or_create(path)?.peer_id()` is the id another machine knows this one by), and the crate
+`guacara_api` (which re-exports `guatiao`). The module `view` describes an item
 without its values but a public user name; an agent (`mcp`) and a paired machine (`peers`) are not given that either
 (`view::without_username`). The library reads no environment variable of its own.
 
@@ -42,6 +43,7 @@ Builder::host(self, impl Host + 'static) -> Self // default: ProcessHost
 Builder::asker(self, impl Asker + 'static) -> Self   // optional
 Builder::waits_for_window(self, Duration, impl Fn(&str) + Send + Sync + 'static) -> Self  // see 3. of a locked answer; without it nothing waits
 Builder::shares(self, identity: impl Into<PathBuf>) -> Self   // feature `share`; see "Other programs of this computer"
+Builder::installation(self, file: impl Into<PathBuf>) -> Self   // feature `installation`: a UUID made there once, given to instances whose provider marks a setting `installation_id` and whose settings leave it out
 Builder::reads_settings(self, impl Fn(&str) -> Result<Secret<String>, String> + Send + Sync + 'static) -> Self  // what the program's own reference (`file:…`) in a sensitive setting stands for; the error never quotes it
 Builder::clock(self, impl Fn() -> Instant + Send + Sync + 'static) -> Self  // what the cache counts with; for tests
 Builder::build(self) -> Result<Guacara, Error>   // Error::Loop only
@@ -97,7 +99,8 @@ field_of<'a>(&'a Read, &Reference) -> Result<&'a Field, Error>
   1. the instance has `unlock_with`: its secret is resolved through the other instance (which is unlocked the same
      way), the instance is unlocked with it and the call is made once more. Nobody is asked. If the other instance
      cannot give it the answer stays `Locked` with `needs_person` as the other said; a secret the provider refuses
-     answers `Refused` with no `needs_person`.
+     answers `Refused` with no `needs_person`. A secret that was refused or met a second step is
+     not sent again until it is another, or `unlock` is called.
   2. `Lock.takes_secret` and an attended caller and an `Asker`: the person is asked once (`Ask.wants` is a Guatiao
      schema: a sensitive string); text answers the secret, an object answers `Unlocking::input`.
      Declined, cancelled, timed out and nobody answer `Locked` with `needs_person`.
@@ -308,10 +311,12 @@ Settings::from_file(&Path) -> Result<Settings, Error>     // .cfg: TOML, or what
                                                           // `cache.file.path`, `serve.identity` and `serve.certificate(_key)` are made relative to the file's directory
 Settings::from_slice(&[u8], name: &str) -> Result<Settings, Error>   // `name` is the file's: its extension and the first line choose the format
 Settings::to_text(&self, name: &str) -> Result<String, Error>        // JSON for a `.json` name, else TOML; LF, trailing newline
-Settings::write_file(&self, &Path) -> Result<(), Error>              // makes the folder, writes `.<name>.new` beside it, renames; keeps the
-                                                                     // format of the file there, the first line that names it and the paths it writes
-                                                                     // relative, while they are the same place
-is_toml(&[u8], name: &str) -> Result<bool, Error>                    // whether a file can be edited a line at a time
+Settings::write_file(&self, &Path) -> Result<(), Error>              // makes the folder and replaces the file by a rename, under a lock on
+                                                                     // `.<name>.lock` beside it. Keeps the format of the file there, the first line that
+                                                                     // names it and the paths it writes relative, while they are the same place. TOML:
+                                                                     // only what differs is written, comments and order stay; JSON is written whole
+Settings::change_file<T>(&Path, impl FnOnce(&mut Settings) -> T) -> Result<T, Error>   // read, changed and written under that lock; no file: the
+                                                                     // defaults; a file that cannot be read is an error and stays
 ```
 
 `InstanceSettings::settings` is the provider's own settings: they are checked against the provider's schema before it
@@ -338,7 +343,8 @@ feature is on. It opens by `cache_unlock` with a password (a password slot `pass
 that is not there is made with that one slot, and a wrong password or key is `Outcome::Refused`. With `key` it
 also opens by itself, once, the first time a read goes through the cache; a failure is logged and leaves it
 locked. Opening loads what it holds that has not ended (its life cut to `ceiling`), beside what memory holds,
-which wins. An entry loaded from it answers only when its provider answers `Unreachable` and
+which wins. With `ask` (off by default) an attended caller's person is asked for the password, once and at most three
+times in a row, at the first read through the cache, when the file is there and no key opened it. An entry loaded from it answers only when its provider answers `Unreachable` and
 `serve_when_unreachable` is on, or, with `serve_fresh_from_file`, until its `ask_again_in`; once the provider
 answers, it is an ordinary entry. `cache_lock` wipes every entry and closes the file, and the key opens it again
 only through `cache_unlock`. A write that fails closes the file and is logged; the cache answers all the same.
@@ -612,6 +618,8 @@ five redirects and only within the URL's origin (scheme, host and port; another 
 answer), and applies `timeout_ms` (default 60 s) to the whole exchange and `max_response_bytes` (default 64 MiB) to
 the body. A name that does not resolve, a refused connection, a proxy or certificate failure is `error::unreachable`;
 the time limit is `timed_out`; the size limit is `too_large`; no message quotes the server. Any status is an answer.
+`guacara::fetch_through(&ureq::Agent, Fetch) -> Result<Value, ProviderError>` does the same through an agent of the program's own
+(`ureq` 3), for a `Host` with its own proxy or certificates: the agent's are used, its limits of time and redirects are not.
 It starts no async runtime. `ureq` hands every byte it sends and receives, passwords and tokens included, to the `log`
 crate at level `trace`: a host that forwards `log` records (`tracing-log`, `env_logger`) must leave out the target
 `ureq_proto`, whatever level its user asks for. Without the feature, `fetch` is the kind's default: unsupported.

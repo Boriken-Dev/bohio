@@ -1,5 +1,7 @@
 pub mod anycfg
 #[non_exhaustive] pub enum anycfg::Error
+pub anycfg::Error::AlreadyExists
+pub anycfg::Error::AlreadyExists::path: alloc::string::String
 pub anycfg::Error::Conversion
 pub anycfg::Error::Conversion::message: core::option::Option<alloc::string::String>
 pub anycfg::Error::Conversion::path: core::option::Option<alloc::string::String>
@@ -85,12 +87,14 @@ impl anycfg::Document
 pub fn anycfg::Document::merge<T: serde_core::ser::Serialize + ?core::marker::Sized>(&mut self, &[&str], &T) -> core::result::Result<(), anycfg::Error>
 pub fn anycfg::Document::parse(&str) -> core::result::Result<Self, anycfg::Error>
 pub fn anycfg::Document::remove(&mut self, &[&str]) -> core::result::Result<bool, anycfg::Error>
+pub fn anycfg::Document::rename(&mut self, &[&str], &str) -> core::result::Result<bool, anycfg::Error>
 pub fn anycfg::Document::set<T: serde_core::ser::Serialize + ?core::marker::Sized>(&mut self, &[&str], &T) -> core::result::Result<(), anycfg::Error>
 pub fn anycfg::Document::to_text(&self) -> core::result::Result<alloc::string::String, anycfg::Error>
 pub struct anycfg::FileUpdate
 impl anycfg::FileUpdate
 pub fn anycfg::FileUpdate::new(impl core::convert::Into<std::path::PathBuf>) -> Self
 pub fn anycfg::FileUpdate::path(&self) -> &std::path::Path
+pub fn anycfg::FileUpdate::private(self) -> Self
 pub fn anycfg::FileUpdate::run<T, E: core::convert::From<anycfg::Error>>(&self, impl core::ops::function::FnOnce(&mut alloc::vec::Vec<u8>) -> core::result::Result<T, E>) -> core::result::Result<T, E>
 pub fn anycfg::FileUpdate::wait(self, core::time::Duration) -> Self
 pub fn anycfg::FileUpdate::without_lock(self) -> Self

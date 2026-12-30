@@ -196,8 +196,8 @@ prove its key. Names are not checked on the pinned path; roots always check them
   full `SocketAddr` is stored.
 - A pin whose digest the policy does not list is `PeerError::Policy` when the verifier is built.
 - A refusal is `rustls::Error::InvalidCertificate(CertificateError::Other(OtherError(Arc<Refusal>)))`
-  (alert `certificate_unknown`); a pinned certificate outside its dates is rustls's `Expired` /
-  `NotValidYet`, one whose dates cannot be read `BadEncoding`. See Errors.
+  (alert `certificate_unknown`); a pinned certificate outside its dates is rustls's `ExpiredContext` /
+  `NotValidYetContext`, which name the date, one whose dates cannot be read `BadEncoding`. See Errors.
 - The verifiers are not called on a resumed session. The configurations built here turn
   resumption off (see Policy); a stack that takes only the verifiers must turn it off itself
   (server `session_storage = NoServerSessionStorage`, `send_tls13_tickets = 0`; client
@@ -224,8 +224,8 @@ the subject and SAN globs), `PinnedOrCa` (pin first). **No key proof**: only for
 handshake already proved (one a proxy or the host hands over). A store-backed pin set records
 nothing as waiting. A refused chain is `PeerError::Io` (kind `InvalidData`) wrapping the
 rustls error, so `refusal()` gives `NotPinned`, `NotAccepted`, `NotTrusted` or
-`ChainWhenPinned`; a pinned certificate outside its dates is rustls's `Expired` /
-`NotValidYet`. Other trusts are `PeerError::Unsupported`.
+`ChainWhenPinned`; a pinned certificate outside its dates is rustls's `ExpiredContext` /
+`NotValidYetContext`. Other trusts are `PeerError::Unsupported`.
 
 ## Certificate fields (`coqui_peer_tls::{CertificateFields, Name, San}`, feature `fields`)
 

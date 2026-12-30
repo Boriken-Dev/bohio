@@ -33,7 +33,7 @@ parsers, chooses its value type and decides how layers merge. See the
   policy.
 - **Edits that keep the file a person wrote.** With the `edit` feature, one key or table of a TOML
   file is set or removed and every other byte stays: comments, order, line endings. The file is
-  changed under a lock and replaced in one step, so two programs cannot undo each other's change.
+  changed and replaced in one step, under a lock where the file system supports one.
 - **Limits you set.** Bytes per source, bytes in total and nesting each have a default and no floor.
 - **Nothing runs.** No includes, interpolation, commands or URLs, and no process-wide state.
 

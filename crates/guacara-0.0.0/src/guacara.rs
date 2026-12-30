@@ -15,7 +15,8 @@ use guacara_api::guatiao::library::{
 use guacara_api::guatiao::schema::{SchemaRef, inline_refs, redact, validate_map};
 use guacara_api::guatiao::{Alloc, Map, Secret, Text, TryAsMut, TryAsRef, Value};
 use guacara_api::{
-    Caller, Host, ProviderInfo, Reference, SecretProvider, Stating, VaultInfo, Vaulted, Vaulting,
+    Caller, Host, Outcome, ProviderInfo, Reference, SecretProvider, Stating, VaultInfo, Vaulted,
+    Vaulting,
 };
 
 use crate::ask::Asker;
@@ -43,6 +44,16 @@ pub(crate) struct Slot {
     /// Raised when the instance was removed or replaced on one handle: another may still be using it, and nothing it
     /// reads there is kept.
     gone: AtomicBool,
+    /// The secret its `unlock_with` gave last that did not open it, so that it is not sent again and again.
+    refused: Mutex<Option<Refused>>,
+}
+
+/// A secret that did not open an instance, and what the instance answered to it.
+pub(crate) struct Refused {
+    pub(crate) secret: Secret<String>,
+    pub(crate) outcome: Outcome,
+    pub(crate) why: Option<String>,
+    pub(crate) needs_person: bool,
 }
 
 impl Slot {
@@ -51,7 +62,12 @@ impl Slot {
             settings,
             built: Mutex::new(None),
             gone: AtomicBool::new(false),
+            refused: Mutex::new(None),
         })
+    }
+
+    pub(crate) fn refused(&self) -> MutexGuard<'_, Option<Refused>> {
+        self.refused.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -85,6 +101,8 @@ pub struct Guacara {
     pub(crate) cache_settings: CacheSettings,
     pub(crate) clock: Clock,
     settings_reader: Option<SettingsReader>,
+    #[cfg(feature = "installation")]
+    installation: Option<Arc<crate::installation::Installation>>,
     /// The desktop app that is asked for what is locked here.
     pub(crate) share: Option<Arc<crate::share::Share>>,
     #[cfg(feature = "sign")]
@@ -134,6 +152,8 @@ pub struct Builder {
     window: Option<Arc<Window>>,
     clock: Option<Clock>,
     settings_reader: Option<SettingsReader>,
+    #[cfg(feature = "installation")]
+    installation: Option<PathBuf>,
     #[cfg(feature = "share")]
     share: Option<PathBuf>,
 }
@@ -157,6 +177,8 @@ impl Guacara {
             window: None,
             clock: None,
             settings_reader: None,
+            #[cfg(feature = "installation")]
+            installation: None,
             #[cfg(feature = "share")]
             share: None,
         }
@@ -353,6 +375,10 @@ impl Guacara {
             .map(Value::from)
             .map_err(|_| settings_error(name, "the settings could not be copied"))?;
         if let Some(schema) = offer.config_schema() {
+            #[cfg(feature = "installation")]
+            if let Some(installation) = &self.installation {
+                installation.fill(schema, &mut settings);
+            }
             visit_sensitive(name, schema, &mut settings, &mut |key, text| {
                 let Some(reference) = as_reference(name, key, text)? else {
                     return self.read_setting(name, key, text);
@@ -827,6 +853,16 @@ impl Builder {
         self
     }
 
+    /// Keeps the id this program gives a server that knows its clients by one, in `file`: a UUID, no secret, made there the first
+    /// time a provider asks for one ([`guacara_api::SettingUse::InstallationId`]) and given to each instance whose settings have none of
+    /// their own. Without this a provider makes one at every start, and its server sees a new device each time.
+    #[cfg(feature = "installation")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "installation")))]
+    pub fn installation(mut self, file: impl Into<PathBuf>) -> Self {
+        self.installation = Some(file.into());
+        self
+    }
+
     /// How this program reads a sensitive setting that is not a `secret:` reference: what a reference of its own
     /// configuration stands for (a file, a credential), or why it is refused, in words that never hold what was written. It is
     /// called when an instance is built or checked, and what it answers is kept in wiped memory. Without this such a text is
@@ -886,6 +922,10 @@ impl Builder {
             cache_settings: self.settings.cache,
             clock: self.clock.unwrap_or_else(|| Arc::new(Instant::now)),
             settings_reader: self.settings_reader,
+            #[cfg(feature = "installation")]
+            installation: self
+                .installation
+                .map(|file| Arc::new(crate::installation::Installation::new(file))),
             #[cfg(feature = "share")]
             share: self
                 .share

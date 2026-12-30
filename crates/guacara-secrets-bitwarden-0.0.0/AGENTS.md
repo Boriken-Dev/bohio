@@ -39,7 +39,7 @@ sends nothing; with no `device_id` it makes one from the system's randomness.
 | Slot | Answer |
 | --- | --- |
 | `describe` | title `Bitwarden`; `can_list`, `can_look`, `can_lock` and `can_place` true; `can_write`, `can_act` and `can_write_places` false |
-| `state` | `Unlocked`; `Locked` with `takes_secret: true` when there is no password to unlock with or a caller locked it; with a configured password, unlocks first, and answers `Unavailable` with a why when that fails |
+| `state` | `Unlocked`; `Locked` with `takes_secret: true` when there is no password to unlock with or a caller locked it; with a configured password, unlocks first. A password or an API key the server refused, or a login that needs a second step, is `Locked` with a why; any other failure `Unavailable` |
 | `unlock` | the master password in `secret`: logs in when there is no login, then opens the vault. `Refused` for a wrong password (or code); `Locked` for none. Two-step login or the new-device check: `NeedsInput` with `form` (`code`) and `token`; the next `unlock` carries `token` and the code in `input` (or `secret`) |
 | `lock` | forgets the keys, the kept vault and a pending second step; keeps the login; the instance stays locked until a caller unlocks it |
 | `read` | fields by name; none named reads `password`, else `notes`; an SSH key item (kind `key`) has `private_key` (kind `key`, only by name) and `public_key` (public); `totp` is the current code with `expires_in`; `totp_seed` only by name; `unless_revision` answers `unchanged`; `Missing` for a non-id (the server is not asked), an item not there or in the trash |
@@ -49,7 +49,7 @@ sends nothing; with no `device_id` it makes one from the system's randomness.
 | `write`, `remove`, `act` | unsupported |
 
 Every slot answers a failure as data: `Locked`, `Unavailable` (host offers no network, refused address, no `email`,
-API key refused, a key derivation weaker than Bitwarden's clients accept, a two-step method that takes no code),
+an `unlock` whose API key is refused, a key derivation weaker than Bitwarden's clients accept, a two-step method that takes no code),
 `Unreachable` (time limit, no connection, server busy or failing) or `Refused`. An answer the provider cannot read,
 one past the size limit, or an item that fails its MAC is a fault (`internal`) that quotes none of it. A `why`
 never quotes the server.
@@ -66,8 +66,11 @@ organisation whose key the account does not hold is left out. Places cannot be w
 
 ## Gotchas
 
-- Keep a `device_id` in the configuration: without one each new instance is a new device to the server, which may
-  ask for an e-mailed code.
+- `device_id` is marked `installation_id` (`SettingUse`): a host that keeps an id for its installation fills it in. Without one
+  each new instance is a new device to the server, which may ask for an e-mailed code.
+- A configured password or API key that was refused, or a password that met a second step, is not sent again until a caller unlocks the vault or the
+  instance is built anew: each try may count against the account or mail a code. A server that could not be reached is tried
+  again with the next call.
 - Key derivation runs on every unlock and every login: PBKDF2 with the account's iterations or Argon2id with its
   memory (up to 1 GiB).
 - With no `ttl_secs` the whole encrypted vault is fetched for every call.

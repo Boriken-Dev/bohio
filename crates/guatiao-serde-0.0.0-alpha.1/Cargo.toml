@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-serde at 66e2cbd98226135d48e1f5af10fb2950e689efd2, with what it inherits written out.
+# guatiao/crates/guatiao-serde at 79c9a64b01e60d3d44edd3fdc5939d329a4fec40, with what it inherits written out.
 [package]
 name = "guatiao-serde"
 description = "serde for guatiao values -- one Serialize/DeserializeSeed pair, so every serde data format can carry one"
@@ -46,7 +46,7 @@ version = "1"
 optional = true
 [dependencies.anycfg]
 git = "https://github.com/jose-pr/anycfg-rs"
-rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840"
+rev = "840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1"
 optional = true
 [build-dependencies]
 [build-dependencies.cbindgen]

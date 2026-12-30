@@ -9,7 +9,7 @@ the package and is self-contained. Development documentation lives with the sour
 | --- | --- | --- | --- |
 | `pin` | `coqui-peer/pin` (SPAKE2, HKDF, HMAC) | PIN pairing (`pair::Pairing::pin`) | off |
 
-MSRV Rust 1.89. A default build depends on `coqui-peer` (by git revision, `9e9f206`, which carries `pair::PairingStore`), `coqui-builder` (by revision), `p256`,
+MSRV Rust 1.89. A default build depends on `coqui-peer` (by git revision, `5df8fa7`, which carries `pair::PairingStore`), `coqui-builder` (by revision), `p256`,
 `aes-gcm`, `hkdf`, `sha2`, `data-encoding`, `serde`, `serde_json`, `getrandom` and `zeroize`. This crate
 is unreleased, with no independent security review: depend on a git revision, and name the same
 `coqui-peer` revision if you use it directly; the wire and API may change at any commit. This is the method named `webcrypto` of `coqui-peer` (`PeerId`, `TrustStore`, the sans-IO

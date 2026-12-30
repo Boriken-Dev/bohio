@@ -143,7 +143,8 @@ let store = TrustStore::open(Folder::at(state_dir.join("peers")));
   removes it, and the removal decides who got it. `OwnerOnly` is mode `0600` on Unix; on Windows a file inherits its
   directory's ACL. On Unix, where hard links are refused (an Android app's own files, a FAT volume), `create` renames under a lock
   on the directory instead: that holds back other `create`s, not a `replace` of the same name at that instant nor a program that
-  makes the file its own way. `lock` locks an empty file of that name, which stays. The names of its temporary files
+  makes the file its own way. `lock` locks an empty file of that name, which stays, opening it for reading if writing is denied.
+  On a file system without locks, two programs that change the same file at once may lose one change. The names of its temporary files
   (`<name>.<number>.<number>.<number>.tmp`; a crash can leave one) are refused and not listed.
 
 ## Trust store (`coqui_peer::TrustStore`)

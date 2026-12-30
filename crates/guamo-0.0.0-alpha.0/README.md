@@ -6,7 +6,7 @@
 **One way to read an address: a scheme always, which alone picks the kind, and after it that
 kind's own form as written.** A `ConnectionString` says what to connect to and keeps its secrets
 out of everything shown; a `Uri` names a file or a folder and has an algebra over its path,
-with no I/O. No dependency by default, no `unsafe`, and `no_std` with `alloc`. The public API, item by item,
+with no I/O. No dependency, no `unsafe`, and `no_std` with `alloc`. The public API, item by item,
 is in [`AGENTS.md`](https://github.com/Boriken-Dev/guamo/blob/main/AGENTS.md).
 
 > **Status: alpha.** Unreleased: depend on a git revision; the API may change at any commit.
@@ -20,9 +20,6 @@ is in [`AGENTS.md`](https://github.com/Boriken-Dev/guamo/blob/main/AGENTS.md).
 - **Secrets kept out of what is shown** — `Display` and `Debug` hide the password and every
   option a dialect does not declare safe; saving takes the secrets out and hands them back by
   key, for a keychain. A shown string does not parse, and no error quotes the address.
-- **Options by a schema** — with the feature `guatiao`, a schema says which options there are,
-  which are secret and what each takes: a misspelled one is refused by name, and the rest is a
-  typed value.
 - **A path algebra** — `child`, `join`, `parent`, `name`, `relative_to` and `is_under`, all on
   decoded components: `%2e%2e` is `..`, and an encoded `/` stays inside its name.
 - **Local paths at the door** — `file:` to and from a local path by one function each way:
@@ -38,7 +35,6 @@ cargo add guamo --git https://github.com/Boriken-Dev/guamo
 | Feature | Adds | Needed for | Default |
 | --- | --- | --- | --- |
 | `std` | `Uri::from_path` and `Uri::to_path` | converting with `std::path` | yes |
-| `guatiao` | the module `schema`; needs Rust 1.89 | checking options against a guatiao schema | no |
 
 With `default-features = false` the crate is `no_std` with `alloc`; the conversions of
 Windows and Unix paths as text stay.
@@ -80,37 +76,6 @@ assert_eq!(again.option("api-key").as_deref(), Some("k"));
 # Ok::<(), guamo::Error>(())
 ```
 
-With the feature `guatiao`, a schema declares the options:
-
-```rust
-# #[cfg(feature = "guatiao")] {
-use guamo::ConnectionString;
-use guamo::schema::{SchemaDialect, read};
-use guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder, SchemaRef};
-
-let schema = SchemaBuilder::new()
-    .field(FieldBuilder::new("quality", KindBuilder::int_range(0, 9)))
-    .field(FieldBuilder::new("view-only", KindBuilder::bool()))
-    .field(FieldBuilder::new("api-key", KindBuilder::string()).sensitive())
-    .finish()
-    .unwrap();
-let schema = SchemaRef::new(&schema).unwrap();
-let dialect = SchemaDialect::new(schema);
-
-let target = ConnectionString::parse("vnc://host?quality=3&view-only&api-key=k", &dialect).unwrap();
-assert_eq!(target.to_string(), "vnc://host?quality=3&view-only&api-key=***");
-let mut expected = guatiao::Map::new();
-expected.set("quality", 3i64);
-expected.set("view-only", true);
-expected.set("api-key", "k");
-assert_eq!(read(target.options(), schema).unwrap(), guatiao::Value::from(expected));
-
-let target = ConnectionString::parse("vnc://host?quality=10", &dialect).unwrap();
-let why = read(target.options(), schema).unwrap_err().to_string();
-assert!(why.contains("quality") && why.contains('9'));
-# }
-```
-
 A path address, extended and compared by component:
 
 ```rust
@@ -134,7 +99,6 @@ assert_eq!(Uri::from_windows_path(r"C:\data\a b.db")?.as_str(), "file:///C:/data
 | `guamo` (root) | `ConnectionString`, `Uri`, `Dialect`, `Resolver`, `Standard`, `Error`, `scheme_of` |
 | `guamo::connection` | `Builder`, `Host`, `Pair`, `Saved`, `Taken`, `Place`, `HIDDEN` |
 | `guamo::dialect` | the `Dialect` and `Resolver` traits and the answers a dialect gives |
-| `guamo::schema` (feature `guatiao`) | `SchemaDialect`, `read`, `read_in`, `OptionError` |
 | `guamo::uri` | `Uri` and its `Component` |
 
 The shipped `AGENTS.md` is the header of every public item.

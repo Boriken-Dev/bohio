@@ -10,7 +10,7 @@ use guacara_api::{Answer, Caller, Lock, LockState, Outcome, SecretProvider, Stat
 
 use crate::ask::{Ask, Asked};
 use crate::error::Error;
-use crate::guacara::Guacara;
+use crate::guacara::{Guacara, Refused};
 use crate::resolve::field_of;
 
 /// How often an instance is asked whether the person has answered the system's window.
@@ -80,10 +80,7 @@ impl Guacara {
                 ));
             }
             let secret = field_of(&read, reference)?.value.clone();
-            let mut unlocking = Unlocking::default();
-            unlocking.secret = Some(secret);
-            unlocking.caller = caller.clone();
-            return self.unlock_with_answer(instance, provider, unlocking);
+            return self.unlock_with_secret(instance, provider, caller, secret);
         }
         if lock.takes_secret {
             let Some(asker) = self.asker.as_ref().filter(|_| caller.attended) else {
@@ -189,6 +186,45 @@ impl Guacara {
             }
             std::thread::sleep(left.min(LOOKS_EVERY));
         }
+    }
+
+    /// Opens it with the secret its `unlock_with` gave. One that was refused, or met a second step, is not sent again until it is
+    /// another or somebody unlocks the instance: a server may count each try, or mail a code for it.
+    fn unlock_with_secret(
+        &self,
+        instance: &str,
+        provider: &dyn SecretProvider,
+        caller: &Caller,
+        secret: Secret<String>,
+    ) -> Result<Opened, Error> {
+        let slot = &self.instances[instance];
+        if let Some(last) = slot.refused().as_ref()
+            && last.secret.expose() == secret.expose()
+        {
+            return Ok(stays(
+                last.outcome.clone(),
+                last.why.clone(),
+                last.needs_person,
+            ));
+        }
+        let mut unlocking = Unlocking::default();
+        unlocking.secret = Some(secret.clone());
+        unlocking.caller = caller.clone();
+        let opened = self.unlock_with_answer(instance, provider, unlocking)?;
+        *slot.refused() = match &opened {
+            Opened::No {
+                outcome: outcome @ (Outcome::Refused | Outcome::NeedsInput),
+                why,
+                needs_person,
+            } => Some(Refused {
+                secret,
+                outcome: outcome.clone(),
+                why: why.clone(),
+                needs_person: *needs_person,
+            }),
+            _ => None,
+        };
+        Ok(opened)
     }
 
     fn unlock_with_answer(

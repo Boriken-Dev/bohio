@@ -33,6 +33,9 @@ pub enum SettingUse {
     MachineCertificate,
     /// The file of this machine's own identity: a host that keeps its identity in a file of its own fills it in.
     MachineIdentity,
+    /// The id this installation of the host gives a server, a UUID and no secret: a host makes one, keeps it and fills it in
+    /// where the settings have none, so that the server sees one device and not a new one at every start.
+    InstallationId,
     /// The items themselves, written into the settings: the provider keeps nothing, and is for demonstrations.
     DemonstrationItems,
 }
@@ -48,6 +51,8 @@ impl SettingUse {
     pub const MACHINE_CERTIFICATE: &str = "machine_certificate";
     /// The word of [`SettingUse::MachineIdentity`].
     pub const MACHINE_IDENTITY: &str = "machine_identity";
+    /// The word of [`SettingUse::InstallationId`].
+    pub const INSTALLATION_ID: &str = "installation_id";
     /// The word of [`SettingUse::DemonstrationItems`].
     pub const DEMONSTRATION_ITEMS: &str = "demonstration_items";
 
@@ -59,6 +64,7 @@ impl SettingUse {
             Self::MachineAddress => Self::MACHINE_ADDRESS,
             Self::MachineCertificate => Self::MACHINE_CERTIFICATE,
             Self::MachineIdentity => Self::MACHINE_IDENTITY,
+            Self::InstallationId => Self::INSTALLATION_ID,
             Self::DemonstrationItems => Self::DEMONSTRATION_ITEMS,
         }
     }

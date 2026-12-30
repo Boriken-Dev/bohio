@@ -19,9 +19,22 @@ const MAX_RESPONSE: u64 = 64 * 1024 * 1024;
 /// The most redirects within one origin that are followed.
 const REDIRECTS: usize = 5;
 
-/// Makes the exchange `fetch` describes. An `http` address is sent only when the request allows it; a redirect is
-/// followed only within the origin it came from, and any other comes back as the answer.
+/// [`fetch_through`] the system's proxy and certificate verifier.
 pub(crate) fn fetch(fetch: Fetch) -> Result<Value, ProviderError> {
+    let agent = coqui_syshttp::ureq::AgentBuilder::new()
+        .build()
+        .map_err(|_| unreachable("the system's proxy or certificate settings could not be read"))?;
+    fetch_through(&agent, fetch)
+}
+
+/// Makes the exchange `fetch` describes through `agent`, for a [`Host`](guacara_api::Host) whose program has its own proxy,
+/// certificates or resolver: the agent's are used, its limits of time and redirects are not. An `http` address is sent only when
+/// the request allows it; a redirect is followed only within the origin it came from, and any other comes back as the answer.
+///
+/// # Errors
+///
+/// The fault the kind has for it, in words that quote nothing the server sent.
+pub fn fetch_through(agent: &Agent, fetch: Fetch) -> Result<Value, ProviderError> {
     let timeout = fetch.timeout_ms.map_or(TIMEOUT, Duration::from_millis);
     let limit = fetch.max_response_bytes.unwrap_or(MAX_RESPONSE);
     let mut method = Method::from_bytes(fetch.method.as_bytes())
@@ -31,15 +44,6 @@ pub(crate) fn fetch(fetch: Fetch) -> Result<Value, ProviderError> {
         .parse()
         .map_err(|_| bad_value("the url is not an address"))?;
     allowed(&url, fetch.allow_http)?;
-    let config = Agent::config_builder()
-        .timeout_global(Some(timeout))
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .build();
-    let agent = coqui_syshttp::ureq::AgentBuilder::new()
-        .config(config)
-        .build()
-        .map_err(|_| unreachable("the system's proxy or certificate settings could not be read"))?;
     let mut body = fetch.body.as_ref().map(|body| body.expose().as_ref());
     let started = Instant::now();
     for _ in 0..=REDIRECTS {
@@ -47,8 +51,8 @@ pub(crate) fn fetch(fetch: Fetch) -> Result<Value, ProviderError> {
             .checked_sub(started.elapsed())
             .ok_or_else(|| timed_out("the server did not answer in time"))?;
         let mut response = match body {
-            Some(bytes) => exchange(&agent, &method, &url, &fetch.headers, bytes, left)?,
-            None => exchange(&agent, &method, &url, &fetch.headers, (), left)?,
+            Some(bytes) => exchange(agent, &method, &url, &fetch.headers, bytes, left)?,
+            None => exchange(agent, &method, &url, &fetch.headers, (), left)?,
         };
         let status = response.status().as_u16();
         if let Some(next) = redirect(status, &url, response.headers()) {
@@ -103,6 +107,8 @@ fn exchange<B: AsSendBody>(
     let request = agent
         .configure_request(request)
         .timeout_global(Some(left))
+        .max_redirects(0)
+        .http_status_as_error(false)
         .build();
     agent.run(request).map_err(fault)
 }
@@ -226,6 +232,53 @@ mod tests {
         let error = fetch(asked).expect_err("nobody there");
         assert!(guacara_api::error::is_unreachable(&error), "{error}");
         assert!(!error.to_string().contains("certificate"), "{error}");
+    }
+
+    /// The agent has a proxy of its own, follows redirects and takes a status for a fault; the exchange goes through that proxy and
+    /// answers what came.
+    #[test]
+    fn a_programs_own_agent_carries_the_exchange_and_the_rules_stay() {
+        use std::io::{Read, Write};
+
+        let proxy = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let at = proxy.local_addr().expect("an address");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = proxy.accept().expect("a caller");
+            let mut asked = Vec::new();
+            let mut byte = [0];
+            while !asked.ends_with(b"\r\n\r\n") && socket.read(&mut byte).is_ok_and(|n| n > 0) {
+                asked.push(byte[0]);
+            }
+            // A tunnel is agreed to first, where the agent asks its proxy for one.
+            if asked.starts_with(b"CONNECT ") {
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\n\r\n")
+                    .expect("agreed");
+                let mut within = Vec::new();
+                while !within.ends_with(b"\r\n\r\n") && socket.read(&mut byte).is_ok_and(|n| n > 0)
+                {
+                    within.push(byte[0]);
+                }
+            }
+            socket
+                .write_all(
+                    b"HTTP/1.1 302 Found\r\nLocation: http://elsewhere.example/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .expect("answered");
+            String::from_utf8_lossy(&asked).into_owned()
+        });
+        let config = Agent::config_builder()
+            .proxy(Some(
+                ureq::Proxy::new(&format!("http://{at}")).expect("a proxy"),
+            ))
+            .build();
+        let mut asked = Fetch::new("GET", "http://vault.example/x");
+        asked.allow_http = true;
+        let answer = fetch_through(&Agent::new_with_config(config), asked).expect("an answer");
+        let answer = Fetched::from_answer(&answer).expect("a Fetched");
+        assert_eq!(answer.status, 302);
+        let seen = server.join().expect("the proxy ends");
+        assert!(seen.contains("vault.example"), "{seen}");
     }
 
     fn uri(text: &str) -> Uri {

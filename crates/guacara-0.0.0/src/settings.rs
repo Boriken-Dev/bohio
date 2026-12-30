@@ -336,6 +336,9 @@ pub struct CacheFileSettings {
     /// With it the file opens by itself the first time the cache is used; without it only a password opens it.
     #[map(as_text)]
     pub key: Option<Reference>,
+    /// Ask an attended person for the password the first time the cache is used, when the file is there and no key opened it.
+    /// Off, only `cache_unlock` opens it.
+    pub ask: bool,
 }
 
 impl Default for CacheFileSettings {
@@ -343,6 +346,7 @@ impl Default for CacheFileSettings {
         Self {
             path: PathBuf::new(),
             key: None,
+            ask: false,
         }
     }
 }

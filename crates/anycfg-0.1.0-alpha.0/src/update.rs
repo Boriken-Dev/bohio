@@ -19,15 +19,18 @@ const IN_USE_WAIT: Duration = Duration::from_secs(1);
 /// The symbolic links followed from one name before they are taken for a loop.
 const MAX_LINKS: usize = 40;
 
-/// One change to a file, which programs that make theirs this way cannot undo for each other.
+/// One change to a file, guarded by a lock where the file system supports one.
 ///
 /// The lock is the operating system's, on an empty file beside the changed one
 /// (`.app.cfg.lock` for `app.cfg`), which stays there. It is let go when the change is done or the
 /// process ends, however it ends. It holds back only programs that take it too.
+/// On file systems without lock support, updates proceed unlocked and two programs changing the
+/// file at once may lose one change.
 #[derive(Clone, Debug)]
 pub struct FileUpdate {
     path: PathBuf,
     wait: Option<Duration>,
+    private: bool,
 }
 
 impl FileUpdate {
@@ -36,6 +39,7 @@ impl FileUpdate {
         Self {
             path: path.into(),
             wait: Some(DEFAULT_LOCK_WAIT),
+            private: false,
         }
     }
 
@@ -50,6 +54,15 @@ impl FileUpdate {
     #[must_use]
     pub fn without_lock(mut self) -> Self {
         self.wait = None;
+        self
+    }
+
+    /// Makes a file that is not there for its owner alone (mode `0600`), as one that may hold a
+    /// secret should be. A file that is there keeps its permissions. On Windows a new file always
+    /// takes those of its folder, and this changes nothing.
+    #[must_use]
+    pub fn private(mut self) -> Self {
+        self.private = true;
         self
     }
 
@@ -81,7 +94,7 @@ impl FileUpdate {
         let target = followed(&self.path).map_err(failed)?;
         // Held to the end of this function.
         let _lock = match self.wait {
-            Some(wait) => Some(self.lock(&target, wait)?),
+            Some(wait) => self.lock(&target, wait)?,
             None => None,
         };
         let held = match unless_in_use(|| fs::read(&target)) {
@@ -91,27 +104,37 @@ impl FileUpdate {
         let mut bytes = held.clone();
         let answer = edit(&mut bytes)?;
         if bytes != held {
-            replace(&target, &bytes).map_err(failed)?;
+            replace(&target, &bytes, self.private).map_err(failed)?;
         }
         Ok(answer)
     }
 
-    fn lock(&self, target: &Path, wait: Duration) -> Result<File, Error> {
+    fn lock(&self, target: &Path, wait: Duration) -> Result<Option<File>, Error> {
         let failed = |error: io::Error| Error::File {
             path: self.path.clone(),
             cause: Box::new(Error::Io(error)),
         };
         make_folder(target).map_err(failed)?;
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(beside(target, "lock").map_err(failed)?)
-            .map_err(failed)?;
+        let path = beside(target, "lock").map_err(failed)?;
+        let file = unless_in_use(|| {
+            match OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)
+            {
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                    File::open(&path).or(Err(error))
+                }
+                opened => opened,
+            }
+        })
+        .map_err(failed)?;
         let began = Instant::now();
         loop {
             match file.try_lock() {
-                Ok(()) => return Ok(file),
+                Ok(()) => return Ok(Some(file)),
+                Err(TryLockError::Error(error)) if no_locks(&error) => return Ok(None),
                 Err(TryLockError::Error(error)) => return Err(failed(error)),
                 Err(TryLockError::WouldBlock) if began.elapsed() < wait => {
                     thread::sleep(Duration::from_millis(10).min(wait));
@@ -124,6 +147,25 @@ impl FileUpdate {
             }
         }
     }
+}
+
+fn no_locks(error: &io::Error) -> bool {
+    // ENOLCK differs between Linux and the BSDs.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if error.raw_os_error() == Some(37) {
+        return true;
+    }
+    #[cfg(any(
+        target_vendor = "apple",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+    ))]
+    if error.raw_os_error() == Some(77) {
+        return true;
+    }
+    error.kind() == io::ErrorKind::Unsupported
 }
 
 /// The file `path` names once every symbolic link of its last part is followed.
@@ -165,11 +207,11 @@ fn make_folder(target: &Path) -> io::Result<()> {
     }
 }
 
-fn replace(target: &Path, bytes: &[u8]) -> io::Result<()> {
+fn replace(target: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     make_folder(target)?;
     let new = beside(target, &format!("{}.new", std::process::id()))?;
-    let written =
-        write_as(&new, target, bytes).and_then(|()| unless_in_use(|| fs::rename(&new, target)));
+    let written = write_as(&new, target, bytes, private)
+        .and_then(|()| unless_in_use(|| fs::rename(&new, target)));
     if written.is_err() {
         let _ = fs::remove_file(&new);
     }
@@ -177,7 +219,8 @@ fn replace(target: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Writes `new` with the permissions `target` has, and never more than those while it is written.
-fn write_as(new: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
+/// Where there is no `target`, `private` keeps it to its owner.
+fn write_as(new: &Path, target: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     let held = match fs::metadata(target) {
         Ok(held) => Some(held),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -190,8 +233,10 @@ fn write_as(new: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
+    #[cfg(not(unix))]
+    let _ = private;
     #[cfg(unix)]
-    if held.is_some() {
+    if held.is_some() || private {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     }
     let mut file = options.open(new)?;
@@ -223,5 +268,30 @@ fn unless_in_use<T>(mut step: impl FnMut() -> io::Result<T>) -> io::Result<T> {
             }
             done => return done,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_unsupported_and_enolck_allow_updates_without_a_lock() {
+        assert!(no_locks(&io::ErrorKind::Unsupported.into()));
+        assert!(!no_locks(&io::ErrorKind::PermissionDenied.into()));
+        assert_eq!(
+            no_locks(&io::Error::from_raw_os_error(37)),
+            cfg!(any(target_os = "linux", target_os = "android"))
+        );
+        assert_eq!(
+            no_locks(&io::Error::from_raw_os_error(77)),
+            cfg!(any(
+                target_vendor = "apple",
+                target_os = "dragonfly",
+                target_os = "freebsd",
+                target_os = "netbsd",
+                target_os = "openbsd",
+            ))
+        );
     }
 }

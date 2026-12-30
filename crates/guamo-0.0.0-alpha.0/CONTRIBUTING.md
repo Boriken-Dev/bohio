@@ -33,4 +33,4 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 All checks must pass. [`AGENTS.md`](AGENTS.md) is the crate's API header and ships in the
 package; keep it current with the public API in the same commit, and regenerate
 `tools/public-api.txt` (the command is in `.github/workflows/test.yml`). Files are LF, on every
-platform. The Rust version is 1.85, checked in CI beside stable; the feature `guatiao` needs 1.89.
+platform. The Rust version is 1.85, checked in CI beside stable.

@@ -1,4 +1,4 @@
-# anycfg-rs/. at 8e4475ad25d6224e6f3ef8a7595d1c3de484c840, with what it inherits written out.
+# anycfg-rs/. at 840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1, with what it inherits written out.
 [package]
 name = "anycfg"
 version = "0.1.0-alpha.0"

@@ -218,6 +218,7 @@ impl FileUpdate {
     pub fn new(path: impl Into<PathBuf>) -> Self;
     pub fn wait(self, wait: Duration) -> Self;   // default DEFAULT_LOCK_WAIT, 10 s
     pub fn without_lock(self) -> Self;
+    pub fn private(self) -> Self;                // a file made new is 0600; one that is there keeps its mode
     pub fn path(&self) -> &Path;
     pub fn run<T, E: From<Error>>(&self, edit: impl FnOnce(&mut Vec<u8>) -> Result<T, E>) -> Result<T, E>;
 }
@@ -231,6 +232,7 @@ impl Document {
     pub fn set<T: Serialize + ?Sized>(&mut self, path: &[&str], value: &T) -> Result<(), Error>;
     pub fn merge<T: Serialize + ?Sized>(&mut self, path: &[&str], table: &T) -> Result<(), Error>;
     pub fn remove(&mut self, path: &[&str]) -> Result<bool, Error>;  // whether it was there
+    pub fn rename(&mut self, path: &[&str], name: &str) -> Result<bool, Error>;
     pub fn to_text(&self) -> Result<String, Error>;
 }
 impl<V> Formats<V> {
@@ -242,21 +244,28 @@ impl<V> Formats<V> {
 **`run`** takes the lock, reads the file (no bytes when there is none), calls `edit`, and replaces the
 file when the bytes differ. The lock is the operating system's, on `.NAME.lock` beside the file, which
 stays there empty; a process that ends lets it go, and only programs that take it are held back. A wait
-that is over is `Locked`. `run` inside `run` on one file waits for itself: use `without_lock` inside. The
-file is replaced by a rename; a symbolic link stays one; permissions are kept, and the owner where the
-system allows it. A new file has the system's default permissions.
+that is over is `Locked`. On file systems without lock support, updates proceed unlocked and two
+programs changing the file at once may lose one change. `run` inside `run` on one file waits for
+itself: use `without_lock` inside. The file is replaced by a rename; a symbolic link stays one;
+permissions are kept, and the owner where the system allows it. A new file has the system's
+default permissions, or its owner's alone (`0600`) after `private`, which does nothing on Windows.
 
 **A path** is the tables' names from the root and then the key's, unquoted; `&[]` is the root table.
 `set` makes a table hold exactly the keys given; `merge` leaves the others, in nested tables too; both make
 the tables on the way. What already has its value keeps its text. `remove` takes the comment directly
 above along, and leaves one a blank line sets apart; a table with no header of its own goes with the last
-thing in it. A `None` in a table is an absent key. A null, bytes, an integer beyond 64 bits or a key that
+thing in it. `rename` gives the key or table at `path` a new name in the same table, keeping its place,
+comments and sub-tables; the same name changes nothing and returns `Ok(true)`, and a name the table already
+has is `AlreadyExists`. A `None` in a table is an absent key. A null, bytes, an integer beyond 64 bits or a key that
 is not text is `Serialize`, and a value on the way to the path is `NotATable`; the document is then as it
 was.
 
 **What stays**: comments, order, spelling, line endings (a new line takes the file's usual one), a
-byte-order mark, a `#!` first line, and a last line with no ending. `to_text` reads its result again and is
-`EditMismatch` when it would not say what the edits meant.
+byte-order mark, a `#!` first line, and a last line with no ending. Dotted keys of one table with other
+keys between them stay apart, each under the name it was written with; a new key goes after the last of
+its table. `to_text` reads its result again and is `EditMismatch` when it would not say what the edits
+meant, or when the text read could not be printed as it was: known only of a dotted key reaching into an
+array of tables from another header (`[[x.l]]`, then `l.d.e = 1` under `[x]`), which is not valid TOML.
 
 **`edit_file`** wants a format that answers to `toml`; a file in another is `NotEditable`, and its caller may
 write it whole through `run`. An empty or absent file is in its default format.
@@ -327,6 +336,7 @@ pub enum Error {
     HomeUnavailable,
     InvalidConfigName,
     NotATable { path: String },                      // `server.tls`: a value on the way to an edit
+    AlreadyExists { path: String },                  // `server.port`: a name the table already has
     NotEditable { format: String },
     EditMismatch,
     Locked { path: PathBuf },

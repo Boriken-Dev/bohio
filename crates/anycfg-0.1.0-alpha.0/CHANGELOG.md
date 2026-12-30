@@ -44,15 +44,25 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - `#!yml` selects the format registered with `.yml`: a format answers to its name and to each
   extension fixed to it, wherever a format is named.
 - A parse error's line counts a removed format line.
+- `Document` keeps every `key = value` where it was, and under the names it was written with, when
+  dotted keys of one table have another key between them or a table's name is spelled or spaced two
+  ways. Such a text came back reordered with no edit made, and `Formats::edit_file` then wrote a
+  file nobody had changed.
+- `Document::set` of one key in a table that is not there yet writes the table below the comment
+  that is the whole file, not above it.
+- `FileUpdate` can lock an existing lock file opened for reading and continues unlocked when the
+  file system reports that locks are unavailable.
 
 ### Added
 
-- `Document`, behind the new feature `edit`: TOML text edited in place. `set`, `merge` and `remove`
-  change what is named, and every other byte stays; `to_text` reads its result again before giving
-  it out.
+- `Document`, behind the new feature `edit`: TOML text edited in place. `set`, `merge`, `remove`
+  and `rename` change what is named, and every other byte stays; `to_text` reads its result again
+  before giving it out.
 - `FileUpdate`: a file read, changed and replaced as one step under a lock that programs share, with
   `Formats::edit_file` (feature `edit`) for a TOML file edited in place.
-- `Error::NotATable`, `Error::NotEditable`, `Error::EditMismatch` and `Error::Locked`.
+- `FileUpdate::private`: a file made new is for its owner alone.
+- `Error::NotATable`, `Error::AlreadyExists`, `Error::NotEditable`, `Error::EditMismatch` and
+  `Error::Locked`.
 - Require an explicit default format in `Loader::new(&formats, default_format)`;
   registered file extensions and content markers can still take precedence.
 - Automatic format selection registered per extension; `.cfg` is enabled by

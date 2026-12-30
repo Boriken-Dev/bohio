@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   bytes, each system's rules usable on the other.
 - `scheme_of`: the scheme of a text, a one-letter one being a Windows drive.
 - `no_std` with `alloc`; the `std` feature (default) adds `Uri::from_path` and `to_path`.
-- The feature `guatiao` and its module `schema`: `SchemaDialect`, a dialect whose options a
-  guatiao schema declares, with the ones it marks secret hidden; and `read`, the options as a
-  typed value, a misspelled, repeated or out-of-range one refused by name.
+
+### Removed
+
+- The feature `guatiao` and its module `schema`: the module is now the crate `guatiao-guamo`
+  of [guatiao's repository](https://github.com/Boriken-Dev/guatiao). `guamo::schema::SchemaDialect`,
+  `read`, `read_in` and `OptionError` are `guatiao_guamo::SchemaDialect`, `guatiao_guamo::read`,
+  `guatiao_guamo::read_in` and `guatiao_guamo::OptionError`.

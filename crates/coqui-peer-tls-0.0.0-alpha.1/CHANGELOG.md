@@ -64,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **A pinned certificate outside its dates is refused with the date**: rustls's `ExpiredContext` and
+  `NotValidYetContext` in place of `Expired` and `NotValidYet`. The alert the peer gets is the same.
 - **Breaking: an identity is kept in the application's storage.** `Identity::read(storage, name)`,
   `Identity::create(storage, name)` and `Identity::open_or_create(storage, name)` take a
   `coqui_peer::storage::Storage` and a record's name in place of a path. `create` replaces `write_new` and
