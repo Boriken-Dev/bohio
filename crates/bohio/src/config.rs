@@ -32,6 +32,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
+use bohio_client::dial::{Address, Opening, Unsuited, suits};
 use bohio_proto::compress::{Codec, Compression};
 use bohio_proto::hash::Algorithm;
 
@@ -403,21 +404,25 @@ impl ListenConfig {
         &self,
     ) -> Result<bohio_client::dial::SerialOptions, (&'static str, String)> {
         let mut options = bohio_client::dial::SerialOptions::default();
-        let texts = [
+        for (key, text) in self.serial_settings() {
+            options
+                .set(key, &text)
+                .map_err(|reason| (key, reason.to_string()))?;
+        }
+        Ok(options)
+    }
+
+    /// The serial settings that are set, each as the endpoint's query writes it.
+    pub(crate) fn serial_settings(&self) -> impl Iterator<Item = (&'static str, String)> {
+        [
             ("baud", self.baud.map(|v| v.to_string())),
             ("data_bits", self.data_bits.map(|v| v.to_string())),
             ("parity", self.parity.clone()),
             ("stop_bits", self.stop_bits.map(|v| v.to_string())),
             ("flow_control", self.flow_control.clone()),
-        ];
-        for (key, text) in texts {
-            if let Some(text) = text {
-                options
-                    .set(key, &text)
-                    .map_err(|reason| (key, reason.to_string()))?;
-            }
-        }
-        Ok(options)
+        ]
+        .into_iter()
+        .filter_map(|(key, text)| Some((key, text?)))
     }
 }
 
@@ -523,8 +528,9 @@ pub struct LinkConfig {
     /// connection waits up to this before it is taken, so a longer sleep is fewer wakeups and a slower connect. Not zero.
     /// Default `20ms`.
     pub accept_poll: Span,
-    /// How long a serial host leaves the port closed between links; a peer that reconnects at once meets the port as it
-    /// opens, and a shorter wait can lose that peer's first message. Default `250ms`.
+    /// How long a serial host waits after a link before it opens the port again, which discards what the last link's peer still
+    /// sent; and the least time from one try to the next at a port that does not open. A first message sent meanwhile is lost.
+    /// Default `250ms`.
     pub serial_reopen: Span,
 }
 
@@ -697,6 +703,54 @@ impl DialConfig {
         mtu.upper_bound = self.mtu_upper_bound;
         check_mtu(&mtu)?;
         Ok(mtu)
+    }
+
+    /// How the peer at `address` is opened with these settings, over every carrier: the address is the operator's.
+    ///
+    /// # Errors
+    ///
+    /// The key (relative to `[peer."<id>".dial]`) and why its value cannot be used, also for this kind of address.
+    pub fn opening(
+        &self,
+        address: &Address,
+        settings: &bohio_client::link::Settings,
+    ) -> Result<Opening, (&'static str, String)> {
+        let mut opening = settings.opening_all();
+        opening.within = self.timeout.0;
+        opening.trust.roots.clone_from(&self.ca);
+        for hash in &self.cert_hash {
+            opening
+                .trust
+                .pin(hash)
+                .map_err(|error| ("cert_hash", error.to_string()))?;
+        }
+        opening.mtu = self.web_mtu()?;
+        if let Some(text) = &self.fallback {
+            let fallback = Address::parse(text).map_err(|error| ("fallback", error.to_string()))?;
+            opening.fallback = Some(fallback);
+        }
+        suits(address, &opening).map_err(|error| {
+            let key = match error {
+                Unsuited::Fallback => "fallback",
+                _ => self.mtu_key(),
+            };
+            (key, error.to_string())
+        })?;
+        Ok(opening)
+    }
+
+    /// The first `mtu_` key that is not at its default.
+    fn mtu_key(&self) -> &'static str {
+        let default = Self::default();
+        if self.mtu_initial != default.mtu_initial {
+            "mtu_initial"
+        } else if self.mtu_min != default.mtu_min {
+            "mtu_min"
+        } else if self.mtu_discovery != default.mtu_discovery {
+            "mtu_discovery"
+        } else {
+            "mtu_upper_bound"
+        }
     }
 
     /// Checks the settings: the key of a bad one (relative to `[peer."<id>".dial]`) and why.
@@ -3072,30 +3126,11 @@ impl Config {
             if let Err((key, reason)) = dial.validate() {
                 return Err(invalid(&format!("peer.{name}.dial.{key}"), reason));
             }
-            if let Err((key, reason)) = dial.web_mtu() {
+            // A name is not resolved here: a host that is away when the file is read is no mistake in it.
+            let address = Address::parse(endpoint)
+                .map_err(|error| invalid(&format!("peer.{name}.endpoint"), &error.to_string()))?;
+            if let Err((key, reason)) = dial.opening(&address, &self.link.settings()) {
                 return Err(invalid(&format!("peer.{name}.dial.{key}"), &reason));
-            }
-            if dial
-                .web_mtu()
-                .is_ok_and(|mtu| mtu != bohio_client::dial::Mtu::default())
-                && !endpoint.starts_with("webtransport://")
-            {
-                return Err(invalid(
-                    &format!("peer.{name}.dial"),
-                    "the `mtu_` keys are for a `webtransport://` endpoint",
-                ));
-            }
-            if let Err(reason) = check_dialed(endpoint, dial.fallback.as_deref()) {
-                return Err(invalid(&format!("peer.{name}.endpoint"), &reason));
-            }
-            let mut trust = bohio_client::dial::ServerTrust::default();
-            for hash in &dial.cert_hash {
-                if let Err(reason) = trust.pin(hash) {
-                    return Err(invalid(
-                        &format!("peer.{name}.dial.cert_hash"),
-                        &reason.to_string(),
-                    ));
-                }
             }
         }
         Ok(())
@@ -3118,34 +3153,6 @@ fn check_mtu(mtu: &bohio_client::dial::Mtu) -> Result<(), (&'static str, String)
             ),
         )
     })
-}
-
-/// Whether `endpoint` (and `fallback` after it) could be dialed, without resolving a name: a name is resolved at
-/// each attempt, and a host that is offline when the file is read is not a mistake in it.
-fn check_dialed(endpoint: &str, fallback: Option<&str>) -> Result<(), String> {
-    use bohio_client::dial::Endpoint;
-    let (scheme, rest) = endpoint.split_once("://").ok_or_else(|| {
-        "must look like `scheme://address`, as an endpoint of `bohio remote` does".to_owned()
-    })?;
-    let parsed = if scheme == "tcp" {
-        if rest.is_empty() {
-            return Err("`tcp://` needs a host and a port".to_owned());
-        }
-        None
-    } else {
-        Some(Endpoint::parse(endpoint).map_err(|error| error.to_string())?)
-    };
-    match (parsed, fallback) {
-        (Some(parsed), Some(text)) => Endpoint::parse(text)
-            .and_then(|fallback| parsed.with_fallback(fallback))
-            .map(|_| ())
-            .map_err(|error| error.to_string()),
-        (None, Some(_)) => Err(
-            "a fallback is a `ws://` or `wss://` endpoint that follows a `webtransport://` one"
-                .to_owned(),
-        ),
-        _ => Ok(()),
-    }
 }
 
 /// The 1-based line and column of byte `offset` in `text`.

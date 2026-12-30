@@ -3,7 +3,6 @@
 //! The host proves itself to this side as this side proves itself to the host (a key each way),
 //! with [`cabuya`]'s proof; what follows is a link of streams, one per operation.
 
-use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -16,7 +15,7 @@ use cabuya::mux::{CloseReason, LinkState, LinkStream, Mux, Side, Stream, StreamE
 use coqui_peer::PeerId;
 use coqui_transport::{Channel, Failure};
 
-use crate::dial::{Endpoint, ServerTrust};
+use crate::dial::{Address, Carrier as AddressCarrier, Opening, Place, open, sockets};
 use crate::exec::Exec;
 use crate::forward::{Bytes, ForwardSettings, Target};
 use crate::fs::Fs;
@@ -329,59 +328,28 @@ impl core::fmt::Debug for Carrier {
 }
 
 impl Connection {
-    /// Connects to `endpoint`, proves this side by `proof` and the host by the trust `proof` names,
-    /// within `settings.proof_timeout` (and `timeout` for opening the path: the socket, the pipe, the
-    /// WebSocket handshake, the port or the program).
+    /// Opens `address` as `opening` says (see [`Settings::opening`]), proves this side by `proof` and the host by the trust `proof`
+    /// names, within `settings.proof_timeout` once it is open.
     ///
     /// # Errors
     ///
-    /// [`Error::Transport`] when the host cannot be reached or ends the connection, [`Error::Link`]
-    /// when the proof fails (a host whose key is not trusted ends the connection without a word, so
-    /// that is a `Transport` failure too). A TCP socket that connected to itself is refused.
+    /// [`Error::Unreached`] when the address is not opened, [`Error::Transport`] when the host ends the connection, [`Error::Link`]
+    /// when the proof fails (a host whose key is not trusted ends the connection without a word, so that is a `Transport` failure
+    /// too).
     pub fn connect(
-        endpoint: &Endpoint,
-        timeout: Duration,
+        address: &Address,
+        opening: &Opening,
         proof: &Proof,
         settings: &Settings,
     ) -> Result<Self, Error> {
-        Self::connect_with(endpoint, timeout, proof, settings, &ServerTrust::default())
-    }
-
-    /// As [`Connection::connect`], checking a TLS host's certificate by `trust`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Connection::connect`]; a certificate `trust` refuses is `Error::Transport(Failure::Certificate)`.
-    pub fn connect_with(
-        endpoint: &Endpoint,
-        timeout: Duration,
-        proof: &Proof,
-        settings: &Settings,
-        trust: &ServerTrust,
-    ) -> Result<Self, Error> {
-        let channel = endpoint.dial_with(timeout, settings, trust)?;
-        Self::over(channel, proof, settings)
-    }
-
-    /// Connects to the TCP `address`: [`Connection::connect`] for a `tcp://` endpoint.
-    ///
-    /// # Errors
-    ///
-    /// As [`Connection::connect`].
-    pub fn connect_tcp(
-        address: SocketAddr,
-        timeout: Duration,
-        proof: &Proof,
-        settings: &Settings,
-    ) -> Result<Self, Error> {
-        Self::connect(&Endpoint::Tcp(address), timeout, proof, settings)
+        Self::over(open(address, opening)?, proof, settings)
     }
 
     /// Proves over `channel`, an unproven channel to the host, and starts the link.
     ///
     /// # Errors
     ///
-    /// As [`Connection::connect_tcp`].
+    /// As [`Connection::connect`], without [`Error::Unreached`].
     pub fn over<C: Channel + 'static>(
         channel: C,
         proof: &Proof,
@@ -420,41 +388,42 @@ impl Connection {
         self
     }
 
-    /// Connects to `endpoint` *through* the host `link` reaches, as `ssh -J` does: the host carries a stream to the endpoint
-    /// (a TCP address, a Unix socket or pipe on that host's machine, or the standard streams of a program it runs for this
-    /// peer) and this side proves itself, and the host at the far end, over it with `proof`. The jump host sees the link's
+    /// Connects to `address` *through* the host `link` reaches, as `ssh -J` does: the host carries a stream there (to a TCP
+    /// port, whose name that host resolves, a Unix socket or pipe on its machine, or the standard streams of a program it runs for
+    /// this peer) and this side proves itself, and the host at the far end, over it with `proof`. The jump host sees the link's
     /// sealed bytes and nothing else, so whichever host answers must be the one `proof` trusts: a jump cannot stand in.
     ///
-    /// What the previous host must grant this peer: `forward.connect` and a rule that covers the endpoint's target for a
-    /// `tcp://` or `pipe://` endpoint, or `exec` of the program (with its standard input open) for a `stdio://` one. The
-    /// connection keeps `link` alive and is closed before it. A `pipe://` endpoint names a socket or pipe in the text the
+    /// What the previous host must grant this peer: `forward.connect` and a rule that covers the target for a
+    /// `tcp://` or `pipe://` address (a rule of addresses covers no name), or `exec` of the program (with its standard input open) for a `stdio://` one. The
+    /// connection keeps `link` alive and is closed before it. A `pipe://` address names a socket or pipe in the text the
     /// local system parses it with; a Windows pipe is `pipe://\.\pipe\NAME` from a Windows client.
     ///
     /// # Errors
     ///
     /// [`Error::Remote`] or [`Error::Transport`] with `Permission` when the previous host refuses the stream (the
-    /// grant does not cover the target, or the program is not allowed); [`Error::Link`] for an endpoint kind a jump does not
-    /// carry (`ws://`, `wss://`, `webtransport://`, `serial://`) or when the proof fails; otherwise as [`Connection::connect`].
+    /// grant does not cover the target, or the program is not allowed); [`Error::Link`] for an address a jump does not
+    /// carry (see [`can_carry`]) or when the proof fails; otherwise as [`Connection::connect`].
     pub fn through(
         link: Arc<dyn Open>,
-        endpoint: &Endpoint,
+        address: &Address,
         proof: &Proof,
         settings: &Settings,
         forward: &ForwardSettings,
     ) -> Result<Self, Error> {
-        let bytes = match endpoint {
-            Endpoint::Tcp(address) => Bytes::tunnel(
+        let bytes = match address.place() {
+            Place::Tcp { host, port } => Bytes::tunnel(
                 crate::forward::connect(
                     &*link,
                     &Target::Tcp {
-                        host: address.ip().to_string(),
-                        port: address.port(),
+                        host: host.clone(),
+                        port: *port,
                     },
                     forward,
                 )?,
                 forward,
             ),
-            Endpoint::Pipe(name) => {
+            Place::PipeNamed(_) | Place::PipeAt(_) => {
+                let name = address.pipe_name(sockets().as_deref())?;
                 let path = name.path().to_string_lossy().into_owned();
                 let target = match path.strip_prefix(r"\.\pipe\") {
                     Some(pipe) => Target::Pipe {
@@ -464,7 +433,7 @@ impl Connection {
                 };
                 Bytes::tunnel(crate::forward::connect(&*link, &target, forward)?, forward)
             }
-            Endpoint::Command(argv) => {
+            Place::Command(argv) => {
                 let mut request = bohio_proto::exec::Request::argv(argv.iter().cloned());
                 request.stdin = bohio_proto::exec::Stdin::Open;
                 let exec = Exec::start(&*link, &request)?;
@@ -485,9 +454,9 @@ impl Connection {
                 }
                 Bytes::program(exec, forward)
             }
-            other => {
+            _ => {
                 return Err(Error::Link(format!(
-                    "a jump cannot carry {other}: only tcp://, pipe:// and stdio:// endpoints go through a host"
+                    "a jump cannot carry {address}: only tcp://, pipe:// and stdio:// addresses go through a host"
                 )));
             }
         };
@@ -756,6 +725,16 @@ impl Drop for Opened {
     fn drop(&mut self) {
         self.0.close();
     }
+}
+
+/// Whether a host can carry a link to `address`, as [`Connection::through`] asks it to: `tcp`, `pipe` and `stdio` it can; the others
+/// are opened by the one who dials.
+#[must_use]
+pub fn can_carry(address: &Address) -> bool {
+    matches!(
+        address.carrier(),
+        AddressCarrier::Tcp | AddressCarrier::Pipe | AddressCarrier::Stdio
+    )
 }
 
 /// The connection's own thread: proves, then serves open requests until the connection is dropped

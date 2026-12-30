@@ -997,7 +997,7 @@ fn a_dial_setting_that_means_nothing_is_refused_naming_its_key() {
                 "fallback = \"tcp://127.0.0.1:7620\"",
                 "webtransport://host.example:7622/b",
             ),
-            "endpoint",
+            "dial.fallback",
         ),
         (
             "[link]\nheartbeat_misses = 0\n".to_owned(),
@@ -1219,7 +1219,9 @@ fn an_mtu_below_the_least_or_for_another_endpoint_is_refused_naming_it() {
         }
     }
     match parse(&table("mtu_upper_bound = 1300", "tcp://host.example:7620")) {
-        Err(ConfigError::Invalid { key, .. }) => assert_eq!(key, format!("peer.{id}.dial")),
+        Err(ConfigError::Invalid { key, .. }) => {
+            assert_eq!(key, format!("peer.{id}.dial.mtu_upper_bound"))
+        }
         other => panic!("{other:?}"),
     }
 }

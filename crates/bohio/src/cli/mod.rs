@@ -26,7 +26,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::LazyLock;
 
+use bohio_client::dial::{Address, Carrier, OpenError, Opening, ServerTrust, Unsuited, suits};
+use bohio_client::link::Settings;
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use coqui_transport::Failure;
 
 use crate::config::Environment;
 
@@ -338,28 +341,73 @@ pub(crate) struct MtuArgs {
 }
 
 impl MtuArgs {
-    /// `endpoint` with the sizes the flags give, or as it is when none is given.
+    /// Sets the sizes the flags give in `opening`, for `address`.
     ///
     /// # Errors
     ///
-    /// Why a flag is refused: the endpoint is not a `webtransport://` one, or a size is below the 1200 bytes QUIC requires.
-    pub fn apply(
-        &self,
-        endpoint: bohio_client::dial::Endpoint,
-    ) -> Result<bohio_client::dial::Endpoint, String> {
+    /// Why a flag is refused: the address is not a `webtransport://` one, or a size is below the 1200 bytes QUIC requires.
+    pub fn apply(&self, address: &Address, opening: &mut Opening) -> Result<(), String> {
         if self.mtu_initial.is_none()
             && self.mtu_min.is_none()
             && self.mtu_discovery.is_none()
             && self.mtu_upper_bound.is_none()
         {
-            return Ok(endpoint);
+            return Ok(());
         }
-        let mut mtu = bohio_client::dial::Mtu::default();
+        if address.carrier() != Carrier::WebTransport {
+            return Err(Unsuited::Mtu.to_string());
+        }
+        let mtu = &mut opening.mtu;
         mtu.initial = self.mtu_initial.unwrap_or(mtu.initial);
         mtu.min = self.mtu_min.unwrap_or(mtu.min);
         mtu.discovery = self.mtu_discovery.unwrap_or(mtu.discovery);
         mtu.upper_bound = self.mtu_upper_bound.unwrap_or(mtu.upper_bound);
-        endpoint.with_mtu(mtu).map_err(|error| error.to_string())
+        suits(address, opening).map_err(|error| error.to_string())
+    }
+}
+
+/// How the operator said an address is opened: every carrier, the fallback, the packet sizes, and which certificates are trusted.
+fn opening(
+    address: &Address,
+    settings: &Settings,
+    fallback: Option<&str>,
+    mtu: &MtuArgs,
+    trust: ServerTrust,
+) -> Result<Opening, String> {
+    let mut opening = settings.opening_all();
+    opening.trust = trust;
+    if let Some(text) = fallback {
+        opening.fallback = Some(Address::parse(text).map_err(|error| error.to_string())?);
+    }
+    suits(address, &opening).map_err(|error| error.to_string())?;
+    mtu.apply(address, &mut opening)?;
+    Ok(opening)
+}
+
+/// The certificates the operator trusts: the PEM files, the hashes and the clock difference.
+fn tls_trust(
+    ca: &[PathBuf],
+    cert_hash: &[String],
+    clock_skew: Option<std::time::Duration>,
+) -> Result<ServerTrust, String> {
+    let mut trust = ServerTrust::default();
+    trust.roots = ca.to_vec();
+    trust.clock_skew = clock_skew.unwrap_or_default();
+    for hash in cert_hash {
+        trust.pin(hash).map_err(|error| error.to_string())?;
+    }
+    Ok(trust)
+}
+
+/// What a person is told when an address was not opened, with the flags that help.
+fn not_reached(address: &Address, error: &OpenError) -> String {
+    if error.failure() == Failure::Certificate {
+        format!(
+            "the host's TLS certificate was refused: {error}; trust its issuer with --ca FILE, the certificate itself with \
+             --cert-hash HASH, and allow for clocks that differ with --clock-skew SPAN"
+        )
+    } else {
+        format!("{address} was not reached: {error}")
     }
 }
 

@@ -1,6 +1,7 @@
 //! The client's error.
 
 use bohio_proto::ErrorBody;
+use cabuya::address::OpenError;
 use coqui_transport::Failure;
 
 /// Why a client call failed.
@@ -13,6 +14,9 @@ pub enum Error {
     /// The channel failed.
     #[error("the channel failed: {0}")]
     Transport(Failure),
+    /// The address was not opened: each place that was tried, and why it failed.
+    #[error("{0}")]
+    Unreached(#[from] OpenError),
     /// A message from the host could not be read.
     #[error("a message from the host could not be read: {0}")]
     Protocol(bohio_proto::Error),

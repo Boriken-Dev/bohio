@@ -12,13 +12,13 @@ use std::time::{Duration, Instant};
 
 use bohio::config::{ControlConfig, LinkConfig, ListenConfig, NodeConfig, PairingConfig, Span};
 use bohio::link::{Keys, NodeEvent, NodeEvents};
-use bohio::listen::Listening;
+use bohio::listen;
 use bohio::local::{Local, LocalLink};
-use bohio::node::{Endpoint, MemoryGrants, MemoryKeys, Node, PairEnd};
+use bohio::node::{Address, MemoryGrants, MemoryKeys, Node, PairEnd};
 use bohio::policy::{Grant, Permission};
 use bohio_client::connect::Connection;
 use bohio_client::control::Control;
-use bohio_client::dial::ServerTrust;
+use bohio_client::dial::{Opening, ServerTrust, open};
 use bohio_client::link::Settings;
 use bohio_proto::local::PairReply;
 use cabuya::auth::{Identity, Method, Proof, Trust};
@@ -120,8 +120,17 @@ impl Events {
 /// Where a listener is, and how a client trusts its certificate.
 struct Where {
     scheme: &'static str,
-    endpoint: Endpoint,
+    endpoint: Address,
     trust: ServerTrust,
+}
+
+impl Where {
+    fn opening(&self, settings: &Settings) -> Opening {
+        let mut opening = settings.opening();
+        opening.within = LIMIT;
+        opening.trust = self.trust.clone();
+        opening
+    }
 }
 
 struct Host {
@@ -194,8 +203,9 @@ impl Host {
                 endpoint: text,
                 ..ListenConfig::default()
             };
-            let (listening, bound) =
-                Listening::bind(&entry, &config.link.settings()).expect("the listener binds");
+            let listening =
+                listen::bind(&entry, &config.link.settings(), None).expect("the listener binds");
+            let bound = listening.address().clone();
             let mut trust = ServerTrust::default();
             if let Some(hash) = listening.certificate_hash() {
                 trust.pin(&hash).expect("a certificate hash");
@@ -230,9 +240,7 @@ impl Host {
         let dir = tempfile::tempdir().expect("a directory");
         let store = TrustStore::open(Folder::at(dir.path()));
         let identity = Identity::generate(Method::DEFAULT).expect("an identity");
-        let channel = listener
-            .endpoint
-            .dial_with(LIMIT, &self.settings, &listener.trust)
+        let channel = open(&listener.endpoint, &listener.opening(&self.settings))
             .map_err(|error| format!("dial: {error}"))?;
         let pin = Pin::parse(&CodeAlphabet::new("0123456789", pin.len()), pin).expect("a PIN");
         let joined = pairing::join_shared(&channel, &identity, pin, &store, LIMIT);
@@ -253,12 +261,11 @@ impl Host {
             .responders(Trust::pinned([self.node.host()]))
             .build()
             .expect("a proof");
-        let connection = Connection::connect_with(
+        let connection = Connection::connect(
             &listener.endpoint,
-            LIMIT,
+            &listener.opening(&self.settings),
             &proof,
             &self.settings,
-            &listener.trust,
         )
         .unwrap_or_else(|error| {
             panic!(
@@ -565,7 +572,8 @@ fn the_local_endpoint_arms_a_pin_and_reports_who_paired() {
         endpoint: Some(name),
         ..ControlConfig::default()
     };
-    let local = Local::bind(&control, &host.node.host()).expect("the control endpoint binds");
+    let local = Local::bind(&control, &host.node.host(), &Settings::default())
+        .expect("the control endpoint binds");
     let endpoint = local.endpoint().clone();
     let stop = AtomicBool::new(false);
     thread::scope(|scope| {
@@ -603,7 +611,8 @@ fn the_local_endpoint_of_a_node_with_no_store_says_so() {
         endpoint: Some(name),
         ..ControlConfig::default()
     };
-    let local = Local::bind(&control, &host.node.host()).expect("the control endpoint binds");
+    let local = Local::bind(&control, &host.node.host(), &Settings::default())
+        .expect("the control endpoint binds");
     let endpoint = local.endpoint().clone();
     let stop = AtomicBool::new(false);
     thread::scope(|scope| {
@@ -628,9 +637,7 @@ fn a_joiner_that_goes_silent_after_the_marker_frees_its_place_at_the_exchange_ti
     let host = Host::start_with(true, settings);
     let _armed = host.node.arm_pairing(None).expect("a PIN is armed");
     let listener = &host.listeners[0];
-    let channel = listener
-        .endpoint
-        .dial_with(LIMIT, &host.settings, &listener.trust)
+    let channel = open(&listener.endpoint, &listener.opening(&host.settings))
         .expect("the listener is reached");
     coqui_transport::Channel::send(&channel, pairing::MARKER).expect("the marker is sent");
     let began = std::time::Instant::now();

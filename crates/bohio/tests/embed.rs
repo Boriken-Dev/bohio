@@ -13,7 +13,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use bohio::config::{LinkConfig, ListenConfig, NodeConfig, Span};
-use bohio::listen::Listening;
+use bohio::listen;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use bohio::policy::{Grant, Permission};
 use bohio_client::Error;
@@ -71,8 +71,9 @@ impl Running {
             endpoint: "tcp://127.0.0.1:0".to_owned(),
             ..ListenConfig::default()
         };
-        let (listening, bound) =
-            Listening::bind(&entry, &config.link.settings()).expect("the listener binds");
+        let listening =
+            listen::bind(&entry, &config.link.settings(), None).expect("the listener binds");
+        let bound = listening.address().clone();
         let endpoint = bound.to_string();
         let address = endpoint
             .strip_prefix("tcp://")
@@ -337,9 +338,10 @@ fn removing_a_grant_from_memory_ends_a_running_exec_within_two_rechecks() {
         .responders(Trust::pinned([node.id]))
         .build()
         .expect("a proof");
-    let link = Connection::connect_tcp(
-        node.address,
-        Duration::from_secs(10),
+    let link = Connection::connect(
+        &bohio_client::dial::Address::parse(&format!("tcp://{}", node.address))
+            .expect("an address"),
+        &Settings::default().opening(),
         &proof,
         &Settings::default(),
     )

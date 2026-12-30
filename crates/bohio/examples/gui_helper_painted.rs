@@ -13,8 +13,8 @@ use std::sync::atomic::AtomicBool;
 use bohio::access::{Capability, DesktopOf, Sources};
 use bohio::config::GuiConfig;
 use bohio::gui::helper::{HelperSettings, serve_node};
-use bohio_client::dial::Endpoint;
-use bohio_client::link::{Settings, stdio};
+use bohio_client::dial::{Address, own_streams};
+use bohio_client::link::Settings;
 use coqui_transport::Channel as _;
 use painted::Painted;
 
@@ -25,14 +25,15 @@ fn main() {
             .with_access(Capability::Desktop, ["app"]),
     );
     let settings = HelperSettings {
-        endpoint: Endpoint::parse("pipe://stdio").expect("an endpoint"),
+        endpoint: Address::parse("pipe://stdio").expect("an endpoint"),
         node_account: String::new(),
         session: "remote".to_owned(),
         user: Some("tester".to_owned()),
         gui: GuiConfig::default(),
         link: Settings::default(),
     };
-    let channel = stdio(&settings.link).expect("a channel over standard input and output");
+    let channel = own_streams(&settings.link.channel_limits())
+        .expect("a channel over standard input and output");
     serve_node(&channel, &settings, sources, &AtomicBool::new(false));
     channel.close();
 }

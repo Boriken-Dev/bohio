@@ -29,7 +29,7 @@ macOS, the native separator), whether execution and shells are enabled, the conf
 ## The node (`bohio::node`, `bohio::link`, `bohio::peer`)
 
 ```rust
-pub use bohio_client::dial::Endpoint;                              // the endpoint text of every transport: see bohio-client's header
+pub use bohio_client::dial::{Address, Opening};                    // where a host is and how it is opened: see bohio-client's header
 pub struct Node;                                                   // Debug; no path, CLI or process-wide state is needed
 impl Node {
     pub fn new(config: NodeConfig, identity: Identity, keys: Arc<dyn Keys>, grants: Arc<dyn Grants>) -> Result<Self, NodeError>;   // validates `config`; the proof is built once over `keys`
@@ -38,11 +38,11 @@ impl Node {
     pub fn with_pairing(self, store: coqui_peer::TrustStore) -> Result<Self, NodeError>;   // lets the node pair on its own listeners (the store `respond` accepts a joiner in); without it every joiner is closed unanswered
     pub fn arm_pairing(&self, lifetime: Option<Duration>) -> Result<Armed, NodeError>;   // a new PIN (replacing the armed one), `[pairing] timeout` when None; Pairing error without a store or for a zero lifetime
     pub const fn host(&self) -> coqui_peer::PeerId;
-    pub fn serve_listening(&self, listening: &Listening, stop: &AtomicBool) -> io::Result<()>;   // accepts until `stop`, then closes the connections still proving themselves or linked, so it returns without waiting for each peer to leave; a thread per connection (a serial line: one link at a time, the port reopened after each); the node's one-time start work (non-default log lines, sweeps) runs once, in `Node::new`, not again for `with_path` or `with_sources`
+    pub fn serve_listening(&self, listener: &cabuya::address::Listener, stop: &AtomicBool) -> io::Result<()>;   // accepts until `stop`, then closes the connections still proving themselves or linked, so it returns without waiting for each peer to leave; a thread per connection (a serial line: one link at a time, the port opened again after each); the node's one-time start work (non-default log lines, sweeps) runs once, in `Node::new`, not again for `with_path` or `with_sources`
     pub fn serve_stdio(&self) -> io::Result<()>;                   // the one link on standard input and output; nothing else may write to standard output
     pub fn serve_channel<C: Channel>(&self, channel: &C, source: Option<SocketAddr>);   // proves the peer on any unproven channel, serves its link to the end; refuses (logs, returns) past `max_connections` and, for a known `source`, `max_unproven_per_source`; at most max_links_per_peer per peer; the caller closes it
-    pub fn connect_channel<C: Channel>(&self, channel: &C, expect: &PeerId, source: Option<SocketAddr>) -> Result<(), NodeError>;   // dials over an unproven channel (framed as `bohio_client::link::framed`): proves `expect` before sending its own key, serves the link as an answered one is, returns when it ends
-    pub fn connect(&self, endpoint: &Endpoint, expect: &PeerId, trust: &ServerTrust, timeout: Duration) -> Result<(), NodeError>;   // dials any endpoint, then connect_channel; the link lists `endpoint`
+    pub fn connect_channel<C: Channel>(&self, channel: &C, expect: &PeerId, source: Option<SocketAddr>) -> Result<(), NodeError>;   // dials over an unproven channel (framed as `bohio_client::link::stream`): proves `expect` before sending its own key, serves the link as an answered one is, returns when it ends
+    pub fn connect(&self, address: &Address, opening: &Opening, expect: &PeerId) -> Result<(), NodeError>;   // opens the address, then connect_channel; the link lists the address, and the one of a name that answered
     pub fn peer(&self, peer: &PeerId) -> Option<PeerLink>;          // the oldest link that is up to `peer`, whichever side made it
     pub fn links(&self) -> Vec<LinkInfo>;                           // every link that is up, oldest first
     pub fn run_forwards(&self, declarations: &dyn forward::Declarations, stop: &AtomicBool);   // keeps the `[peer."<id>".forward] local` / `remote` entries up until `stop`: see Forwarding
@@ -131,21 +131,11 @@ same with the host's key, so it trusts the host through its own `[peer.<host>]` 
 ## Listeners (`bohio::listen`)
 
 ```rust
-#[non_exhaustive] pub enum Listening { Tcp(TcpListener), Pipe(coqui_transport_pipe::Listener), WebSocket(coqui_transport_web::websocket::Listener), WebTransport { listener: coqui_transport_web::webtransport::Listener, certificate: Certificate }, Serial { path: String, options: SerialOptions } }
-impl Listening {
-    pub fn bind(config: &ListenConfig, settings: &Settings) -> Result<(Listening, Endpoint), NodeError>;   // the endpoint as bound: port 0 becomes the port chosen
-    pub fn bind_with(config: &ListenConfig, settings: &Settings, store: Option<&CertificateStore>) -> Result<(Listening, Endpoint), NodeError>;   // `bind`, with the made WebTransport certificate kept in the store (`CertificateStore::new(dir).with_events(events)`: a restart serves the same hash; a renewal is `NodeEvent::CertificateRenewed { endpoint, hash }`); `bind` keeps none
-    pub fn accept(&self, wait: Duration, settings: &Settings) -> io::Result<Option<Arrival>>;               // None when none came; not for Serial
-    pub fn certificate_hash(&self) -> Option<String>;                                                        // WebTransport: `sha256:...` of the certificate now presented, for `--cert-hash`
-}
-pub fn server_config(config: &ListenConfig) -> Result<Arc<rustls::ServerConfig>, String>;                    // the chain and key `tls_cert` and `tls_key` name; no client certificate
-pub enum Certificate { Files(String), Made(Arc<MadeCertificate>) }
-impl MadeCertificate { pub fn new(validity: Duration, backdate: Duration) -> Result<Arc<Self>, String>; pub fn config(&self) -> Arc<rustls::ServerConfig>; pub fn hash(&self) -> String; }   // renewed by config() when half the validity has passed
-pub enum Arrival { Ready(Box<dyn Channel>, Option<SocketAddr>), Handshake(Box<Pending>), SessionHandshake(Box<webtransport::Pending>) }
-impl Arrival { pub fn source(&self) -> Option<SocketAddr>; pub fn open(self) -> io::Result<(Box<dyn Channel>, Option<SocketAddr>)>; }   // a WebSocket handshake runs here, on the connection's own thread
+pub fn bind(config: &ListenConfig, settings: &Settings, store: Option<&CertificateStore>) -> Result<cabuya::address::Listener, NodeError>;   // `Listener::address()` is the address as bound (port 0 becomes the port chosen), `certificate_hash()` the `sha256:...` of the WebTransport certificate now presented, for `--cert-hash`; `accept(wait)` gives an `Arrival` (`source()`, `program()`, `open()`: the carrier's handshake, on the connection's own thread)
+pub struct CertificateStore;   // new(dir).with_events(events): keeps the WebTransport certificate a host makes, so a restart serves the same hash; a renewal, when half its validity has passed, is `NodeEvent::CertificateRenewed { endpoint, hash }`. Without a store each start makes another
 ```
 
-Each scheme yields an unproven channel that holds a peer to one proof-sized message until the proof raises it (`bohio_client::link::framed`);
+Each scheme yields an unproven channel that holds a peer to one proof-sized message until the proof raises it;
 `max_frame + 5` (plus the seal) is the bound the proof sets, which every carrier takes (a stream channel and a WebSocket's `Limits::max_message` both
 follow `set_max_message`). `ws://` is served without TLS beyond loopback too: the proof seals everything after it. `wss://` and `webtransport://` add TLS without trusting
 it: no client certificate is asked for, the proof says who the peer is. A `webtransport://` listener prints `certificate sha256:... for <endpoint>`
@@ -155,15 +145,15 @@ again. `serve --stdio` binds none of the `[[listen]]` entries.
 ## Local control (`bohio::local`, `[control]`)
 
 ```rust
-pub struct Local;                                                  // Debug; the bound endpoint: Local::bind(&ControlConfig, &PeerId) -> Result<Self, NodeError>, endpoint() -> &Endpoint
+pub struct Local;                                                  // Debug; the bound endpoint: Local::bind(&ControlConfig, &PeerId, &Settings) -> Result<Self, NodeError>, endpoint() -> &Address
 impl Node {
     pub fn serve_local(&self, local: &Local, stop: &AtomicBool) -> io::Result<()>;   // accepts local clients until `stop`; a client that is not this user is closed unread unless the operator set socket_mode, socket_group or security_descriptor
     pub fn serve_local_channel<C: Channel>(&self, channel: &C, stop: Option<&AtomicBool>);   // one client on an unproven, framed channel, unsealed
 }
 #[non_exhaustive] pub enum Server { ThisAccount, Any }           // who a client accepts as the endpoint's server; Server::for_control(&ControlConfig): Any when it sets socket_mode, socket_group or security_descriptor
 pub const ANOTHER_ACCOUNT: &str;                                   // the Error::Link text of an endpoint another account serves
-pub struct LocalLink;                                              // Debug; Drop ends it. LocalLink::connect(&Endpoint, &Settings) -> Result<Self, Error> (Server::ThisAccount); connect_to(&Endpoint, &Settings, Server); pair(lifetime: Option<Duration>) -> Result<bohio::local::Pairing, Error> (pin(), lifetime(), wait(self) -> Result<PairReply, Error>; dropping it withdraws the PIN); links(wait: Duration) -> Result<bohio_proto::local::LinksReply, Error>
-pub struct Via;                                                    // Debug; bohio_client::Open. Via::connect(&Endpoint, &PeerId, &Settings) -> Result<Self, Error>; connect_to(&Endpoint, &PeerId, &Settings, Server); links(wait)
+pub struct LocalLink;                                              // Debug; Drop ends it. LocalLink::connect(&Address, &Settings) -> Result<Self, Error> (Server::ThisAccount); connect_to(&Address, &Settings, Server); pair(lifetime: Option<Duration>) -> Result<bohio::local::Pairing, Error> (pin(), lifetime(), wait(self) -> Result<PairReply, Error>; dropping it withdraws the PIN); links(wait: Duration) -> Result<bohio_proto::local::LinksReply, Error>
+pub struct Via;                                                    // Debug; bohio_client::Open. Via::connect(&Address, &PeerId, &Settings) -> Result<Self, Error>; connect_to(&Address, &PeerId, &Settings, Server); links(wait)
 pub fn since(entry: &LinkEntry) -> SystemTime;
 pub struct ControlConfig { pub enabled: Option<bool> /*true*/, pub endpoint: Option<String>, pub socket_mode: Option<Mode> /*"0o600"*/, pub socket_group: Option<String>, pub security_descriptor: Option<String> }   // `[control]`; endpoint_for(&PeerId) is `pipe://bohio-` and the first 16 hex digits of the id
 ```
@@ -215,7 +205,7 @@ pub trait Gateway: Send + Sync {
     fn way(&self, peer: &PeerId, id: &str) -> Result<Way, NoWay>;        // may take the time reaching it takes
     fn changed(&self, seen: u64, limit: Duration) -> u64;                // waits for news past the state `seen`; the default only waits
 }
-#[non_exhaustive] pub enum Way { Far { endpoint: Box<Endpoint>, node: PeerId }, Here(Arc<Node>) }   // `Way::far(endpoint, node)`
+#[non_exhaustive] pub enum Way { Far { address: Box<Address>, opening: Option<Box<Opening>>, node: PeerId }, Here(Arc<Node>) }   // `Way::far(address, node)` opens no device and starts no program; `Way::far_by(address, opening, node)` as the opening says
 pub struct Configured;   // a `Gateway` over `config::Machines` (`[machine.<id>]`): `new(&Machines) -> Result<Self, (String, String)>`, `with_files(Vec<PathBuf>)` reads the layers again at every question; an endpoint's name is looked up at each open
 #[non_exhaustive] pub enum NoWay { Unknown, Gone, Withdrawn, Away(String) }
 pub struct MadeFor { pub by: PeerId, pub kind: Option<String>, pub os: Option<String>, pub arch: Option<String> }   // NodeConfig::made_for

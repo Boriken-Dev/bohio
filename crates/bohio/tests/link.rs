@@ -398,7 +398,13 @@ fn connect_with(client: &Client, host: &Host, settings: &Settings) -> Result<Con
         .responders(Trust::pinned([host.id.parse().expect("a peer id")]))
         .build()
         .expect("a proof");
-    Connection::connect_tcp(host.address, Duration::from_secs(10), &proof, settings)
+    Connection::connect(
+        &bohio_client::dial::Address::parse(&format!("tcp://{}", host.address))
+            .expect("an address"),
+        &settings.opening(),
+        &proof,
+        settings,
+    )
 }
 
 /// A file with `size` bytes of a fixed pseudo-random sequence, and its SHA-256.

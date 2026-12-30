@@ -82,4 +82,4 @@ Exit status: 0 success, 1 the operation failed (one line on standard error), 2 t
 - A revoked peer's link ends at its key check (`[link] key_recheck`, `2 x recheck` unset) at the latest; its streams end at the first re-check or at that check, whichever comes first, and either way hear a revoke.
 - `bohio serve` stops only when killed: the exec trees it started are ended when the stream drops, and on Windows by the job object when the
   process dies; on Unix a killed host leaves nothing to end them.
-- A loopback connect to a closed port in the ephemeral range can connect a socket to itself; `Connection::connect_tcp` and `bohio join` refuse one.
+- A loopback connect to a closed port in the ephemeral range can connect a socket to itself; opening a `tcp://` address refuses one.

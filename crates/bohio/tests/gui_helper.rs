@@ -26,7 +26,7 @@ use bohio::node::{MemoryGrants, MemoryKeys, Node, NodeEvent, NodeEvents, PeerLin
 use bohio::policy::{Grant, Permission};
 use bohio_client::Error;
 use bohio_client::control::Control;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_client::gui::{Gui, Snapshot};
 use bohio_client::link::{Settings, stream};
 use bohio_proto::gui::{
@@ -236,7 +236,7 @@ fn sources_of(desktop: &Arc<Painted>) -> Arc<Sources> {
 
 fn helper_settings(endpoint: &str, node_account: &str, gui: GuiConfig) -> HelperSettings {
     HelperSettings {
-        endpoint: Endpoint::parse(endpoint).expect("an endpoint"),
+        endpoint: Address::parse(endpoint).expect("an endpoint"),
         node_account: node_account.to_owned(),
         session: "main".to_owned(),
         user: Some("tester".to_owned()),
@@ -271,7 +271,7 @@ impl World {
         let wire = Wire::make(&client, &host);
         let stop = Arc::new(AtomicBool::new(false));
         let mut threads = Vec::new();
-        let listener = HelperListener::bind(&gui, &host.id)
+        let listener = HelperListener::bind(&gui, &host.id, &Settings::default())
             .expect("the helper endpoint is bound")
             .expect("helper accounts are listed");
         threads.push(thread::spawn({
@@ -520,9 +520,10 @@ impl World {
 fn the_helper_command_exits_1_naming_both_accounts_when_another_serves_its_endpoint() {
     let dir = tempfile::tempdir().expect("a directory");
     let endpoint = endpoint(&dir, "wrong");
-    let Endpoint::Pipe(name) = Endpoint::parse(&endpoint).expect("an endpoint") else {
-        panic!("a pipe");
-    };
+    let name = Address::parse(&endpoint)
+        .expect("an address")
+        .pipe_name(bohio_client::dial::sockets().as_deref())
+        .expect("a pipe");
     // A server of this account on the helper endpoint that reads whatever arrives: the command must never get to send.
     let listener = coqui_transport_pipe::Listener::builder()
         .name(&name)
@@ -707,7 +708,7 @@ fn the_accounts_of_a_name_resolve_and_a_bad_one_is_refused_at_bind() {
     let id = Identity::generate(Method::DEFAULT)
         .expect("an identity")
         .peer_id();
-    assert!(HelperListener::bind(&gui, &id).is_err());
+    assert!(HelperListener::bind(&gui, &id, &Settings::default()).is_err());
 }
 
 #[test]
@@ -880,14 +881,15 @@ fn a_socket_under_a_directory_others_can_swap_is_refused_unless_the_check_is_off
         .expect("an identity")
         .peer_id();
     let config = host_config(&[me()], &endpoint, false);
-    let refused = HelperListener::bind(&config, &id).expect_err("an ancestor others can swap");
+    let refused = HelperListener::bind(&config, &id, &Settings::default())
+        .expect_err("an ancestor others can swap");
     assert!(refused.to_string().contains("not sticky"), "{refused}");
     let off = GuiConfig {
         helper_socket_dir_check: false,
         ..config
     };
     assert!(
-        HelperListener::bind(&off, &id)
+        HelperListener::bind(&off, &id, &Settings::default())
             .expect("unchecked")
             .is_some()
     );
@@ -907,7 +909,7 @@ fn approver(endpoint: &str, wait: Duration) -> GuiConfig {
 
 /// The helper's approval channel as its user's client sees it, once it is bound.
 fn approval_channel(endpoint: &str) -> LocalLink {
-    let endpoint = Endpoint::parse(endpoint).expect("an endpoint");
+    let endpoint = Address::parse(endpoint).expect("an endpoint");
     let until = Instant::now() + WAIT;
     loop {
         match LocalLink::connect(&endpoint, &Settings::default()) {
@@ -1089,7 +1091,7 @@ fn another_account_cannot_answer_on_the_helpers_channel() {
         let mut tried = 0;
         while Instant::now() < until && !opening.is_finished() {
             let answered = LocalLink::connect(
-                &Endpoint::parse(&channel).expect("an endpoint"),
+                &Address::parse(&channel).expect("an endpoint"),
                 &Settings::default(),
             )
             .and_then(|link| link.gui_decide(1, true));

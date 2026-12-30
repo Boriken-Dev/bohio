@@ -13,14 +13,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_client::link::Settings;
 use bohio_proto::local::GUI_APPROVE;
+use cabuya::address::Listener;
 use cabuya::link::{Accepted, Host, Options, Services, serve_with};
 use cabuya::mux::{LinkStream, Side};
 use cabuya::peers::{NoEvents, PeerRecord, PeerStore};
 use coqui_transport::Channel;
-use coqui_transport_pipe::Listener as PipeListener;
 
 use super::Approvals;
 use super::helper::admits;
@@ -33,7 +33,7 @@ use crate::local::serve_approvals;
 /// # Errors
 ///
 /// A text that says why: the endpoint is not a `pipe://` one, or the account is not known.
-pub fn approve_endpoint(config: &GuiConfig) -> Result<Endpoint, String> {
+pub fn approve_endpoint(config: &GuiConfig) -> Result<Address, String> {
     let text = match &config.approve_endpoint {
         Some(text) => text.clone(),
         None => {
@@ -42,17 +42,13 @@ pub fn approve_endpoint(config: &GuiConfig) -> Result<Endpoint, String> {
             format!("pipe://bohio-gui-approve-{me}")
         }
     };
-    match Endpoint::parse(&text).map_err(|error| error.to_string())? {
-        pipe @ Endpoint::Pipe(_) => Ok(pipe),
-        _ => Err("the approval endpoint is a `pipe://` one".to_owned()),
-    }
+    crate::listen::local(&text, "approval")
 }
 
 /// The bound approval endpoint of a helper, and the one account that may use it.
 #[derive(Debug)]
 pub struct ApproveListener {
-    listener: PipeListener,
-    endpoint: Endpoint,
+    listener: Listener,
     account: String,
 }
 
@@ -62,8 +58,8 @@ impl ApproveListener {
     /// # Errors
     ///
     /// A text that says why the endpoint cannot be bound.
-    pub fn bind(config: &GuiConfig) -> Result<Self, String> {
-        Self::bind_for(config, None)
+    pub fn bind(config: &GuiConfig, settings: &Settings) -> Result<Self, String> {
+        Self::bind_for(config, None, settings)
     }
 
     /// As [`ApproveListener::bind`], for `account` (as [`crate::gui::helper::resolve_account`] writes it) in place of this one: a test of
@@ -73,30 +69,26 @@ impl ApproveListener {
     ///
     /// As [`ApproveListener::bind`].
     #[doc(hidden)]
-    pub fn bind_for(config: &GuiConfig, account: Option<&str>) -> Result<Self, String> {
+    pub fn bind_for(
+        config: &GuiConfig,
+        account: Option<&str>,
+        settings: &Settings,
+    ) -> Result<Self, String> {
         let endpoint = approve_endpoint(config)?;
-        let Endpoint::Pipe(name) = &endpoint else {
-            return Err("the approval endpoint is a `pipe://` one".to_owned());
-        };
         let account = match account {
             Some(account) => account.to_owned(),
             None => coqui_transport_pipe::current_user()
                 .map_err(|error| format!("this account is not known: {error}"))?,
         };
-        let listener = PipeListener::builder()
-            .name(name)
-            .build()
-            .map_err(|error| error.to_string())?;
-        Ok(Self {
-            listener,
-            endpoint,
-            account,
-        })
+        let listener =
+            crate::listen::bind_local(&endpoint.to_string(), "approval", settings, |_, _| Ok(()))
+                .map_err(|error| error.to_string())?;
+        Ok(Self { listener, account })
     }
 
     /// The endpoint as bound.
-    pub const fn endpoint(&self) -> &Endpoint {
-        &self.endpoint
+    pub const fn endpoint(&self) -> &Address {
+        self.listener.address()
     }
 
     /// Serves clients, each on a thread of its own, until `over` says so. A client that is not the account is closed unread.
@@ -109,33 +101,28 @@ impl ApproveListener {
         let accounts = [self.account.clone()];
         thread::scope(|scope| {
             while !over() {
-                match self.listener.accept_timeout(Some(settings.accept_wait)) {
-                    Ok(connection) => {
-                        let user = connection.peer().ok().and_then(|who| who.user);
-                        if !admits(user.as_deref(), &accounts) {
-                            tracing::info!(
-                                "a client of the helper's approval channel that is not its user was closed unread"
-                            );
-                            continue;
-                        }
-                        let Ok(channel) = bohio_client::link::stream(connection, settings) else {
-                            continue;
-                        };
-                        scope.spawn(move || {
-                            serve_channel(&channel, approvals, settings, over);
-                            channel.close();
-                        });
+                let arrival = match self.listener.accept(settings.accept_wait) {
+                    Ok(Some(arrival)) => arrival,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        tracing::warn!("the helper's approval channel is not served: {error}");
+                        return;
                     }
-                    Err(coqui_transport_pipe::Error::TimedOut) => {}
-                    Err(coqui_transport_pipe::Error::Io(error)) => {
-                        if crate::listen::refused_accept(error, settings.accept_wait, settings)
-                            .is_err()
-                        {
-                            return;
-                        }
-                    }
-                    Err(_) => return,
+                };
+                let user = arrival.program().and_then(|who| who.user.as_deref());
+                if !admits(user, &accounts) {
+                    tracing::info!(
+                        "a client of the helper's approval channel that is not its user was closed unread"
+                    );
+                    continue;
                 }
+                let Ok(channel) = arrival.open() else {
+                    continue;
+                };
+                scope.spawn(move || {
+                    serve_channel(&channel, approvals, settings, over);
+                    channel.close();
+                });
             }
         });
     }

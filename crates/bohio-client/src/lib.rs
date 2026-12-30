@@ -4,7 +4,6 @@
 #[cfg(feature = "ask")]
 mod ask;
 pub mod bundle;
-mod certificate;
 pub mod connect;
 pub mod control;
 pub mod dial;

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::{Address, own_streams};
 use clap::Args;
 use coqui_transport::Channel as _;
 
@@ -66,7 +66,7 @@ fn first_set(names: &[&str]) -> Option<String> {
 fn helper_settings(
     args: &GuiHelperArgs,
     config: &crate::config::Config,
-    endpoint: Endpoint,
+    endpoint: Address,
     node_account: String,
 ) -> HelperSettings {
     let session = args
@@ -104,7 +104,7 @@ pub(super) fn run(args: &GuiHelperArgs, environment: &Environment) -> Result<(),
             );
         }
     };
-    let endpoint = Endpoint::parse(&text).map_err(|error| error.to_string())?;
+    let endpoint = Address::parse(&text).map_err(|error| error.to_string())?;
     let node_account = args
         .node_account
         .clone()
@@ -131,9 +131,9 @@ fn run_stdio(
     let sources = Sources::from_config(&settings.source, &settings.access)
         .map_err(|(key, message)| format!("{key}: {message}"))?;
     // The endpoint is unused here and names nothing of the machine: the connection is the standard streams of the process.
-    let endpoint = Endpoint::parse("tcp://127.0.0.1:0").map_err(|error| error.to_string())?;
+    let endpoint = Address::parse("tcp://127.0.0.1:0").map_err(|error| error.to_string())?;
     let helper = helper_settings(args, config, endpoint, String::new());
-    let channel = bohio_client::link::stdio(&helper.link).map_err(|error| error.to_string())?;
+    let channel = own_streams(&helper.link.channel_limits()).map_err(|error| error.to_string())?;
     helper::serve_node(
         &channel,
         &helper,

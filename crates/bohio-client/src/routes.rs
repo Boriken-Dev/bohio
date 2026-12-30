@@ -13,7 +13,7 @@ use coqui_route::{Ask, Failed, Standing, Table, attempt};
 pub use coqui_route::{Keeper, Memory, SharedMemory, Strategies, Strategy, UnknownStrategy};
 
 use crate::connect::Connection;
-use crate::dial::Endpoint;
+use crate::dial::{Address, Opening};
 use crate::link::Settings;
 use crate::{Error, Open, gateway};
 
@@ -34,19 +34,33 @@ pub enum To {
     /// To the machine's own node.
     Direct {
         /// Its address.
-        endpoint: Box<Endpoint>,
+        address: Box<Address>,
+        /// How it is opened; the time [`Routes::open`] is given takes the place of [`Opening::within`].
+        opening: Box<Opening>,
         /// The id it proves.
         node: PeerId,
     },
+}
+
+impl To {
+    /// To the node `node`, dialed at `address` as `opening` says.
+    #[must_use]
+    pub fn direct(address: Address, opening: Opening, node: PeerId) -> Self {
+        Self::Direct {
+            address: Box::new(address),
+            opening: Box::new(opening),
+            node,
+        }
+    }
 }
 
 impl std::fmt::Debug for To {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Machine { id, .. } => out.debug_struct("Machine").field("id", id).finish(),
-            Self::Direct { endpoint, node } => out
+            Self::Direct { address, node, .. } => out
                 .debug_struct("Direct")
-                .field("endpoint", endpoint)
+                .field("address", address)
                 .field("node", node)
                 .finish(),
         }
@@ -278,7 +292,11 @@ fn go(
             gateway::open(Arc::clone(link), id, known, identity, settings, timeout)
                 .map(|reached| (reached.link, reached.made))
         }
-        To::Direct { endpoint, node } => {
+        To::Direct {
+            address,
+            opening,
+            node,
+        } => {
             if let Some(known) = known.filter(|known| *known != node) {
                 return Err(Error::OtherKey {
                     known: known.to_string(),
@@ -291,7 +309,9 @@ fn go(
                 .responders(only.trust())
                 .build()
                 .map_err(|error| Error::Link(error.to_string()))?;
-            let link = Connection::connect(endpoint, wait, &proof, settings)
+            let mut opening = Opening::clone(opening);
+            opening.within = wait;
+            let link = Connection::connect(address, &opening, &proof, settings)
                 .map_err(|error| only.told(error))?;
             // Its first answer says that it accepts this side's key.
             link.opener().capabilities(wait)?;

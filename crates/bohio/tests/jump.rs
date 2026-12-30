@@ -12,7 +12,7 @@ use bohio_client::Error;
 use bohio_client::Open;
 use bohio_client::connect::Connection;
 use bohio_client::control::Control;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_client::exec::Exec;
 use bohio_client::forward::ForwardSettings;
 use bohio_client::link::Settings;
@@ -24,6 +24,11 @@ use support::embedded::{
     Deadline, Running, Spawned, WAIT, bohio, client_config, id_of, remote_args,
 };
 use support::helper;
+
+/// The address of a TCP listener at `at`.
+fn tcp(at: std::net::SocketAddr) -> Address {
+    Address::parse(&format!("tcp://{at}")).expect("an address")
+}
 
 /// What the peer holds at the jump: a stream to the next hop's port and nothing else.
 fn forward_only(port: u16) -> Grant {
@@ -51,7 +56,7 @@ fn proving(identity: &Identity, host: PeerId) -> Proof {
 
 fn through(
     jump: &Arc<Connection>,
-    endpoint: &Endpoint,
+    endpoint: &Address,
     identity: &Identity,
     host: PeerId,
 ) -> Result<Connection, Error> {
@@ -82,7 +87,7 @@ fn a_client_runs_exec_on_b_through_a_whose_grant_holds_only_forward_connect() {
     accepted_by(&a, &identity, forward_only(b.address.port()));
     accepted_by(&b, &identity, runs_the_helper());
     let jump = Arc::new(a.link_as(&identity, a.address));
-    let far = through(&jump, &Endpoint::Tcp(b.address), &identity, b.id).expect("through A to B");
+    let far = through(&jump, &tcp(b.address), &identity, b.id).expect("through A to B");
     assert_eq!(far.host(), b.id, "the host that answered is B, proven");
     assert_eq!(echoed(&far, &["through", "a", "jump"]), "through a jump");
 
@@ -99,7 +104,7 @@ fn a_client_runs_exec_on_b_through_a_whose_grant_holds_only_forward_connect() {
     );
     // Nor does it carry a stream to any other port.
     let other = a.address;
-    let error = through(&jump, &Endpoint::Tcp(other), &identity, a.id).expect_err("not granted");
+    let error = through(&jump, &tcp(other), &identity, a.id).expect_err("not granted");
     assert!(
         matches!(error, Error::Transport(Failure::Permission)),
         "{error:?}"
@@ -114,7 +119,7 @@ fn a_jump_without_forward_connect_to_the_next_hop_is_refused() {
     accepted_by(&a, &identity, Grant::allowing([Permission::Info]));
     accepted_by(&b, &identity, runs_the_helper());
     let jump = Arc::new(a.link_as(&identity, a.address));
-    let error = through(&jump, &Endpoint::Tcp(b.address), &identity, b.id).expect_err("refused");
+    let error = through(&jump, &tcp(b.address), &identity, b.id).expect_err("refused");
     assert!(
         matches!(error, Error::Transport(Failure::Permission)),
         "{error:?}"
@@ -138,18 +143,18 @@ fn a_hop_pointed_at_the_jumps_own_listener_cannot_stand_in_for_b() {
     accepted_by(&b, &identity, runs_the_helper());
     let jump = Arc::new(a.link_as(&identity, a.address));
     // Pinned to B, whatever answers at A's port is refused: A holds its own key, not B's.
-    let standing_in = through(&jump, &Endpoint::Tcp(a.address), &identity, b.id)
-        .expect_err("A cannot prove it is B");
+    let standing_in =
+        through(&jump, &tcp(a.address), &identity, b.id).expect_err("A cannot prove it is B");
     assert!(
         !matches!(standing_in, Error::Remote(_)),
         "the stream was carried and the proof is what failed: {standing_in:?}"
     );
     // The same route proves when it is A that is trusted, so the failure above was the proof's.
-    let honest = through(&jump, &Endpoint::Tcp(a.address), &identity, a.id)
+    let honest = through(&jump, &tcp(a.address), &identity, a.id)
         .expect("A proves itself to the peer that trusts A");
     assert_eq!(honest.host(), a.id);
     // And the real B is reached when the hop names B.
-    let far = through(&jump, &Endpoint::Tcp(b.address), &identity, b.id).expect("B");
+    let far = through(&jump, &tcp(b.address), &identity, b.id).expect("B");
     assert_eq!(far.host(), b.id);
 }
 
@@ -162,10 +167,9 @@ fn a_chain_of_two_jumps_reaches_a_third_host() {
     accepted_by(&b, &identity, forward_only(c.address.port()));
     accepted_by(&c, &identity, runs_the_helper());
     let first = Arc::new(a.link_as(&identity, a.address));
-    let second = Arc::new(
-        through(&first, &Endpoint::Tcp(b.address), &identity, b.id).expect("through A to B"),
-    );
-    let third = through(&second, &Endpoint::Tcp(c.address), &identity, c.id)
+    let second =
+        Arc::new(through(&first, &tcp(b.address), &identity, b.id).expect("through A to B"));
+    let third = through(&second, &tcp(c.address), &identity, c.id)
         .expect("through B, which A carries, to C");
     assert_eq!(third.host(), c.id);
     assert_eq!(echoed(&third, &["two", "hops"]), "two hops");
@@ -182,7 +186,7 @@ fn an_endpoint_a_jump_does_not_carry_is_named() {
     let identity = Identity::generate(Method::DEFAULT).expect("an identity");
     accepted_by(&a, &identity, Grant::allowing([Permission::Info]));
     let jump = Arc::new(a.link_as(&identity, a.address));
-    let endpoint = Endpoint::parse("ws://127.0.0.1:9").expect("an endpoint");
+    let endpoint = Address::parse("ws://127.0.0.1:9").expect("an endpoint");
     let error = through(&jump, &endpoint, &identity, a.id).expect_err("not carried");
     assert!(
         matches!(&error, Error::Link(text) if text.contains("ws://127.0.0.1:9")),
@@ -219,13 +223,8 @@ fn a_stdio_hop_runs_bohio_serve_on_the_jump_and_proves_it() {
     );
     let (config, _, host_id) = stdio_host(dir.path(), identity.peer_id());
     let jump = Arc::new(a.link_as(&identity, a.address));
-    let hop = Endpoint::Command(vec![
-        program.clone(),
-        "serve".to_owned(),
-        "--stdio".to_owned(),
-        "--config".to_owned(),
-        config,
-    ]);
+    let hop = format!("stdio://\"{program}\" serve --stdio --config \"{config}\"");
+    let hop = Address::parse(&hop).expect("an address");
     let far = through(&jump, &hop, &identity, host_id).expect("through A's program");
     assert_eq!(far.host(), host_id);
     let info = Control::open(&far)

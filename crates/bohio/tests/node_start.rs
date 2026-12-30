@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bohio::config::{FilesystemConfig, LinkConfig, ListenConfig, NodeConfig, Span};
-use bohio::listen::Listening;
+use bohio::listen;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use cabuya::auth::{Identity, Method};
 
@@ -58,7 +58,8 @@ fn a_node_told_to_stop_does_not_wait_for_a_connection_that_has_not_proven_itself
         endpoint: "tcp://127.0.0.1:0".to_owned(),
         ..ListenConfig::default()
     };
-    let (listening, bound) = Listening::bind(&entry, &config.link.settings()).unwrap();
+    let listening = listen::bind(&entry, &config.link.settings(), None).unwrap();
+    let bound = listening.address().clone();
     let address = bound.to_string().strip_prefix("tcp://").unwrap().to_owned();
     let stop = Arc::new(AtomicBool::new(false));
     let serving = thread::spawn({

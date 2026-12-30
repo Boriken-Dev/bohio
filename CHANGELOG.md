@@ -234,6 +234,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Breaking**: links are dialed and listened for through `cabuya::address`, and Bohío's own dialing and listeners are gone from the libraries. What a user writes is as before, except: a name is resolved when it is dialed and each of its addresses is tried, not only the first; a jump's `tcp://` name is resolved by the host that carries it, so it needs a rule for the name and not for its address; a peer's `endpoint` or `dial` settings that no attempt can use are told once and not tried again. For programs:
+
+  | Before | Now |
+  | --- | --- |
+  | `dial::Endpoint`, `EndpointError` | `dial::Address` (what it names is `Address::place()`), `AddressError` |
+  | `Endpoint::dial`, `dial_with` | `dial::open(&address, &opening)` |
+  | `with_fallback`, `with_mtu`, the `ServerTrust` and timeout beside an endpoint | the fields `fallback`, `mtu`, `trust` and `within` of `dial::Opening`, from `Settings::opening()`; `dial::suits` says whether they go with the address |
+  | any carrier, always | `Settings::opening()` takes no `serial://` and no `stdio://`; `Settings::opening_all()` takes every one |
+  | `Connection::connect(endpoint, timeout, proof, settings)`, `connect_with`, `connect_tcp` | `Connection::connect(address, opening, proof, settings)` |
+  | `ServerTrust::ca_files` | `ServerTrust::roots` |
+  | `Error::Transport` when nothing was reached | `Error::Unreached(OpenError)`, with each place that was tried |
+  | `Node::connect(endpoint, expect, trust, timeout)` | `Node::connect(address, opening, expect)` |
+  | `routes::To::Direct { endpoint, node }` | `To::direct(address, opening, node)` |
+  | `gateway::Way::far(endpoint, node)` | `Way::far(address, node)`, or `Way::far_by(address, opening, node)` |
+  | `listen::Listening::bind`, `bind_with`, `Arrival`, `MadeCertificate`, `server_config` | `listen::bind(config, settings, store)`, a `cabuya::address::Listener` |
+  | `Local::bind(config, node)`, `HelperListener::bind`, `ApproveListener::bind` | the same with the link's `Settings` after them |
+  | `link::connect`, `socket`, `framed`, `stdio`, `tune_listener`, `dial::serial`, `command`, `web_limits` | an address opened by `dial::open`; `link::stream` for a stream of the caller's own; `dial::own_streams` for standard input and output |
 - A vault of the provider `remote` reaches a Guácara of 2026-12-30 or later: the two put a message's length the other way round than before, so an older one is not understood.
 - A source's secret is read again whenever something is opened on the source, so one that was replaced or withdrawn in its store counts at once and without a restart. What already runs goes on. A reference that can no longer be read refuses the opening `unavailable`; before, the secret read at the start went on serving. `[secrets] keep` (default `0s`) sets a time in which it is not read again.
 - **Breaking**: the provider crates are named `bohio-ssh`, `bohio-serial` and `bohio-mdns`, and their loadable libraries `bohio-ssh-plugin` and `bohio-serial-plugin` (each was `bohio-provider-…`). The ids of libraries and providers and every setting are as before.
@@ -298,6 +315,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `bohio remote` and `bohio join` say why a host was not reached: its name was not found, nothing answers there, or no answer came in time, for each address that was tried. Before, that and a host that does not trust this side's key were one message.
 - A node starts when `[access]` names a source whose settings hold a secret reference (`password = "file:..."`). It was refused as a source that does not serve the capability, because it is built only once the node can read secrets. A program that embeds a node and gives it no `with_secrets` starts as well; the source then keeps its place and is not available.
 - On Windows `bohio remote ... shell`, `exec --pty` and `console` send the arrows, Home, End and the function keys to the host, a typed Ctrl-Z no longer ends the keyboard, and what a program prints is shown whole when it is not UTF-8.
 - On Windows a locked session is seen as locked while the lock screen shows only its picture. `info.gui` said `locked: false`, a snapshot was served and input was not refused until the password field was raised; now the terminal service is asked beside the input desktop, and both are refused.

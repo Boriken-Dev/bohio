@@ -1,13 +1,15 @@
 //! The commands that run or manage this host: `serve`, `status`, `id`, `peer`, `pair`, `join`.
 
 use std::io::{BufRead, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs as _};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use bohio_client::dial::{Place, open};
+use bohio_client::link::Settings;
 use bohio_proto::local::PairReply;
 use cabuya::auth::Identity;
 use cabuya::pairing;
@@ -17,7 +19,6 @@ use coqui_transport::Channel;
 
 use super::commands::source;
 use super::output;
-use super::remote::{certificate_refused, tls_trust};
 use super::{
     ApproveArgs, JoinArgs, PairArgs, PeerAction, PeerArgs, RevokeArgs, ServeArgs, StatusArgs,
 };
@@ -27,9 +28,9 @@ use crate::link::{
     Grants, KeptDirection, KeptState, Keys, KeysError, LogEvents, MemoryGrants, NodeEvent,
     NodeEvents,
 };
-use crate::listen::{CertificateStore, Listening};
+use crate::listen::{self, CertificateStore};
 use crate::local::{ANOTHER_ACCOUNT, Local, LocalLink, Server};
-use crate::node::{Endpoint, Node};
+use crate::node::{Address, Node};
 use crate::peer::{self, Data, LayeredPeers};
 use crate::policy::{Grant, Permission};
 
@@ -241,8 +242,9 @@ pub(super) fn serve_endpoints(
     let mut listeners = Vec::new();
     let mut bound_endpoints = Vec::new();
     for entry in entries {
-        let (listening, bound) = Listening::bind_with(entry, &settings, Some(&certificates))
+        let listening = listen::bind(entry, &settings, Some(&certificates))
             .map_err(|error| error.to_string())?;
+        let bound = listening.address();
         announce(
             "listening",
             &bound.to_string(),
@@ -253,7 +255,7 @@ pub(super) fn serve_endpoints(
     }
     server.set_listening(bound_endpoints);
     let local = if config.control.is_enabled() {
-        match Local::bind(&config.control, &server.host()) {
+        match Local::bind(&config.control, &server.host(), &settings) {
             Ok(local) => {
                 if output::json() {
                     output::event(
@@ -273,21 +275,22 @@ pub(super) fn serve_endpoints(
     } else {
         None
     };
-    let helpers = match crate::gui::helper::HelperListener::bind(&config.gui, &server.host()) {
-        Ok(Some(helpers)) => {
-            if output::json() {
-                output::event(
-                    "helpers",
-                    serde_json::json!({ "endpoint": helpers.endpoint().to_string() }),
-                );
-            } else {
-                say!("helpers {}", helpers.endpoint());
+    let helpers =
+        match crate::gui::helper::HelperListener::bind(&config.gui, &server.host(), &settings) {
+            Ok(Some(helpers)) => {
+                if output::json() {
+                    output::event(
+                        "helpers",
+                        serde_json::json!({ "endpoint": helpers.endpoint().to_string() }),
+                    );
+                } else {
+                    say!("helpers {}", helpers.endpoint());
+                }
+                Some(helpers)
             }
-            Some(helpers)
-        }
-        Ok(None) => None,
-        Err(error) => return Err(error.to_string()),
-    };
+            Ok(None) => None,
+            Err(error) => return Err(error.to_string()),
+        };
     if output::json() {
         output::event(
             "host",
@@ -381,7 +384,7 @@ pub(super) fn status(args: &StatusArgs, environment: &Environment) -> Result<(),
     say!("accepted: {}", listing.accepted.len());
     say!("waiting: {}", listing.waiting.len());
     for listen in &found.config().listen {
-        let state = match Endpoint::parse(&listen.endpoint) {
+        let state = match Address::parse(&listen.endpoint) {
             Ok(endpoint) => answers(&endpoint, found.config().client.probe_timeout.0),
             Err(_) => "not served by this build",
         };
@@ -414,30 +417,32 @@ fn reachable_address(mut address: std::net::SocketAddr) -> std::net::SocketAddr 
     address
 }
 
-/// Whether something answers at `endpoint`, by connecting where that is safe to do and, for a
+/// Whether something answers at `address`, by connecting where that is safe to do and, for a
 /// serial line, whether the device is there.
-fn answers(endpoint: &Endpoint, wait: Duration) -> &'static str {
-    let connects = |address: &std::net::SocketAddr| {
-        TcpStream::connect_timeout(&reachable_address(*address), wait).is_ok()
+fn answers(address: &Address, wait: Duration) -> &'static str {
+    let connects = |addresses: std::io::Result<Vec<std::net::SocketAddr>>| {
+        reachable(addresses.is_ok_and(|addresses| {
+            addresses
+                .iter()
+                .any(|at| TcpStream::connect_timeout(&reachable_address(*at), wait).is_ok())
+        }))
     };
-    let reachable = |yes: bool| if yes { "reachable" } else { "not reachable" };
-    match endpoint {
-        Endpoint::Tcp(address) if address.port() == 0 => "port chosen when the node starts",
-        Endpoint::Tcp(address) => reachable(connects(address)),
-        Endpoint::WebSocket(url) => reachable(
-            url.socket_addrs(|| None)
-                .is_ok_and(|addresses| addresses.iter().any(connects)),
+    match address.place() {
+        Place::Tcp { port: 0, .. } => "port chosen when the node starts",
+        Place::Tcp { host, port } => connects(
+            (host.as_str(), *port)
+                .to_socket_addrs()
+                .map(Iterator::collect),
         ),
-        Endpoint::Pipe(name) => reachable(
-            coqui_transport_pipe::Stream::builder()
-                .name(name)
-                .timeout(wait)
-                .build()
-                .is_ok(),
-        ),
-        Endpoint::Serial { path, .. } => {
+        Place::WebSocket(url) => connects(url.socket_addrs(|| None)),
+        Place::PipeNamed(_) | Place::PipeAt(_) => {
+            let mut opening = Settings::default().opening();
+            opening.within = wait;
+            reachable(open(address, &opening).is_ok())
+        }
+        Place::Serial { device, .. } => {
             if cfg!(unix) {
-                if std::path::Path::new(path).exists() {
+                if std::path::Path::new(device).exists() {
                     "device present"
                 } else {
                     "device missing"
@@ -446,10 +451,14 @@ fn answers(endpoint: &Endpoint, wait: Duration) -> &'static str {
                 "device not checked"
             }
         }
-        Endpoint::WebTransport { .. } => "UDP not checked",
-        Endpoint::Command(_) => "not a listening endpoint",
+        Place::WebTransport(_) => "UDP not checked",
+        Place::Command(_) => "not a listening endpoint",
         _ => "not served by this build",
     }
+}
+
+const fn reachable(yes: bool) -> &'static str {
+    if yes { "reachable" } else { "not reachable" }
 }
 
 /// `bohio peer`.
@@ -535,7 +544,7 @@ fn peer_approve(args: &ApproveArgs, environment: &Environment) -> Result<(), Str
     let (found, data) = source(&args.config, environment)?;
     let id = parse_id(&args.id)?;
     if let Some(endpoint) = &args.endpoint {
-        Endpoint::parse(endpoint).map_err(|reason| format!("--endpoint: {reason}"))?;
+        Address::parse(endpoint).map_err(|reason| format!("--endpoint: {reason}"))?;
     }
     let mut permissions = Vec::new();
     for name in &args.allow {
@@ -660,7 +669,7 @@ pub(super) fn pair(args: &PairArgs, environment: &Environment) -> Result<(), Str
     let config = found.config();
     let identity = data.identity().map_err(|error| error.to_string())?;
     if config.control.is_enabled()
-        && let Ok(control) = Endpoint::parse(&config.control.endpoint_for(&identity.peer_id()))
+        && let Ok(control) = Address::parse(&config.control.endpoint_for(&identity.peer_id()))
     {
         let server = Server::for_control(&config.control);
         match LocalLink::connect_to(&control, &config.link.settings(), server) {
@@ -758,7 +767,7 @@ fn pair_alone(found: &Found, environment: &Environment, args: &PairArgs) -> Resu
     let settings = config.link.settings();
     let mut listeners = Vec::new();
     for entry in &entries {
-        let (listening, bound) = Listening::bind_with(
+        let listening = listen::bind(
             entry,
             &settings,
             Some(&CertificateStore::new(
@@ -771,6 +780,7 @@ fn pair_alone(found: &Found, environment: &Environment, args: &PairArgs) -> Resu
         .map_err(|error| {
             format!("{error}; if `bohio serve` runs here without a [control] endpoint, `bohio pair` cannot reach it")
         })?;
+        let bound = listening.address();
         announce(
             "pairing on",
             &bound.to_string(),
@@ -813,14 +823,15 @@ fn pair_alone(found: &Found, environment: &Environment, args: &PairArgs) -> Resu
 pub(super) fn join(args: &JoinArgs, environment: &Environment) -> Result<(), String> {
     let (found, data) = source(&args.config, environment)?;
     let config = found.config();
-    let endpoint = Endpoint::parse(&args.endpoint).map_err(|error| error.to_string())?;
-    let endpoint = match &args.fallback {
-        Some(text) => endpoint
-            .with_fallback(Endpoint::parse(text).map_err(|error| error.to_string())?)
-            .map_err(|error| error.to_string())?,
-        None => endpoint,
-    };
-    let endpoint = args.mtu.apply(endpoint)?;
+    let address = Address::parse(&args.endpoint).map_err(|error| error.to_string())?;
+    let settings = config.link.settings();
+    let opening = super::opening(
+        &address,
+        &settings,
+        args.fallback.as_deref(),
+        &args.mtu,
+        super::tls_trust(&args.ca, &args.cert_hash, args.clock_skew)?,
+    )?;
     let text = match &args.pin {
         Some(pin) => pin.clone(),
         None => {
@@ -836,16 +847,7 @@ pub(super) fn join(args: &JoinArgs, environment: &Environment) -> Result<(), Str
         .map_err(|_| "that is not a PIN: it is digits only".to_owned())?;
     let identity: Identity = data.identity().map_err(|error| error.to_string())?;
     let store = data.store().map_err(|error| error.to_string())?;
-    let settings = config.link.settings();
-    let trust = tls_trust(&endpoint, &args.ca, &args.cert_hash, args.clock_skew)?;
-    let channel = endpoint
-        .dial_with(settings.proof_timeout, &settings, &trust)
-        .map_err(|error| match error {
-            bohio_client::Error::Transport(coqui_transport::Failure::Certificate) => {
-                certificate_refused(&endpoint, &trust)
-            }
-            other => format!("cannot reach {endpoint}: {other}"),
-        })?;
+    let channel = open(&address, &opening).map_err(|error| super::not_reached(&address, &error))?;
     let joined = pairing::join_shared(&channel, &identity, pin, &store, settings.proof_timeout);
     channel.close();
     let paired = joined.map_err(|error| error.to_string())?;
@@ -996,7 +998,7 @@ fn status_json(
         .listen
         .iter()
         .map(|listen| {
-            let state = match Endpoint::parse(&listen.endpoint) {
+            let state = match Address::parse(&listen.endpoint) {
                 Ok(endpoint) => answers(&endpoint, config.client.probe_timeout.0),
                 Err(_) => "not served by this build",
             };
@@ -1106,14 +1108,14 @@ mod tests {
 
     #[test]
     fn status_reaches_an_all_addresses_listener_and_says_a_port_chosen_at_start() {
-        use crate::node::Endpoint;
+        use crate::node::Address;
         let wait = std::time::Duration::from_secs(5);
         // Status asks over loopback, so a listener there is enough.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let all = Endpoint::parse(&format!("tcp://0.0.0.0:{port}")).unwrap();
+        let all = Address::parse(&format!("tcp://0.0.0.0:{port}")).unwrap();
         assert_eq!(answers(&all, wait), "reachable");
-        let unnumbered = Endpoint::parse("tcp://0.0.0.0:0").unwrap();
+        let unnumbered = Address::parse("tcp://0.0.0.0:0").unwrap();
         assert_eq!(
             answers(&unnumbered, wait),
             "port chosen when the node starts"

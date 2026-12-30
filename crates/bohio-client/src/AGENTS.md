@@ -304,53 +304,50 @@ A refusal (`denied`, `outside_root`, `not_found`, `exists`, `busy`, ...) comes f
 bytes than the header announced. `finish` is the only proof a write is in place: `Error::Remote` there means nothing was put in
 place for `replace` and `create`.
 
-## Endpoints and dialing (`bohio_client::dial`)
+## Addresses and dialing (`bohio_client::dial`)
+
+The addresses and the carriers are `cabuya::address`'s, whose header has them in full; this module names them again and adds what a link needs.
 
 ```rust
-pub use coqui_transport_web::webtransport::{MIN_MTU, Mtu};   // Mtu { initial, min, discovery, upper_bound } (non_exhaustive, Copy, Default = quinn's), MIN_MTU = 1200
-#[non_exhaustive] pub enum Endpoint { Tcp(SocketAddr), Pipe(PipeName), WebSocket(Url), WebTransport { url: Url, fallback: Option<Url>, mtu: Mtu }, Serial { path: String, options: SerialOptions }, Command(Vec<String>) }   // Clone, Eq, Display; WebSocket is `ws` or `wss`
-impl Endpoint {
-    pub fn parse(text: &str) -> Result<Endpoint, EndpointError>;     // also FromStr; for an unknown scheme or a bad address; `webtransport://` needs a UDP port
-    pub fn dial(&self, timeout: Duration, settings: &Settings) -> Result<Box<dyn Channel>, Error>;   // an unproven channel; Error::Transport(why); dial_with and the default trust
-    pub fn dial_with(&self, timeout: Duration, settings: &Settings, trust: &ServerTrust) -> Result<Box<dyn Channel>, Error>;   // a refused certificate is Transport(Failure::Certificate); Error::Link when the trust cannot be set up (an unreadable CA file)
-    pub fn with_fallback(self, fallback: Endpoint) -> Result<Endpoint, EndpointError>;   // a `ws://` or `wss://` endpoint, on any host, after a `webtransport://` one; the caller naming it is the choice (a plain one is readable until the proof, one elsewhere sends the proof there)
-    pub fn with_mtu(self, mtu: Mtu) -> Result<Endpoint, EndpointError>;   // the UDP payload sizes and path-MTU discovery of a `webtransport://` endpoint's QUIC connection, default quinn's (1200, 1200, discovery on, up to 1452); Err for another endpoint or an `initial` or `min` below 1200, naming the value. A tunnel with a smaller MTU loses each probe above it (a send error in the host's log): lower `upper_bound` to its size or turn `discovery` off
+pub use cabuya::address::{Address, AddressError, Carrier, Carriers, ChannelLimits, CommandError, OpenError, Opening, PinError, Place, Reached, SerialError, SerialOptions, ServerTrust, Tried, open, own_streams, reach, split_command};
+pub use coqui_transport_web::webtransport::{MIN_MTU, Mtu};        // Mtu { initial, min, discovery, upper_bound } (non_exhaustive, Copy, Default = quinn's), MIN_MTU = 1200
+impl Settings {
+    pub fn opening(&self) -> Opening;                              // within proof_timeout, holding a peer to one proof-sized message, `pipe://NAME` in sockets(); every carrier but `serial` (opens a device) and `stdio` (starts a program): for any address
+    pub fn opening_all(&self) -> Opening;                          // every carrier: only for an address the user of this machine gave
+    pub fn channel_limits(&self) -> ChannelLimits;                 // what a channel holds before the proof
 }
-#[non_exhaustive] pub struct ServerTrust { pub ca_files: Vec<PathBuf>, pub pins: Vec<PeerId>, pub clock_skew: Duration /* default zero */ }   // Default, Clone, Eq; who a TLS client accepts as the host's certificate; a pinned or chained certificate is held to its dates, `clock_skew` is how far from this clock a start or end is still accepted (a certificate made just now by a host whose clock is ahead is refused until this clock reaches its start)
-impl ServerTrust { pub fn pin(&mut self, text: &str) -> Result<(), PinError>; pub fn client_config(&self) -> Result<Arc<rustls::ClientConfig>, String>; pub fn refusal(&self) -> Option<String>; }   // pin: `sha256:` and 64 hex digits; refusal: why the last certificate a config from this trust refused was refused (the presented certificate's hash, and for its dates the start or end and how far this clock is from it), for the message of a `Failure::Certificate`
-#[non_exhaustive] pub struct SerialOptions { pub baud: Option<u32>, pub data_bits: Option<DataBits>, pub parity: Option<Parity>, pub stop_bits: Option<StopBits>, pub flow_control: Option<FlowControl> }   // Default, Copy, Eq
-impl SerialOptions { pub fn set(&mut self, key: &str, value: &str) -> Result<(), SerialError>; pub fn or(self, fallback: Self) -> Self; }
-pub fn serial(path: &str, options: &SerialOptions, settings: &Settings) -> io::Result<StreamChannel>;   // opens the port: COBS + CRC-32C frames
-pub fn command(argv: &[String], settings: &Settings) -> io::Result<StreamChannel>;                       // starts the program; stderr is this process's; its tree ends on close
-pub fn web_limits(settings: &Settings) -> coqui_transport_web::Limits;                                    // one proof-sized message, read ahead one at a time, until the proof
-pub fn split_command(line: &str) -> Result<Vec<String>, CommandError>;                                         // spaces separate, quotes group, nothing escapes
+pub fn sockets() -> Option<PathBuf>;                               // where a `pipe://NAME` is on Unix: $XDG_RUNTIME_DIR, else $TMPDIR, else the first directory of $RUNTIME_DIRECTORY; None on Windows
+pub fn suits(address: &Address, opening: &Opening) -> Result<(), Unsuited>;   // whether the fallback and the packet sizes go with the address; opening it would leave them out without a word
+#[non_exhaustive] pub enum Unsuited { Fallback, Mtu, MtuTooSmall(String) }
 ```
+
+`Address::parse` touches no network: a name is resolved when the address is opened, each of its addresses tried in turn. `Opening` has `within`, `carriers`, `limits`, `sockets`, `same_user`, `trust` (`ServerTrust { roots, pins, clock_skew }`),
+`mtu` and `fallback` (a `ws://` or `wss://` address, on any host, for a `webtransport://` one). `OpenError` names each place that was tried and why it failed, a refused certificate with its hash and, for its dates, how far this clock is from them; `OpenError::failure()` is the
+`Failure` to decide by. A tunnel with a smaller MTU loses each probe above it: lower `mtu.upper_bound` to its size or turn `mtu.discovery` off.
 
 | Endpoint | Transport |
 | --- | --- |
-| `tcp://host:port` | a socket; a name is resolved and its first address taken; a socket that connected to itself is refused |
+| `tcp://host:port` | a socket; each address of a name is tried; a socket that connected to itself is refused |
 | `pipe://NAME`, `pipe:///path/to.sock`, `pipe://\\.\pipe\NAME` | a Windows named pipe, a Unix domain socket (`NAME` in `$XDG_RUNTIME_DIR`, else `$TMPDIR`, else the first directory of `$RUNTIME_DIRECTORY`); an endpoint never names another host's pipe |
 | `ws://host:port[/path]` | a WebSocket, binary messages, no TLS (plain beyond loopback too: the proof seals what follows) |
-| `wss://host:port[/path]` | the same over TLS, the host's certificate checked by the `ServerTrust`: the system's roots by default (`rustls-platform-verifier`), `ca_files` instead of them, `pins` accepted as they are whatever their name and issuer, either when both are set |
+| `wss://host:port[/path]` | the same over TLS, the host's certificate checked by the `ServerTrust`: the system's roots by default (`rustls-platform-verifier`), `roots` instead of them, `pins` accepted as they are whatever their name and issuer, either when both are set |
 | `webtransport://host:port[/path]` | WebTransport over QUIC, always TLS, the same trust; a hash pin is the certificate's SHA-256 whatever its key and validity (a browser's pin is stricter: ECDSA P-256, at most 14 days). With a fallback: a failure of the path (not a certificate, permission or protocol failure) before anything crossed dials the WebSocket endpoint, plain or on another host when it was named so |
 | `serial://PORT[?baud=N&data_bits=N&parity=P&stop_bits=N&flow_control=F]` | `PORT` is a device path or `COM3`; `parity` is `none`, `odd`, `even`; `flow_control` is `none` or `hardware` |
 | `stdio://PROGRAM ARG...` | the program is run directly with its standard streams as the channel |
 
-Every channel `dial` returns holds the peer to one message of `cabuya::auth::MAX_PROOF_MESSAGE` until the proof raises the bound to
+Every channel `open` returns holds the peer to one message of `cabuya::auth::MAX_PROOF_MESSAGE` until the proof raises the bound to
 `Settings::record_length` (`max_frame + 5` plus the seal), so a carrier's own message bound must allow that: a stream channel, a WebSocket and
 a COBS channel all follow the proof's `set_max_message`. A serial line has no end of stream: closing it sends nothing, so the host learns the
-link ended from the mux's close frames, and a first message sent to a host that is reopening its port is lost (try again).
+link ended from the mux's close frames, and a first message sent to a host whose port is closed is lost (try again): it opens the port again at once after a link that lasted `serial_reopen`, and later after a shorter one.
 
 ## The link (`bohio_client::connect`, `link`, `relay`)
 
 ```rust
 pub struct Connection;                                            // Debug; Open; Drop ends the link and every stream
 impl Connection {
-    pub fn connect(endpoint: &Endpoint, timeout: Duration, proof: &cabuya::auth::Proof, settings: &Settings) -> Result<Self, Error>;   // any transport
-    pub fn connect_with(endpoint: &Endpoint, timeout: Duration, proof: &cabuya::auth::Proof, settings: &Settings, trust: &ServerTrust) -> Result<Self, Error>;   // connect() with a TLS trust
-    pub fn connect_tcp(address: SocketAddr, timeout: Duration, proof: &cabuya::auth::Proof, settings: &Settings) -> Result<Self, Error>;   // connect() for tcp
+    pub fn connect(address: &Address, opening: &Opening, proof: &cabuya::auth::Proof, settings: &Settings) -> Result<Self, Error>;   // Error::Unreached(OpenError) when the address is not opened
     pub fn over<C: Channel + 'static>(channel: C, proof: &Proof, settings: &Settings) -> Result<Self, Error>;   // an unproven channel to the host
-    pub fn through(link: Arc<dyn Open>, endpoint: &Endpoint, proof: &Proof, settings: &Settings, forward: &ForwardSettings) -> Result<Self, Error>;   // a link over a stream the host `link` reaches carries (`ssh -J`): `Tcp` and `Pipe` (a Unix socket, or a Windows pipe named `\.\pipe\NAME`) through `forward::connect`, `Command` as a program run by `bohio-exec/1` with its standard input open (waited until it started, so a refusal is the error); any other endpoint is `Error::Link` naming it. `proof` proves the host at the far end, never the jump: a jump that answers is refused. Keeps `link` up as long as it lives, closed before it
+    pub fn through(link: Arc<dyn Open>, address: &Address, proof: &Proof, settings: &Settings, forward: &ForwardSettings) -> Result<Self, Error>;   // a link over a stream the host `link` reaches carries (`ssh -J`): `tcp` (that host resolves the name) and `pipe` (a Unix socket, or a Windows pipe named `\.\pipe\NAME`) through `forward::connect`, `stdio` as a program run by `bohio-exec/1` with its standard input open (waited until it started, so a refusal is the error); any other address is `Error::Link` naming it (`can_carry(&Address) -> bool` tells before). `proof` proves the host at the far end, never the jump: a jump that answers is refused. Keeps `link` up as long as it lives, closed before it
     pub const fn host(&self) -> coqui_peer::PeerId;                // the host's proven id
     pub fn is_up(&self) -> bool;                                   // false once the host or the network ended the link
     pub fn close(&self);                                           // closes every stream and joins the link's thread
@@ -377,14 +374,9 @@ impl Opens {
     pub max_message: usize /*1 MiB*/, pub queue_bytes: usize /*256 KiB*/, pub read_ahead: usize /*8*/, pub queued_bytes: usize /*1 MiB*/,
     pub send_limit: Duration /*10 s*/, pub send_wait: Duration /*250 ms*/, pub open_wait: Duration /*250 ms; zero: refuse at once*/, pub poll_interval: Duration /*50 ms*/,
     pub heartbeat: Duration /*25 s; zero is off*/, pub heartbeat_misses: u32 /*3; at least 1*/,
-    pub accept_wait: Duration /*200 ms: a listener's wait before it looks at its stop flag*/, pub accept_poll: Duration /*20 ms: a non-blocking listener's sleep*/, pub serial_reopen: Duration /*250 ms*/ }   // Default; the host's `[link]` section
+    pub accept_wait: Duration /*200 ms: a listener's wait before it looks at its stop flag*/, pub accept_poll: Duration /*20 ms: a listener's sleep where the system does not wake it; not zero*/, pub serial_reopen: Duration /*250 ms: the least from one opening of a serial host's port to the next*/ }   // Default; the host's `[link]` section
 impl Settings { pub fn limits(&self) -> cabuya::mux::Limits; pub fn record_length(&self, method: cabuya::auth::Method) -> usize; }
-pub fn framed<S: Split, C: Codec>(stream: S, codec: C, settings: &Settings) -> io::Result<StreamChannel>;   // an unproven peer held to one proof-sized message
-pub fn stream<S: Split>(stream: S, settings: &Settings) -> io::Result<StreamChannel>;   // framed with a 4-byte big-endian length: a pipe, a child's streams
-pub fn socket(stream: TcpStream, settings: &Settings) -> io::Result<StreamChannel>;   // stream() with TCP_NODELAY and the TCP buffers `settings` name
-pub fn connect(address: &SocketAddr, timeout: Duration, settings: &Settings) -> io::Result<TcpStream>;   // the buffers set before connecting (`TcpStream::connect_timeout` when none is set)
-pub fn tune_listener(listener: &TcpListener, settings: &Settings) -> io::Result<()>;   // the buffers on a listening socket
-pub fn stdio(settings: &Settings) -> io::Result<StreamChannel>;                       // stream() over this process's standard input and output
+pub fn stream<S: Split>(stream: S, settings: &Settings) -> io::Result<StreamChannel>;   // an unproven peer held to one proof-sized message, framed with a 4-byte big-endian length: a stream of the caller's own; an address is `dial::open`'s
 
 pub struct Relay;                                                 // Debug; Channel and LinkStream: an owned, bounded channel over one stream of a link; `finish` is queued behind what is sent, `finished_by_peer` and `life` follow the stream (a peer that finished leaves this side's direction open), `close_with` closes the stream with a reason once what is queued is delivered
 #[derive(Debug)] pub struct Plain<C>(pub C);                      // a Channel as a LinkStream with no half-close: open until closed, finish is Unsupported, close_with closes
@@ -394,7 +386,7 @@ pub fn relay_with<'scope, 'env, P: Deref + Clone + Send + 'scope, E: Fn(&P::Targ
     where P::Target: LinkStream;
 ```
 
-`connect_tcp` and `over` prove this side to the host and the host to this side inside `settings.proof_timeout`, with the keys `proof` holds
+`connect` and `over` prove this side to the host and the host to this side inside `settings.proof_timeout`, with the keys `proof` holds
 (`Proof::builder(identity).responders(Trust::Store(store) | Trust::pinned([id]))`; the identity and store are the caller's, `bohio::peer::Data`
 makes both). A host whose key this side does not trust, or that does not accept this side's key yet (it records it as waiting), ends the
 connection without a word: both are `Error::Transport`, a failed proof of another kind is `Error::Link(text)`. A socket that connected to itself
@@ -464,7 +456,7 @@ other failure is the machine's node, which may not accept the key.
 
 ```rust
 #[non_exhaustive] pub struct Route { pub id: String, pub to: To, pub priority: i32 /*0, higher is preferred*/, pub weight: u32 /*1*/, pub used: u16 /*thousandths*/, pub active: u32, pub away: Option<String> }   // Route::new(id, to)
-#[non_exhaustive] pub enum To { Machine { link: Arc<dyn Open>, id: String }, Direct { endpoint: Box<Endpoint>, node: PeerId } }
+#[non_exhaustive] pub enum To { Machine { link: Arc<dyn Open>, id: String }, Direct { address: Box<Address>, opening: Box<Opening>, node: PeerId } }   // To::direct(address, opening, node); the time Routes::open is given takes the place of Opening::within
 #[non_exhaustive] pub struct Routes<'a> { pub machine: &'a str, pub routes: &'a [Route], pub strategies: &'a [Strategy], pub memory: &'a dyn Keeper }   // Routes::new(machine, routes, memory)
 impl Routes<'_> { pub fn open(&self, known: Option<&PeerId>, identity: &Identity, settings: &Settings, timeout: Option<Duration>) -> Result<Arrived, NoRoute>; }
 #[non_exhaustive] pub struct Arrived { pub link: Connection, pub made: bool, pub route: String, pub failed: Vec<(String, Error)> }

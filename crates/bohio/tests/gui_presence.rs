@@ -318,7 +318,8 @@ fn local_endpoint(host: &Host, tag: &str) -> (Arc<AtomicBool>, JoinHandle<()>, L
         )),
         ..ControlConfig::default()
     };
-    let local = Local::bind(&control, &host.id).expect("the local endpoint binds");
+    let local =
+        Local::bind(&control, &host.id, &Settings::default()).expect("the local endpoint binds");
     let endpoint = local.endpoint().clone();
     let stop = Arc::new(AtomicBool::new(false));
     let serving = thread::spawn({

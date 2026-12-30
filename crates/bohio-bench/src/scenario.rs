@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::time::Instant;
 
 use bohio_client::connect::Connection;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_client::link::Settings;
 #[cfg(feature = "hash")]
 use bohio_proto::hash::Algorithm;
@@ -344,7 +344,7 @@ fn known(text: &str, name: &str) -> Result<Algorithm, String> {
 /// Everything a scenario needs to reach the host.
 pub struct Env {
     /// The host's endpoint as the client library dials it.
-    pub endpoint: Endpoint,
+    pub endpoint: Address,
     /// The same endpoint as text, for the `bohio remote` child.
     pub endpoint_text: String,
     /// The client's proof.

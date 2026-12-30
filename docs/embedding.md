@@ -95,8 +95,9 @@ The node runs on the application's threads, until a stop flag is set. To answer,
 
 ```rust
 let entry = ListenConfig { endpoint: "tcp://0.0.0.0:7620".into(), ..ListenConfig::default() };
-let (listening, _bound) = Listening::bind(&entry, &settings)?;
-scope.spawn(|| node.serve_listening(&listening, &stop));
+let listener = bohio::listen::bind(&entry, &settings, None)?;
+println!("listening on {}", listener.address());
+scope.spawn(|| node.serve_listening(&listener, &stop));
 ```
 
 To keep a link to a peer that this node reaches out to, as a host behind a firewall does, dial it; the peer must prove the id given before this node sends its own key, and the dialer waits and dials again whenever the link ends:
@@ -106,7 +107,7 @@ let dial = DialConfig::default();
 scope.spawn(|| node.run_dial(&station, "wss://station.example:7622", &dial, &stop));
 ```
 
-`Node::connect` dials once, and `Node::serve_channel` and `Node::connect_channel` serve a channel the application opened itself. `serve_listening` and `serve_channel` bound the connections they take (`max_connections`, and `max_unproven_per_source` from the `source` a caller passes: a channel with none is counted against the first only); one past a bound is refused at once and the application closes the channel. A dial the application makes with `connect_channel` is its own choice and counts toward `max_links_per_peer` only.
+`Node::connect` dials an `Address` once, opened as an `Opening` says (`Settings::opening`), and `Node::serve_channel` and `Node::connect_channel` serve a channel the application opened itself. `serve_listening` and `serve_channel` bound the connections they take (`max_connections`, and `max_unproven_per_source` from the `source` a caller passes: a channel with none is counted against the first only); one past a bound is refused at once and the application closes the channel. A dial the application makes with `connect_channel` is its own choice and counts toward `max_links_per_peer` only.
 
 ## Controlling a peer
 

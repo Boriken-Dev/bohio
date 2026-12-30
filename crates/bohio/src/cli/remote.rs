@@ -7,8 +7,9 @@ use std::thread;
 use std::time::Duration;
 
 use bohio_client::connect::Connection;
+use bohio_client::connect::can_carry;
 use bohio_client::control::Control;
-use bohio_client::dial::{ServerTrust, split_command};
+use bohio_client::dial::{Address, Carrier, Opening};
 use bohio_client::exec::{Event, Exec};
 use bohio_client::forward::ForwardSettings;
 use bohio_client::fs::{PutOptions, ReadOptions, Reader, put, resolve_auto};
@@ -48,7 +49,6 @@ use crate::forward::{BadSpec, LocalSpec, RemoteKeep, RemoteSpec, SocksSpec, keep
 use crate::link::KeptState;
 use crate::local::{ANOTHER_ACCOUNT, Server, Via};
 use crate::mcp::Dialer;
-use crate::node::Endpoint;
 use crate::peer::Data;
 
 /// The waits and sizes of one `bohio remote` run: `[client]`, with the flags laid over it, and `[link] poll_interval`.
@@ -124,7 +124,7 @@ fn code_of(error: &Error) -> String {
         Error::Timeout => "timeout".to_owned(),
         Error::Closed => "closed".to_owned(),
         Error::Link(_) => "link".to_owned(),
-        Error::Transport(_) => "transport".to_owned(),
+        Error::Transport(_) | Error::Unreached(_) => "transport".to_owned(),
         Error::Protocol(_) => "protocol".to_owned(),
         Error::Compression(_) => "compression".to_owned(),
         Error::Local(_) => "local".to_owned(),
@@ -263,20 +263,12 @@ fn plan(args: &RemoteArgs, found: &Found, data: &Data) -> Result<Plan, String> {
 fn direct_plan(args: &RemoteArgs, found: &Found, data: &Data) -> Result<Plan, String> {
     let config = found.config();
     let target = target(args, config)?;
-    let endpoint = match (&target.endpoint, &args.command) {
-        (Some(text), None) => Endpoint::parse(text).map_err(|error| error.to_string())?,
-        (None, Some(command)) => {
-            Endpoint::Command(split_command(command).map_err(|error| error.to_string())?)
-        }
+    let address = match (&target.endpoint, &args.command) {
+        (Some(text), None) => Address::parse(text),
+        (None, Some(command)) => Address::parse(&format!("stdio://{command}")),
         _ => return Err("name the host as an endpoint or with --command, not both".to_owned()),
-    };
-    let endpoint = match &target.fallback {
-        Some(text) => endpoint
-            .with_fallback(Endpoint::parse(text).map_err(|error| error.to_string())?)
-            .map_err(|error| error.to_string())?,
-        None => endpoint,
-    };
-    let endpoint = args.mtu.apply(endpoint)?;
+    }
+    .map_err(|error| error.to_string())?;
     let identity = data.identity().map_err(|error| error.to_string())?;
     let proof_for = |server: Option<&str>| -> Result<Arc<Proof>, String> {
         let trust = match server {
@@ -301,14 +293,9 @@ fn direct_plan(args: &RemoteArgs, found: &Found, data: &Data) -> Result<Plan, St
     let mut jumps = Vec::new();
     for (index, hop_spec) in target.jumps.iter().enumerate() {
         let text = &hop_spec.endpoint;
-        let hop = Endpoint::parse(text).map_err(|error| format!("--jump `{text}`: {error}"))?;
-        // The first hop is dialed from here, as any endpoint is; each next one is carried by the one before it.
-        if index > 0
-            && !matches!(
-                hop,
-                Endpoint::Tcp(_) | Endpoint::Pipe(_) | Endpoint::Command(_)
-            )
-        {
+        let hop = Address::parse(text).map_err(|error| format!("--jump `{text}`: {error}"))?;
+        // The first hop is dialed from here, as any address is; each next one is carried by the one before it.
+        if index > 0 && !can_carry(&hop) {
             return Err(format!(
                 "--jump `{text}`: only tcp://, pipe:// and stdio:// hops are carried through another host"
             ));
@@ -316,18 +303,13 @@ fn direct_plan(args: &RemoteArgs, found: &Found, data: &Data) -> Result<Plan, St
         let proof = proof_for(hop_spec.server.as_deref())
             .map_err(|error| format!("--jump-server for `{text}`: {error}"))?;
         jumps.push(Jump {
-            endpoint: hop,
+            address: hop,
             proof,
         });
     }
-    if !jumps.is_empty()
-        && !matches!(
-            endpoint,
-            Endpoint::Tcp(_) | Endpoint::Pipe(_) | Endpoint::Command(_)
-        )
-    {
+    if !jumps.is_empty() && !can_carry(&address) {
         return Err(format!(
-            "the host {endpoint} is reached through jump hosts: only tcp://, pipe:// and stdio:// endpoints are carried through another host"
+            "the host {address} is reached through jump hosts: only tcp://, pipe:// and stdio:// endpoints are carried through another host"
         ));
     }
     // The receive window of a bulk stream is the profile's unless the file sets it.
@@ -336,8 +318,8 @@ fn direct_plan(args: &RemoteArgs, found: &Found, data: &Data) -> Result<Plan, St
         link.bulk_window = Client::new(config, args).profile.defaults().bulk_window;
     }
     let settings = link.settings();
-    // TLS trust is for the endpoint this side dials itself: the first hop.
-    let dialed = jumps.first().map_or(&endpoint, |jump| &jump.endpoint);
+    // What is said of opening is for the address this side dials itself: the first hop.
+    let dialed = jumps.first().map_or(&address, |jump| &jump.address);
     let (ca, cert_hash) = match (
         target.jumps.first(),
         args.ca.is_empty() && args.cert_hash.is_empty(),
@@ -345,53 +327,21 @@ fn direct_plan(args: &RemoteArgs, found: &Found, data: &Data) -> Result<Plan, St
         (Some(first), true) => (first.ca.clone(), first.cert_hash.clone()),
         _ => (target.ca.clone(), target.cert_hash.clone()),
     };
-    let trust = tls_trust(dialed, &ca, &cert_hash, args.clock_skew)?;
+    let opening = super::opening(
+        dialed,
+        &settings,
+        target.fallback.as_deref(),
+        &args.mtu,
+        super::tls_trust(&ca, &cert_hash, args.clock_skew)?,
+    )?;
     Ok(Plan::Direct {
-        endpoint,
+        address,
+        opening: Box::new(opening),
         proof,
         settings,
-        trust,
         jumps,
         forward: Box::new(config.forward.client()),
     })
-}
-
-/// How the TLS host of `endpoint` is trusted: the PEM files, the hashes and the clock difference the operator gave. The set is
-/// checked now, so a bad file is named before anything connects.
-pub(super) fn tls_trust(
-    endpoint: &Endpoint,
-    ca: &[std::path::PathBuf],
-    cert_hash: &[String],
-    clock_skew: Option<Duration>,
-) -> Result<ServerTrust, String> {
-    let mut trust = ServerTrust::default();
-    trust.ca_files = ca.to_vec();
-    trust.clock_skew = clock_skew.unwrap_or_default();
-    for hash in cert_hash {
-        trust.pin(hash).map_err(|error| error.to_string())?;
-    }
-    let needs_tls = match endpoint {
-        Endpoint::WebSocket(url) => url.scheme() == "wss",
-        Endpoint::WebTransport { .. } => true,
-        _ => false,
-    };
-    if needs_tls {
-        trust
-            .client_config()
-            .map_err(|reason| format!("the TLS trust cannot be set up: {reason}"))?;
-    }
-    Ok(trust)
-}
-
-/// What a person is told when the host's TLS certificate is refused.
-pub(super) fn certificate_refused(endpoint: &Endpoint, trust: &ServerTrust) -> String {
-    format!(
-        "the host's TLS certificate was refused ({endpoint}): {}",
-        trust.refusal().unwrap_or_else(|| {
-            "trust its issuer with --ca FILE, or the certificate itself with --cert-hash HASH"
-                .to_owned()
-        })
-    )
 }
 
 /// `bohio remote`.
@@ -704,12 +654,13 @@ fn relinked(
 
 /// How the link to the host is made again after it ends: what `connect` and `connect_via` did, kept.
 enum Plan {
-    /// A link of its own to an endpoint.
+    /// A link of its own to an address.
     Direct {
-        endpoint: Endpoint,
+        address: Address,
+        /// How the address this side dials itself is opened: the first jump's when there is one.
+        opening: Box<Opening>,
         proof: Arc<Proof>,
         settings: Settings,
-        trust: ServerTrust,
         /// The hosts to go through, in order: the first is dialed from here, each next one is carried by the one before.
         jumps: Vec<Jump>,
         /// What the streams that carry a jump wait for.
@@ -717,7 +668,7 @@ enum Plan {
     },
     /// The node's link to a peer, through the node's local control endpoint.
     Via {
-        endpoint: Endpoint,
+        endpoint: Address,
         settings: Settings,
         server: Server,
         peer: PeerId,
@@ -760,59 +711,49 @@ fn machine_failure(id: &str, error: &Error) -> String {
 
 /// One host a link goes through: where it is and whom it must prove to be.
 struct Jump {
-    endpoint: Endpoint,
+    address: Address,
     proof: Arc<Proof>,
 }
 
 /// What a person is told when the link to a host this side dials itself ends or fails before it is proven.
-fn dial_failure(endpoint: &Endpoint, error: Error, trust: &ServerTrust) -> String {
+fn dial_failure(address: &Address, error: Error) -> String {
     match error {
-        Error::Transport(coqui_transport::Failure::Certificate) => {
-            certificate_refused(endpoint, trust)
-        }
+        Error::Unreached(error) => super::not_reached(address, &error),
         Error::Transport(_) | Error::Closed => format!(
-            "the link to {endpoint} ended before it was proven: the host may not be listening, \
-             may not trust this key yet (it waits for `bohio peer approve`), or this side does \
-             not trust the host (`bohio join`, or --server ID)"
+            "the link to {address} ended before it was proven: the host may not trust this key yet \
+             (it waits for `bohio peer approve`), or this side does not trust the host (`bohio join`, or --server ID)"
         ),
         other => other.to_string(),
     }
 }
 
-/// The link to `endpoint` through `jumps`: the first is dialed, each next one is carried by the one before, and every hop
+/// The link to `address` through `jumps`: the first is dialed, each next one is carried by the one before, and every hop
 /// proves its own host. An error names the hop that failed.
 fn dial_through(
     jumps: &[Jump],
-    endpoint: &Endpoint,
+    address: &Address,
+    opening: &Opening,
     proof: &Arc<Proof>,
     settings: &Settings,
-    trust: &ServerTrust,
     forward: &ForwardSettings,
 ) -> Result<Arc<dyn Open>, String> {
     let first = &jumps[0];
     let mut link: Arc<dyn Open> = Arc::new(
-        Connection::connect_with(
-            &first.endpoint,
-            settings.proof_timeout,
-            &first.proof,
-            settings,
-            trust,
-        )
-        .map_err(|error| {
+        Connection::connect(&first.address, opening, &first.proof, settings).map_err(|error| {
             format!(
                 "jump 1 ({}): {}",
-                first.endpoint,
-                dial_failure(&first.endpoint, error, trust)
+                first.address,
+                dial_failure(&first.address, error)
             )
         })?,
     );
     let wanted = jumps[1..]
         .iter()
-        .map(|jump| (&jump.endpoint, &jump.proof))
-        .chain(core::iter::once((endpoint, proof)));
+        .map(|jump| (&jump.address, &jump.proof))
+        .chain(core::iter::once((address, proof)));
     for (index, (next, next_proof)) in wanted.enumerate() {
         let through = index + 1;
-        let through_name = format!("jump {through} ({})", jumps[index].endpoint);
+        let through_name = format!("jump {through} ({})", jumps[index].address);
         let name = if through < jumps.len() {
             format!("jump {} ({next})", through + 1)
         } else {
@@ -821,7 +762,7 @@ fn dial_through(
         let connection = Connection::through(link, next, next_proof, settings, forward).map_err(
             |error| match error {
                 Error::Remote(_) | Error::Transport(coqui_transport::Failure::Permission) => {
-                    let why = if matches!(next, Endpoint::Command(_)) {
+                    let why = if next.carrier() == Carrier::Stdio {
                         explain(&error)
                     } else {
                         explain_forward(&error)
@@ -857,24 +798,24 @@ impl Plan {
     fn dial(&self) -> Result<Arc<dyn Open>, String> {
         match self {
             Self::Direct {
-                endpoint,
+                address,
+                opening,
                 proof,
                 settings,
-                trust,
                 jumps,
                 forward,
             } if !jumps.is_empty() => {
-                dial_through(jumps, endpoint, proof, settings, trust, forward)
+                dial_through(jumps, address, opening, proof, settings, forward)
             }
             Self::Direct {
-                endpoint,
+                address,
+                opening,
                 proof,
                 settings,
-                trust,
                 ..
-            } => Connection::connect_with(endpoint, settings.proof_timeout, proof, settings, trust)
+            } => Connection::connect(address, opening, proof, settings)
                 .map(|connection| Arc::new(connection) as Arc<dyn Open>)
-                .map_err(|error| dial_failure(endpoint, error, trust)),
+                .map_err(|error| dial_failure(address, error)),
             Self::Via {
                 endpoint,
                 settings,
@@ -2959,7 +2900,7 @@ fn end_command(link: &dyn Open, args: &RemoteEndArgs, client: &Client) -> Result
 pub(super) fn control_endpoint(
     config: &super::ConfigOption,
     environment: &Environment,
-) -> Result<(Endpoint, bohio_client::link::Settings, Server), String> {
+) -> Result<(Address, bohio_client::link::Settings, Server), String> {
     let (found, data) = source(config, environment)?;
     control_endpoint_of(&found, &data)
 }
@@ -2968,12 +2909,12 @@ pub(super) fn control_endpoint(
 fn control_endpoint_of(
     found: &Found,
     data: &Data,
-) -> Result<(Endpoint, bohio_client::link::Settings, Server), String> {
+) -> Result<(Address, bohio_client::link::Settings, Server), String> {
     let identity = data.identity().map_err(|error| error.to_string())?;
     let settings = found.config().link.settings();
     let text = found.config().control.endpoint_for(&identity.peer_id());
     let server = Server::for_control(&found.config().control);
-    Endpoint::parse(&text)
+    Address::parse(&text)
         .map(|endpoint| (endpoint, settings, server))
         .map_err(|reason| format!("[control] endpoint: {reason}"))
 }

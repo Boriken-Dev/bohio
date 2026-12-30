@@ -11,7 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use bohio::config::{ForwardConfig, LinkConfig, ListenConfig, NodeConfig, Span};
-use bohio::listen::Listening;
+use bohio::listen;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use bohio::policy::Grant;
 use bohio_client::connect::Connection;
@@ -103,8 +103,9 @@ impl Running {
             endpoint: "tcp://127.0.0.1:0".to_owned(),
             ..ListenConfig::default()
         };
-        let (listening, bound) =
-            Listening::bind(&entry, &config.link.settings()).expect("the listener binds");
+        let listening =
+            listen::bind(&entry, &config.link.settings(), None).expect("the listener binds");
+        let bound = listening.address().clone();
         let endpoint = bound.to_string();
         let address = endpoint
             .strip_prefix("tcp://")
@@ -145,9 +146,9 @@ impl Running {
             .responders(Trust::pinned([self.id]))
             .build()
             .expect("a proof");
-        Connection::connect_tcp(
-            address,
-            Duration::from_secs(10),
+        Connection::connect(
+            &bohio_client::dial::Address::parse(&format!("tcp://{}", address)).expect("an address"),
+            &Settings::default().opening(),
             &proof,
             &Settings::default(),
         )

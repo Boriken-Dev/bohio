@@ -929,7 +929,7 @@ mod at_a_terminal {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use bohio::config::ListenConfig;
-    use bohio::listen::Listening;
+    use bohio::listen;
     use bohio_proto::shell::Program;
 
     use super::*;
@@ -949,8 +949,9 @@ mod at_a_terminal {
             endpoint: "tcp://127.0.0.1:0".to_owned(),
             ..ListenConfig::default()
         };
-        let (listening, bound) =
-            Listening::bind(&entry, &Settings::default()).expect("the listener binds");
+        let listening =
+            listen::bind(&entry, &Settings::default(), None).expect("the listener binds");
+        let bound = listening.address().clone();
         let stop = Arc::new(AtomicBool::new(false));
         thread::spawn({
             let stop = Arc::clone(&stop);

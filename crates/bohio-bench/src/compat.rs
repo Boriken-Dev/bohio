@@ -6,7 +6,7 @@ use std::time::Duration;
 use bohio_client::Open;
 use bohio_client::connect::Connection;
 use bohio_client::control::Control;
-use bohio_client::dial::{Endpoint, ServerTrust};
+use bohio_client::dial::{Address, open};
 use bohio_client::exec::Exec;
 use bohio_client::fs::{Fs, Reader, Writer};
 use bohio_client::hash::hash_file;
@@ -205,28 +205,20 @@ pub const LIMIT: Duration = Duration::from_secs(600);
 
 /// Opens the path and proves over it in one call.
 pub fn connect(
-    endpoint: &Endpoint,
+    endpoint: &Address,
     proof: &Proof,
     settings: &Settings,
 ) -> Result<Connection, String> {
-    Connection::connect_with(
-        endpoint,
-        settings.proof_timeout,
-        proof,
-        settings,
-        &ServerTrust::default(),
-    )
-    .map_err(|error| error.to_string())
+    Connection::connect(endpoint, &settings.opening_all(), proof, settings)
+        .map_err(|error| error.to_string())
 }
 
 /// Opens the path only (the transport up), returning the unproven channel.
 pub fn dial(
-    endpoint: &Endpoint,
+    endpoint: &Address,
     settings: &Settings,
 ) -> Result<Box<dyn coqui_transport::Channel>, String> {
-    endpoint
-        .dial_with(settings.proof_timeout, settings, &ServerTrust::default())
-        .map_err(|error| error.to_string())
+    open(endpoint, &settings.opening_all()).map_err(|error| error.to_string())
 }
 
 /// Proves over a dialed channel and starts the link.

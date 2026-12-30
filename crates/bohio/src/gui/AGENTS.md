@@ -49,10 +49,10 @@ The per-user GUI helper (`bohio::gui::helper`, `bohio gui-helper`, `[gui] helper
 desktop user's, which that user's helper lends over `bohio-gui-helper/1` on the helper endpoint (a mux with no proof: the account is the boundary).
 ```rust
 pub struct HelperListener;   // Debug; bind(&GuiConfig, &PeerId) -> Result<Option<Self>, NodeError> (None when helper_accounts is empty; resolves each account; Unix: refuses a socket directory another account owns or may write; Windows: DACL SY, the node's SID, IU)
-impl HelperListener { pub const fn endpoint(&self) -> &Endpoint; }
+impl HelperListener { pub const fn endpoint(&self) -> &Address; }
 impl Node { pub fn serve_helpers(&self, &HelperListener, stop: &AtomicBool) -> io::Result<()>;   // closes unread a connection whose OsIdentity user is not a listed account (a missing answer refuses): GuiChange::Refused on the node's own id; at the end of each relayed stream the node's own GuiChange::Relayed { to_helper, from_helper: Vec<link::FrameCount { tag, frames }> } counts the frames it passed by tag, beside the helper's Ended (never sent to a helper)
             pub fn serve_helper_channel<C: Channel>(&self, &C, account: &str, stop: Option<&AtomicBool>); }   // the account is the caller's check
-pub struct HelperSettings { pub endpoint: Endpoint, pub node_account: String, pub session: String, pub user: Option<String>, pub gui: GuiConfig /*the user's: narrowed by the node's, never widened*/, pub link: Settings }
+pub struct HelperSettings { pub endpoint: Address, pub node_account: String, pub session: String, pub user: Option<String>, pub gui: GuiConfig /*the user's: narrowed by the node's, never widened*/, pub link: Settings }
 pub fn run(&HelperSettings, Arc<Sources>, stop: &AtomicBool) -> Result<(), HelperError>;   // checks who serves the endpoint BEFORE it sends (HelperError::NotTheNode names both), then serve_node
 pub fn serve_node<C: Channel>(&C, &HelperSettings, Arc<Sources>, stop: &AtomicBool);   // the caller has checked the node
 pub fn resolve_account(&str) -> Result<String, String>;   // a SID (Windows; names through Windows PowerShell) or a uid (Unix; names through /etc/passwd)

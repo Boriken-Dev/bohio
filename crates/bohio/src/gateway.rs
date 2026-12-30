@@ -20,7 +20,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::{Address, OpenError, Opening, open};
 use bohio_client::link::Settings;
 use bohio_client::relay::{Relay, Under};
 use bohio_proto::gateway::{
@@ -95,7 +95,12 @@ pub enum Way {
     /// what the peer may do is what that node grants the peer's key.
     Far {
         /// Where it listens.
-        endpoint: Box<Endpoint>,
+        address: Box<Address>,
+        /// How it is opened, within the node's `dial_timeout`; `None` as [`Settings::opening`] does, which opens no device and
+        /// starts no program.
+        ///
+        /// [`Settings::opening`]: bohio_client::link::Settings::opening
+        opening: Option<Box<Opening>>,
         /// Who it is.
         node: PeerId,
     },
@@ -107,10 +112,21 @@ pub enum Way {
 }
 
 impl Way {
-    /// To the node `node`, which listens at `endpoint`.
-    pub fn far(endpoint: Endpoint, node: PeerId) -> Self {
+    /// To the node `node`, which listens at `address`.
+    pub fn far(address: Address, node: PeerId) -> Self {
         Self::Far {
-            endpoint: Box::new(endpoint),
+            address: Box::new(address),
+            opening: None,
+            node,
+        }
+    }
+
+    /// As [`Way::far`], opened as `opening` says: for an address with a certificate of its own, or one the application's user gave
+    /// that starts a program or opens a device.
+    pub fn far_by(address: Address, opening: Opening, node: PeerId) -> Self {
+        Self::Far {
+            address: Box::new(address),
+            opening: Some(Box::new(opening)),
             node,
         }
     }
@@ -423,14 +439,23 @@ fn lead(relay: &Arc<Relay>, metadata: &[u8], context: &Context<'_>) -> Result<()
         .ok_or_else(|| busy("links to that machine"))?;
     let way = asked(|| gateway.way(&context.peer, &id))?.map_err(|no| no.body())?;
     let far = match &way {
-        Way::Far { endpoint, .. } => Some(
-            endpoint
-                .dial(context.config.dial_timeout.0, context.settings)
-                .map_err(|error| {
-                    tracing::info!("a machine's node was not reached: {error}");
-                    ErrorBody::new(ErrorCode::Unreachable, "the machine does not answer")
-                })?,
-        ),
+        Way::Far {
+            address, opening, ..
+        } => {
+            let mut opening = opening
+                .as_deref()
+                .cloned()
+                .unwrap_or_else(|| context.settings.opening());
+            opening.within = context.config.dial_timeout.0;
+            Some(open(address, &opening).map_err(|error| {
+                tracing::info!("a machine's node was not reached: {error}");
+                let why = match error {
+                    OpenError::Unresolved(_) => "the machine's address was not found",
+                    _ => "the machine does not answer",
+                };
+                ErrorBody::new(ErrorCode::Unreachable, why)
+            })?)
+        }
         Way::Here(node) if node.host() == context.own => {
             return Err(ErrorBody::new(
                 ErrorCode::Internal,

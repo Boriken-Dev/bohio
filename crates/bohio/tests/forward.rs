@@ -377,8 +377,9 @@ fn a_cabuya_peer_uses_the_nodes_tcp_1_with_the_same_grant() {
         .build()
         .expect("a proof");
     let settings = Settings::default();
-    let socket = TcpStream::connect(node.address).expect("connected");
-    let channel = bohio_client::link::socket(socket, &settings).expect("a channel");
+    let address = format!("tcp://{}", node.address);
+    let address = bohio_client::dial::Address::parse(&address).expect("an address");
+    let channel = bohio_client::dial::open(&address, &settings.opening()).expect("a channel");
     let established = prove_out(
         &proof,
         &channel,

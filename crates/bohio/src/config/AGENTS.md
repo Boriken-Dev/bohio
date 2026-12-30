@@ -130,7 +130,7 @@ with file, line, column and key (a value of the file is never quoted). Defaults:
 | `[link] heartbeat_misses` | `3` | heartbeat intervals with nothing heard after which the link is lost; at least 1 |
 | `[link] accept_wait` | `200ms` | how long a listener (the node's, and the local endpoint's) waits for a connection before it looks at whether it was stopped, so a stop is noticed within it; not zero |
 | `[link] accept_poll` | `20ms` | how long a listener that cannot block sleeps between looks for a connection, and after one it could not take; not zero |
-| `[link] serial_reopen` | `250ms` | how long a serial host leaves the port closed between links; a shorter wait can lose a reconnecting peer's first message |
+| `[link] serial_reopen` | `250ms` | how long a serial host waits after a link before it opens the port again, which discards what the last peer still sent, and the least time between two tries at a port that does not open (`accept_poll` at least); a first message sent meanwhile is lost |
 | `[filesystem] enabled` | `true` | whether filesystem calls are served |
 | `[filesystem] max_transfers` | `16` | concurrent `bohio-read/1` and `bohio-write/1` streams across peers; at least 1 |
 | `[filesystem] allow_id_bits` | `false` | lowest layer only: whether a peer with `fs.write` may set the set-user-ID and set-group-ID bits (`mkdir`/`set_mode` mode, a write's `file_mode`); `true` is logged `non-default:`; a copy or replacement keeps neither bit either way |

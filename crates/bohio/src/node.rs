@@ -23,8 +23,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bohio_client::Open as OpenStreams;
 use bohio_client::connect::Opener;
-pub use bohio_client::dial::Endpoint;
-use bohio_client::dial::{Mtu, SerialOptions, ServerTrust, serial};
+pub use bohio_client::dial::{Address, Opening};
+use bohio_client::dial::{Carrier, Reached, own_streams, reach};
 use bohio_client::link::Settings;
 use bohio_client::relay::{Relay, relay};
 use bohio_proto::info::Info;
@@ -47,12 +47,12 @@ pub use crate::link::{
     Grants, GrantsError, Keys, KeysError, LogEvents, MemoryGrants, MemoryKeys, NodeEvent,
     NodeEvents,
 };
-use crate::listen::Listening;
 use crate::pair::PairState;
 use crate::pair::{Answered, answer};
 pub use crate::pair::{Armed, PairEnd};
 use crate::policy::Grant;
 use crate::{control, exec, forward, fs, info, media, power, session, shell};
+use cabuya::address::Listener;
 
 /// Why a node could not start.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -812,21 +812,18 @@ impl Node {
 
     /// Accepts connections on `listening` until `stop` is set, serving each on a thread of its own; at
     /// most `[link] max_connections` at once, a connection past that is closed unread. A serial line
-    /// has one peer, so it is served one link at a time, the port opened again after each.
+    /// has one peer, so it is served one link at a time, the port opened again after each. A listener is made by
+    /// [`listen::bind`](crate::listen::bind).
     ///
     /// # Errors
     ///
     /// The listener's error.
-    pub fn serve_listening(&self, listening: &Listening, stop: &AtomicBool) -> std::io::Result<()> {
-        if let Listening::Serial { path, options } = listening {
-            self.serve_serial(path, options, stop);
-            return Ok(());
-        }
+    pub fn serve_listening(&self, listener: &Listener, stop: &AtomicBool) -> std::io::Result<()> {
         let settings = &self.shared.settings;
         let limit = self.shared.config.link.max_connections;
         thread::scope(|scope| {
             while !stop.load(Ordering::SeqCst) {
-                let Some(arrival) = listening.accept(settings.accept_wait, settings)? else {
+                let Some(arrival) = listener.accept(settings.accept_wait)? else {
                     continue;
                 };
                 let proving = match arrival.source() {
@@ -850,10 +847,16 @@ impl Node {
                     continue;
                 }
                 scope.spawn(move || {
+                    let source = arrival.source();
                     match arrival.open() {
-                        Ok((channel, source)) => {
+                        Ok(channel) => {
                             self.serve_proving(&channel, source, proving, Some(stop), None);
                             channel.close();
+                            // Opening a serial line discards what is in it. What the peer still sends of this link has to
+                            // be there by then, or it is read as the start of the next one.
+                            if listener.address().carrier() == Carrier::Serial {
+                                thread::sleep(settings.serial_reopen);
+                            }
                         }
                         Err(error) => tracing::info!("a connection could not be set up: {error}"),
                     }
@@ -864,23 +867,6 @@ impl Node {
         })
     }
 
-    /// Serves links on the serial port `path` one after another until `stop` is set: the port is
-    /// opened, a peer proves itself and its link is served, and when that ends (or no peer proves
-    /// itself within `[link] proof_timeout`) the port is opened again.
-    fn serve_serial(&self, path: &str, options: &SerialOptions, stop: &AtomicBool) {
-        let settings = &self.shared.settings;
-        while !stop.load(Ordering::SeqCst) {
-            match serial(path, options, settings) {
-                Ok(channel) => {
-                    self.serve_channel_until(&channel, None, Some(stop), None);
-                    channel.close();
-                }
-                Err(error) => tracing::info!("the serial port {path} cannot be opened: {error}"),
-            }
-            thread::sleep(settings.serial_reopen);
-        }
-    }
-
     /// Serves the one link on this process's standard input and output until it ends: for a program
     /// started by `docker exec -i`, a jump host or a provider that owns the pipes. Nothing else may
     /// write to standard output; diagnostics go to standard error.
@@ -889,7 +875,7 @@ impl Node {
     ///
     /// The error of starting the channel.
     pub fn serve_stdio(&self) -> std::io::Result<()> {
-        let channel = bohio_client::link::stdio(&self.shared.settings)?;
+        let channel = own_streams(&self.shared.settings.channel_limits())?;
         self.serve_channel(&channel, None);
         channel.close();
         Ok(())
@@ -1081,41 +1067,36 @@ impl Node {
         self.dial(channel, expect, source, None, None)
     }
 
-    /// Opens `endpoint`, within `timeout`, and links to it as [`Node::connect_channel`] does, with
-    /// `trust` checking a TLS endpoint's certificate. The link is listed with `endpoint` in
-    /// [`LinkInfo::endpoint`].
+    /// Opens `address` as `opening` says and links to it as [`Node::connect_channel`] does. The link is listed with `address` in
+    /// [`LinkInfo::endpoint`], and with the address of a name that answered in [`LinkInfo::source`].
     ///
     /// # Errors
     ///
-    /// As [`Node::connect_channel`], and [`NodeError::Dial`] when the path cannot be opened.
+    /// As [`Node::connect_channel`], and [`NodeError::Dial`] when the address is not opened.
     pub fn connect(
         &self,
-        endpoint: &Endpoint,
+        address: &Address,
+        opening: &Opening,
         expect: &PeerId,
-        trust: &ServerTrust,
-        timeout: Duration,
     ) -> Result<(), NodeError> {
-        self.connect_until(endpoint, expect, trust, timeout, None)
+        self.connect_until(address, opening, expect, None)
     }
 
     /// [`Node::connect`], ending the link when `stop` is set.
     fn connect_until(
         &self,
-        endpoint: &Endpoint,
+        address: &Address,
+        opening: &Opening,
         expect: &PeerId,
-        trust: &ServerTrust,
-        timeout: Duration,
         stop: Option<&AtomicBool>,
     ) -> Result<(), NodeError> {
-        let named = endpoint.to_string();
-        let channel = endpoint
-            .dial_with(timeout, &self.shared.settings, trust)
-            .map_err(|error| NodeError::Dial {
+        let named = address.to_string();
+        let Reached { channel, at, .. } =
+            reach(address, opening).map_err(|error| NodeError::Dial {
                 endpoint: named.clone(),
                 reason: error.to_string(),
             })?;
-        let source = endpoint_source(endpoint);
-        let linked = self.dial(&channel, expect, source, Some(named), stop);
+        let linked = self.dial(&channel, expect, at, Some(named), stop);
         channel.close();
         linked
     }
@@ -1185,8 +1166,8 @@ impl Node {
     }
 
     /// Keeps a link to `peer` at `endpoint` (any endpoint text `bohio remote` takes) until `stop` is set: dials it,
-    /// serves the link until it ends, waits and dials again. The text is read again at every attempt, so a name is
-    /// resolved again after the peer moved. A failure waits `dial.retry_min`, then that times `dial.retry_factor`
+    /// serves the link until it ends, waits and dials again. A name is resolved at every attempt, so a peer that
+    /// moved is found. A failure waits `dial.retry_min`, then that times `dial.retry_factor`
     /// for each further one up to `dial.retry_max`, each wait moved by up to `dial.retry_jitter` of itself; a link
     /// that stayed up at least `retry_min` starts the sequence again. No dial is made while an up link to `peer`
     /// exists, whichever side made it, nor while [`Keys`] do not accept `peer` (asked again every `retry_min`), so a
@@ -1195,21 +1176,28 @@ impl Node {
     ///
     /// The peer must prove itself as `peer` before this node sends its own key. This node reports
     /// [`NodeEvent::Dialing`] at each attempt and [`NodeEvent::DialFailed`] once per change of reason; it prints
-    /// nothing. It returns when `stop` is set, having ended its link, or at once when `dial` holds a certificate
-    /// hash that is not one.
+    /// nothing. It returns when `stop` is set, having ended its link, or at once when `endpoint`
+    /// or `dial` holds what no attempt can use, such as a certificate hash that is not one.
     pub fn run_dial(&self, peer: &PeerId, endpoint: &str, dial: &DialConfig, stop: &AtomicBool) {
-        let mut trust = ServerTrust::default();
-        trust.ca_files.clone_from(&dial.ca);
-        for hash in &dial.cert_hash {
-            if let Err(reason) = trust.pin(hash) {
+        let usable = Address::parse(endpoint)
+            .map_err(|error| error.to_string())
+            .and_then(|address| {
+                let opening = dial
+                    .opening(&address, &self.shared.settings)
+                    .map_err(|(key, reason)| format!("{key}: {reason}"))?;
+                Ok((address, opening))
+            });
+        let (address, opening) = match usable {
+            Ok(usable) => usable,
+            Err(reason) => {
                 return self.events.event(&NodeEvent::DialFailed {
                     peer: *peer,
                     endpoint: endpoint.to_owned(),
-                    reason: reason.to_string(),
+                    reason,
                     retry_in: Duration::MAX,
                 });
             }
-        }
+        };
         let poll = self.shared.settings.poll_interval;
         let mut failures = 0u32;
         let mut told: Option<String> = None;
@@ -1243,28 +1231,7 @@ impl Node {
                 endpoint: endpoint.to_owned(),
             });
             let began = Instant::now();
-            let result = Endpoint::parse(endpoint)
-                .and_then(|parsed| match &dial.fallback {
-                    Some(text) => {
-                        Endpoint::parse(text).and_then(|fallback| parsed.with_fallback(fallback))
-                    }
-                    None => Ok(parsed),
-                })
-                .map_err(|error| error.to_string())
-                .and_then(|parsed| match dial.web_mtu() {
-                    Ok(mtu) if mtu != Mtu::default() => {
-                        parsed.with_mtu(mtu).map_err(|error| error.to_string())
-                    }
-                    Ok(_) => Ok(parsed),
-                    Err((key, reason)) => Err(format!("{key} {reason}")),
-                })
-                .map_err(|reason| NodeError::Dial {
-                    endpoint: endpoint.to_owned(),
-                    reason,
-                })
-                .and_then(|parsed| {
-                    self.connect_until(&parsed, peer, &trust, dial.timeout.0, Some(stop))
-                });
+            let result = self.connect_until(&address, &opening, peer, Some(stop));
             if stop.load(Ordering::SeqCst) {
                 return;
             }
@@ -1416,14 +1383,6 @@ impl Node {
             .into_iter()
             .map(|(info, _)| info)
             .collect()
-    }
-}
-
-/// The address a network endpoint names, when it names one.
-fn endpoint_source(endpoint: &Endpoint) -> Option<SocketAddr> {
-    match endpoint {
-        Endpoint::Tcp(address) => Some(*address),
-        _ => None,
     }
 }
 

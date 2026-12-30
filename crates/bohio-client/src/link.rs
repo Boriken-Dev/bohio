@@ -1,14 +1,12 @@
 //! The bounds of a link, the same for a host and a client.
 
 use std::io;
-use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;
 
 use cabuya::auth::MAX_PROOF_MESSAGE;
 use cabuya::mux::{Heartbeat, Limits};
-use coqui_transport::frame::{Codec, LengthPrefix};
+use coqui_transport::frame::LengthPrefix;
 use coqui_transport::{Split, StreamChannel, StreamChannelBuilder};
-use socket2::{Domain, Protocol, SockAddr, SockRef, Socket, Type};
 
 /// What a link holds and how long it waits, with a documented default for each.
 ///
@@ -81,11 +79,11 @@ pub struct Settings {
     /// How long a listener waits for a connection before it looks at whether it was stopped: a stop is noticed within
     /// this. Not zero. Default 200 ms.
     pub accept_wait: Duration,
-    /// How long a listener that cannot block sleeps between looks for a connection, and after a connection it could not
-    /// take: the delay a connection can add, and what an idle one costs in wakeups. Not zero. Default 20 ms.
+    /// How long a listener sleeps between two looks where the system does not wake it: for a connection over TCP, and for the end
+    /// of a serial line's last link. The delay a connection can add, and what an idle one costs in wakeups. Not zero. Default 20 ms.
     pub accept_poll: Duration,
-    /// How long a serial host leaves the port closed between links, so a peer that reconnects at once meets an open port
-    /// with nothing stale in it. Default 250 ms.
+    /// How long a serial host waits after a link before it opens the port again, which discards what the last link's peer still
+    /// sent; and the least time between two tries at a port that does not open. What a peer sends meanwhile is lost. Default 250 ms.
     pub serial_reopen: Duration,
 }
 
@@ -149,8 +147,9 @@ impl Settings {
     }
 }
 
-/// A channel over `stream`, framed by `codec`, that holds an unproven peer to one message of at
-/// most the proof's size, until [`Settings::read_ahead`] is raised after the proof.
+/// A length-prefixed channel over `stream`, a pipe, a socket or a child's standard streams, that holds an unproven peer to one
+/// message of at most the proof's size, until [`Settings::read_ahead`] is raised after the proof. For an address see
+/// [`open`](crate::dial::open).
 ///
 /// The proof raises the channel's message bound to the proof's record length, which is
 /// [`Settings::record_length`]: `max_frame + 5` bytes of a link frame plus the seal. A carrier whose
@@ -159,13 +158,9 @@ impl Settings {
 /// # Errors
 ///
 /// The error of starting the channel's threads.
-pub fn framed<S: Split, C: Codec>(
-    stream: S,
-    codec: C,
-    settings: &Settings,
-) -> io::Result<StreamChannel> {
+pub fn stream<S: Split>(stream: S, settings: &Settings) -> io::Result<StreamChannel> {
     StreamChannelBuilder::new()
-        .codec(codec)
+        .codec(LengthPrefix::u32_be())
         .stream(stream)
         .max_message(MAX_PROOF_MESSAGE)
         .pending(1)
@@ -173,81 +168,4 @@ pub fn framed<S: Split, C: Codec>(
         .send_limit(settings.send_limit)
         .build()
         .map_err(|error| io::Error::other(error.to_string()))
-}
-
-/// A length-prefixed channel over `stream`, a TCP socket, a pipe or a child's standard streams: see
-/// [`framed`].
-///
-/// # Errors
-///
-/// The error of starting the channel's threads.
-pub fn stream<S: Split>(stream: S, settings: &Settings) -> io::Result<StreamChannel> {
-    framed(stream, LengthPrefix::u32_be(), settings)
-}
-
-/// A channel over a TCP socket: see [`stream`]. The socket's buffers are set as
-/// [`Settings::tcp_send_buffer`] and [`Settings::tcp_receive_buffer`] say, which for a receive buffer that
-/// should size the window the connection opens with is better done before connecting: see [`connect`] and [`tune_listener`].
-///
-/// # Errors
-///
-/// The error of setting the socket or starting the channel's threads.
-pub fn socket(stream: TcpStream, settings: &Settings) -> io::Result<StreamChannel> {
-    stream.set_nodelay(true)?;
-    tune_buffers(&SockRef::from(&stream), settings)?;
-    self::stream(stream, settings)
-}
-
-/// Connects to `address` within `timeout` with the buffers `settings` names already set, which is when a receive
-/// buffer reaches the window the connection opens with. Without either set this is
-/// [`TcpStream::connect_timeout`].
-///
-/// # Errors
-///
-/// The error of making the socket, setting a buffer or connecting.
-pub fn connect(
-    address: &SocketAddr,
-    timeout: Duration,
-    settings: &Settings,
-) -> io::Result<TcpStream> {
-    if settings.tcp_send_buffer.is_none() && settings.tcp_receive_buffer.is_none() {
-        return TcpStream::connect_timeout(address, timeout);
-    }
-    let socket = Socket::new(
-        Domain::for_address(*address),
-        Type::STREAM,
-        Some(Protocol::TCP),
-    )?;
-    tune_buffers(&socket, settings)?;
-    socket.connect_timeout(&SockAddr::from(*address), timeout)?;
-    Ok(TcpStream::from(socket))
-}
-
-/// Sets the buffers `settings` names on a listening socket, which a connection accepted from it starts with.
-///
-/// # Errors
-///
-/// The error of setting a buffer.
-pub fn tune_listener(listener: &TcpListener, settings: &Settings) -> io::Result<()> {
-    tune_buffers(&SockRef::from(listener), settings)
-}
-
-fn tune_buffers(socket: &Socket, settings: &Settings) -> io::Result<()> {
-    if let Some(bytes) = settings.tcp_send_buffer {
-        socket.set_send_buffer_size(bytes)?;
-    }
-    if let Some(bytes) = settings.tcp_receive_buffer {
-        socket.set_recv_buffer_size(bytes)?;
-    }
-    Ok(())
-}
-
-/// A channel over this process's standard input and output, for `bohio serve --stdio`: see [`stream`].
-/// Nothing else in the process may write to standard output.
-///
-/// # Errors
-///
-/// The error of starting the channel's threads.
-pub fn stdio(settings: &Settings) -> io::Result<StreamChannel> {
-    stream(coqui_transport::stdio::current(), settings)
 }

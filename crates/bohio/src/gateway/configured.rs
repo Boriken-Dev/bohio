@@ -6,7 +6,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use coqui_peer::PeerId;
 
-use super::{Endpoint, Gateway, Machine, NoWay, Way};
+use bohio_client::dial::Address;
+use bohio_client::link::Settings;
+
+use super::{Gateway, Machine, NoWay, Way};
 use crate::config::{Layers, Machines};
 
 /// The machines of `[machine.<id>]`, each a node somewhere else.
@@ -142,11 +145,16 @@ impl Gateway for Configured {
 
     fn way(&self, peer: &PeerId, id: &str) -> Result<Way, NoWay> {
         let entry = self.offered(peer, id)?;
-        let endpoint = Endpoint::parse(&entry.endpoint).map_err(|error| {
+        let address = Address::parse(&entry.endpoint).map_err(|error| {
             tracing::info!(machine = id, "its address cannot be used: {error}");
-            NoWay::Away("the machine's address was not found".to_owned())
+            NoWay::Away("the machine's address cannot be used".to_owned())
         })?;
-        Ok(Way::far(endpoint, entry.node))
+        // The address is the operator's, so it may start a program or open a device.
+        Ok(Way::far_by(
+            address,
+            Settings::default().opening_all(),
+            entry.node,
+        ))
     }
 
     fn stands(&self, peer: &PeerId, id: &str, way: &Way) -> Result<(), NoWay> {

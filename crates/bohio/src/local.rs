@@ -19,7 +19,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bohio_client::connect::Opener;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::{Address, Carrier, Carriers, OpenError, open};
 use bohio_client::link::Settings;
 use bohio_client::relay::relay;
 use bohio_client::{Error, Open};
@@ -28,12 +28,12 @@ use bohio_proto::local::{
     GUI_APPROVE, LINKS, LibraryEntry, LinkEntry, LinksReply, LinksRequest, PAIR, PROVIDERS,
     PairReply, PairRequest, ProgramEntry, ProvidersReply, VIA, ViaRequest,
 };
+use cabuya::address::Listener;
 use cabuya::link::{Accepted, Host, Options, Services, serve_with};
 use cabuya::mux::{CloseReason, LinkStream, Mux, Side, StreamEnd, StreamLife};
 use cabuya::peers::{NoEvents, PeerRecord, PeerStore};
 use coqui_peer::PeerId;
 use coqui_transport::{Channel, Failure};
-use coqui_transport_pipe::{Listener as PipeListener, SocketGroup};
 
 use crate::config::ControlConfig;
 use crate::link::Grants;
@@ -43,45 +43,35 @@ use crate::pair::{PairEnd, PairState};
 /// The bound local endpoint of a node.
 #[derive(Debug)]
 pub struct Local {
-    listener: PipeListener,
-    endpoint: Endpoint,
+    listener: Listener,
     check_user: bool,
 }
 
 impl Local {
-    /// Binds the endpoint `config` names for the node `node`.
+    /// Binds the endpoint `config` names for the node `node`, whose link has `settings`.
     ///
     /// # Errors
     ///
     /// [`NodeError::Listen`] for an endpoint that is not a `pipe://` one or cannot be bound.
-    pub fn bind(config: &ControlConfig, node: &PeerId) -> Result<Self, NodeError> {
+    pub fn bind(
+        config: &ControlConfig,
+        node: &PeerId,
+        settings: &Settings,
+    ) -> Result<Self, NodeError> {
         let text = config.endpoint_for(node);
-        let fail = |reason: String| NodeError::Listen {
-            endpoint: text.clone(),
-            reason,
-        };
-        let Endpoint::Pipe(name) =
-            Endpoint::parse(&text).map_err(|error| fail(error.to_string()))?
-        else {
-            return Err(fail("the control endpoint is a `pipe://` one".to_owned()));
-        };
-        let mut builder = PipeListener::builder().name(&name);
-        if let Some(mode) = config.socket_mode {
-            builder = builder.socket_mode(mode.0);
-        }
-        if let Some(group) = &config.socket_group {
-            let group: SocketGroup =
-                group
-                    .parse()
-                    .map_err(|error: coqui_transport_pipe::Error| {
-                        fail(format!("socket_group: {error}"))
-                    })?;
-            builder = builder.socket_group(Some(group));
-        }
-        if let Some(descriptor) = &config.security_descriptor {
-            builder = builder.security_descriptor(Some(descriptor.clone()));
-        }
-        let listener = builder.build().map_err(|error| fail(error.to_string()))?;
+        let listener = crate::listen::bind_local(&text, "control", settings, |_, listening| {
+            listening.socket_mode = config.socket_mode.map(|mode| mode.0);
+            listening.socket_group = match &config.socket_group {
+                Some(group) => Some(group.parse().map_err(
+                    |error: coqui_transport_pipe::Error| format!("socket_group: {error}"),
+                )?),
+                None => None,
+            };
+            listening
+                .security_descriptor
+                .clone_from(&config.security_descriptor);
+            Ok(())
+        })?;
         if config.sets_access() {
             tracing::warn!(
                 "non-default: [control] socket_mode, socket_group or security_descriptor is set: the same-user check is off, and every account the endpoint admits may act as this node"
@@ -89,45 +79,36 @@ impl Local {
         }
         Ok(Self {
             listener,
-            endpoint: Endpoint::Pipe(name),
             check_user: !config.sets_access(),
         })
     }
 
     /// The endpoint as bound.
-    pub const fn endpoint(&self) -> &Endpoint {
-        &self.endpoint
+    pub const fn endpoint(&self) -> &Address {
+        self.listener.address()
     }
 
     /// Waits up to `wait` for a client; one that is not this user (when the operator set nothing about who
     /// may connect) is closed unread.
-    fn accept(&self, wait: Duration, settings: &Settings) -> io::Result<Option<Box<dyn Channel>>> {
-        match self.listener.accept_timeout(Some(wait)) {
-            Ok(connection) => {
-                if self.check_user {
-                    let same = connection
-                        .peer()
-                        .and_then(|who| who.is_current_user())
-                        .ok()
-                        .flatten();
-                    if same != Some(true) {
-                        tracing::info!("a local client that is not this user was closed unread");
-                        return Ok(None);
-                    }
-                }
-                match bohio_client::link::stream(connection, settings) {
-                    Ok(channel) => Ok(Some(Box::new(channel))),
-                    Err(error) => {
-                        tracing::debug!("a local client was not taken: {error}");
-                        Ok(None)
-                    }
-                }
+    fn accept(&self, wait: Duration) -> io::Result<Option<Box<dyn Channel>>> {
+        let Some(arrival) = self.listener.accept(wait)? else {
+            return Ok(None);
+        };
+        if self.check_user {
+            let same = arrival
+                .program()
+                .and_then(|who| who.is_current_user().ok().flatten());
+            if same != Some(true) {
+                tracing::info!("a local client that is not this user was closed unread");
+                return Ok(None);
             }
-            Err(coqui_transport_pipe::Error::TimedOut) => Ok(None),
-            Err(coqui_transport_pipe::Error::Io(error)) => {
-                crate::listen::refused_accept(error, wait, settings).map(|()| None)
+        }
+        match arrival.open() {
+            Ok(channel) => Ok(Some(channel)),
+            Err(error) => {
+                tracing::debug!("a local client was not taken: {error}");
+                Ok(None)
             }
-            Err(error) => Err(error.into()),
         }
     }
 }
@@ -176,7 +157,7 @@ impl Node {
         let (_, _, settings) = self.local_parts();
         thread::scope(|scope| {
             while !stop.load(Ordering::SeqCst) {
-                let Some(channel) = local.accept(settings.accept_wait, &settings)? else {
+                let Some(channel) = local.accept(settings.accept_wait)? else {
                     continue;
                 };
                 scope.spawn(move || {
@@ -582,30 +563,18 @@ pub const ANOTHER_ACCOUNT: &str =
 
 /// Opens the pipe `endpoint` names and checks who serves it.
 fn dial_local(
-    endpoint: &Endpoint,
+    endpoint: &Address,
     settings: &Settings,
     server: Server,
-) -> Result<coqui_transport::StreamChannel, Error> {
-    use coqui_transport::Connector as _;
-    let Endpoint::Pipe(name) = endpoint else {
-        return Err(Error::Link(
-            "a local endpoint is a `pipe://` one".to_owned(),
-        ));
-    };
-    let pipe = coqui_transport_pipe::Connector::new(name.clone())
-        .connect(settings.proof_timeout)
-        .map_err(|_| Error::Transport(Failure::PathLost))?;
-    if server == Server::ThisAccount {
-        let same = pipe
-            .peer()
-            .and_then(|who| who.is_current_user())
-            .ok()
-            .flatten();
-        if same != Some(true) {
-            return Err(Error::Link(ANOTHER_ACCOUNT.to_owned()));
-        }
-    }
-    bohio_client::link::stream(pipe, settings).map_err(|_| Error::Transport(Failure::PathLost))
+) -> Result<Box<dyn Channel>, Error> {
+    let mut opening = settings.opening();
+    opening.carriers = Carriers::of([Carrier::Pipe]);
+    opening.same_user = server == Server::ThisAccount;
+    open(endpoint, &opening).map_err(|error| match error {
+        OpenError::NotTaken(_) => Error::Link("a local endpoint is a `pipe://` one".to_owned()),
+        OpenError::OtherUser => Error::Link(ANOTHER_ACCOUNT.to_owned()),
+        other => Error::Unreached(other),
+    })
 }
 
 /// A client of a node's local endpoint: the links it holds, and [`Via`] their streams.
@@ -622,7 +591,7 @@ impl LocalLink {
     /// # Errors
     ///
     /// As [`LocalLink::connect_to`] with [`Server::ThisAccount`].
-    pub fn connect(endpoint: &Endpoint, settings: &Settings) -> Result<Self, Error> {
+    pub fn connect(endpoint: &Address, settings: &Settings) -> Result<Self, Error> {
         Self::connect_to(endpoint, settings, Server::ThisAccount)
     }
 
@@ -631,11 +600,11 @@ impl LocalLink {
     ///
     /// # Errors
     ///
-    /// [`Error::Transport`] when nothing answers there (no node runs, or it serves no control endpoint);
+    /// [`Error::Unreached`] when nothing answers there (no node runs, or it serves no control endpoint);
     /// [`Error::Link`] for an endpoint that is not a `pipe://` one, or one another account serves when `server`
     /// is [`Server::ThisAccount`] (the text is [`ANOTHER_ACCOUNT`]), before anything is sent to it.
     pub fn connect_to(
-        endpoint: &Endpoint,
+        endpoint: &Address,
         settings: &Settings,
         server: Server,
     ) -> Result<Self, Error> {
@@ -860,7 +829,7 @@ impl Via {
     /// # Errors
     ///
     /// As [`LocalLink::connect`].
-    pub fn connect(endpoint: &Endpoint, peer: &PeerId, settings: &Settings) -> Result<Self, Error> {
+    pub fn connect(endpoint: &Address, peer: &PeerId, settings: &Settings) -> Result<Self, Error> {
         Self::connect_to(endpoint, peer, settings, Server::ThisAccount)
     }
 
@@ -870,7 +839,7 @@ impl Via {
     ///
     /// As [`LocalLink::connect_to`].
     pub fn connect_to(
-        endpoint: &Endpoint,
+        endpoint: &Address,
         peer: &PeerId,
         settings: &Settings,
         server: Server,
@@ -922,6 +891,8 @@ fn sorted(mut offers: Vec<String>) -> Vec<String> {
 
 #[cfg(all(test, feature = "cli"))]
 mod tests {
+    use bohio_client::link::Settings;
+
     use super::{Local, Server};
     use crate::config::ControlConfig;
 
@@ -970,7 +941,7 @@ mod tests {
             ..ControlConfig::default()
         };
         let text = logged(|| {
-            let _ = Local::bind(&plain, &node).expect("binds");
+            let _ = Local::bind(&plain, &node, &Settings::default()).expect("binds");
             assert_eq!(Server::for_control(&plain), Server::ThisAccount);
         });
         assert!(!text.contains("non-default"), "{text}");
@@ -985,7 +956,7 @@ mod tests {
             ..ControlConfig::default()
         };
         let text = logged(|| {
-            let _ = Local::bind(&widened, &node).expect("binds");
+            let _ = Local::bind(&widened, &node, &Settings::default()).expect("binds");
         });
         assert!(
             text.contains(

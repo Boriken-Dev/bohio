@@ -61,7 +61,7 @@ impl Machines {
                         .to_owned(),
                 ));
             }
-            super::check_dialed(&machine.endpoint, None).map_err(|error| {
+            super::Address::parse(&machine.endpoint).map_err(|error| {
                 (
                     key("endpoint"),
                     format!("is required, and is where the machine's node listens: {error}"),

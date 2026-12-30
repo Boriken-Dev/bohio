@@ -16,7 +16,7 @@ use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use bohio::policy::{Grant, Permission};
 use bohio_client::connect::Connection;
 use bohio_client::control::Control;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_client::exec::Exec;
 use bohio_client::fs::Reader;
 use bohio_client::gateway::{self, Change, Reached, Watch};
@@ -32,6 +32,11 @@ use coqui_peer::PeerId;
 use coqui_transport::Failure;
 use support::embedded::{Deadline, RECHECK, Running, SLACK, WAIT, closed_port};
 use support::helper;
+
+/// The address of a TCP listener at `at`.
+fn tcp(at: std::net::SocketAddr) -> Address {
+    Address::parse(&format!("tcp://{at}")).expect("an address")
+}
 
 /// How a machine stands for the one peer these tests have.
 #[derive(Clone)]
@@ -185,7 +190,7 @@ impl Test {
     }
 
     fn far(&self, id: &str, node: &Running) {
-        let way = Way::far(Endpoint::Tcp(node.address), node.id);
+        let way = Way::far(tcp(node.address), node.id);
         self.table.put(Machine::new(id, id), Some(way));
     }
 
@@ -368,10 +373,7 @@ fn one_never_offered_is_as_one_that_is_not_there() {
     assert_eq!(code(&ask("taken")), Some(ErrorCode::Denied));
     assert_eq!(code(&ask("asleep")), Some(ErrorCode::Unreachable));
 
-    let way = Way::far(
-        Endpoint::Tcp(([127, 0, 0, 1], closed_port()).into()),
-        test.gateway.id,
-    );
+    let way = Way::far(tcp(([127, 0, 0, 1], closed_port()).into()), test.gateway.id);
     test.table.put(Machine::new("off", "off"), Some(way));
     assert_eq!(code(&ask("off")), Some(ErrorCode::Unreachable));
     let rows = gateway::list(&*test.link, Some(WAIT)).expect("a list");
@@ -434,7 +436,7 @@ fn another_node_than_the_known_one_is_told_and_gets_nothing() {
     // A gateway that names one node and leads to another gives no link either.
     let (named, other) = (Running::with_node(config()), Running::with_node(config()));
     accepted_by(&other, &test.identity, runs_the_helper());
-    let way = Way::far(Endpoint::Tcp(other.address), named.id);
+    let way = Way::far(tcp(other.address), named.id);
     test.table
         .put(Machine::new("swapped", "swapped"), Some(way));
     assert_eq!(
@@ -696,10 +698,7 @@ fn places_are_given_back_and_counted_over_peers_and_per_machine() {
     config.gateway.max_links = 2;
     config.gateway.max_links_per_machine = 1;
     let test = begun_with(config);
-    let off = Way::far(
-        Endpoint::Tcp(([127, 0, 0, 1], closed_port()).into()),
-        test.gateway.id,
-    );
+    let off = Way::far(tcp(([127, 0, 0, 1], closed_port()).into()), test.gateway.id);
     test.table.put(Machine::new("off", "off"), Some(off));
     for _ in 0..3 {
         let error = test.open("off", None).expect_err("nothing listens");
@@ -814,7 +813,7 @@ fn doubled() -> Doubled {
         &first.identity,
         Grant::allowing([Permission::Machines]),
     );
-    let way = Way::far(Endpoint::Tcp(far.address), far.id);
+    let way = Way::far(tcp(far.address), far.id);
     second_table.put(Machine::new("other-name", "box"), Some(way));
     let second = Arc::new(gateway.link_as(&first.identity, gateway.address));
     Doubled {
@@ -891,10 +890,11 @@ fn a_route_that_fails_or_is_away_is_passed_over_and_told() {
     // The machine's own address is a route like the others.
     let direct = Route::new(
         "direct",
-        To::Direct {
-            endpoint: Box::new(Endpoint::Tcp(test.far.address)),
-            node: test.far.id,
-        },
+        To::direct(
+            tcp(test.far.address),
+            Settings::default().opening(),
+            test.far.id,
+        ),
     );
     routes[1].away = Some("known to be down".to_owned());
     let [first, second] = routes.clone();
@@ -922,7 +922,7 @@ fn a_route_that_ends_at_another_node_ends_the_search() {
     let test = doubled();
     let other = Running::with_node(config());
     accepted_by(&other, &test.first.identity, runs_the_helper());
-    let way = Way::far(Endpoint::Tcp(other.address), other.id);
+    let way = Way::far(tcp(other.address), other.id);
     test.second_table
         .put(Machine::new("other-name", "box"), Some(way));
     let mut routes = test.routes();
@@ -936,13 +936,14 @@ fn a_route_that_ends_at_another_node_ends_the_search() {
     );
 
     // Also when the gateway names the node that is known, and when it is its own address.
-    let way = Way::far(Endpoint::Tcp(other.address), test.far.id);
+    let way = Way::far(tcp(other.address), test.far.id);
     test.second_table
         .put(Machine::new("other-name", "box"), Some(way));
-    let direct = To::Direct {
-        endpoint: Box::new(Endpoint::Tcp(other.address)),
-        node: test.far.id,
-    };
+    let direct = To::direct(
+        tcp(other.address),
+        Settings::default().opening(),
+        test.far.id,
+    );
     let mut route = Route::new("direct", direct);
     route.priority = 2;
     for (routes, last) in [

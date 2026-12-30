@@ -703,7 +703,7 @@ fn wss_without_a_certificate_and_an_unknown_scheme_are_refused_with_the_reason()
     let world = World::new("");
     for (endpoint, reason) in [
         ("wss://127.0.0.1:1", "needs tls_cert and tls_key"),
-        ("gopher://x", "is not served"),
+        ("gopher://x", "is no carrier"),
     ] {
         let attempt = run(&["serve", "--config", &world.host, "--listen", endpoint]);
         assert_eq!(attempt.code, Some(1), "{endpoint}: {}", attempt.stderr);
@@ -917,7 +917,8 @@ fn a_refused_certificate_says_why_and_which_certificate_the_host_presented() {
     // Pinned, but not valid yet: the reason is the clock, and the way out is named.
     let early = world.remote(&["--cert-hash", &certificates.hash, &bound], &["info"]);
     assert!(
-        early.stderr.contains("not valid until") && early.stderr.contains("--clock-skew"),
+        early.stderr.contains("is not valid yet, for another ")
+            && early.stderr.contains("--clock-skew"),
         "{}",
         early.stderr
     );

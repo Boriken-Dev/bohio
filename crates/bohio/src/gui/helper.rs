@@ -19,7 +19,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bohio_client::connect::{Opened, Opener};
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::{Address, Carrier, Carriers, OpenError, reach};
 use bohio_client::link::Settings;
 use bohio_client::relay::relay;
 use bohio_proto::gui::{
@@ -28,12 +28,13 @@ use bohio_proto::gui::{
 };
 use bohio_proto::local::GUI_HELPER;
 use bohio_proto::{ErrorBody, ErrorCode, protocol};
+use cabuya::address::Listener;
 use cabuya::link::{Accepted, Host, Options, Services, serve_with};
 use cabuya::mux::{CloseReason, LinkStream, Mux, Side, StreamLife};
 use cabuya::peers::{NoEvents, PeerRecord, PeerStore};
 use coqui_peer::PeerId;
 use coqui_transport::{Channel, Failure};
-use coqui_transport_pipe::{Listener as PipeListener, OsIdentity};
+use coqui_transport_pipe::OsIdentity;
 
 use super::helper_approve::ApproveListener;
 use super::{
@@ -755,20 +756,23 @@ fn downstream(
 /// The bound helper endpoint of a node, and the accounts it serves.
 #[derive(Debug)]
 pub struct HelperListener {
-    listener: PipeListener,
-    endpoint: Endpoint,
+    listener: Listener,
     accounts: Vec<String>,
     refused_log: Duration,
 }
 
 impl HelperListener {
-    /// Binds the endpoint `config` names for the node `node`, when `[gui] helper_accounts` is not empty.
+    /// Binds the endpoint `config` names for the node `node`, whose link has `settings`, when `[gui] helper_accounts` is not empty.
     ///
     /// # Errors
     ///
     /// [`NodeError::Listen`] for an account that is not one, an endpoint that is not a `pipe://` one or cannot be bound, and on
     /// Unix a socket directory another account may write.
-    pub fn bind(config: &GuiConfig, node: &PeerId) -> Result<Option<Self>, NodeError> {
+    pub fn bind(
+        config: &GuiConfig,
+        node: &PeerId,
+        settings: &Settings,
+    ) -> Result<Option<Self>, NodeError> {
         if config.helper_accounts.is_empty() {
             return Ok(None);
         }
@@ -777,50 +781,53 @@ impl HelperListener {
             let digits = id.rsplit(':').next().unwrap_or("");
             format!("pipe://bohio-gui-{}", &digits[..digits.len().min(16)])
         });
-        let fail = |reason: String| NodeError::Listen {
-            endpoint: text.clone(),
-            reason,
-        };
-        let accounts = resolve_accounts(&config.helper_accounts)
-            .map_err(|reason| fail(format!("gui.helper_accounts: {reason}")))?;
-        let Endpoint::Pipe(name) =
-            Endpoint::parse(&text).map_err(|error| fail(error.to_string()))?
-        else {
-            return Err(fail("the helper endpoint is a `pipe://` one".to_owned()));
-        };
-        let mut builder = PipeListener::builder().name(&name);
-        #[cfg(unix)]
-        {
-            if config.helper_socket_dir_check {
-                only_this_account_writes(name.path()).map_err(fail)?;
-            } else {
-                tracing::warn!(
-                    "non-default: [gui] helper_socket_dir_check is false: the directories of the helper socket are not checked, so an account that can replace one can stand in for the node"
-                );
-                // The pipe listener checks the path too; it is told to accept it.
-                builder = builder.shared_directory(true);
-            }
-            builder = builder.socket_mode(0o666);
-        }
-        #[cfg(windows)]
-        {
-            // Interactive users may connect; the system and the node's own account have it all.
-            let me = coqui_transport_pipe::current_user()
-                .map_err(|error| fail(format!("the node's account is not known: {error}")))?;
-            builder = builder.security_descriptor(Some(pipe_descriptor(&me)));
-        }
-        let listener = builder.build().map_err(|error| fail(error.to_string()))?;
+        let accounts =
+            resolve_accounts(&config.helper_accounts).map_err(|reason| NodeError::Listen {
+                endpoint: text.clone(),
+                reason: format!("gui.helper_accounts: {reason}"),
+            })?;
+        let listener = crate::listen::bind_local(
+            &text,
+            "helper",
+            settings,
+            |address, listening| {
+                #[cfg(unix)]
+                {
+                    if config.helper_socket_dir_check {
+                        let name = address
+                            .pipe_name(listening.sockets.as_deref())
+                            .map_err(|error| error.to_string())?;
+                        only_this_account_writes(name.path())?;
+                    } else {
+                        tracing::warn!(
+                            "non-default: [gui] helper_socket_dir_check is false: the directories of the helper socket are not checked, so an account that can replace one can stand in for the node"
+                        );
+                        // The listener checks the path too; it is told to accept it.
+                        listening.shared_folder = true;
+                    }
+                    listening.socket_mode = Some(0o666);
+                }
+                #[cfg(windows)]
+                {
+                    let _ = address;
+                    // Interactive users may connect; the system and the node's own account have it all.
+                    let me = coqui_transport_pipe::current_user()
+                        .map_err(|error| format!("the node's account is not known: {error}"))?;
+                    listening.security_descriptor = Some(pipe_descriptor(&me));
+                }
+                Ok(())
+            },
+        )?;
         Ok(Some(Self {
             listener,
-            endpoint: Endpoint::Pipe(name),
             accounts,
             refused_log: config.refused_log_interval.0,
         }))
     }
 
     /// The endpoint as bound.
-    pub const fn endpoint(&self) -> &Endpoint {
-        &self.endpoint
+    pub const fn endpoint(&self) -> &Address {
+        self.listener.address()
     }
 
     /// A listener over `accounts` (resolved), for a test of the check alone.
@@ -924,16 +931,10 @@ impl Node {
         let parts = self.gui_parts();
         thread::scope(|scope| {
             while !stop.load(Ordering::SeqCst) {
-                let connection = match helpers
-                    .listener
-                    .accept_timeout(Some(parts.settings.accept_wait))
-                {
-                    Ok(connection) => connection,
-                    Err(coqui_transport_pipe::Error::TimedOut) => continue,
-                    Err(error) => return Err(error.into()),
+                let Some(arrival) = helpers.listener.accept(parts.settings.accept_wait)? else {
+                    continue;
                 };
-                let identity = connection.peer().ok();
-                let Some(account) = admitted(identity.as_ref(), &helpers.accounts) else {
+                let Some(account) = admitted(arrival.program(), &helpers.accounts) else {
                     unlisted += 1;
                     if logged.is_none_or(|at: Instant| at.elapsed() >= helpers.refused_log) {
                         logged = Some(Instant::now());
@@ -960,7 +961,7 @@ impl Node {
                     );
                     continue;
                 };
-                let Ok(channel) = bohio_client::link::stream(connection, &parts.settings) else {
+                let Ok(channel) = arrival.open() else {
                     continue;
                 };
                 scope.spawn(move || {
@@ -1198,7 +1199,7 @@ fn helper_change(change: &GuiChange) -> Option<HelperChange> {
 #[derive(Debug, Clone)]
 pub struct HelperSettings {
     /// The node's helper endpoint.
-    pub endpoint: Endpoint,
+    pub endpoint: Address,
     /// The account that must serve the endpoint, a SID or name (Windows) or a uid or name (Unix).
     pub node_account: String,
     /// The helper's own name for its session, which the node lists after the account.
@@ -1304,26 +1305,24 @@ pub fn run(
     sources: Arc<Sources>,
     stop: &AtomicBool,
 ) -> Result<(), HelperError> {
-    use coqui_transport::Connector as _;
     let expected = resolve_account(&settings.node_account)
         .map_err(|reason| HelperError::Account(format!("the node's account: {reason}")))?;
-    let Endpoint::Pipe(name) = &settings.endpoint else {
-        return Err(HelperError::Link(
-            "the helper endpoint is a `pipe://` one".to_owned(),
-        ));
-    };
-    let pipe = coqui_transport_pipe::Connector::new(name.clone())
-        .connect(settings.link.proof_timeout)
-        .map_err(|error| HelperError::Unreachable(error.to_string()))?;
-    let found = pipe.peer().ok().and_then(|who| who.user);
+    let mut opening = settings.link.opening();
+    opening.carriers = Carriers::of([Carrier::Pipe]);
+    let node = reach(&settings.endpoint, &opening).map_err(|error| match error {
+        OpenError::NotTaken(_) => {
+            HelperError::Link("the helper endpoint is a `pipe://` one".to_owned())
+        }
+        other => HelperError::Unreachable(other.to_string()),
+    })?;
+    let found = node.program.and_then(|who| who.user);
     if !admits(found.as_deref(), std::slice::from_ref(&expected)) {
         return Err(HelperError::NotTheNode {
             found: found.unwrap_or_else(|| "an account the system did not name".to_owned()),
             expected: format!("{} ({expected})", settings.node_account),
         });
     }
-    let channel = bohio_client::link::stream(pipe, &settings.link)
-        .map_err(|error| HelperError::Link(error.to_string()))?;
+    let channel = node.channel;
     serve_node(&channel, settings, sources, stop);
     channel.close();
     Ok(())
@@ -1382,7 +1381,7 @@ pub fn serve_node_for<C: Channel>(
     // The person at this desktop answers `approval = "local"` here, on a channel only this account may use. Where it cannot be
     // bound nobody can answer, and every stream is denied when its wait ends.
     let approvals = (settings.gui.approval == ApprovalMode::Local)
-        .then(|| match ApproveListener::bind_for(&settings.gui, account) {
+        .then(|| match ApproveListener::bind_for(&settings.gui, account, &settings.link) {
             Ok(listener) => Some(listener),
             Err(reason) => {
                 tracing::warn!(

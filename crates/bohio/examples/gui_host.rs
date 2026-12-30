@@ -22,7 +22,7 @@ use std::thread;
 use std::time::Duration;
 
 use bohio::config::{GuiConfig, ListenConfig, NodeConfig};
-use bohio::listen::Listening;
+use bohio::listen;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use bohio::policy::{Grant, Permission};
 use cabuya::auth::{Identity, Method};
@@ -106,8 +106,9 @@ fn main() -> Result<(), String> {
         endpoint: listen,
         ..ListenConfig::default()
     };
-    let (listening, bound) =
-        Listening::bind(&entry, &config.link.settings()).map_err(|error| error.to_string())?;
+    let listening =
+        listen::bind(&entry, &config.link.settings(), None).map_err(|error| error.to_string())?;
+    let bound = listening.address().clone();
     println!("id {id}");
     println!("listening {bound}");
     std::io::stdout()

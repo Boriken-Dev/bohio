@@ -40,8 +40,6 @@ node = [
     "dep:cabuya",
     "dep:coqui-peer", "dep:coqui-access", "dep:coqui-access-acl",
     "dep:coqui-transport-pipe",
-    "dep:coqui-transport-web",
-    "dep:coqui-peer-tls",
     "dep:rustls",
     "dep:toml",
     "dep:toml_edit",
@@ -98,8 +96,6 @@ coqui-peer = { workspace = true, optional = true }
 coqui-access = { workspace = true, optional = true }
 coqui-access-acl = { workspace = true, optional = true }
 coqui-transport-pipe = { workspace = true, optional = true }
-coqui-transport-web = { workspace = true, optional = true }
-coqui-peer-tls = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 serde.workspace = true
 toml = { workspace = true, optional = true }
@@ -171,6 +167,7 @@ rand = { version = "0.10", default-features = false, features = ["std", "std_rng
 bohio-ssh.workspace = true
 russh-sftp.workspace = true
 rcgen.workspace = true
+coqui-peer-tls.workspace = true
 time.workspace = true
 sha2.workspace = true
 image = { workspace = true, features = ["webp"] }
