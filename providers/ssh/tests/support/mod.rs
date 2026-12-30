@@ -507,7 +507,7 @@ impl russh::server::Handler for Connection {
             .unwrap()
             .commands
             .push("<shell>".to_owned());
-        self.run(channel, "sh".to_owned(), session)
+        self.run(channel, SHELL.to_owned(), session)
     }
 
     async fn exec_request(
@@ -611,6 +611,9 @@ impl russh::server::Handler for Connection {
     }
 }
 
+/// What a request for a shell runs.
+const SHELL: &str = "sh";
+
 impl Connection {
     /// Runs `command` under `sh -c` for the channel, with its output relayed and its exit reported.
     fn run(
@@ -648,7 +651,10 @@ impl Connection {
             process
         } else {
             let mut process = Command::new("sh");
-            process.arg("-c").arg(&command);
+            // A shell is started itself, so that killing it leaves none within it.
+            if command != SHELL {
+                process.arg("-c").arg(&command);
+            }
             process
         };
         let spawned = process
