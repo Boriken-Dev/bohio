@@ -31,7 +31,7 @@ machines and containers. It is an application: the `coqui-*` names are reserved 
   runs as a service.
 - **Power and virtual media**: sources of power control and of boot or install media, granted per peer like the rest.
 - **Providers**: a terminal, a desktop, power, media, processes and files are capabilities that sources serve; `native` is
-  one, `serial` and `ssh` ship in the tree, and others are libraries (`[providers] paths`) or programs (`[[providers.program]]`).
+  one, `serial` and `ssh` ship in the program, and others are libraries (`[providers] paths`) or programs (`[[providers.program]]`).
 - **Transfer efficiency**: compression (zstd, lz4, deflate), delta transfers, `sync` of trees, and named profiles
 - **Search, `stats`, `which` and `read --follow`** on the host for a peer that only reads, and `--format json` for every command.
 - **Agent tools**: `bohio mcp` serves a host's files, programs and sessions to any Model Context Protocol client,
@@ -74,6 +74,7 @@ cargo build --release
 | `bohio-transfer` | byte-level work with no I/O: digests, compression, the delta matcher, screen encodings |
 | `bohio-x11` | the X11 desktop backend, which runs over any stream |
 | `bohio-ssh` | the `ssh` provider: a machine's terminal, processes and files over SSH; `providers/ssh/plugin` is the same provider as a library |
+| `bohio-smb` | the `smb` provider: the files of a share of an SMB server (Windows, Samba, a NAS) (Rust 1.90); `providers/smb/plugin` is the same provider as a library |
 | `bohio-serial` | the `serial` terminal provider; `providers/terminal/serial/plugin` is the same provider as a library |
 | `bohio-mdns` | the `mdns` discovery provider: the machines that announce themselves on the local network, for a program that searches in its own process |
 | `bohio-android` | the adb providers: an Android phone's shell and screen, and the phones there are; `providers/android/plugin` is the same as a library |
@@ -86,7 +87,8 @@ cargo build --release
 | `bohio-bench` | the benchmark harness |
 
 The `bohio` program builds none of the providers of `bohio-android`, `bohio-ipmi`, `bohio-proxmox`, `bohio-rdp`, `bohio-redfish`, `bohio-telnet` or `bohio-vnc`
-in: a node loads their libraries (`[providers] paths`), and a program links the crate.
+in: a node loads their libraries (`[providers] paths`), and a program links the crate. It builds `smb` in only with feature
+`smb`, which is not on by default since it needs Rust 1.90.
 
 ## Quick start
 
@@ -159,6 +161,7 @@ configuration search order, the exit statuses and the environment variables.
 | `bohio-transfer` | [`crates/bohio-transfer/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/crates/bohio-transfer/AGENTS.md) |
 | `bohio-x11` | [`crates/bohio-x11/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/crates/bohio-x11/AGENTS.md) |
 | `bohio-ssh` | [`providers/ssh/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/ssh/AGENTS.md) |
+| `bohio-smb` | [`providers/smb/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/smb/AGENTS.md) |
 | `bohio-serial` | [`providers/terminal/serial/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/terminal/serial/AGENTS.md) |
 | `bohio-mdns` | [`providers/mdns/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/mdns/AGENTS.md) |
 | `bohio-android` | [`providers/android/AGENTS.md`](https://github.com/Boriken-Dev/bohio/blob/main/providers/android/AGENTS.md) |

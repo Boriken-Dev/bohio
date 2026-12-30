@@ -394,6 +394,15 @@ A desktop helper that the node starts through an exec source (a session named `e
   split by the operating system's path rules before the source receives it, so `..\..\x` reaches the source as `../../x`; the node
   checks the name as one component, so a files source without its own check (a plugin or a program) is not confined there. Use an ssh
   files source from a Windows node only with a source that checks names itself, which the built-in ssh source does.
+- **Files on an smb source are confined by path too.** It `lacks` `confined` for the same reason: the server resolves each name on every call,
+  so a junction or symbolic link inside a root can lead out of it, and the account the source signs in as, with the share's and the files' own
+  permissions, is the only limit behind the roots. A Windows link is removed and renamed as itself, and `remove_dir_all` never goes into one.
+  A link a **Samba** server follows itself (`follow symlinks`) is not one over SMB: it cannot be told from what it points at, so a removal
+  goes through it; keep Samba from following links out of a share a peer may write. The source refuses `..` in a name itself.
+- **What an smb sign-in protects.** Every message is signed, and a guest or anonymous session offered in place of the account is refused.
+  Encryption is used when the server or the share asks for it; `require_encryption = true` refuses a server that cannot encrypt before anything
+  is signed in. A sign-in the server refuses is not tried again until the source is made again, since accounts lock. The server is not
+  otherwise authenticated: SMB with a password has no pinned server key, so the address is what decides who is signed in to.
 
 ## What a gateway gives a peer
 

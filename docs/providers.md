@@ -65,6 +65,7 @@ and never cached.
 | --- | --- | --- |
 | `bohio-serial` (`terminal/serial/`) | `serial` | terminal |
 | `bohio-ssh` (`ssh/`) | `ssh` | terminal, exec, fs, desktop |
+| `bohio-smb` (`smb/`, Rust 1.90) | `smb` | fs |
 | `bohio-mdns` (`mdns/`) | `mdns` | discovery |
 | `bohio-telnet` (`telnet/`) | `telnet`, `rfc2217`, `serial-tcp` | terminal |
 | `bohio-ipmi` (`ipmi/`) | `ipmi` | terminal, power |
@@ -74,10 +75,42 @@ and never cached.
 | `bohio-rdp` (`rdp/`) | `rdp` | desktop |
 | `bohio-android` (`android/`) | `adb-shell`, `android`, `adb-phones` | terminal, desktop, discovery |
 
-Each crate's `AGENTS.md` lists its settings. The `bohio` program builds `serial` and `ssh` in, by their features. It builds none of
+Each crate's `AGENTS.md` lists its settings. The `bohio` program builds `serial` and `ssh` in, by their features, and `smb` when
+built with feature `smb` (not on by default: it needs Rust 1.90). It builds none of
 `telnet`, `ipmi`, `redfish`, `proxmox`, `vnc`, `rdp` and `android`: a node loads each as the library `providers/<name>/plugin/`
 ([Loading a provider library](#loading-a-provider-library)), and a program links the crate. A node carries no discovery, and it opens
 a desktop with nobody to ask: a desktop's settings must hold all it needs, the password among it (`password = "file:PATH"`).
+
+## A share over SMB
+
+`provider = "smb"` serves the files of one share of an SMB 2 or 3 server (Windows, Samba, a NAS) as a **files** source, with nothing of
+Bohío installed there and without the operating system's SMB client. A node has it when built with feature `smb`, else by loading the
+library `providers/smb/plugin/`.
+
+```toml
+[source.nas]
+provider = "smb"
+host = "nas.example"
+share = "media"
+root = "films"                # the folder that is the source's `/`; absent: the share's top
+user = 'EXAMPLE\ada'          # or "ada" with `domain`, or "ada@example.com"
+password = "file:/etc/bohio/nas.password"
+# require_encryption = true   # refuse a server that cannot encrypt (SMB 2)
+
+[access]
+fs = ["native", "nas"]
+
+[peer."sha256:..."]
+allow = ["info", "fs.read"]
+sources = ["nas"]
+fs_roots = ["/"]              # directories of the share behind the source
+```
+
+The sign-in is NTLM with the password: there is no Kerberos and no guest access, every message is signed, and a sign-in the server
+refuses is not tried again until the source is made again, since accounts lock. The source `lacks` `confined` (a junction on the server
+can lead out of a root; the node's check is by path), `symlink`, `hard_link` and `set_mode`. A link of a Windows server is removed and
+renamed as itself and a recursive removal never goes into one; a link a Samba server follows itself cannot be seen over SMB. Every key,
+and what the source cannot do, is in `providers/smb/AGENTS.md`; `docs/security.md` says what a peer holding the source can do.
 
 ## A machine over SSH
 

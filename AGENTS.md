@@ -13,6 +13,8 @@ Contributor guidance for this checkout. Each crate has an `AGENTS.md` API header
 | `clients/vscode/AGENTS.md` | the VS Code extension: a Bohío host as a remote window, its commands, settings and modules |
 | `providers/ssh/AGENTS.md` | the `ssh` provider: every setting of a machine reached over SSH |
 | `providers/ssh/plugin/AGENTS.md` | the `ssh` provider as a library a node maps at run time |
+| `providers/smb/AGENTS.md` | the `smb` provider: every setting of a share reached over SMB |
+| `providers/smb/plugin/AGENTS.md` | the `smb` provider as a library a node maps at run time |
 | `providers/terminal/serial/AGENTS.md` | the `serial` terminal provider: every setting of a serial console |
 | `providers/terminal/serial/plugin/AGENTS.md` | the `serial` provider as a library a node maps at run time |
 | `providers/android/AGENTS.md` | the adb providers: every setting of an Android phone's shell, screen and list |
@@ -55,6 +57,7 @@ One Cargo workspace (`Cargo.toml`, one committed `Cargo.lock`: the repository bu
 | `packaging/` | the systemd units (`systemd/bohio.service`, the GUI helper's, and `systemd/own-desktop/`: user units that run a node on the person's own desktop), the launchd plists (`launchd/`), the Windows service wrapper of the GUI helper (`windows/`) and the container image (`container/Containerfile`); the Windows service itself is `bohio service` |
 | `providers/mdns/` | `bohio-mdns`: the `mdns` discovery provider, the machines that announce themselves on the local network (Bonjour); for a program that searches in its own process, since a node does not carry the kind yet |
 | `providers/ssh/` | `bohio-ssh`: the `ssh` provider, another machine's terminal, processes and files through SSH (russh over ring), with `plugin/` as the same provider as a library |
+| `providers/smb/` | `bohio-smb`: the `smb` provider, the files of a share of an SMB 2 or 3 server (`smb2`; Rust 1.90), with `plugin/` as the same provider as a library; `bohio` builds it in only with feature `smb` |
 | `providers/terminal/serial/` | `bohio-serial`: the `serial` terminal provider, the console of a system reached through a serial line (a provider is an ordinary library; `plugin/` crates come with run-time loading) |
 | `providers/android/` | `bohio-android`: the adb providers: an Android phone's shell and screen, and the phones there are; `plugin/` is the same as a library, and the `bohio` program does not build it in |
 | `providers/ipmi/` | `bohio-ipmi`: the `ipmi` provider: a server's serial console and power through its management controller; `plugin/` is the same as a library, and the `bohio` program does not build it in |
