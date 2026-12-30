@@ -67,6 +67,7 @@ and never cached.
 | `bohio-ssh` (`ssh/`) | `ssh` | terminal, exec, fs, desktop |
 | `bohio-smb` (`smb/`, Rust 1.90) | `smb` | fs |
 | `bohio-winrm` (`winrm/`, Rust 1.100) | `winrm` | terminal, exec |
+| `bohio-nt` (`nt/`, Rust 1.100) | `nt` | desktop, terminal, exec, fs, power |
 | `bohio-mdns` (`mdns/`) | `mdns` | discovery |
 | `bohio-telnet` (`telnet/`) | `telnet`, `rfc2217`, `serial-tcp` | terminal |
 | `bohio-ipmi` (`ipmi/`) | `ipmi` | terminal, power |
@@ -76,8 +77,8 @@ and never cached.
 | `bohio-rdp` (`rdp/`) | `rdp` | desktop |
 | `bohio-android` (`android/`) | `adb-shell`, `android`, `adb-phones` | terminal, desktop, discovery |
 
-Each crate's `AGENTS.md` lists its settings. The `bohio` program builds `serial` and `ssh` in, by their features, and `smb` and
-`winrm` when built with the features of those names (not on by default: they need Rust 1.90 and 1.100). It builds none of
+Each crate's `AGENTS.md` lists its settings. The `bohio` program builds `serial` and `ssh` in, by their features, and `smb`,
+`winrm` and `nt` when built with the features of those names (not on by default: they need Rust 1.90, 1.100 and 1.100). It builds none of
 `telnet`, `ipmi`, `redfish`, `proxmox`, `vnc`, `rdp` and `android`: a node loads each as the library `providers/<name>/plugin/`
 ([Loading a provider library](#loading-a-provider-library)), and a program links the crate. A node carries no discovery, and it opens
 a desktop with nobody to ask: a desktop's settings must hold all it needs, the password among it (`password = "file:PATH"`).
@@ -144,6 +145,40 @@ A program's standard input, output and error are the bytes they were. The prompt
 screen do not work in it. WinRM holds output that keeps coming with pauses under about half a second until a pause or a full reply.
 A server in Constrained Language Mode refuses to start programs. Every key, and what the source cannot do, is in
 `providers/winrm/AGENTS.md`; `docs/security.md` says what a peer holding the source can do.
+
+## One Windows machine
+
+`provider = "nt"` is one Windows machine as one source, with one address and one account: its **desktop** over RDP, its
+**exec** and **terminal** over WinRM, its **files** over SMB and its **power** (restart and shut down) by `shutdown.exe` over
+WinRM. Each is the `rdp`, `winrm` or `smb` provider itself. A node has it when built with feature `nt`, else by loading the
+library `providers/nt/plugin/`.
+
+```toml
+[source.pc]
+provider = "nt"
+host = "pc.example"
+user = 'EXAMPLE\ada'
+password = "file:/etc/bohio/pc.password"
+
+[source.pc.smb]
+share = "data"                # or shares = ["data", "media"]; without one there are no files
+
+[source.pc.rdp]
+fingerprint = "sha256:..."    # a node has nobody to ask about the certificate
+
+[access]
+desktop = ["native", "pc"]
+exec = ["native", "pc"]
+terminal = ["native", "pc"]
+fs = ["native", "pc"]
+power = ["pc"]
+```
+
+Each part's table (`rdp`, `winrm`, `smb`) takes that provider's own settings, without the address and the account, and
+`enabled = false` turns it off. A part the machine does not offer is `unavailable` with the reason and the others work.
+**Once the machine turned the password down, no part sends it again** until the source is made again. WinRM does not tell a
+wrong password from a want of right in every case; `providers/nt/AGENTS.md` says what follows from that, and every other
+limit.
 
 ## A machine over SSH
 

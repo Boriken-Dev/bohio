@@ -55,6 +55,7 @@ cargo add bohio --git https://github.com/Boriken-Dev/bohio
 | `ssh` | the `ssh` provider: a machine's terminal, processes and files over SSH | on |
 | `smb` | the `smb` provider: the files of a share of an SMB server (needs Rust 1.90) | off |
 | `winrm` | the `winrm` provider: processes and a PowerShell prompt on a Windows machine over WinRM (needs Rust 1.100) | off |
+| `nt` | the `nt` provider: one Windows machine as one source, its desktop, processes, prompt, files and power (needs Rust 1.100) | off |
 | `gui` | snapshot encoding and a watch's tile encodings for `bohio-gui/1` | on |
 | `gui-wayland` | the Linux Wayland desktop (portal and PipeWire) | off |
 | `notify` | the desktop notice of the GUI presence indicator | on with `cli` |

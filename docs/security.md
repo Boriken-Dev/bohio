@@ -410,6 +410,10 @@ A desktop helper that the node starts through an exec source (a session named `e
   there is no setting to send one. With NTLM the server is not proven to be the one named beyond holding the account's password hash
   (or relaying to what does); Kerberos proves the service. Over HTTPS the system's trust, or `public_key_pin`, decides who is signed in
   to. A sign-in the server refuses is sent once, since accounts lock.
+- **An nt source is the account it signs in as, by every part it offers.** A peer holding its desktop, commands, files or power
+  does there what the account may do that way; a grant of one capability says nothing of the others. `power` restarts or shuts
+  down the machine. Each part signs in and is protected as its own provider is, above; a password one part was refused is not sent
+  by another.
 
 ## What a gateway gives a peer
 
