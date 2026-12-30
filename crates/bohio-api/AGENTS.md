@@ -201,7 +201,7 @@ impl Attempt<'_> { fn password(&self) -> &Secret<String>; fn accept(self); fn re
 - A client takes an `Attempt` for each sign-in: one is in flight at a time, and `REFUSED` answers one asked for after a refusal, or
   before any password was set. Letting it go says nothing of the password (the server was not reached, or refused something else).
 - `refuse` is for a server that said the password or the account is turned down: no client sends it again. `doubt` is for a refusal
-  with no reason: the same, unless the password was accepted before.
+  with no reason: the next client may still try, a second one counts as `refuse`, and none does once the password was accepted.
 - `smb`, `winrm` and `rdp` take one through their `with_password`.
 
 ## What a desktop tells

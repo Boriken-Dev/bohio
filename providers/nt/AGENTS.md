@@ -70,9 +70,10 @@ What counts as the password being turned down, and what stays the part's own:
 | RDP | a wrong password, a locked, disabled or expired account | an account that may not sign in remotely, no NLA or NTLM |
 | WinRM | the domain controller's refusal of the account; and see below | an account that may not use WinRM, when the server says so with anything but 401 |
 
-**WinRM does not tell a wrong password from a want of right** when it answers 401 to the proof with no reason. That is taken as the
-password, unless the same password was accepted before by any part of this source, when it stays WinRM's own. An account without
-the right to WinRM, used on WinRM first, therefore stops the other parts too: turn `winrm` off for it.
+**WinRM does not tell a wrong password from a want of right** when it answers 401 to the proof with no reason. RDP can
+end a sign-in without a word too. The first such refusal stays the part's own and the next part may try; a second one counts as the
+password's, unless a part had it accepted. So an account without the right to WinRM has the other parts, and a wrong password
+reaches the machine twice at most.
 
 A source made without a password:
 

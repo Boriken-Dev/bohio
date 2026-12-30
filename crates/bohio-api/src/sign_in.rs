@@ -17,6 +17,8 @@ struct Account {
     password: OnceLock<Secret<String>>,
     refused: OnceLock<String>,
     accepted: AtomicBool,
+    /// A server refused a sign-in without saying why.
+    doubted: AtomicBool,
     /// Held by the one sign-in in flight.
     gate: Mutex<()>,
 }
@@ -119,10 +121,13 @@ impl Attempt<'_> {
         ));
     }
 
-    /// The server refused the sign-in without saying why. That is a wrong password unless it took this one before, when
-    /// it is the account's want of a right.
+    /// The server refused the sign-in without saying why: a wrong password, or an account that may not use this service.
+    /// The next client may still try, and a second refusal of this kind is taken for the password's. One that was accepted
+    /// before is right.
     pub fn doubt(self, why: &str) {
-        if !self.account.accepted.load(Ordering::Acquire) {
+        if !self.account.accepted.load(Ordering::Acquire)
+            && self.account.doubted.swap(true, Ordering::AcqRel)
+        {
             self.refuse(why);
         }
     }
@@ -148,7 +153,16 @@ mod tests {
     fn a_refusal_with_no_reason_counts_only_against_a_password_never_taken() {
         let unknown = SharedPassword::new(Some("p".to_owned().into()));
         now(unknown.attempt()).unwrap().doubt("no reason");
+        assert!(unknown.refusal().is_none(), "another client may try once");
+        now(unknown.attempt()).unwrap().doubt("no reason");
         assert!(now(unknown.attempt()).is_err());
+
+        // An account without the right to the first service has the others.
+        let other = SharedPassword::new(Some("p".to_owned().into()));
+        now(other.attempt()).unwrap().doubt("no reason");
+        now(other.attempt()).unwrap().accept();
+        now(other.attempt()).unwrap().doubt("no reason");
+        assert!(other.refusal().is_none());
 
         let known = SharedPassword::new(Some("p".to_owned().into()));
         now(known.attempt()).unwrap().accept();

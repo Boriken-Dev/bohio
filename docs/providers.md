@@ -176,9 +176,8 @@ power = ["pc"]
 
 Each part's table (`rdp`, `winrm`, `smb`) takes that provider's own settings, without the address and the account, and
 `enabled = false` turns it off. A part the machine does not offer is `unavailable` with the reason and the others work.
-**Once the machine turned the password down, no part sends it again** until the source is made again. WinRM does not tell a
-wrong password from a want of right in every case; `providers/nt/AGENTS.md` says what follows from that, and every other
-limit.
+**Once the machine turned the password down, no part sends it again** until the source is made again. Where the machine gives no
+reason, one more part tries it. `providers/nt/AGENTS.md` has the details and every other limit.
 
 ## A machine over SSH
 

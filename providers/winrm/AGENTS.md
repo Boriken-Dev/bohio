@@ -67,7 +67,7 @@ source can do.
 - **A refused sign-in is sent once.** After the server has judged the account every use is `unavailable` with that reason until the
   source is made again, because accounts lock. With a shared password the other clients of the account are told too: a domain
   controller's refusal of the account is told to them at once, and a 401 to the proof with no reason (which does not tell a wrong
-  password from a want of right) unless the password was accepted before.
+  password from a want of right) leaves the next one a try, and only a second one stops them all.
 - Kerberos: the domain controller is found as `sspi` finds it (DNS on Windows and macOS, `krb5.conf` elsewhere) or named by `kdc`; with
   none found the sign-in is NTLM. No KDC proxy over HTTP, and no channel binding over HTTPS: a server whose
   `CbtHardeningLevel` is `Strict` refuses an HTTPS sign-in.
