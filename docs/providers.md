@@ -203,13 +203,13 @@ terminal = ["native", "build"]
 [peer."sha256:..."]
 allow = ["info", "exec", "fs.read", "fs.write", "shell"]
 sources = ["build"]
-fs_root = ["/srv/work"]       # directories of the machine behind the source
+fs_roots = ["/srv/work"]      # directories of the machine behind the source
 ```
 
 A request names the source: `bohio remote HOST exec --source build -- uname -a`, `bohio remote HOST shell --source build` (its console),
 `bohio remote HOST read --source build /srv/work/log` (and `write`, `hash`, `put`, `get`, `walk`, `glob`, `search`, `sync`), `source` on the
 agent tools that touch files and on `exec`. A request that names none uses the capability's default source. The names of a files
-source are POSIX paths whatever system the node runs on (`posix_paths`), and the peer's `fs_root`s are held to by the node on that
+source are POSIX paths whatever system the node runs on (`posix_paths`), and the peer's `fs_roots` are held to by the node on that
 machine's paths. The source's `lacks` (in `info`) say what the server does not give: no `confined` (a link on the machine can lead out
 of a root; the node's check is by path), and no `atomic_replace`, `hard_link`, `statvfs` or `sync` where the server lacks those SFTP
 extensions. A server without `fsync@openssh.com` cannot flush a file, so with `[filesystem] sync_writes` (the default) every write to it is refused, naming that setting; `sync_writes = false` lets it through and is node-wide, so native writes are no longer flushed either. A source that cannot connect is `available = false` with the reason and the node starts all the same; every key is in
