@@ -201,6 +201,7 @@ pub(crate) fn covers(grant: &Grant, metadata: &[u8]) -> bool {
     Request::from_metadata(metadata).map_or(true, |request| match &request.program {
         Program::Console {
             source: Some(source),
+            ..
         } => grant.permits_source(source),
         Program::Argv { argv } => {
             argv.first()
@@ -327,7 +328,7 @@ fn start<'a>(
     }
     let console = matches!(request.program, Program::Console { .. });
     let named = match &request.program {
-        Program::Console { source } => source.as_deref(),
+        Program::Console { source, .. } => source.as_deref(),
         _ => None,
     };
     let source = context.sources.terminal_for(context.grant, named)?;
@@ -336,6 +337,10 @@ fn start<'a>(
         .asks
         .as_ref()
         .filter(|_| described.as_ref().is_ok_and(asks_while_opening));
+    let own = asks.is_some()
+        || described
+            .as_ref()
+            .is_ok_and(|described| is_own(&request, described));
     let serves = described.as_ref().map_or_else(|_| Vec::new(), line::serves);
     crate::access::refuse_display_forward(context.grant, described)?;
     let program = resolve(&request.program, &request.env, context)?;
@@ -392,8 +397,7 @@ fn start<'a>(
     let open = Open {
         terminal,
         source,
-        // What was opened with a peer's answers is that peer's.
-        console: console && asks.is_none(),
+        console: console && !own,
         serves,
     };
     let Some(permit) = permit.or_else(|| context.slots.acquire_for(context.peer)) else {
@@ -422,11 +426,25 @@ fn asks_while_opening(described: &bohio_api::SourceInfo) -> bool {
         .any(|word| word == bohio_api::vocab::terminal::ASKS)
 }
 
-/// Whether a request for a console is for one of the peer's own: it says that somebody answers, and the source asks.
+/// Whether the console `request` asks for is one of the stream's own: it asks for that and the source can open more than
+/// one, or somebody answers and the source asks.
+fn is_own(request: &Request, described: &bohio_api::SourceInfo) -> bool {
+    let Program::Console { own, .. } = &request.program else {
+        return false;
+    };
+    (*own && !described.lacks(bohio_api::vocab::terminal::PROGRAMS))
+        || (request.asks.is_some() && asks_while_opening(described))
+}
+
+/// Whether a `bohio-shell/1` open asks for a console of the stream's own and gets one.
 pub(crate) fn opens_own(metadata: &[u8], grant: &Grant, sources: &Sources) -> bool {
     Request::from_metadata(metadata).is_ok_and(|request| match &request.program {
-        Program::Console { source } if request.asks.is_some() && request.session.is_none() => {
-            sources.terminal_is(grant, source.as_deref(), asks_while_opening)
+        Program::Console { source, own }
+            if (*own || request.asks.is_some()) && request.session.is_none() =>
+        {
+            sources.terminal_is(grant, source.as_deref(), |described| {
+                is_own(&request, described)
+            })
         }
         _ => false,
     })

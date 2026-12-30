@@ -266,6 +266,48 @@ fn on_a_made_node_every_console_is_its_streams_own_and_ends_with_it() {
 }
 
 #[test]
+fn a_console_of_the_streams_own_is_a_shell_that_no_other_stream_sees() {
+    let native = world_with("[source]\n", &["native"], granted());
+    let own =
+        || Shell::start(&native.link, &Request::own(None), Some(WAIT)).expect("a terminal opens");
+    let (one, two) = (own(), own());
+    // Both set the same name; a shell they shared would answer the second value twice.
+    let (set, say) = if cfg!(windows) {
+        ("set MINE=", "echo [%MINE%]\r")
+    } else {
+        ("MINE=", "echo \"[$MINE]\"\r")
+    };
+    for (shell, value) in [(&one, "first"), (&two, "second")] {
+        shell
+            .write(format!("{set}{value}\r").as_bytes())
+            .expect("typing");
+    }
+    for (shell, value) in [(&one, "[first]"), (&two, "[second]")] {
+        shell.write(say.as_bytes()).expect("typing");
+        heard(shell, value);
+    }
+    let sessions = Control::open(&native.link)
+        .expect("control")
+        .sessions(Some(WAIT))
+        .expect("sessions");
+    assert!(sessions.is_empty(), "nothing is kept: {sessions:?}");
+    drop(one);
+    two.write(say.as_bytes()).expect("the other goes on");
+    heard(&two, "[second]");
+}
+
+#[test]
+fn a_source_with_one_terminal_shares_it_with_who_asks_for_one_of_their_own() {
+    let link = testing::terminal_link("console-only-one");
+    let world = world(&fake("console-only-one"), granted());
+    let _one = console(&world);
+    let two = Shell::start(&world.link, &Request::own(None), Some(WAIT)).expect("it opens");
+    assert_eq!(link.opened(), 1);
+    link.device_writes(b"the one line");
+    heard(&two, "the one line");
+}
+
+#[test]
 fn the_agent_session_tools_reach_a_console_with_no_new_tool() {
     use bohio_client::tools::{Cancel, Tools};
     let link: Arc<TerminalLink> = testing::terminal_link("console-tools");

@@ -119,6 +119,10 @@ pub enum Program {
         /// The terminal source; the node's default one when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
+        /// A terminal of this stream's own instead of the console the host's peers share. It ends with the stream. A
+        /// source that starts no program has one terminal only (a serial line), and opens the shared one.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        own: bool,
     },
 }
 
@@ -214,6 +218,16 @@ impl Request {
     pub fn console(source: Option<&str>) -> Self {
         Self::new(Program::Console {
             source: source.map(str::to_owned),
+            own: false,
+        })
+    }
+
+    /// As [`Request::console`], for a terminal of the stream's own where the source can open more than one: on the
+    /// `native` source, the host's default shell.
+    pub fn own(source: Option<&str>) -> Self {
+        Self::new(Program::Console {
+            source: source.map(str::to_owned),
+            own: true,
         })
     }
 

@@ -72,6 +72,33 @@ fn with_no_shell_named_the_node_opens_its_own() {
 }
 
 #[test]
+fn a_terminal_is_its_tabs_own_unless_the_console_is_named() {
+    let node = TestNode::tcp();
+    // Two apps, as each has one reader for all its events; a console is shared between apps as between tabs.
+    let (here, there) = (App::new(), App::new());
+    node.admit(&here, [Permission::Shell]);
+    node.admit(&there, [Permission::Shell]);
+    let mut one = here.opened(&node, shell(None, None));
+    let mut two = there.opened(&node, shell(None, None));
+    one.type_in(SAY);
+    one.until("the first answers", |heard| heard.output.contains(NEEDLE));
+    two.until("the second prompts", |heard| !heard.output.is_empty());
+    assert!(!two.heard.output.contains(NEEDLE), "{}", two.heard.output);
+    one.type_in(LEAVE);
+    one.until("the first ends by itself", |heard| heard.ended.is_some());
+    two.type_in(SAY);
+    two.until("the second goes on", |heard| heard.output.contains(NEEDLE));
+    two.session.end();
+    assert_eq!(two.ended().0, Ending::Closed);
+
+    let mut one = here.opened(&node, shell(Some("console"), None));
+    let mut two = there.opened(&node, shell(Some("console"), None));
+    two.type_in(SAY);
+    two.until("it answers", |heard| heard.output.contains(NEEDLE));
+    one.until("its place was taken", |heard| heard.ended.is_some());
+}
+
+#[test]
 fn a_node_that_is_not_trusted_is_not_used() {
     let node = TestNode::tcp();
     let app = App::new();

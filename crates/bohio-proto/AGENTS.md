@@ -221,7 +221,7 @@ pub const POWER: &str = "bohio-power/1";  pub const MEDIA: &str = "bohio-media/1
 power::Request { source: Option<String>, action: Action }  Action { Status, On, Off, SoftOff, Cycle, Reset, Nmi }  power::State { state: String, done: bool }  power::Answer { State, Error }
 media::Request { source, op: Op { Status, Insert, Eject }, slot: Option<String>, image: Option<Image> }  Image { Url { url }, Path { path } }  media::Slot { slot, inserted, image, size }  media::Slots  media::Answer { Slots, Error }
 info::AccessInfo { terminal, desktop, power, media, fs, exec: Vec<SourceEntry> }  info::SourceEntry { name, provider, default, available, reason, offers, lacks }   // Info.access
-shell::Program::Console { source: Option<String> }  shell::Request::console(Option<&str>)  shell::Started.pid: Option<u32>  gui::GuiRequest.source: Option<String>   // `source` is also on the control, read, write, hash, walk, search and exec requests
+shell::Program::Console { source: Option<String>, own: bool }  shell::Request::console(Option<&str>)  shell::Request::own(Option<&str>)  shell::Started.pid: Option<u32>  gui::GuiRequest.source: Option<String>   // `source` is also on the control, read, write, hash, walk, search and exec requests
 ```
 
 ## Machines behind a host (`bohio_proto::gateway`)

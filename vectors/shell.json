@@ -66,6 +66,27 @@
     },
     {
       "direction": "client_to_host",
+      "hex": "a56770726f6772616da2647479706567636f6e736f6c65636f776ef563637764f663656e76a365636c656172f463736574a06672656d6f76658064636f6c73185064726f77731818",
+      "kind": "open",
+      "name": "open_console_own",
+      "type": "shell.Request",
+      "value": {
+        "cols": 80,
+        "cwd": null,
+        "env": {
+          "clear": false,
+          "remove": [],
+          "set": {}
+        },
+        "program": {
+          "own": true,
+          "type": "console"
+        },
+        "rows": 24
+      }
+    },
+    {
+      "direction": "client_to_host",
       "hex": "a66770726f6772616da2647479706567636f6e736f6c6566736f7572636565617474696363637764f663656e76a365636c656172f463736574a06672656d6f76658064636f6c73185064726f777318186461736b73a26b616e7377657265645f627966706572736f6e6377686f63616e61",
       "kind": "open",
       "name": "open_console_asking",

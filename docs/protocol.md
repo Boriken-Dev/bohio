@@ -897,12 +897,13 @@ A terminal source that starts no program is served on `bohio-shell/1` with `prog
 
 ```cddl
 program = kind-program / argv-program / console-program
-console-program = { type: "console", ? source: text }   ; the node's default terminal source when absent
+console-program = { type: "console", ? source: text,    ; the node's default terminal source when absent
+                    ? own: bool }                       ; a terminal of this stream's own, not the shared console
 started = { ? pid: uint, ? session: text }              ; no pid for a console; its session is "console:<source>"
 ```
 
 The stream attaches live to the node's console of that source (one session the node owns; a newer attach supersedes, a `kill`
-ends the attach and nothing more, and a `kill` signal is answered `signalled` with `delivered: false` before the attach ends); `bohio-attach/1` with `session: "console:<source>"` and `from` replays its kept output. Every request that a source can serve (the control `request`, and the open's metadata of `bohio-read/1`, `bohio-write/1`, `bohio-walk/1`, `bohio-search/1`, `bohio-hash/1`, `bohio-exec/1` and `bohio-gui/1`) takes an optional `source: text`: the `[source.<name>]` that serves it, one of the entries `info.access` lists for that capability; absent, the node's default source. `info` gains the sources the peer reaches, and a list only for a capability whose permission the peer also holds
+ends the attach and nothing more, and a `kill` signal is answered `signalled` with `delivered: false` before the attach ends); `bohio-attach/1` with `session: "console:<source>"` and `from` replays its kept output. With `own` the stream gets a terminal of its own, which ends with the stream or a `kill` and is no session; a source that lacks `programs` has one terminal only and opens the shared console all the same. Every request that a source can serve (the control `request`, and the open's metadata of `bohio-read/1`, `bohio-write/1`, `bohio-walk/1`, `bohio-search/1`, `bohio-hash/1`, `bohio-exec/1` and `bohio-gui/1`) takes an optional `source: text`: the `[source.<name>]` that serves it, one of the entries `info.access` lists for that capability; absent, the node's default source. `info` gains the sources the peer reaches, and a list only for a capability whose permission the peer also holds
 (`terminal` needs `shell`, `desktop` `gui.view` or `gui.input`, `power` `power`, `media` `media`, `exec` `exec`, `fs` `fs.read` or
 `fs.write`); another list is empty and its sources are not asked to describe themselves:
 

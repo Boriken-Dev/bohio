@@ -1121,6 +1121,13 @@ fn shell_cases() -> Vec<Case> {
             &shell::Request::console(None),
         ),
         message(
+            "open_console_own",
+            OPEN,
+            "open",
+            "shell.Request",
+            &shell::Request::own(None),
+        ),
+        message(
             "open_console_asking",
             OPEN,
             "open",

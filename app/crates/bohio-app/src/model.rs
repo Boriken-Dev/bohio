@@ -129,7 +129,8 @@ pub enum Surface {
     /// A new terminal, which ends with the session.
     #[schema(title = "A terminal")]
     Terminal {
-        /// A shell the node offers (`sh`, `bash`, `zsh`, `cmd`, `powershell`, `pwsh`); the node's own when absent.
+        /// A shell the node offers (`sh`, `bash`, `zsh`, `cmd`, `powershell`, `pwsh`), or `console` for the terminal that
+        /// everybody on the node shares. When absent, a new terminal with the node's usual shell.
         #[schema(title = "Shell")]
         shell: Option<String>,
         /// Where it starts, as the node writes paths.

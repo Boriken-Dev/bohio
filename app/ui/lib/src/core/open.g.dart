@@ -153,7 +153,7 @@ final class OpenSurfaceTerminal extends OpenSurface {
     );
   }
 
-  /// A shell the node offers (`sh`, `bash`, `zsh`, `cmd`, `powershell`, `pwsh`); the node's own when absent.
+  /// A shell the node offers (`sh`, `bash`, `zsh`, `cmd`, `powershell`, `pwsh`), or `console` for the terminal that everybody on the node shares. When absent, a new terminal with the node's usual shell.
   final String? shell;
 
   /// Where it starts, as the node writes paths.

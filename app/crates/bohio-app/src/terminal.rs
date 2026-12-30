@@ -24,6 +24,9 @@ const LOOK: Duration = Duration::from_millis(100);
 /// How much of what it printed is taken at once.
 const CHUNK: usize = 64 * 1024;
 
+/// The shell that is the one everybody on the node shares.
+const CONSOLE: &str = "console";
+
 /// What to open on the node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum What {
@@ -41,14 +44,15 @@ impl What {
         size: (Option<u16>, Option<u16>),
     ) -> Result<Self, String> {
         let mut request = match shell {
-            None => Request::console(None),
+            None => Request::own(None),
+            Some(CONSOLE) => Request::console(None),
             Some(name) => ShellKind::KNOWN
                 .into_iter()
                 .find(|kind| kind.program() == name)
                 .map(Request::kind)
                 .ok_or_else(|| {
                     let known = ShellKind::KNOWN.map(ShellKind::program).join(", ");
-                    format!("the shell is one of {known}, not {name:?}")
+                    format!("the shell is one of {known} and {CONSOLE}, not {name:?}")
                 })?,
         };
         request.cwd = folder;
