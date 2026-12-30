@@ -68,8 +68,6 @@ class SessionView extends StatelessWidget {
       listenable: Listenable.merge([session, shelf]),
       builder: (context, _) {
         final session = this.session;
-        // Before what is built now takes it away.
-        final hadFocus = Focus.of(context, createDependency: false).hasFocus;
         final choices = shelf.choices;
         // With nowhere to keep it, nothing is offered to be chosen.
         final keeps = shelf.why == null;
@@ -77,7 +75,6 @@ class SessionView extends StatelessWidget {
           return QuestionView(
             session: session,
             question: question,
-            autofocus: hadFocus,
             // Only what is kept has a place for a reference to its password.
             onVaults: keeps && session.kept != null ? onVaults : null,
           );
@@ -155,7 +152,6 @@ class SessionView extends StatelessWidget {
                       session: session,
                       client: client,
                       end: end,
-                      hadFocus: hadFocus,
                       onClose: onClose,
                     ),
                 ],
@@ -195,16 +191,12 @@ class _WholeEnd extends StatelessWidget {
     required this.session,
     required this.client,
     required this.end,
-    required this.hadFocus,
     required this.onClose,
   });
 
   final Session session;
   final String client;
   final SessionEnd end;
-
-  /// Whether what it comes in the place of had the focus. Otherwise the person is elsewhere, and is left there.
-  final bool hadFocus;
 
   final VoidCallback onClose;
 
@@ -219,11 +211,11 @@ class _WholeEnd extends StatelessWidget {
         : null,
     actions: [
       TextButton(onPressed: onClose, child: const Text('Close')),
-      FilledButton(
-        autofocus:
-            hadFocus && ShellReach.of(context).steering == Steering.arrows,
-        onPressed: () => _startAgain(session),
-        child: const Text('Open again'),
+      FirstFocus.here(
+        child: FilledButton(
+          onPressed: () => _startAgain(session),
+          child: const Text('Open again'),
+        ),
       ),
     ],
   );
