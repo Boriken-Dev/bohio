@@ -35,11 +35,33 @@ pub(crate) enum Unanswered {
     Over(&'static str),
 }
 
+/// How long somebody was waited for, and since when somebody is.
+#[derive(Default)]
+pub(crate) struct Stood(Mutex<(Duration, Option<Instant>)>);
+
+impl Stood {
+    pub(crate) fn begin(&self) {
+        lock(&self.0).1 = Some(Instant::now());
+    }
+
+    pub(crate) fn end(&self) {
+        let mut stood = lock(&self.0);
+        if let Some(since) = stood.1.take() {
+            stood.0 += since.elapsed();
+        }
+    }
+
+    fn so_far(&self) -> Duration {
+        let (total, since) = *lock(&self.0);
+        total + since.map_or(Duration::ZERO, |since| since.elapsed())
+    }
+}
+
 /// Whoever opens, while a connection is made for them.
 pub(crate) struct Asking {
     asker: Arc<Object<dyn Asker>>,
-    /// How long questions have stood, and since when one stands.
-    stood: Mutex<(Duration, Option<Instant>)>,
+    /// How long questions have stood.
+    stood: Stood,
     /// A question was left without an answer, or the host let nobody in with those it got.
     refused: Mutex<bool>,
 }
@@ -53,7 +75,7 @@ impl Asking {
     pub(crate) fn of(asker: Arc<Object<dyn Asker>>) -> Self {
         Self {
             asker,
-            stood: Mutex::default(),
+            stood: Stood::default(),
             refused: Mutex::new(false),
         }
     }
@@ -72,12 +94,6 @@ impl Asking {
         *lock(&self.refused) = true;
     }
 
-    /// How long questions have stood so far.
-    fn stood(&self) -> Duration {
-        let (total, since) = *lock(&self.stood);
-        total + since.map_or(Duration::ZERO, |since| since.elapsed())
-    }
-
     /// Puts `question` and waits for its answer; `over` is asked now and then whether one still helps. Dropping the future
     /// withdraws the question.
     pub(crate) async fn put(
@@ -85,14 +101,9 @@ impl Asking {
         question: Question,
         over: impl Fn() -> bool,
     ) -> Result<Map, Unanswered> {
-        lock(&self.stood).1 = Some(Instant::now());
+        self.stood.begin();
         let answer = self.wait(question, over).await;
-        {
-            let mut stood = lock(&self.stood);
-            if let Some(since) = stood.1.take() {
-                stood.0 += since.elapsed();
-            }
-        }
+        self.stood.end();
         if answer.is_err() {
             *lock(&self.refused) = true;
         }
@@ -131,16 +142,18 @@ impl Asking {
     }
 }
 
-/// Runs `future` for at most `limit`, not counting the time questions stand. `None` when it took longer.
+/// Runs `future` for at most `limit`, not counting the time questions stand nor that an agent is waited for. `None` when it took
+/// longer.
 pub(crate) async fn within<F: Future>(
     limit: Duration,
     asking: Option<&Asking>,
+    agent: &Stood,
     future: F,
 ) -> Option<F::Output> {
     let start = Instant::now();
     let mut future = std::pin::pin!(future);
     loop {
-        let stood = asking.map_or(Duration::ZERO, Asking::stood);
+        let stood = agent.so_far() + asking.map_or(Duration::ZERO, |asking| asking.stood.so_far());
         let left = limit.saturating_sub(start.elapsed().saturating_sub(stood));
         if left.is_zero() {
             return None;

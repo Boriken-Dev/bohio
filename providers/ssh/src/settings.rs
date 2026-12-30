@@ -11,6 +11,9 @@ use bohio_api::Interval;
 use bohio_api::guatiao::library::ProviderError;
 use bohio_api::guatiao::{FromValue, Schema, Status, ToValue};
 
+/// What the pipes of this computer begin with.
+pub(crate) const PIPES: &str = r"\\.\pipe\";
+
 /// How the host's key is checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HostKeyCheck {
@@ -47,6 +50,15 @@ pub struct SshSettings {
     #[map(default = true)]
     #[schema(title = "Use the ssh agent's keys", advanced)]
     pub agent: bool,
+    /// Where the agent listens: a socket's path (a leading `~/` is the account's home), on Windows a pipe of this computer
+    /// (`\\.\pipe\NAME`). Default as `agent` says.
+    #[schema(title = "Address of the ssh agent", advanced)]
+    pub agent_address: Option<String>,
+    /// How long the agent may take for each answer (`30s`): a locked one waits to be opened, and some ask before every
+    /// signature. Then the key file and the password are tried. Not counted in `connect_timeout`. Not zero. Default `30s`.
+    #[map(default = Interval::from_secs(30))]
+    #[schema(title = "Time for the ssh agent", advanced)]
+    pub agent_timeout: Interval,
     /// Where the account's password is kept (`file:PATH` or `credential:NAME`), never the
     /// password. Tried after the keys.
     #[schema(title = "Password", sensitive)]
@@ -264,6 +276,8 @@ pub(crate) struct Settings {
     pub user: String,
     pub identity: Option<PathBuf>,
     pub agent: bool,
+    pub agent_address: Option<String>,
+    pub agent_timeout: Duration,
     pub password: Option<String>,
     pub passphrase: Option<String>,
     pub pin: Option<String>,
@@ -337,6 +351,8 @@ impl core::fmt::Debug for SshSettings {
             user,
             identity,
             agent,
+            agent_address,
+            agent_timeout,
             password,
             passphrase,
             host_key,
@@ -375,6 +391,8 @@ impl core::fmt::Debug for SshSettings {
             .field("user", user)
             .field("identity", identity)
             .field("agent", agent)
+            .field("agent_address", agent_address)
+            .field("agent_timeout", agent_timeout)
             .field("password", &Hidden(password.is_some()))
             .field("passphrase", &Hidden(passphrase.is_some()))
             .field("host_key", host_key)
@@ -418,6 +436,8 @@ impl core::fmt::Debug for Settings {
             user,
             identity,
             agent,
+            agent_address,
+            agent_timeout,
             password,
             passphrase,
             pin,
@@ -454,6 +474,8 @@ impl core::fmt::Debug for Settings {
             .field("user", user)
             .field("identity", identity)
             .field("agent", agent)
+            .field("agent_address", agent_address)
+            .field("agent_timeout", agent_timeout)
             .field("password", &Hidden(password.is_some()))
             .field("passphrase", &Hidden(passphrase.is_some()))
             .field("pin", pin)
@@ -497,6 +519,8 @@ impl SshSettings {
             user: None,
             identity: None,
             agent: true,
+            agent_address: None,
+            agent_timeout: Interval::from_secs(30),
             password: None,
             passphrase: None,
             host_key: None,
@@ -585,6 +609,24 @@ impl SshSettings {
             .map(expand)
             .transpose()
             .map_err(refuse)?;
+        let agent_address = match self.agent_address.as_deref() {
+            None => None,
+            Some(address) if cfg!(windows) => {
+                // Another computer's pipe would be shown this account.
+                if !address.starts_with(PIPES) {
+                    return Err(refuse(format!(
+                        "agent_address does not begin with `{PIPES}`"
+                    )));
+                }
+                Some(address.to_owned())
+            }
+            Some(address) => Some(
+                expand(address)
+                    .map_err(refuse)?
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+        };
         let known_hosts = match self.known_hosts.as_deref() {
             Some(path) => expand(path).map_err(refuse)?,
             // With no home there is no default file: an empty path names nothing, and never one under the working directory.
@@ -647,6 +689,8 @@ impl SshSettings {
             user,
             identity,
             agent: self.agent,
+            agent_address,
+            agent_timeout: time("agent_timeout", self.agent_timeout, false)?,
             password: self.password.clone(),
             passphrase: self.passphrase.clone(),
             pin,

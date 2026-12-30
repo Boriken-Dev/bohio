@@ -67,6 +67,8 @@ Provider id `ssh`. `[source.<name>] provider = "ssh"` and:
 | `user` | `USER` / `USERNAME` | the account on the host; refused when it starts with `-` or holds whitespace or a control character |
 | `identity` | first of `~/.ssh/id_ed25519`, `id_ecdsa`, `id_rsa` that exists | a private key file (`~/` expanded) |
 | `agent` | `true` | try the keys an agent holds first: the OpenSSH agent's pipe `\\.\pipe\openssh-ssh-agent` (or the pipe `SSH_AUTH_SOCK` names) then Pageant on Windows, `SSH_AUTH_SOCK` elsewhere; no agent is not an error |
+| `agent_address` | as `agent` says | where the agent listens: a socket's path, on Windows a pipe of this computer (`\\.\pipe\NAME`), and then no Pageant |
+| `agent_timeout` | `30s` | the agent's time for each answer, not counted in `connect_timeout`: a locked one waits to be opened. An agent that is late is given up, and the key file and the password are tried; not zero |
 | `password`, `passphrase` | none | **references** (`file:PATH`, `credential:NAME` or `secret:INSTANCE/ITEM#FIELD`), never the secret; the node reads them when it builds the source and again when something is opened on it. The schema marks `host`, `port`, `host_key`, `known_hosts` and `host_key_check` as deciding who gets them (`x-destination`) |
 | `host_key` | none | `sha256:HEX` of the host's public key blob; a pinned key is the only one accepted (except under `off`) |
 | `known_hosts` | `~/.ssh/known_hosts` | read by `strict` and `tofu` |
@@ -121,7 +123,7 @@ Building the source never touches the network or a key file; the first `describe
   number whatever the host; OpenSSH names 13, and any other (`BUS`, `SYS`, `TRAP`, `XCPU`) arrives as `SIG@openssh.com`, which is reported as
   `bohio_api::model::UNNAMED_SIGNAL` (`-1`): a signal ended it and which is not known.
 - A program under a program list is the one the host finds at that name on the account's own `PATH`, not the node's.
-- `describe`: asks for the connection (waiting at most `connect_timeout + operation_timeout`); `available: false` with the reason when it
+- `describe`: asks for the connection (waiting at most `connect_timeout + operation_timeout`, and `agent_timeout` with `agent`); `available: false` with the reason when it
   fails, and for `reconnect_after` after that without trying again.
 
 ## Questions (`open_asking`)

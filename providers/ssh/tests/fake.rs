@@ -551,6 +551,149 @@ fn a_reachable_host_is_available_and_says_what_it_offers() {
     assert!(info.offers.contains(&"resize".to_owned()));
 }
 
+/// An ssh agent that stops answering, as a locked one does.
+struct SilentAgent {
+    address: String,
+    _runtime: tokio::runtime::Runtime,
+    _dir: tempfile::TempDir,
+}
+
+impl SilentAgent {
+    /// One that says it holds `key` and never signs, or without a key does not even say what it holds.
+    fn start(key: Option<Vec<u8>>) -> Self {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let _in = runtime.enter();
+        #[cfg(windows)]
+        let (address, mut server) = {
+            let name = dir.path().file_name().unwrap().to_string_lossy();
+            let address = format!(r"\\.\pipe\bohio-test-agent-{name}");
+            let server = tokio::net::windows::named_pipe::ServerOptions::new()
+                .first_pipe_instance(true)
+                .create(&address)
+                .unwrap();
+            (address, server)
+        };
+        #[cfg(unix)]
+        let (address, server) = {
+            let path = dir.path().join("agent");
+            let server = tokio::net::UnixListener::bind(&path).unwrap();
+            (path.to_string_lossy().into_owned(), server)
+        };
+        runtime.spawn(async move {
+            #[cfg(windows)]
+            server.connect().await.unwrap();
+            #[cfg(unix)]
+            let (mut server, _) = server.accept().await.unwrap();
+            answer(&mut server, key).await;
+            // The connection stays open: only silence is left.
+            std::future::pending::<()>().await;
+        });
+        drop(_in);
+        Self {
+            address,
+            _runtime: runtime,
+            _dir: dir,
+        }
+    }
+}
+
+/// Answers the question for the identities (11) with `key` alone (12).
+async fn answer<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut S,
+    key: Option<Vec<u8>>,
+) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let Some(key) = key else { return };
+    let mut asked = [0; 5];
+    stream.read_exact(&mut asked).await.unwrap();
+    assert_eq!(asked, [0, 0, 0, 1, 11]);
+    let mut said = vec![12, 0, 0, 0, 1];
+    for text in [key.as_slice(), b"a key"] {
+        said.extend(u32::try_from(text.len()).unwrap().to_be_bytes());
+        said.extend(text);
+    }
+    stream
+        .write_all(&u32::try_from(said.len()).unwrap().to_be_bytes())
+        .await
+        .unwrap();
+    stream.write_all(&said).await.unwrap();
+}
+
+/// The public half of the key `server` lets in.
+fn key_of(server: &FakeSsh) -> Vec<u8> {
+    let key = russh::keys::load_secret_key(server.identity(), None).unwrap();
+    key.public_key().to_bytes().unwrap()
+}
+
+/// Settings of `server` with an agent that is waited for longer than connecting may take.
+fn with_agent(server: &FakeSsh, agent: &SilentAgent) -> SshSettings {
+    let mut settings = server.settings();
+    settings.agent = true;
+    settings.agent_address = Some(agent.address.clone());
+    settings.connect_timeout = Interval::from_secs(4);
+    settings.agent_timeout = Interval::from_secs(5);
+    settings
+}
+
+#[test]
+fn an_agent_that_says_nothing_leaves_the_key_file_and_the_time_to_connect() {
+    need_shell!();
+    let server = FakeSsh::start();
+    let agent = SilentAgent::start(None);
+    let source = ssh(with_agent(&server, &agent));
+    assert_eq!(run(&source, &["true"]).exit.code, Some(0));
+    assert_eq!(server.seen.lock().unwrap().connections, 1);
+}
+
+#[test]
+fn an_agent_that_does_not_sign_leaves_the_key_file_and_the_time_to_connect() {
+    need_shell!();
+    let server = FakeSsh::start();
+    let agent = SilentAgent::start(Some(key_of(&server)));
+    let source = ssh(with_agent(&server, &agent));
+    assert_eq!(run(&source, &["true"]).exit.code, Some(0));
+    assert_eq!(server.seen.lock().unwrap().connections, 1);
+}
+
+#[test]
+fn with_no_other_way_the_agent_is_named_and_not_the_host() {
+    let server = FakeSsh::start();
+    let agent = SilentAgent::start(None);
+    let mut settings = with_agent(&server, &agent);
+    settings.identity = Some(
+        server
+            .identity()
+            .with_extension("none")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    settings.agent_timeout = Interval::from_millis(200);
+    let message = first_error(&ssh(settings));
+    assert!(message.contains("agent: "), "{message}");
+    assert!(
+        message.contains("no answer within 200 ms (is it locked"),
+        "{message}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn an_agent_of_another_computer_is_refused() {
+    let mut settings = SshSettings::new("127.0.0.1");
+    settings.agent_address = Some(r"\\elsewhere\pipe\agent".to_owned());
+    let error = Ssh::try_from(settings).expect_err("it is refused");
+    assert!(
+        error.message().contains("agent_address"),
+        "{}",
+        error.message()
+    );
+}
+
 #[test]
 fn a_failed_connect_is_not_tried_again_until_reconnect_after() {
     let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

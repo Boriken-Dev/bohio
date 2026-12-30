@@ -264,7 +264,10 @@ impl Ssh {
     /// Whether the host can be reached now, and why not.
     fn reach(&self) -> Result<(), String> {
         let link = self.link().map_err(|error| error.message().to_string())?;
-        let wait = link.settings.connect_timeout + link.settings.operation_timeout;
+        let mut wait = link.settings.connect_timeout + link.settings.operation_timeout;
+        if link.settings.agent {
+            wait += link.settings.agent_timeout;
+        }
         if link.settings.openssh.is_some() {
             return link.rt.block_on(crate::openssh::probe(link, wait));
         }
