@@ -200,13 +200,13 @@ class SettingsPage extends StatelessWidget {
   );
 
   Future<void> _forget(BuildContext context, int opened) async {
-    final sure = await askWhether(
+    final sure = await confirmRemoval(
       context,
       title: 'Forget what was opened?',
-      words: opened == 1
+      body: opened == 1
           ? 'One opening is forgotten. The connections stay.'
           : '$opened openings are forgotten. The connections stay.',
-      yes: 'Forget them',
+      action: 'Forget them',
     );
     if (sure && context.mounted) tryIt(context, sessions.shelf.clearHistory);
   }
@@ -215,11 +215,11 @@ class SettingsPage extends StatelessWidget {
     BuildContext context,
     TrustedMachinesMachinesItem trusted,
   ) async {
-    final sure = await askWhether(
+    final sure = await confirmRemoval(
       context,
       title: 'Forget ${trusted.machine}?',
-      words: 'You are asked whether it is the right machine the next time it is opened.',
-      yes: 'Forget it',
+      body: 'You are asked whether it is the right machine the next time it is opened.',
+      action: 'Forget it',
     );
     if (sure && context.mounted) {
       tryIt(context, () => sessions.shelf.forget(trusted.machine));

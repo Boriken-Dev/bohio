@@ -61,11 +61,7 @@ class AboutSettings extends StatelessWidget {
         SettingsRow(
           title: name,
           description: rest.join('\n'),
-          control: ToolButton(
-            icon: Icons.copy,
-            tooltip: 'Copy this for a report',
-            onPressed: () => unawaited(copyText(context, about)),
-          ),
+          control: CopyButton(about, tooltip: 'Copy this for a report'),
         ),
         SettingsRow(
           title: 'Licences',

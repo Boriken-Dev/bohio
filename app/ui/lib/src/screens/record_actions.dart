@@ -142,12 +142,7 @@ class RecordActions {
   Future<void> copyAddress(Connection connection) async {
     String? address;
     if (!_try(() => address = _shelf.uri(connection))) return;
-    final copied = await copyText(context, address!);
-    if (!context.mounted) return;
-    ShellNotices.maybeOf(context)?.show(
-      copied ? 'Copied $address' : 'This machine did not take the text',
-      kind: copied ? NoticeKind.info : NoticeKind.error,
-    );
+    await copyAndSay(context, address!, done: 'Address copied');
   }
 
   bool _hasPassword(Connection connection) {
@@ -263,15 +258,15 @@ class RecordActions {
     final names = inside.map((each) => each.name).join(', ');
     // A connection inside a host is a way into it, and means nothing without it.
     final goes = record is Host;
-    final sure = await askWhether(
+    final sure = await confirmRemoval(
       context,
       title: 'Remove ${record.name}?',
-      words: inside.isEmpty
+      body: inside.isEmpty
           ? 'It is not kept any more. An open session stays open.'
           : goes
           ? 'What is in it is removed too: $names.'
           : 'What is in it moves out of it: $names.',
-      yes: 'Remove',
+      action: 'Remove',
     );
     if (sure) {
       _try(() => _shelf.remove(record, withContents: goes));
@@ -307,32 +302,6 @@ bool tryFor(ShellNotices? notices, void Function() act) {
     return false;
   }
 }
-
-/// Asks before something that cannot be taken back.
-Future<bool> askWhether(
-  BuildContext context, {
-  required String title,
-  required String words,
-  required String yes,
-}) async =>
-    await showShellDialog<bool>(
-      context,
-      builder: (context) => ShellDialog(
-        title: title,
-        body: Text(words),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(yes),
-          ),
-        ],
-      ),
-    ) ??
-    false;
 
 /// Asks for a name; null when the person thought better of it.
 Future<String?> askName(

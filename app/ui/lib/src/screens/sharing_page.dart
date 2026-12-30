@@ -255,11 +255,11 @@ class SharingPage extends StatelessWidget {
   }
 
   Future<void> _turnAway(BuildContext context, Guest guest) async {
-    final sure = await askWhether(
+    final sure = await confirmRemoval(
       context,
       title: 'Let ${guest.name} in no longer?',
-      words: 'What it has open ends, and what you shared with it is forgotten.',
-      yes: 'Let it in no longer',
+      body: 'What it has open ends, and what you shared with it is forgotten.',
+      action: 'Let it in no longer',
     );
     if (sure && context.mounted) {
       tryIt(context, () => sessions.shelf.turnAway(guest.id));

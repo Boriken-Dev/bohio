@@ -645,12 +645,13 @@ void main() {
     expect(find.byType(RecordPage), findsOne);
   });
 
-  testWidgets('a remote starts at what to open where nothing is kept', (
+  testWidgets('a remote starts at the address where nothing is kept', (
     tester,
   ) async {
     await start(tester, size: wide, television: true);
     await tester.pump();
-    expect(focusIn(find.byType(SegmentedChoice<OpenSurface>)), isTrue);
+    expect(focusIn(find.byKey(const ValueKey('address'))), isTrue);
+    expect(tester.testTextInput.isVisible, isFalse);
   });
 
   testWidgets(
@@ -942,6 +943,7 @@ void main() {
     await tester.ensureVisible(forget);
     await tester.tap(forget);
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Forget it'));
     await tester.pumpAndSettle();
     expect(core.kept.machines, isEmpty);
@@ -1425,6 +1427,43 @@ void main() {
       ..prints(utf8.encode('\x1b]2;the bank\x07'));
     await tester.pumpAndSettle();
     expect(sessions.shown!.title, 'the bank (there)');
+  });
+
+  testWidgets('what a machine says hides nothing', (tester) async {
+    await start(tester);
+    await openTo(tester, 'there', 'Terminal');
+    core
+      ..isOpen()
+      ..prints(utf8.encode('\x1b]2;the \u202ebank\u200b\x07'));
+    await tester.pumpAndSettle();
+    expect(sessions.shown!.title, 'the bank (there)');
+    core.prints(utf8.encode('\x1b]2;\u200b\x07'));
+    await tester.pumpAndSettle();
+    expect(sessions.shown!.title, 'there');
+    core.asksPassword(2, said: 'Only\u202e for staff');
+    await tester.pump();
+    expect(find.text('Only<U+202E> for staff'), findsOne);
+    core.ends(NewsEventsItemEndedEnding.refused, words: 'go\u2066 away');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('go away'), findsOne);
+  });
+
+  testWidgets('a remote begins at the password, and OK brings the keyboard', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      size: wide,
+      television: true,
+      opens: const Open(address: 'there', surface: OpenSurfaceTerminal()),
+    );
+    core.asksPassword(1, said: 'Only for staff');
+    await tester.pumpAndSettle();
+    expect(focusIn(find.byType(IntakeFormView)), isTrue);
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
   });
 
   /// Goes to where machines are looked for, and looks with [what].
@@ -2094,7 +2133,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('filter')), 'nowhere');
     await tester.pumpAndSettle();
     expect(find.text('Nothing matches'), findsOne);
-    await tester.tap(find.byTooltip('Show all of them'));
+    await tester.tap(find.byTooltip('Clear the search'));
     await tester.pumpAndSettle();
     expect(tree('Shell'), findsNothing);
 
@@ -2203,6 +2242,7 @@ void main() {
 
     await choose('Attic', 'Remove');
     expect(find.text('What is in it is removed too: Found, Shell.'), findsOne);
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
     await tester.pumpAndSettle();
     expect(core.kept.records.keys, isNot(contains('h')));
@@ -2500,6 +2540,7 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.widgetWithText(FilledButton, 'Leave'));
     await tester.pumpAndSettle();
     expect(find.byType(ShellDialog), findsNothing);
@@ -2676,6 +2717,7 @@ void main() {
     await tester.tap(find.text('Forget'));
     await tester.pump(const Duration(seconds: 1));
     expect(core.kept.openings, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Forget them'));
     await tester.pump(const Duration(seconds: 1));
     expect(core.kept.openings, isEmpty);
@@ -2947,6 +2989,7 @@ void main() {
       await tester.tap(find.text('Let it in no longer'));
       await tester.pumpAndSettle();
       expect(core.kept.guests, hasLength(1));
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(
         find.widgetWithText(FilledButton, 'Let it in no longer'),
       );

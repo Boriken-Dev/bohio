@@ -8,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 import '../collection/shelf.dart';
 import '../collection/vault_uses.dart';
 import '../core/core.dart';
-import 'record_actions.dart';
 import 'vault_board.dart';
 import 'vault_schema.dart';
 import 'vault_secret_field.dart';
@@ -474,10 +473,11 @@ class _FirstFieldState extends State<_FirstField> {
 }
 
 /// Asks before a file that cannot be changed in place is written.
-Future<bool> mayWriteWhole(BuildContext context, String file) => askWhether(
+Future<bool> mayWriteWhole(BuildContext context, String file) => confirmRemoval(
   context,
   title: 'Write the whole file?',
-  words:
+  body:
       '$file is not TOML, so it can only be written whole, which loses its comments and layout.',
-  yes: 'Write it whole',
+  action: 'Write it whole',
+  keep: 'Cancel',
 );

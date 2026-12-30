@@ -3,13 +3,13 @@ import 'package:caney/input.dart';
 import 'package:caney/look.dart';
 import 'package:caney/shell.dart';
 import 'package:caney/terminal.dart';
+import 'package:caney/text.dart';
 import 'package:desktop_view/desktop_view.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../collection/shelf.dart';
 import '../core/core.dart';
 import '../sessions/session.dart';
-import 'first_focus.dart';
 import 'question_view.dart';
 import 'record_actions.dart';
 import 'words.dart';
@@ -62,10 +62,8 @@ class SessionView extends StatelessWidget {
   final VoidCallback? onVaults;
 
   @override
-  Widget build(BuildContext context) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    includeSemantics: false,
+  // Around all of it: what comes in the place of what had the focus takes it over, and nothing takes it from elsewhere.
+  Widget build(BuildContext context) => FirstFocus(
     child: ListenableBuilder(
       listenable: Listenable.merge([session, shelf]),
       builder: (context, _) {
@@ -79,6 +77,7 @@ class SessionView extends StatelessWidget {
           return QuestionView(
             session: session,
             question: question,
+            autofocus: hadFocus,
             // Only what is kept has a place for a reference to its password.
             onVaults: keeps && session.kept != null ? onVaults : null,
           );
@@ -206,25 +205,26 @@ class _WholeEnd extends StatelessWidget {
 
   /// Whether what it comes in the place of had the focus. Otherwise the person is elsewhere, and is left there.
   final bool hadFocus;
-  final VoidCallback onClose;
 
-  Widget get _again => FilledButton(
-    onPressed: () => _startAgain(session),
-    child: const Text('Open again'),
-  );
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) => EmptyState(
     icon: Icons.link_off,
     problem: isFault(end),
     title: headlineOf(end),
-    body: end.words.isEmpty ? null : end.words,
+    body: end.words.isEmpty ? null : showHidden(end.words),
     content: _ownerCanAllow(session, end)
         ? CommandLine(approvalFor(client, session.request.surface))
         : null,
     actions: [
       TextButton(onPressed: onClose, child: const Text('Close')),
-      if (hadFocus) FirstFocus(child: _again) else _again,
+      FilledButton(
+        autofocus:
+            hadFocus && ShellReach.of(context).steering == Steering.arrows,
+        onPressed: () => _startAgain(session),
+        child: const Text('Open again'),
+      ),
     ],
   );
 }
@@ -245,7 +245,10 @@ class _EndBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = LookTokens.of(context);
-    final said = [headlineOf(end), if (end.words.isNotEmpty) end.words];
+    final said = [
+      headlineOf(end),
+      if (end.words.isNotEmpty) oneLine(end.words, most: 1000),
+    ];
     return Semantics(
       liveRegion: true,
       container: true,

@@ -1,11 +1,11 @@
 import 'package:caney/command_line.dart';
 import 'package:caney/look.dart';
 import 'package:caney/shell.dart';
+import 'package:caney/text.dart';
 import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../sessions/asking.dart';
-import 'first_focus.dart';
 
 /// Asks what [session] needs to know before it goes on: whether a machine is the right one, a password.
 class QuestionView extends StatelessWidget {
@@ -14,10 +14,15 @@ class QuestionView extends StatelessWidget {
     required this.session,
     required this.question,
     this.onVaults,
+    this.autofocus = true,
   });
 
   final Asking session;
   final SessionQuestion question;
+
+  /// Whether a remote begins at the answer that trusts nobody. False while the person is elsewhere: an `autofocus` would take
+  /// the focus from there.
+  final bool autofocus;
 
   /// Leads to where vaults are set up, where a password could be kept and there is none to keep it.
   final VoidCallback? onVaults;
@@ -30,14 +35,19 @@ class QuestionView extends StatelessWidget {
           question: question,
           onVaults: onVaults,
         )
-      : _Identity(session: session, question: question);
+      : _Identity(session: session, question: question, autofocus: autofocus);
 }
 
 /// Asks whether a machine is the one that is meant.
 class _Identity extends StatelessWidget {
-  const _Identity({required this.session, required this.question});
+  const _Identity({
+    required this.session,
+    required this.question,
+    required this.autofocus,
+  });
 
   final Asking session;
+  final bool autofocus;
   final SessionQuestion question;
 
   @override
@@ -67,7 +77,7 @@ class _Identity extends StatelessWidget {
           'x509' => 'certificate',
           _ => 'key',
         }}, and nothing here knows it.',
-        if (asked.detail case final detail?) '$detail.',
+        if (asked.detail case final detail?) '${showHidden(detail)}.',
       ].join(' '),
       content: Column(
         spacing: look.padding,
@@ -89,11 +99,11 @@ class _Identity extends StatelessWidget {
       ),
       actions: [
         // A remote starts here: a press that was meant for something else trusts nobody.
-        FirstFocus(
-          child: TextButton(
-            onPressed: session.decline,
-            child: const Text('No'),
-          ),
+        TextButton(
+          autofocus:
+              autofocus && ShellReach.of(context).steering == Steering.arrows,
+          onPressed: session.decline,
+          child: const Text('No'),
         ),
         if (question.keepable)
           OutlinedButton(
@@ -143,9 +153,13 @@ class _FillState extends State<_Fill> {
           ? schema
           : const {'type': 'object', 'properties': <String, Object?>{}},
     );
-    // What is typed next is the answer, whatever else on the page can have the keyboard.
+    // What is typed next is the answer, whatever else on the page can have the keyboard. A remote begins there too, and
+    // the keyboard comes when it presses OK.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _form.traversalDescendants.firstOrNull?.requestFocus();
+      if (!mounted || ShellReach.of(context).steering == Steering.arrows) {
+        return;
+      }
+      _form.traversalDescendants.firstOrNull?.requestFocus();
     });
   }
 
@@ -173,19 +187,24 @@ class _FillState extends State<_Fill> {
     return EmptyState(
       icon: Icons.key_outlined,
       problem: asked.again ?? false,
-      title: asked.title,
-      body: asked.detail,
+      title: oneLine(asked.title),
+      body: switch (asked.detail) {
+        final detail? => showHidden(detail),
+        null => null,
+      },
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: look.gap,
         children: [
           if (asked.said case final said?) _Said(said),
-          Focus(
-            focusNode: _form,
-            child: IntakeFormView(
-              model: _model,
-              problems: _problems,
-              onSubmitted: (_) => _answer(),
+          FirstFocus(
+            child: Focus(
+              focusNode: _form,
+              child: IntakeFormView(
+                model: _model,
+                problems: _problems,
+                onSubmitted: (_) => _answer(),
+              ),
             ),
           ),
           for (final vault in widget.question.vaults)
@@ -244,7 +263,7 @@ class _Said extends StatelessWidget {
             child: SingleChildScrollView(
               padding: EdgeInsets.all(look.padding),
               child: SelectableText(
-                words,
+                showHidden(words),
                 style: const TextStyle(fontFamily: 'monospace'),
               ),
             ),

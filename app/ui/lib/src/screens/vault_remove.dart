@@ -116,9 +116,17 @@ class _RemoveState extends State<_Remove> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Keep it'),
         ),
-        FilledButton(
-          onPressed: _busy || uses == null ? null : () => unawaited(_remove()),
-          child: const Text('Remove'),
+        HeldBack(
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: look.danger,
+              foregroundColor: look.bg,
+            ),
+            onPressed: _busy || uses == null
+                ? null
+                : () => unawaited(_remove()),
+            child: const Text('Remove'),
+          ),
         ),
       ],
     );

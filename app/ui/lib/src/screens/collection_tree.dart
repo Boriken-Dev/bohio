@@ -7,7 +7,6 @@ import '../core/core.dart';
 import '../sessions/reaches.dart';
 import '../sessions/session.dart';
 import '../sessions/sessions.dart';
-import 'first_focus.dart';
 import 'record_actions.dart';
 import 'words.dart';
 
@@ -102,22 +101,11 @@ class _CollectionTreeState extends State<CollectionTree> {
           if (_shelf.all.isNotEmpty)
             Padding(
               padding: EdgeInsets.fromLTRB(look.padding, 0, look.padding, 8),
-              child: TextField(
+              child: SearchField(
                 key: const ValueKey('filter'),
                 controller: _filter,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'Find',
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  suffixIcon: _filter.text.isEmpty
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.clear, size: 18),
-                          tooltip: 'Show all of them',
-                          onPressed: _filter.clear,
-                        ),
-                  border: const OutlineInputBorder(),
-                ),
+                hint: 'Find',
+                border: const OutlineInputBorder(),
               ),
             ),
           if (_tags.isNotEmpty)

@@ -153,7 +153,7 @@ class _SearchViewState extends State<SearchView> {
     return ItemTable<Machine>(
       rows: _search.machines,
       rowId: (row) => row.id,
-      rowName: (row) => row.name,
+      rowName: (row) => oneLine(row.name),
       onOpen: (row) {
         if (_first(row) case final way?) _open(way);
       },
@@ -175,7 +175,7 @@ class _SearchViewState extends State<SearchView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(row.name),
+              Text(oneLine(row.name)),
               if (row.advice ?? _about(row) case final about?)
                 Text(about, style: TextStyle(color: look.muted)),
             ],
@@ -194,7 +194,7 @@ class _SearchViewState extends State<SearchView> {
           leaves: 0,
           cell: (_, row) => Text(
             [
-              ?row.state,
+              if (row.state case final state?) oneLine(state),
               if (_keptOf(row) != null) 'kept',
               if (_search.isOld(row)) 'found earlier',
             ].join(', '),
@@ -211,12 +211,12 @@ class _SearchViewState extends State<SearchView> {
               if (_first(row) case final way?)
                 ToolButton(
                   icon: Icons.play_arrow,
-                  tooltip: 'Open ${row.name}',
+                  tooltip: 'Open ${oneLine(row.name)}',
                   onPressed: () => _open(way),
                 ),
               ToolMenu(
                 icon: Icons.more_vert,
-                tooltip: 'More for ${row.name}',
+                tooltip: 'More for ${oneLine(row.name)}',
                 items: () => _menu(row),
               ),
             ],
@@ -228,19 +228,19 @@ class _SearchViewState extends State<SearchView> {
 
   static String? _about(Machine row) {
     final said = [?row.group, ?row.detail, ...?row.tags];
-    return said.isEmpty ? null : said.join(' · ');
+    return said.isEmpty ? null : said.map(oneLine).join(' · ');
   }
 
   /// The protocols it is reached by, each once.
   static Iterable<String> _waysOf(Machine row) => {
     for (final way in row.ways ?? const <Way>[])
-      way.name ?? schemeOf(way.address),
+      oneLine(way.name ?? schemeOf(way.address)),
   };
 
   /// The way in words, for a machine that may have several.
   static String _nameOf(Way way) => switch (way.name) {
-    final name? => '$name (${way.address})',
-    null => way.address,
+    final name? => '${oneLine(name)} (${showHidden(way.address)})',
+    null => showHidden(way.address),
   };
 
   static Way? _first(Machine row) =>
@@ -301,9 +301,10 @@ class _SearchViewState extends State<SearchView> {
             ),
       for (final address in {for (final way in ways) way.address})
         ShellMenuItem(
-          label: 'Copy $address',
+          label: 'Copy ${showHidden(address)}',
           icon: Icons.link,
-          onPressed: () => unawaited(copyText(context, address)),
+          onPressed: () =>
+              unawaited(copyAndSay(context, address, done: 'Address copied')),
         ),
     ];
   }

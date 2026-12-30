@@ -32,11 +32,12 @@ Future<Record?> fillIn(
     // What was typed is not lost to a press beside the dialog.
     dismissible: (_) {
       if (!draft.touched) return true;
-      askWhether(
+      confirmRemoval(
         context,
         title: once ? 'Leave without opening it?' : 'Leave without keeping it?',
-        words: 'What you changed is lost.',
-        yes: 'Leave',
+        body: 'What you changed is lost.',
+        action: 'Leave',
+        keep: 'Stay',
       ).then((sure) {
         if (sure && context.mounted) {
           Navigator.of(context, rootNavigator: true).pop();

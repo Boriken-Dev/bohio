@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:caney/terminal.dart' show TerminalScreen;
+import 'package:caney/text.dart';
 import 'package:caney/window_files.dart' show ClipboardContents;
 import 'package:desktop_view/desktop_view.dart';
 import 'package:flutter/widgets.dart';
@@ -253,6 +254,12 @@ sealed class Session extends ChangeNotifier with Asking {
   }
 }
 
+/// What another machine calls itself, in one line and with nothing hidden in it. Null when nothing is left of it.
+String? _titleOf(String said) {
+  final title = oneLine(said);
+  return title.isEmpty ? null : title;
+}
+
 /// A terminal of another machine.
 class TerminalSession extends Session {
   TerminalSession._(super.core, super.request, super.kept, super.once)
@@ -270,7 +277,7 @@ class TerminalSession extends Session {
   StreamController<List<int>>? _output;
 
   void _entitled() {
-    final title = screen.title.isEmpty ? null : screen.title;
+    final title = _titleOf(screen.title);
     if (title == _title) return;
     _title = title;
     notifyListeners();
@@ -371,7 +378,7 @@ class DesktopSession extends Session {
 
   @override
   void _named(NewsEventsItemScreen event) {
-    if (event.name case final name? when name.isNotEmpty) _title = name;
+    if (_titleOf(event.name ?? '') case final name?) _title = name;
     _locks = event.locks;
     _hasSound = event.sound ?? false;
     notifyListeners();

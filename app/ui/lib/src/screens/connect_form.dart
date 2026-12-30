@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/core.dart';
-import 'first_focus.dart';
 import 'words.dart';
 
 /// Asks for an address and what to open there.
@@ -65,14 +64,11 @@ class _ConnectFormState extends State<ConnectForm> {
     _ => false,
   };
 
-  Widget _first(Widget child) =>
-      widget.isFirst ? FirstFocus(child: child) : child;
-
   @override
   Widget build(BuildContext context) {
     final look = LookTokens.of(context);
     final words = Theme.of(context).textTheme;
-    return Center(
+    final form = Center(
       child: SingleChildScrollView(
         padding: EdgeInsets.all(look.gap),
         child: ConstrainedBox(
@@ -120,27 +116,24 @@ class _ConnectFormState extends State<ConnectForm> {
                     widget.core.spoken.isNode(_address.text)
                     ? choice!
                     : const SizedBox.shrink(),
-                child: _first(
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: SegmentedChoice<OpenSurface>(
-                      label: 'What to open',
-                      options: const [
-                        SegmentOption(
-                          value: _terminal,
-                          label: 'Terminal',
-                          icon: Icons.terminal,
-                        ),
-                        SegmentOption(
-                          value: _desktop,
-                          label: 'Screen',
-                          icon: Icons.desktop_windows_outlined,
-                        ),
-                      ],
-                      selected: _surface,
-                      onChanged: (surface) =>
-                          setState(() => _surface = surface),
-                    ),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: SegmentedChoice<OpenSurface>(
+                    label: 'What to open',
+                    options: const [
+                      SegmentOption(
+                        value: _terminal,
+                        label: 'Terminal',
+                        icon: Icons.terminal,
+                      ),
+                      SegmentOption(
+                        value: _desktop,
+                        label: 'Screen',
+                        icon: Icons.desktop_windows_outlined,
+                      ),
+                    ],
+                    selected: _surface,
+                    onChanged: (surface) => setState(() => _surface = surface),
                   ),
                 ),
               ),
@@ -203,5 +196,6 @@ class _ConnectFormState extends State<ConnectForm> {
         ),
       ),
     );
+    return widget.isFirst ? FirstFocus(child: form) : form;
   }
 }
