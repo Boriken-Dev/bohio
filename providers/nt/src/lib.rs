@@ -205,6 +205,12 @@ impl Nt {
         Self::made(&settings, Some(Arc::new(asker)))
     }
 
+    /// Why no part signs in any more: what the machine said when it turned down the source's own password.
+    #[must_use]
+    pub fn refusal(&self) -> Option<&str> {
+        self.machine.as_ref()?.account.password.refusal()
+    }
+
     fn machine(&self) -> Result<&Machine, ProviderError> {
         self.machine
             .as_ref()

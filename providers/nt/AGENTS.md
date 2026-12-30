@@ -80,6 +80,7 @@ A source made without a password:
 - `open_asking` (terminal) and `open_with` (desktop) ask their asker, once for each name (`Asker::who`), and what one name was given
   serves only that name, for as long as something it opened is held. A nameless asker shares nothing.
 - Every other use (a program, files, power) brings nobody to ask and is `REFUSED`, saying that no password is set.
+- `Nt::refusal()` is what the machine said when it turned the source's own password down, once it did.
 - `Nt::attended(settings, asker)` is for an application that made the source for one person: whatever use comes first asks them, one
   question serves every part, and whoever else opens something is asked nothing. A question that got no password is not put again to
   the uses that were already waiting on it; a later use asks again. A password the machine refused is not asked for again: make the
