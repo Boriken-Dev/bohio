@@ -65,6 +65,9 @@ class PlayedVaults implements Vaults {
   var revision = 1;
   var toml = true;
 
+  /// Whether the keys of the system can be used.
+  var system = false;
+
   /// Why nothing can be listed.
   String? failure;
 
@@ -102,9 +105,9 @@ class PlayedVaults implements Vaults {
   }
 
   @override
-  Future<VaultProviders> providers() async => const VaultProviders(
+  Future<VaultProviders> providers() async => VaultProviders(
     providers: [
-      VaultProvider(
+      const VaultProvider(
         id: 'file',
         name: 'File',
         available: true,
@@ -113,8 +116,8 @@ class PlayedVaults implements Vaults {
       VaultProvider(
         id: 'system',
         name: 'Keys of the system',
-        available: false,
-        why: 'no key store runs here',
+        available: system,
+        why: system ? null : 'no key store runs here',
       ),
     ],
   );

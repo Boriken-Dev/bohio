@@ -1,5 +1,3 @@
-import 'package:guatiao_flutter/guatiao_flutter.dart';
-
 /// The key of the vault's table that names where its password is kept. No setting of a provider can have it.
 const unlockSetting = 'unlock_with';
 
@@ -35,32 +33,19 @@ Map<String, Object?> formOfVault(Object? settings) {
   };
 }
 
-/// What a new vault starts with: one that offers to make its store does, where it is not there. [files] are
-/// the paths its [storesOf] start with.
-Map<String, Object?> offeredToNew(
-  Object? settings, {
-  Map<String, String> files = const {},
-}) => {
+/// What a new vault starts with: one that offers to make its store does, where it is not there.
+Map<String, Object?> offeredToNew(Object? settings) => {
   if (settings case {'properties': {'create': {'type': 'boolean'}}})
     'create': true,
-  ...files,
 };
 
-/// The settings without which there is no vault and that name a file it makes: what it is kept in.
-List<String> storesOf(Object? settings) => [
-  if (settings case {
-    'properties': final Map<Object?, Object?> properties,
-    'required': final List<Object?> required,
-  })
-    for (final MapEntry(:key, :value) in properties.entries)
-      if (required.contains(key))
-        if (value case {'format': 'new-file-path'}) '$key',
-];
-
-/// The form's words, where the app has its own.
-class VaultWords extends FormWords {
-  const VaultWords();
-
-  @override
-  String get moreSettings => 'More';
+/// Whether the setting [key] names a file that the vault makes, and whether that is the store it cannot be without.
+({bool made, bool store}) fileOf(Object? settings, String key) {
+  if (settings case {'properties': final Map<Object?, Object?> properties}) {
+    if (properties[key] case {'format': 'new-file-path'}) {
+      final required = settings['required'];
+      return (made: true, store: required is List && required.contains(key));
+    }
+  }
+  return (made: false, store: false);
 }

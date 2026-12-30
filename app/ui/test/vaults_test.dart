@@ -270,7 +270,7 @@ void main() {
     );
     // What few set is folded.
     expect(inDialog(find.byType(SecretPlaceField)), findsNothing);
-    await tap(tester, inDialog(find.text('More')));
+    await tap(tester, inDialog(find.text('More settings')));
     // A name is offered, and typing replaces it.
     final name = tester.widget<TextField>(field('Name')).controller!;
     expect(name.text, 'passwords');
@@ -316,10 +316,7 @@ void main() {
       await tester.enterText(field('Name'), 'home-2');
       await tester.pumpAndSettle();
       expect(path(), '/sdcard/mine');
-      await tap(
-        tester,
-        inDialog(find.byTooltip('Choose where to make the file')),
-      );
+      await tap(tester, inDialog(find.byTooltip('Use the proposed path')));
       expect(path(), '/home/ana/home-2.vault');
       await tap(tester, button('Add'));
       expect(
@@ -330,10 +327,15 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgets('on a desktop a new vault starts without a file', (tester) async {
+  testWidgets('on a desktop another file can be chosen for a new vault', (
+    tester,
+  ) async {
     await start(tester, first: two);
     await tap(tester, find.widgetWithText(OutlinedButton, 'Add'));
-    expect(tester.widget<TextField>(field('File')).controller!.text, isEmpty);
+    expect(
+      tester.widget<TextField>(field('File')).controller!.text,
+      '/home/ana/passwords.vault',
+    );
     // The system's dialog for a new file would offer to replace the one that is meant.
     await tap(
       tester,
@@ -342,12 +344,69 @@ void main() {
     expect(find.text(const ShellWords().fileThereAsk), findsOne);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
+  testWidgets('a kind of vault keeps what was typed for it', (tester) async {
+    await start(
+      tester,
+      first: (core) {
+        two(core);
+        core.vaults.system = true;
+      },
+    );
+    await tap(tester, find.widgetWithText(OutlinedButton, 'Add'));
+    await tester.enterText(field('File'), '/home/ana/mine');
+    await tap(tester, inDialog(find.text('More settings')));
+    await tester.enterText(field('Password kept'), 'secret:work/a#b');
+    await tap(tester, inDialog(find.text('Keys of the system')));
+    expect(field('File'), findsNothing);
+    // This one holds for each kind.
+    expect(
+      tester.widget<TextField>(field('Password kept')).controller!.text,
+      'secret:work/a#b',
+    );
+    await tap(tester, inDialog(find.text('File')).first);
+    expect(
+      tester.widget<TextField>(field('File')).controller!.text,
+      '/home/ana/mine',
+    );
+    await tap(tester, button('Add'));
+    expect(vaults.saved.single.provider, 'file');
+    expect(vaults.saved.single.unlockWith, 'secret:work/a#b');
+  });
+
+  testWidgets('a vault that is not saved after all is still there to change', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      first: (core) {
+        two(core);
+        core.vaults.toml = false;
+      },
+    );
+    await tap(tester, inRow('home', 'Edit'));
+    await tester.enterText(field('Name'), 'attic');
+    await tap(tester, button('Save'));
+    expect(find.text('Write the whole file?'), findsOne);
+    await tap(tester, find.widgetWithText(TextButton, 'Cancel'));
+    expect(vaults.saved, isEmpty);
+    expect(tester.widget<TextField>(field('Name')).controller!.text, 'attic');
+    // A changed name alone is something to lose.
+    await tap(tester, button('Close'));
+    expect(find.text('Discard changes?'), findsOne);
+    await tap(tester, find.text('Keep editing'));
+    await tap(tester, button('Save'));
+    await tap(tester, find.text('Write it whole'));
+    expect(vaults.saved.single.name, 'attic');
+    expect(vaults.saved.single.writeWhole, isTrue);
+    expect(dialog, findsNothing);
+  });
+
   testWidgets('what is typed for a secret and names no place is hidden', (
     tester,
   ) async {
     await start(tester);
     await tap(tester, find.widgetWithText(OutlinedButton, 'Add'));
-    await tap(tester, inDialog(find.text('More')));
+    await tap(tester, inDialog(find.text('More settings')));
     TextField key() => tester.widget<TextField>(field('Key'));
     for (final (typed, hidden) in [
       ('s', false),
@@ -374,11 +433,11 @@ void main() {
       },
     );
     await tap(tester, inRow('home', 'Edit'));
-    expect(inDialog(find.text('More')), findsOne);
+    expect(inDialog(find.text('More settings')), findsOne);
     expect(field('File'), findsOne);
     expect(field('Key'), findsNothing);
     expect(field('Password kept'), findsNothing);
-    await tap(tester, button('Cancel'));
+    await tap(tester, button('Close'));
     await tap(tester, inRow('other', 'Edit'));
     expect(
       tester.widget<TextField>(field('Password kept')).controller!.text,

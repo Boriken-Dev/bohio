@@ -1,6 +1,6 @@
 import 'package:caney/shell.dart';
+import 'package:caney_forms/caney_forms.dart';
 import 'package:guatiao/guatiao.dart' show GuatiaoException;
-import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../collection/shelf.dart';
@@ -26,27 +26,21 @@ Future<Record?> fillIn(
     return null;
   }
   final draft = RecordDraft(shelf, forms, record);
-  return showShellDialog<Record>(
+  Record? kept;
+  await showCaneyFormDialog(
     context,
+    title: once
+        ? 'Open once'
+        : draft.isNew
+        ? 'New ${record.kind}'
+        : record.name,
+    leading: Icon(iconOf(record)),
     maxWidth: 640,
-    // What was typed is not lost to a press beside the dialog.
-    dismissible: (_) {
-      if (!draft.touched) return true;
-      confirmRemoval(
-        context,
-        title: once ? 'Leave without opening it?' : 'Leave without keeping it?',
-        body: 'What you changed is lost.',
-        action: 'Leave',
-        keep: 'Stay',
-      ).then((sure) {
-        if (sure && context.mounted) {
-          Navigator.of(context, rootNavigator: true).pop();
-        }
-      });
-      return false;
-    },
-    builder: (_) => _RecordForm(draft: draft, once: once),
+    builder: (_) =>
+        _RecordForm(draft: draft, once: once, onKept: (it) => kept = it),
   );
+  draft.dispose();
+  return kept;
 }
 
 /// A record while it is filled in.
@@ -64,7 +58,6 @@ class RecordDraft {
       words: _Words(this),
       partFor: _partFor,
     );
-    _before = '${model.value()}';
     model.addListener(_read);
     _read();
   }
@@ -77,13 +70,11 @@ class RecordDraft {
   final int? _revision;
   late final Set<String> _fields;
   late final FormModel model;
-  late final String _before;
 
   /// What each field gets when it is left empty, and from whom.
   Map<String, ({String text, String from})> inherited = const {};
 
   bool get isNew => _revision == null;
-  bool get touched => '${model.value()}' != _before;
 
   /// The record as it stands. What the form does not draw stays as it was.
   Record get filled {
@@ -285,19 +276,25 @@ class _Words extends FormWords {
   }
 }
 
-/// The dialog of [draft], which ends with it.
+/// The fields of [draft].
 class _RecordForm extends StatefulWidget {
-  const _RecordForm({required this.draft, required this.once});
+  const _RecordForm({
+    required this.draft,
+    required this.once,
+    required this.onKept,
+  });
 
   final RecordDraft draft;
   final bool once;
+  final ValueChanged<Record> onKept;
 
   @override
   State<_RecordForm> createState() => _RecordFormState();
 }
 
 class _RecordFormState extends State<_RecordForm> {
-  var _problems = const <String, String>{};
+  /// Why the address that was typed does not read, said once the person is done with it.
+  String? _unread;
 
   RecordDraft get _draft => widget.draft;
 
@@ -312,37 +309,26 @@ class _RecordFormState extends State<_RecordForm> {
     }
   }
 
-  @override
-  void dispose() {
-    // Here and not when the answer is there: the dialog is still drawn then.
-    _draft.dispose();
-    super.dispose();
-  }
-
-  /// Takes a whole address apart, and says at its box why one does not read.
-  bool _takeApart() {
+  /// Takes a whole address apart. Answers why one does not read.
+  String? _takeApart() {
     try {
       _draft.takeApart();
-      if (_problems.containsKey('address')) {
-        setState(() => _problems = const {});
-      }
-      return true;
+      return null;
     } on GuatiaoException catch (refusal) {
-      setState(() => _problems = {'address': refusal.message});
-      return false;
+      return refusal.message;
     }
   }
 
-  void _keep() {
-    if (!_takeApart()) return;
-    final problems = _draft.model.check();
-    setState(() => _problems = problems);
-    if (problems.isNotEmpty) return;
-    final filled = _draft.filled;
-    if (widget.once) return Navigator.of(context).pop(filled);
-    if (tryIt(context, () => _draft.keep(filled))) {
-      Navigator.of(context).pop(filled);
+  Map<String, String>? _keep(FormModel _) {
+    final unread = _takeApart();
+    if (unread != null) {
+      setState(() => _unread = null);
+      return {'address': unread};
     }
+    final filled = _draft.filled;
+    if (!widget.once && !tryIt(context, () => _draft.keep(filled))) return null;
+    widget.onKept(filled);
+    return const {};
   }
 
   @override
@@ -351,46 +337,28 @@ class _RecordFormState extends State<_RecordForm> {
     builder: (context, _) {
       final model = _draft.model;
       final scheme = model.read('scheme');
-      final kind = _draft.record.kind;
-      return ShellDialog(
-        title: widget.once
-            ? 'Open once'
-            : _draft.isNew
-            ? 'New $kind'
-            : _draft.record.name,
-        leading: Icon(iconOf(_draft.record)),
-        body: IntakeFormView(
-          model: model,
-          problems: _problems,
-          // One that is not given is inherited, or the protocol's own.
-          unsetChoice: true,
-          notes: {
-            if (_draft.record is Connection &&
-                scheme is String &&
-                scheme.isNotEmpty &&
-                !_draft.opens(scheme))
-              'scheme':
-                  'This version of Bohío does not open $scheme. The '
-                  'connection is kept all the same.',
-          },
-          choicesFor: _choicesFor,
-          unavailable: {
-            for (final field in const ['username', 'via'])
-              if (model.read(field) == '') field: 'None, whatever is inherited',
-          },
-          fieldBuilder: _field,
-          onSubmitted: (_) => _keep(),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: _draft.touched || _draft.isNew ? _keep : null,
-            child: Text(widget.once ? 'Open' : 'Keep'),
-          ),
-        ],
+      return CaneyForm(
+        model: model,
+        saveLabel: widget.once ? 'Open' : 'Keep',
+        onSave: _keep,
+        // One that is not given is inherited, or the protocol's own.
+        unsetChoice: true,
+        problems: {'address': ?_unread},
+        notes: {
+          if (_draft.record is Connection &&
+              scheme is String &&
+              scheme.isNotEmpty &&
+              !_draft.opens(scheme))
+            'scheme':
+                'This version of Bohío does not open $scheme. The '
+                'connection is kept all the same.',
+        },
+        choicesFor: _choicesFor,
+        unavailable: {
+          for (final field in const ['username', 'via'])
+            if (model.read(field) == '') field: 'None, whatever is inherited',
+        },
+        fieldBuilder: _field,
       );
     },
   );
@@ -421,14 +389,17 @@ class _RecordFormState extends State<_RecordForm> {
   }
 
   /// A field that inherits has a way to say that there is none: an empty box takes what is inherited.
-  Widget _field(BuildContext context, FormFieldSlot slot, Widget standard) {
+  Widget? _field(BuildContext context, FormFieldSlot slot, Widget standard) {
     if (slot.path == 'address') {
       // Once the person is done with it: a half typed one is no address yet.
       return Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onFocusChange: (has) {
-          if (!has && mounted) _takeApart();
+          if (!has && mounted) {
+            final unread = _takeApart();
+            if (unread != _unread) setState(() => _unread = unread);
+          }
         },
         child: standard,
       );

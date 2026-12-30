@@ -2075,7 +2075,9 @@ void main() {
         matching: find.widgetWithText(FilledButton, 'Open'),
       ),
     );
-    // Its page turns a wheel while it opens.
+    // Its page turns a wheel while it opens, once the form has gone.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     expect(core.asked, contains('open once there:7443'));
     expect(core.kept.records, isEmpty);
@@ -2565,7 +2567,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.widgetWithText(FilledButton, 'Leave'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Discard'));
     await tester.pumpAndSettle();
     expect(find.byType(ShellDialog), findsNothing);
     expect(old().address, 'near');
@@ -2653,6 +2655,7 @@ void main() {
     // It looks at once, and shows that without an end.
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
     final made = core.kept.records.values.last.record as Source;
     expect(made.provider, 'redfish');
     expect(made.options, {'host': 'bmc.example'});
