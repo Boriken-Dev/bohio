@@ -5,6 +5,7 @@ import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../sessions/asking.dart';
+import 'first_focus.dart';
 
 /// Asks what [session] needs to know before it goes on: whether a machine is the right one, a password.
 class QuestionView extends StatelessWidget {
@@ -87,7 +88,13 @@ class _Identity extends StatelessWidget {
         ],
       ),
       actions: [
-        TextButton(onPressed: session.decline, child: const Text('No')),
+        // A remote starts here: a press that was meant for something else trusts nobody.
+        FirstFocus(
+          child: TextButton(
+            onPressed: session.decline,
+            child: const Text('No'),
+          ),
+        ),
         if (question.keepable)
           OutlinedButton(
             onPressed: () => session.trust(always: false),

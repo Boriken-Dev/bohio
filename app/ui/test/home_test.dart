@@ -653,6 +653,99 @@ void main() {
     expect(focusIn(find.byType(SegmentedChoice<OpenSurface>)), isTrue);
   });
 
+  testWidgets(
+    'a remote answers whether a machine is trusted, and opens it again',
+    (tester) async {
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      bool on(String words) => focusIn(
+        find.ancestor(
+          of: find.text(words),
+          matching: find.bySubtype<ButtonStyleButton>(),
+        ),
+      );
+      // No tap: after a touch the first key only shows where the focus is.
+      await start(
+        tester,
+        size: wide,
+        television: true,
+        opens: const Open(address: 'there', surface: OpenSurfaceTerminal()),
+      );
+      core.asksTrust();
+      await tester.pump();
+      await tester.pump();
+      expect(on('No'), isTrue);
+
+      core.ends(NewsEventsItemEndedEnding.unreachable, words: 'no way there');
+      await tester.pump();
+      await tester.pump();
+      expect(on('Open again'), isTrue);
+      await press(LogicalKeyboardKey.select);
+      expect(core.opened, hasLength(2));
+      expect(sessions.shown!.focus.hasFocus, isTrue);
+
+      core.asksTrust();
+      await tester.pump();
+      await tester.pump();
+      // The letters of a test are wide: this one is on a second line.
+      await press(LogicalKeyboardKey.arrowDown);
+      expect(on('Yes, always'), isTrue);
+      await press(LogicalKeyboardKey.select);
+      core.isOpen();
+      await tester.pump();
+      await tester.pump();
+      expect(sessions.shown!.focus.hasFocus, isTrue);
+    },
+  );
+
+  testWidgets(
+    'a question takes a remote from the session, and an end leaves it elsewhere',
+    (tester) async {
+      await start(
+        tester,
+        size: wide,
+        television: true,
+        first: (core) => core.kept.put(
+          const Connection(
+            id: 'a',
+            name: 'Attic',
+            scheme: 'ssh',
+            address: 'attic.local',
+          ),
+        ),
+      );
+      final list = find.byType(CollectionTree);
+      final no = find.widgetWithText(TextButton, 'No');
+      await tester.pump();
+      expect(focusIn(list), isTrue);
+      final row = FocusManager.instance.primaryFocus!;
+
+      sessions.open(
+        const Open(address: 'there', surface: OpenSurfaceTerminal()),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(sessions.shown!.focus.hasFocus, isTrue);
+      core.asksTrust();
+      await tester.pump();
+      await tester.pump();
+      expect(focusIn(no), isTrue);
+
+      row.requestFocus();
+      await tester.pump();
+      expect(focusIn(list), isTrue);
+      core.ends(NewsEventsItemEndedEnding.unreachable, words: 'no way there');
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Open again'), findsOne);
+      expect(focusIn(list), isTrue);
+    },
+  );
+
   testWidgets('a terminal opens after the person trusts the machine', (
     tester,
   ) async {

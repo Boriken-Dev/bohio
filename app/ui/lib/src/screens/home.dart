@@ -211,8 +211,6 @@ class _HomeState extends State<Home> {
     );
   }
 
-  /// Puts the keyboard in the session that comes to the front, and in one whose question was answered: what had it before (the
-  /// form, a tab, a button) is gone or behind.
   /// Names the window for the session in front, so that several are told apart in the taskbar.
   void _nameWindow() {
     final name = [?_sessions.shown?.title, brand.name].join(' - ');
@@ -221,6 +219,8 @@ class _HomeState extends State<Home> {
     }
   }
 
+  /// Puts the keyboard in the session that comes to the front, and in one whose question was answered: what had it before (the
+  /// form, a tab, a button) is gone or behind.
   void _giveKeyboard() {
     final shown = _sessions.shown;
     _link.follow(shown, _sessions.all);

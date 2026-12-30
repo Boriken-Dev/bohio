@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../collection/shelf.dart';
 import '../core/core.dart';
 import '../sessions/session.dart';
+import 'first_focus.dart';
 import 'question_view.dart';
 import 'record_actions.dart';
 import 'words.dart';
@@ -61,101 +62,117 @@ class SessionView extends StatelessWidget {
   final VoidCallback? onVaults;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session, shelf]),
-    builder: (context, _) {
-      final session = this.session;
-      final choices = shelf.choices;
-      // With nowhere to keep it, nothing is offered to be chosen.
-      final keeps = shelf.why == null;
-      if (session.question case final question?) {
-        return QuestionView(
-          session: session,
-          question: question,
-          // Only what is kept has a place for a reference to its password.
-          onVaults: keeps && session.kept != null ? onVaults : null,
-        );
-      }
-      final shown = switch (session) {
-        TerminalSession() => TerminalScreenView(
-          session.screen,
-          label: 'Terminal of ${session.title}',
-          focusNode: session.focus,
-          autofocus: true,
-          leaves: isShortcut,
-          fontSize: terminalSizeOf(choices).toDouble(),
-          onFontSize: keeps
-              ? (size) => tryIt(
-                  context,
-                  () => shelf.choose('terminal_size', size.round()),
-                )
-              : null,
-          controlVPastes: !(choices.ctrlVTyped ?? false),
-          asksBeforeLines: !(choices.linesUnasked ?? false),
-          onAsksNoMore: keeps
-              ? () => tryIt(context, () => shelf.choose('lines_unasked', true))
-              : null,
-        ),
-        DesktopSession() => SystemKeysArea(
-          enabled: takesSystemKeys && session.takesInput,
-          child: DesktopView(
-            picture: session.picture,
-            pointer: session.ownPointer,
-            onRoom: fillsRoom && session.takesInput && session.resizes
-                ? session.size
-                : null,
-            label: 'Screen of ${session.title}',
-            fit: fit,
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    includeSemantics: false,
+    child: ListenableBuilder(
+      listenable: Listenable.merge([session, shelf]),
+      builder: (context, _) {
+        final session = this.session;
+        // Before what is built now takes it away.
+        final hadFocus = Focus.of(context, createDependency: false).hasFocus;
+        final choices = shelf.choices;
+        // With nowhere to keep it, nothing is offered to be chosen.
+        final keeps = shelf.why == null;
+        if (session.question case final question?) {
+          return QuestionView(
+            session: session,
+            question: question,
+            // Only what is kept has a place for a reference to its password.
+            onVaults: keeps && session.kept != null ? onVaults : null,
+          );
+        }
+        final shown = switch (session) {
+          TerminalSession() => TerminalScreenView(
+            session.screen,
+            label: 'Terminal of ${session.title}',
             focusNode: session.focus,
             autofocus: true,
-            onKey: session.takesInput ? session.key : null,
-            onPointer: session.takesInput ? session.pointer : null,
             leaves: isShortcut,
+            fontSize: terminalSizeOf(choices).toDouble(),
+            onFontSize: keeps
+                ? (size) => tryIt(
+                    context,
+                    () => shelf.choose('terminal_size', size.round()),
+                  )
+                : null,
+            controlVPastes: !(choices.ctrlVTyped ?? false),
+            asksBeforeLines: !(choices.linesUnasked ?? false),
+            onAsksNoMore: keeps
+                ? () =>
+                      tryIt(context, () => shelf.choose('lines_unasked', true))
+                : null,
           ),
-        ),
-      };
-      final hasPicture = switch (session) {
-        TerminalSession(:final wasOpen) => wasOpen,
-        DesktopSession(:final picture) => picture.image != null,
-      };
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                shown,
-                if (session.stage == Stage.opening)
-                  IgnorePointer(
-                    child: Center(
-                      child: Semantics(
-                        label: 'Opening ${session.title}',
-                        child: const CircularProgressIndicator(),
+          DesktopSession() => SystemKeysArea(
+            enabled: takesSystemKeys && session.takesInput,
+            child: DesktopView(
+              picture: session.picture,
+              pointer: session.ownPointer,
+              onRoom: fillsRoom && session.takesInput && session.resizes
+                  ? session.size
+                  : null,
+              label: 'Screen of ${session.title}',
+              fit: fit,
+              focusNode: session.focus,
+              autofocus: true,
+              onKey: session.takesInput ? session.key : null,
+              onPointer: session.takesInput ? session.pointer : null,
+              leaves: isShortcut,
+            ),
+          ),
+        };
+        final hasPicture = switch (session) {
+          TerminalSession(:final wasOpen) => wasOpen,
+          DesktopSession(:final picture) => picture.image != null,
+        };
+        final overIt = session.end != null && !hasPicture;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // What lies over it is not reached by arrows from within it, so a remote is let go of it.
+                  ExcludeFocus(
+                    excluding:
+                        overIt &&
+                        ShellReach.of(context).steering == Steering.arrows,
+                    child: shown,
+                  ),
+                  if (session.stage == Stage.opening)
+                    IgnorePointer(
+                      child: Center(
+                        child: Semantics(
+                          label: 'Opening ${session.title}',
+                          child: const CircularProgressIndicator(),
+                        ),
                       ),
                     ),
-                  ),
-                // With nothing to look at, the end has the whole place.
-                if (session.end case final end? when !hasPicture)
-                  _WholeEnd(
-                    session: session,
-                    client: client,
-                    end: end,
-                    onClose: onClose,
-                  ),
-              ],
+                  // With nothing to look at, the end has the whole place.
+                  if (session.end case final end? when overIt)
+                    _WholeEnd(
+                      session: session,
+                      client: client,
+                      end: end,
+                      hadFocus: hadFocus,
+                      onClose: onClose,
+                    ),
+                ],
+              ),
             ),
-          ),
-          if (session.end case final end? when hasPicture)
-            _EndBar(
-              session: session,
-              client: client,
-              end: end,
-              onClose: onClose,
-            ),
-        ],
-      );
-    },
+            if (session.end case final end? when hasPicture)
+              _EndBar(
+                session: session,
+                client: client,
+                end: end,
+                onClose: onClose,
+              ),
+          ],
+        );
+      },
+    ),
   );
 }
 
@@ -166,18 +183,35 @@ bool _ownerCanAllow(Session session, SessionEnd end) =>
     end.ending == NewsEventsItemEndedEnding.refused &&
     session.isOfNode;
 
+/// Starts [session] once more, and gives it the keyboard that the button takes along as it goes.
+void _startAgain(Session session) {
+  session.start();
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (session.focus.context != null) session.focus.requestFocus();
+  });
+}
+
 class _WholeEnd extends StatelessWidget {
   const _WholeEnd({
     required this.session,
     required this.client,
     required this.end,
+    required this.hadFocus,
     required this.onClose,
   });
 
   final Session session;
   final String client;
   final SessionEnd end;
+
+  /// Whether what it comes in the place of had the focus. Otherwise the person is elsewhere, and is left there.
+  final bool hadFocus;
   final VoidCallback onClose;
+
+  Widget get _again => FilledButton(
+    onPressed: () => _startAgain(session),
+    child: const Text('Open again'),
+  );
 
   @override
   Widget build(BuildContext context) => EmptyState(
@@ -190,7 +224,7 @@ class _WholeEnd extends StatelessWidget {
         : null,
     actions: [
       TextButton(onPressed: onClose, child: const Text('Close')),
-      FilledButton(onPressed: session.start, child: const Text('Open again')),
+      if (hadFocus) FirstFocus(child: _again) else _again,
     ],
   );
 }
@@ -235,7 +269,7 @@ class _EndBar extends StatelessWidget {
                   Expanded(child: SelectableText(said.join(': '))),
                   TextButton(onPressed: onClose, child: const Text('Close')),
                   FilledButton(
-                    onPressed: session.start,
+                    onPressed: () => _startAgain(session),
                     child: const Text('Open again'),
                   ),
                 ],
