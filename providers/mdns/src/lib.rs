@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod announce;
 mod known;
 
 use std::collections::HashSet;
@@ -22,13 +23,14 @@ use bohio_api::model::{Ending, Notice, SourceInfo};
 use bohio_api::{Interval, vocab};
 use mdns_sd::{DaemonEvent, IfKind, Receiver, ServiceDaemon, ServiceEvent};
 
+pub use announce::{Announced, Announcement};
 use known::{Heard, Known, MOST, Told};
 
 /// How often what was heard is told, and how soon a search that nobody wants any more ends.
 const LOOK: Duration = Duration::from_millis(100);
 
 /// The port of mDNS (RFC 6762).
-const PORT: u64 = 5353;
+const PORT: u16 = 5353;
 
 /// A service that is looked for, and how what announces it is opened.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
@@ -40,7 +42,7 @@ pub struct Service {
     /// The scheme of the address it is opened with: `vnc`.
     #[schema(title = "Protocol")]
     pub scheme: String,
-    /// What is there: `desktop`, `terminal`. Absent when that is not known.
+    /// What is there: `desktop`, `terminal`, or `machines` for what leads to others. Absent when that is not known.
     #[schema(title = "What it shows")]
     pub shows: Option<String>,
 }
@@ -55,14 +57,15 @@ impl Service {
     }
 }
 
-/// VNC, RDP, ssh and telnet.
+/// VNC, ssh, RDP, telnet, and what leads to other machines over Bohío.
 fn usual() -> Vec<Service> {
-    use vocab::discovery::{DESKTOP, TERMINAL};
+    use vocab::discovery::{DESKTOP, MACHINES, TERMINAL};
     vec![
         Service::new("_rfb._tcp", "vnc", DESKTOP),
         Service::new("_ssh._tcp", "ssh", TERMINAL),
         Service::new("_rdp._tcp", "rdp", DESKTOP),
         Service::new("_telnet._tcp", "telnet", TERMINAL),
+        Service::new("_bohio._tcp", "tcp", MACHINES),
     ]
 }
 
@@ -70,7 +73,7 @@ fn usual() -> Vec<Service> {
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
 #[map(crate = ::bohio_api::guatiao)]
 pub struct MdnsConfig {
-    /// The services, the preferred one first. Default VNC, ssh, RDP and telnet.
+    /// The services, the preferred one first. Default VNC, ssh, RDP, telnet and Bohío.
     #[map(default = usual())]
     #[schema(title = "Services")]
     pub services: Vec<Service>,
@@ -83,7 +86,7 @@ pub struct MdnsConfig {
     #[schema(title = "Network interface", advanced)]
     pub interface: Option<String>,
     /// The UDP port. Default `5353`, which everything that announces itself uses.
-    #[map(default = PORT)]
+    #[map(default = u64::from(PORT))]
     #[schema(title = "UDP port", advanced)]
     pub port: u64,
 }
@@ -94,7 +97,7 @@ impl Default for MdnsConfig {
             services: usual(),
             listen: Interval::from_secs(5),
             interface: None,
-            port: PORT,
+            port: PORT.into(),
         }
     }
 }
@@ -224,12 +227,16 @@ struct Listening {
 
 impl Drop for Listening {
     fn drop(&mut self) {
-        // Asked again while its queue of requests is full; it ends at once otherwise.
-        for _ in 0..10 {
-            match self.daemon.shutdown() {
-                Err(mdns_sd::Error::Again) => std::thread::sleep(LOOK),
-                _ => break,
-            }
+        end(&self.daemon);
+    }
+}
+
+fn end(daemon: &ServiceDaemon) {
+    // Asked again while its queue of requests is full; it ends at once otherwise.
+    for _ in 0..10 {
+        match daemon.shutdown() {
+            Err(mdns_sd::Error::Again) => std::thread::sleep(LOOK),
+            _ => break,
         }
     }
 }
@@ -296,12 +303,15 @@ impl Listening {
             while let Ok(event) = self.heard[at].try_recv() {
                 let told = match event {
                     ServiceEvent::ServiceResolved(service) => {
+                        let id = service.txt_properties.get_property_val_str("id");
+                        let id = id.map(str::to_owned);
                         let addresses = service.addresses.iter().map(mdns_sd::ScopedIp::to_ip_addr);
                         let heard = Heard {
                             addresses: addresses.collect(),
                             fullname: service.fullname,
                             host: service.host,
                             port: service.port,
+                            id,
                         };
                         known.heard(at, &heard)
                     }

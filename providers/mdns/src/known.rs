@@ -24,6 +24,8 @@ pub(crate) struct Heard {
     pub(crate) host: String,
     pub(crate) port: u16,
     pub(crate) addresses: Vec<IpAddr>,
+    /// The id it says it proves.
+    pub(crate) id: Option<String>,
 }
 
 /// What a search is to tell.
@@ -45,6 +47,7 @@ struct Machine {
 struct Offer {
     port: u16,
     address: Option<IpAddr>,
+    id: Option<String>,
 }
 
 pub(crate) struct Known {
@@ -107,6 +110,7 @@ impl Known {
         let offer = Offer {
             port: heard.port,
             address,
+            id: heard.id.clone().filter(|id| is_id(id)),
         };
         machine.offers.insert(at, offer);
         self.announced.insert(announcement, id.clone());
@@ -141,6 +145,8 @@ impl Known {
             .chain(address.map(|address| address.to_string()))
             .collect();
         found.detail = Some(detail.join(", "));
+        let id = machine.offers.values().find_map(|offer| offer.id.as_ref());
+        found.tags.extend(id.map(|id| format!("id:{id}")));
         // The name first: the address may be another one tomorrow. The address for a computer that cannot look the name up.
         if let Some(host) = named {
             for (at, offer) in &machine.offers {
@@ -188,6 +194,11 @@ fn shown(text: &str) -> String {
         .collect::<String>()
         .trim()
         .to_owned()
+}
+
+/// Whether `id` can be somebody's: one word that is not long.
+fn is_id(id: &str) -> bool {
+    (1..=200).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// Whether `host` can stand in an address as it is.
@@ -241,6 +252,7 @@ mod tests {
             host: "Attic.local.".to_owned(),
             port,
             addresses: vec!["fe80::1".parse().unwrap(), "192.0.2.7".parse().unwrap()],
+            id: None,
         }
     }
 

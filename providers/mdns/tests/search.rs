@@ -66,7 +66,7 @@ mod announced {
     use bohio_api::contract::{self, ContractSettings};
     use bohio_api::discovery::{DiscoverySource, SearchNews, SearchWanted};
     use bohio_api::{Interval, vocab};
-    use bohio_mdns::{Mdns, MdnsConfig};
+    use bohio_mdns::{Announced, Announcement, Mdns, MdnsConfig};
     use mdns_sd::{IfKind, ServiceDaemon, ServiceInfo};
 
     const LIMIT: Duration = Duration::from_secs(30);
@@ -111,6 +111,46 @@ mod announced {
     impl Drop for Announcer {
         fn drop(&mut self) {
             let _ = self.0.shutdown();
+        }
+    }
+
+    #[test]
+    fn what_this_program_announces_is_found_with_its_id_and_gone_once_it_is_dropped() {
+        let port = 45_309;
+        let at = "127.0.0.1:7630".parse().unwrap();
+        let mut what = Announced::new("_bohio._tcp", "Boh\u{ed}o a1b2c3", "bohio-a1b2c3", at);
+        what.id = Some("someone".to_owned());
+        what.interface = Some("lo".to_owned());
+        what.port = port;
+        let announcement = Announcement::start(&what).unwrap();
+        let mut wanted = SearchWanted::default();
+        wanted.watch = true;
+        let search = source(port).search(wanted, Nobody.into_object()).unwrap();
+        let mut announcement = Some(announcement);
+        let mut id = String::new();
+        let until = Instant::now() + LIMIT;
+        loop {
+            assert!(Instant::now() < until);
+            let news = search.next(200).unwrap();
+            if let Some(found) = news.found.first()
+                && announcement.take().is_some()
+            {
+                assert_eq!(found.name, "Boh\u{ed}o a1b2c3");
+                assert_eq!(found.tags, ["id:someone"]);
+                let ways: Vec<_> = found.ways.iter().map(|way| way.address.as_str()).collect();
+                assert_eq!(
+                    ways,
+                    ["tcp://bohio-a1b2c3.local:7630", "tcp://127.0.0.1:7630"]
+                );
+                assert_eq!(
+                    found.ways[0].shows.as_deref(),
+                    Some(vocab::discovery::MACHINES)
+                );
+                id.clone_from(&found.id);
+            }
+            if !id.is_empty() && news.gone.contains(&id) {
+                break;
+            }
         }
     }
 

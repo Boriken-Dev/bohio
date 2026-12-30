@@ -116,6 +116,8 @@ pub mod discovery {
     pub const TERMINAL: &str = "terminal";
     /// There is a desktop.
     pub const DESKTOP: &str = "desktop";
+    /// It leads to other machines, and shows nothing of its own.
+    pub const MACHINES: &str = "machines";
 }
 
 /// How sound is written, and whose it is ([`crate::sound`]).
