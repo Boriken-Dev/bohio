@@ -16,6 +16,7 @@ use bohio_api::{
     Asked, Asker, DesktopSession, DesktopSource, Directory, ExecSource, FilesSource, Process,
     Terminal, TerminalSource, vocab,
 };
+use bohio_nt::{Nt, NtSettings};
 use bohio_ssh::{Ssh, SshSettings};
 use guatiao::library::{Instance, Object, ProviderError};
 use guatiao::{FromValue, Map, Status, Value};
@@ -30,6 +31,8 @@ const TIME_TO_ANSWER: Duration = Duration::from_secs(120);
 const LEFT_ALONE: Duration = Duration::from_secs(60);
 /// What an app hears of a machine that does not open. The rest is for the person here: it names accounts, addresses and keys.
 const NOT_OPENED: &str = "the machine cannot be opened now";
+/// What an app hears when the account may not do what it asked for.
+const NOT_ALLOWED: &str = "the machine does not allow it";
 /// The name of the one source of each kind.
 const SOURCE: &str = "machine";
 
@@ -295,9 +298,135 @@ impl FilesSource for Shells {
     }
 }
 
+/// A Windows machine: one password for its desktop, its prompt, its commands and its files, asked for by itself.
+struct Windows {
+    settings: NtSettings,
+    nt: Mutex<Arc<Nt>>,
+    asks: Arc<Asks>,
+}
+
+impl Windows {
+    fn new(settings: NtSettings, asks: &Arc<Asks>) -> Result<Self, ProviderError> {
+        let nt = Nt::attended(settings.clone(), asks.asker())?;
+        Ok(Self {
+            settings,
+            nt: Mutex::new(Arc::new(nt)),
+            asks: Arc::clone(asks),
+        })
+    }
+
+    /// The machine; anew after it turned a password down, so that the person is asked for another one.
+    fn nt(&self) -> Result<Arc<Nt>, ProviderError> {
+        let mut nt = lock(&self.nt);
+        if nt.refusal().is_some() {
+            *nt = Arc::new(Nt::attended(self.settings.clone(), self.asks.asker())?);
+        }
+        Ok(Arc::clone(&nt))
+    }
+
+    fn used<T>(
+        &self,
+        does: impl FnOnce(&Nt) -> Result<T, ProviderError>,
+    ) -> Result<T, ProviderError> {
+        let nt = self.nt()?;
+        let done = does(&nt).map_err(|why| {
+            let refused = why.status == Status::GUATIAO_ERR_REFUSED;
+            match nt.refusal() {
+                Some(words) => self.asks.not_opened(why.status, words.to_owned()),
+                None if why.status == Status::GUATIAO_ERR_GONE
+                    || (refused && self.asks.left_alone()) =>
+                {
+                    self.asks.not_opened(why.status, why.message().to_string())
+                }
+                // Its words name the account.
+                None if refused => ProviderError::new(why.status, NOT_ALLOWED),
+                None => why,
+            }
+        })?;
+        self.asks.opened()?;
+        Ok(done)
+    }
+}
+
+impl DesktopSource for Windows {
+    fn describe(&self) -> Result<SourceInfo, ProviderError> {
+        DesktopSource::describe(&*self.nt()?).map(told)
+    }
+
+    fn open(&self) -> Result<Object<dyn DesktopSession>, ProviderError> {
+        self.open_with(DesktopOpen::default(), self.asks.asker())
+    }
+
+    fn open_with(
+        &self,
+        request: DesktopOpen,
+        _: Object<dyn Asker>,
+    ) -> Result<Object<dyn DesktopSession>, ProviderError> {
+        let session = self
+            .nt()?
+            .open_with(request, self.asks.asker())
+            .map_err(|why| self.asks.not_opened(why.status, why.message().to_string()))?;
+        self.asks.opened()?;
+        Ok(session)
+    }
+}
+
+impl TerminalSource for Windows {
+    fn describe(&self) -> Result<SourceInfo, ProviderError> {
+        TerminalSource::describe(&*self.nt()?).map(told)
+    }
+
+    fn open(&self, request: TerminalOpen) -> Result<Object<dyn Terminal>, ProviderError> {
+        self.used(|nt| TerminalSource::open(nt, request))
+    }
+}
+
+impl ExecSource for Windows {
+    fn describe(&self) -> Result<SourceInfo, ProviderError> {
+        ExecSource::describe(&*self.nt()?).map(told)
+    }
+
+    fn start(&self, request: ExecStart) -> Result<Object<dyn Process>, ProviderError> {
+        self.used(|nt| nt.start(request))
+    }
+}
+
+impl FilesSource for Windows {
+    fn describe(&self) -> Result<SourceInfo, ProviderError> {
+        FilesSource::describe(&*self.nt()?).map(told)
+    }
+
+    fn open_dir(&self, path: &str) -> Result<Object<dyn Directory>, ProviderError> {
+        self.used(|nt| nt.open_dir(path))
+    }
+
+    fn rename_across(
+        &self,
+        from_root: &str,
+        from: &str,
+        to_root: &str,
+        to: &str,
+        overwrite: bool,
+    ) -> Result<(), ProviderError> {
+        self.used(|nt| nt.rename_across(from_root, from, to_root, to, overwrite))
+    }
+}
+
 /// What a machine opened with `scheme` can give anybody.
 pub(crate) fn acts(scheme: &str) -> &'static [Permission] {
-    if scheme == "ssh" {
+    if scheme == "nt" {
+        &[
+            Permission::Info,
+            Permission::GuiView,
+            Permission::GuiSound,
+            Permission::GuiInput,
+            Permission::GuiClipboard,
+            Permission::Shell,
+            Permission::Exec,
+            Permission::FsRead,
+            Permission::FsWrite,
+        ]
+    } else if scheme == "ssh" {
         &[
             Permission::Info,
             Permission::Shell,
@@ -336,6 +465,20 @@ pub(crate) fn sources(target: Target, asks: &Arc<Asks>) -> Result<Sources, Strin
             .with_terminal(SOURCE, Arc::clone(&ssh) as Arc<dyn TerminalSource>)
             .with_exec(SOURCE, Arc::clone(&ssh) as Arc<dyn ExecSource>)
             .with_files(SOURCE, ssh)
+            .with_access(Capability::Terminal, [SOURCE])
+            .with_access(Capability::Exec, [SOURCE])
+            .with_access(Capability::Files, [SOURCE]));
+    }
+    if scheme == "nt" {
+        let settings = NtSettings::from_value(&settings).map_err(|why| why.to_string())?;
+        let machine = Windows::new(settings, asks).map_err(|why| why.message().to_string())?;
+        let machine = Arc::new(machine);
+        return Ok(sources
+            .with_desktop(SOURCE, Arc::clone(&machine) as Arc<dyn DesktopSource>)
+            .with_terminal(SOURCE, Arc::clone(&machine) as Arc<dyn TerminalSource>)
+            .with_exec(SOURCE, Arc::clone(&machine) as Arc<dyn ExecSource>)
+            .with_files(SOURCE, machine)
+            .with_access(Capability::Desktop, [SOURCE])
             .with_access(Capability::Terminal, [SOURCE])
             .with_access(Capability::Exec, [SOURCE])
             .with_access(Capability::Files, [SOURCE]));

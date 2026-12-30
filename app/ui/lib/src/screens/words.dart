@@ -82,6 +82,10 @@ IconData iconOf(Record record, {bool open = false}) => switch (record) {
       {'surface': 'desktop'} => Icons.desktop_windows_outlined,
       _ => Icons.terminal,
     },
+    'nt' => switch (options?['show']) {
+      {'surface': 'terminal'} => Icons.terminal,
+      _ => Icons.desktop_windows_outlined,
+    },
     'vnc' || 'rdp' => Icons.desktop_windows_outlined,
     _ => Icons.terminal,
   },

@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   for them in folders, with hosts and profiles they take settings from.
 - Machines with a Bohío node, and machines without one: ssh, telnet, serial lines, VNC, RDP, Android phones over adb, IPMI's
   serial console, the virtual machines of Proxmox VE and the console of a Dell iDRAC9.
+- A Windows machine as one connection, `nt://USER@HOST`: its desktop, or a PowerShell prompt over WinRM. An app that is let in
+  also gets its commands and, once a share is named, its files.
 - Search on the local network, in Proxmox VE, behind a Redfish controller, among phones and behind other nodes.
 - The app as a gateway: another app or Bohío node may be let in, and reaches what this one reaches. While other computers are let in it
   is announced on the local network, without the computer's name, and another app finds it there; this can be turned off.

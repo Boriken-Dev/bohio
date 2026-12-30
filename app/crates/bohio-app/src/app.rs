@@ -838,8 +838,9 @@ struct State {
     distrusted: Option<String>,
     /// The person said so.
     declined: bool,
-    /// The key the machine is trusted by, for a session that connects again and again.
-    known: Option<String>,
+    /// The name the machine is trusted under and the key it is known by, for a session that connects again and again. What
+    /// serves its screen may have a port that the address does not say.
+    known: Option<(String, String)>,
     live: Option<Live>,
 }
 
@@ -912,7 +913,9 @@ impl Session {
         self.changed.notify_all();
         if let (Some(shown), true, Some(memory)) = (trusted, always, &self.memory) {
             match memory.trust(&shown) {
-                Ok(()) => lock(&self.state).known = Some(shown.fingerprint),
+                Ok(()) => {
+                    lock(&self.state).known = Some((shown.machine, shown.fingerprint));
+                }
                 Err(error) => self.said(Said::Wrong(format!(
                     "that {} is trusted could not be kept: {error}",
                     shown.machine
@@ -1112,6 +1115,8 @@ impl Session {
         let known = shown.and_then(|shown| Some((shown, memory?.trusted(&shown.machine)?)));
         let answer = known.map(|(shown, known)| {
             if known.fingerprint == shown.fingerprint {
+                let is = (shown.machine.clone(), shown.fingerprint.clone());
+                lock(&self.state).known.get_or_insert(is);
                 (Reply::trusting(&known.fingerprint, false), None)
             } else {
                 (Reply::declined(), Some(another_key(shown, &known)))
@@ -1320,13 +1325,16 @@ impl Session {
         let Some(memory) = &self.memory else {
             return false;
         };
-        let now = memory.trusted(&memory.opening.address);
-        let now = now.map(|trusted| trusted.fingerprint);
-        let mut state = lock(&self.state);
-        if state.known.is_none() {
-            state.known.clone_from(&now);
+        let known = lock(&self.state).known.clone();
+        let address = &memory.opening.address;
+        let machine = known.as_ref().map_or(address, |(machine, _)| machine);
+        let now = memory.trusted(machine);
+        let now = now.map(|trusted| (machine.clone(), trusted.fingerprint));
+        if known.is_none() {
+            lock(&self.state).known = now;
+            return false;
         }
-        state.known != now
+        known != now
     }
 
     /// The end of a session whose machine is not the one that was meant.

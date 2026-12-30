@@ -61,6 +61,7 @@ class PlayedCore implements Core {
     ProtocolsProtocolsItem(scheme: 'telnet', inTheClear: true),
     ProtocolsProtocolsItem(scheme: 'serial'),
     ProtocolsProtocolsItem(scheme: 'vnc', screen: true),
+    ProtocolsProtocolsItem(scheme: 'nt', screen: true, terminal: true),
   ]);
 
   @override
@@ -826,6 +827,24 @@ void main() {
     core.isOpen();
     await tester.pump();
     expect(find.byIcon(Icons.no_encryption_outlined), findsOne);
+  });
+
+  testWidgets('a Windows machine opens its screen, or a terminal when chosen', (
+    tester,
+  ) async {
+    await start(tester);
+    await openTo(tester, 'nt://ana@attic');
+    expect(core.opened.last.surface, isA<OpenSurfaceDesktop>());
+    sessions.show(null);
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const ValueKey('address')),
+      'nt://ana@attic',
+    );
+    await tester.pump();
+    await tester.tap(find.text('Terminal'));
+    await openTo(tester, 'nt://ana@attic');
+    expect(core.opened.last.surface, isA<OpenSurfaceTerminal>());
   });
 
   testWidgets('a machine without Bohío opens what its protocol has', (

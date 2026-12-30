@@ -5,7 +5,7 @@ members = ["crates/bohio-app-cli", "crates/bohio-app-collection", "crates/bohio-
 [workspace.package]
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.100"
 license = "MPL-2.0"
 repository = "https://github.com/Boriken-Dev/bohio"
 publish = false
@@ -21,6 +21,7 @@ bohio-proto = { path = "../crates/bohio-proto" }
 # What reaches a machine that has no Bohío, and what it asks the person.
 bohio-api = { path = "../crates/bohio-api" }
 bohio-mdns = { path = "../providers/mdns" }
+bohio-nt = { path = "../providers/nt" }
 bohio-serial = { path = "../providers/terminal/serial" }
 bohio-android = { path = "../providers/android" }
 bohio-ipmi = { path = "../providers/ipmi" }

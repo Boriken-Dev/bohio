@@ -642,9 +642,12 @@ pub struct Way {
 pub struct Protocol {
     /// What an address of it begins with, without `://`.
     pub scheme: String,
-    /// Its machines show a screen, so what to open there is [`Surface::Desktop`]; else a terminal.
+    /// Its machines show a screen, which is what to open there when nothing else is said: [`Surface::Desktop`].
     #[map(default)]
     pub screen: bool,
+    /// Its machines give a terminal. With a screen beside it, either is opened there.
+    #[map(default)]
+    pub terminal: bool,
     /// All that crosses can be read on the way, whatever the machine is set to.
     #[map(default)]
     pub in_the_clear: bool,

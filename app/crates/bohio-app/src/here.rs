@@ -10,8 +10,8 @@ use guatiao::library::registry::Registry;
 use guatiao::library::{Instance, InstantiateError, Object, Offer, ProviderError};
 use guatiao::schema::validate::read_text;
 use guatiao::schema::{FieldRef, SchemaRef};
-use guatiao::value::TryAsRef;
-use guatiao::{Alloc, Map, Status, Value};
+use guatiao::value::{TryAsMut, TryAsRef};
+use guatiao::{Alloc, Map, Schema, Status, Value};
 
 use crate::desktop::Desktop;
 use crate::link::Over;
@@ -33,6 +33,28 @@ struct Protocol {
 enum Shows {
     Terminal,
     Screen,
+    /// Its screen, unless a terminal is asked for.
+    Either,
+}
+
+/// What a connection to a machine that has both opens. It is kept as a [`Surface`] is written.
+#[derive(Schema)]
+#[map(tag = "surface", rename_all = "snake_case")]
+#[expect(dead_code, reason = "only described")]
+enum Choice {
+    #[schema(title = "A terminal")]
+    Terminal,
+    #[schema(title = "The screen")]
+    Desktop,
+}
+
+/// The setting for it, beside the provider's own.
+#[derive(Schema)]
+#[expect(dead_code, reason = "only described")]
+struct Shown {
+    /// What to open there; the screen when absent.
+    #[schema(title = "Opens")]
+    show: Option<Choice>,
 }
 
 /// Where an address says the machine is, by the names the provider's settings have for it.
@@ -40,7 +62,8 @@ enum Place {
     /// On the network, with an account when the protocol itself has one.
     Host {
         host: &'static str,
-        port: &'static str,
+        /// Without one, what is served there has ports of its own among the settings.
+        port: Option<&'static str>,
         usual: u16,
         user: Option<&'static str>,
         /// It is a guest of the server there, `/NAME/NUMBER`: the settings that say them.
@@ -52,13 +75,13 @@ enum Place {
     Phone(&'static str),
 }
 
-const PROTOCOLS: [Protocol; 14] = [
+const PROTOCOLS: [Protocol; 15] = [
     Protocol {
         scheme: "ssh",
         provider: "ssh",
         place: Place::Host {
             host: "host",
-            port: "port",
+            port: Some("port"),
             usual: 22,
             user: Some("user"),
             guest: None,
@@ -72,7 +95,7 @@ const PROTOCOLS: [Protocol; 14] = [
         provider: "telnet",
         place: Place::Host {
             host: "host",
-            port: "port",
+            port: Some("port"),
             usual: 23,
             user: None,
             guest: None,
@@ -99,7 +122,7 @@ const PROTOCOLS: [Protocol; 14] = [
         provider: "ipmi",
         place: Place::Host {
             host: "host",
-            port: "port",
+            port: Some("port"),
             usual: 623,
             user: Some("user"),
             guest: None,
@@ -113,7 +136,7 @@ const PROTOCOLS: [Protocol; 14] = [
         provider: "vnc",
         place: Place::Host {
             host: "host",
-            port: "port",
+            port: Some("port"),
             usual: 5900,
             user: Some("user"),
             guest: None,
@@ -129,12 +152,27 @@ const PROTOCOLS: [Protocol; 14] = [
         provider: "rdp",
         place: Place::Host {
             host: "host",
-            port: "port",
+            port: Some("port"),
             usual: 3389,
             user: Some("user"),
             guest: None,
         },
         shows: Shows::Screen,
+        in_the_clear: false,
+        may_lack_key: false,
+    },
+    // A Windows machine as a whole: its desktop, and a PowerShell prompt over WinRM.
+    Protocol {
+        scheme: "nt",
+        provider: "nt",
+        place: Place::Host {
+            host: "host",
+            port: None,
+            usual: 3389,
+            user: Some("user"),
+            guest: None,
+        },
+        shows: Shows::Either,
         in_the_clear: false,
         may_lack_key: false,
     },
@@ -144,7 +182,7 @@ const PROTOCOLS: [Protocol; 14] = [
         provider: "idrac",
         place: Place::Host {
             host: "host",
-            port: "port",
+            port: Some("port"),
             usual: 443,
             user: Some("user"),
             guest: None,
@@ -180,7 +218,7 @@ const fn on_proxmox(scheme: &'static str, provider: &'static str, shows: Shows) 
         provider,
         place: Place::Host {
             host: "host",
-            port: "port",
+            port: Some("port"),
             usual: 8006,
             user: Some("user"),
             guest: Some(("node", "vmid")),
@@ -198,7 +236,7 @@ const fn on_the_network(scheme: &'static str, provider: &'static str, usual: u16
         provider,
         place: Place::Host {
             host: "host",
-            port: "port",
+            port: Some("port"),
             usual,
             user: None,
             guest: None,
@@ -224,23 +262,30 @@ impl Protocol {
                 guest,
                 ..
             } => {
-                [*host, *port].contains(&name)
-                    || *user == Some(name)
+                *host == name
+                    || [*port, *user].contains(&Some(name))
                     || guest.is_some_and(|(of, number)| of == name || number == name)
             }
             Place::Device(place) | Place::Phone(place) => *place == name,
         }
     }
 
-    fn offer(&self) -> Result<Source, String> {
+    /// Its provider, for a terminal when `terminal` and there is a choice.
+    fn offer(&self, terminal: bool) -> Result<Source, String> {
         let providers = providers();
-        let offer = match self.shows {
-            Shows::Terminal => providers
+        let terminal = match self.shows {
+            Shows::Terminal => true,
+            Shows::Screen => false,
+            Shows::Either => terminal,
+        };
+        let offer = if terminal {
+            providers
                 .offer::<dyn TerminalSource>(self.provider)
-                .map(|offer| offer.map(Source::Terminal)),
-            Shows::Screen => providers
+                .map(|offer| offer.map(Source::Terminal))
+        } else {
+            providers
                 .offer::<dyn DesktopSource>(self.provider)
-                .map(|offer| offer.map(Source::Screen)),
+                .map(|offer| offer.map(Source::Screen))
         };
         match offer {
             Some(Ok(offer)) => Ok(offer),
@@ -272,6 +317,8 @@ pub(crate) fn providers() -> MutexGuard<'static, Registry> {
             .expect("the vnc provider registers");
         all.register_local("bohio-rdp", bohio_rdp::library)
             .expect("the rdp provider registers");
+        all.register_local("bohio-nt", bohio_nt::library)
+            .expect("the nt provider registers");
         all.register_local("bohio-mdns", bohio_mdns::library)
             .expect("the mdns provider registers");
         all.register_local("bohio-proxmox", bohio_proxmox::library)
@@ -312,7 +359,8 @@ pub(crate) fn opens(scheme: &str) -> bool {
 pub(crate) fn protocols() -> Protocols {
     let protocols = PROTOCOLS.iter().map(|known| model::Protocol {
         scheme: known.scheme.to_owned(),
-        screen: known.shows == Shows::Screen,
+        screen: known.shows != Shows::Terminal,
+        terminal: known.shows != Shows::Screen,
         in_the_clear: known.in_the_clear,
     });
     Protocols {
@@ -323,7 +371,7 @@ pub(crate) fn protocols() -> Protocols {
 
 /// What a machine of `scheme` shows when nothing else is said.
 pub(crate) fn usual(scheme: &str) -> Surface {
-    if Protocol::of(scheme).is_some_and(|known| known.shows == Shows::Screen) {
+    if shows_a_screen(scheme) {
         Surface::Desktop { display: None }
     } else {
         Surface::Terminal {
@@ -336,9 +384,14 @@ pub(crate) fn usual(scheme: &str) -> Surface {
     }
 }
 
-/// Whether what opens `scheme` shows a screen rather than a terminal.
+/// Whether machines of `scheme` show a screen.
 pub(crate) fn shows_a_screen(scheme: &str) -> bool {
-    Protocol::of(scheme).is_some_and(|known| known.shows == Shows::Screen)
+    Protocol::of(scheme).is_some_and(|known| known.shows != Shows::Terminal)
+}
+
+/// Whether machines of `scheme` give a terminal.
+pub(crate) fn has_a_terminal(scheme: &str) -> bool {
+    Protocol::of(scheme).is_some_and(|known| known.shows != Shows::Screen)
 }
 
 /// The port on which machines of `scheme` take TCP connections, unless their address names one. `None` when they take none.
@@ -364,8 +417,12 @@ pub(crate) fn opened_by(scheme: &str, id: &str) -> bool {
 /// for.
 pub(crate) fn forms() -> Result<Vec<(String, RecordForm)>, String> {
     let form = |known: &Protocol| {
-        let offer = known.offer()?;
+        let offer = known.offer(false)?;
         let schema = offer.config_schema().ok_or("it describes no settings")?;
+        let schema = match known.shows {
+            Shows::Either => &with_choice(schema).ok_or("its settings do not read")?,
+            _ => schema,
+        };
         RecordForm::of_settings(schema, |field| {
             known.is_place(field.key()) || field.is_sensitive()
         })
@@ -373,6 +430,21 @@ pub(crate) fn forms() -> Result<Vec<(String, RecordForm)>, String> {
         .map_err(|error| error.to_string())
     };
     PROTOCOLS.iter().map(form).collect()
+}
+
+/// `schema` with what to open before its own fields.
+fn with_choice(schema: &Value) -> Option<Value> {
+    const FIELDS: &str = "properties";
+    let choice = Shown::schema().ok()?;
+    let choice = TryAsRef::<Map>::try_as_ref(&choice)?.get(FIELDS)?;
+    let mut fields = TryAsRef::<Map>::try_as_ref(choice)?.clone();
+    let mut schema = schema.clone();
+    let whole = TryAsMut::<Map>::try_as_mut(&mut schema)?;
+    for field in TryAsRef::<Map>::try_as_ref(whole.get(FIELDS)?)?.iter() {
+        fields.set(field.key(), field.value().clone());
+    }
+    whole.set(FIELDS, fields);
+    Some(schema)
 }
 
 /// `settings` as the provider of `scheme` takes them. `stated` says whether the connection itself says one, rather than
@@ -386,7 +458,7 @@ pub(crate) fn fitting<'a>(
     settings: impl Iterator<Item = (&'a String, &'a Value, bool)>,
 ) -> Result<BTreeMap<String, Value>, String> {
     let known = Protocol::of(scheme).ok_or_else(|| format!("{scheme} is not opened here"))?;
-    let offer = known.offer()?;
+    let offer = known.offer(false)?;
     fit(
         scheme,
         offer.config_schema(),
@@ -472,7 +544,7 @@ impl Target {
                 "the address holds a {secret}. Leave it out: it is asked for when it is needed"
             ));
         }
-        let offer = known.offer()?;
+        let offer = known.offer(matches!(request.surface, Surface::Terminal { .. }))?;
         let schema = offer.config_schema().and_then(SchemaRef::new);
         let follows = typed.path.as_deref().unwrap_or("");
         let (path, said) = bohio_app_collection::options_of(follows)?;
@@ -518,14 +590,28 @@ impl Target {
                         ));
                     }
                 };
-                let at = typed.port.unwrap_or(*usual);
-                let whole = crate::address::join(scheme, &name, Some(at), &inside);
+                let at = port.map(|port| (port, typed.port.unwrap_or(*usual)));
+                if at.is_none() && typed.port.is_some() {
+                    return Err(format!(
+                        "an address of {scheme} has no port: its settings name one for each part"
+                    ));
+                }
+                let whole = crate::address::join(scheme, &name, at.map(|(_, at)| at), &inside);
                 settings.set(host, Value::from(name.as_str()));
-                settings.set(port, Value::from(i64::from(at)));
+                if let Some((port, at)) = at {
+                    settings.set(port, Value::from(i64::from(at)));
+                }
                 if let Some(account) = account {
                     let user = request.username.or(typed_user);
                     if let Some(user) = user.filter(|user| !user.is_empty()) {
                         settings.set(account, Value::from(user.as_str()));
+                    } else if schema
+                        .and_then(|schema| schema.find(account))
+                        .is_some_and(|field| field.is_required())
+                    {
+                        return Err(format!(
+                            "{scheme} needs the name of an account, as in {scheme}://USER@{name}"
+                        ));
                     }
                 } else if typed_user.is_some() {
                     return Err(format!(
@@ -614,11 +700,12 @@ fn guest_of(path: &str) -> Option<(&str, u32)> {
     (!name.is_empty()).then_some((name, number))
 }
 
-/// The name under which a machine opened with `scheme` is trusted. What finds a cluster's machines and what opens them
-/// meet the same server, which a person is asked about once.
+/// The name under which a machine opened with `scheme` is trusted. What meets the same server is asked about once: what
+/// finds a cluster's machines and what opens them, and the desktop of a Windows machine whichever way it is opened.
 pub(crate) fn trusted_by(scheme: &str) -> &str {
     match scheme {
         "vnc+pve" | "serial+pve" => "proxmox",
+        "nt" => "rdp",
         other => other,
     }
 }
@@ -772,6 +859,40 @@ mod tests {
             assert_eq!(settings.get(name), Some(&value), "{name}");
         }
         assert!(matches!(target.what, What::Screen(..)));
+    }
+
+    #[test]
+    fn a_windows_machine_opens_its_screen_or_a_prompt_with_an_account() {
+        let of = |address: &str, surface| Target::new("nt", Open::new(address, surface));
+        let (target, address) = of("nt://ana@win.lan", usual("nt")).unwrap();
+        assert_eq!(address, "nt://win.lan");
+        assert!(matches!(target.what, What::Screen(..)));
+        let (target, _) = of("nt://ana@win.lan", usual("ssh")).unwrap();
+        assert!(matches!(target.what, What::Terminal(..)));
+        let settings = <&Map>::try_from(&target.settings).unwrap();
+        assert_eq!(settings.get("user"), Some(&Value::from("ana")));
+
+        assert!(
+            of("nt://win.lan", usual("nt"))
+                .err()
+                .unwrap()
+                .contains("nt://USER@win.lan")
+        );
+        assert!(
+            of("nt://ana@win.lan:3390", usual("nt"))
+                .err()
+                .unwrap()
+                .contains("port")
+        );
+
+        let forms = forms().unwrap();
+        let (_, form) = forms.iter().find(|(scheme, _)| scheme == "nt").unwrap();
+        let schema = SchemaRef::new(&form.schema).unwrap();
+        let first: Vec<_> = schema
+            .fields()
+            .map(|field| field.key().to_owned())
+            .collect();
+        assert_eq!(first, ["show", "domain", "rdp", "winrm", "smb"]);
     }
 
     /// A box without a name leaves the person to guess from its explanation.

@@ -36,7 +36,12 @@ class ConnectForm extends StatefulWidget {
 
 class _ConnectFormState extends State<ConnectForm> {
   final _address = TextEditingController();
-  OpenSurface _surface = _terminal;
+
+  /// What the person chose, if they did.
+  OpenSurface? _chosen;
+
+  OpenSurface get _surface =>
+      _chosen ?? widget.core.spoken.usualOf(_address.text);
 
   static const _terminal = OpenSurfaceTerminal();
   static const _desktop = OpenSurfaceDesktop();
@@ -109,33 +114,33 @@ class _ConnectFormState extends State<ConnectForm> {
                   border: OutlineInputBorder(),
                 ),
               ),
-              // A machine without Bohío has one or the other.
+              // Most machines without Bohío have one or the other.
               ListenableBuilder(
                 listenable: _address,
-                builder: (context, choice) =>
-                    widget.core.spoken.isNode(_address.text)
-                    ? choice!
-                    : const SizedBox.shrink(),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: SegmentedChoice<OpenSurface>(
-                    label: 'What to open',
-                    options: const [
-                      SegmentOption(
-                        value: _terminal,
-                        label: 'Terminal',
-                        icon: Icons.terminal,
+                builder: (context, _) =>
+                    !widget.core.spoken.hasBoth(_address.text)
+                    ? const SizedBox.shrink()
+                    : Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: SegmentedChoice<OpenSurface>(
+                          label: 'What to open',
+                          options: const [
+                            SegmentOption(
+                              value: _terminal,
+                              label: 'Terminal',
+                              icon: Icons.terminal,
+                            ),
+                            SegmentOption(
+                              value: _desktop,
+                              label: 'Screen',
+                              icon: Icons.desktop_windows_outlined,
+                            ),
+                          ],
+                          selected: _surface,
+                          onChanged: (surface) =>
+                              setState(() => _chosen = surface),
+                        ),
                       ),
-                      SegmentOption(
-                        value: _desktop,
-                        label: 'Screen',
-                        icon: Icons.desktop_windows_outlined,
-                      ),
-                    ],
-                    selected: _surface,
-                    onChanged: (surface) => setState(() => _surface = surface),
-                  ),
-                ),
               ),
               ListenableBuilder(
                 listenable: _address,

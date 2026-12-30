@@ -211,16 +211,16 @@ Open requestFor(Resolved resolved, String name, Spoken spoken) {
   final port = resolved.port?.value;
   final address = resolved.address?.value ?? name;
   final node = resolved.scheme == 'bohio';
-  final show = node ? resolved.options['show']?.value : null;
   final place = port == null
       ? address
       : '${address.contains(':') ? '[$address]' : address}:$port';
   final whole = node ? place : '${resolved.scheme}://$place';
+  final show = spoken.hasBoth(whole) ? resolved.options['show']?.value : null;
   return Open(
     address: whole,
     surface: spoken.surfaceOf(
       whole,
-      show == null ? const OpenSurfaceTerminal() : OpenSurface.fromDart(show),
+      show == null ? spoken.usualOf(whole) : OpenSurface.fromDart(show),
     ),
   );
 }

@@ -4,7 +4,7 @@
 mod common;
 
 use bohio_app::model::{Reply, Surface};
-use bohio_app::{request_of, usual_surface};
+use bohio_app::{has_a_terminal, request_of, usual_surface};
 use bohio_app_collection::{Record, Shelf};
 use guatiao::Value;
 
@@ -27,13 +27,32 @@ fn an_address_shows_a_screen_only_where_machines_have_one() {
             "{address}: {shown:?}"
         );
     }
-    for address in ["vnc://host", "rdp://host"] {
+    for address in ["vnc://host", "rdp://host", "nt://host"] {
         let shown = usual_surface(address);
         assert!(
             matches!(shown, Surface::Desktop { .. }),
             "{address}: {shown:?}"
         );
     }
+}
+
+#[test]
+fn a_kept_windows_machine_opens_its_screen_unless_a_terminal_is_kept() {
+    let mut row = connection("box", "nt", "win.lan:1");
+    row.port = None;
+    row.username = Some("ana".to_owned());
+    let opens = |row: &bohio_app_collection::Connection| {
+        let shelf: Shelf = [Record::Connection(row.clone())].into_iter().collect();
+        request_of(&shelf.connection("box").expect("it is there")).expect("it opens")
+    };
+    let screen = opens(&row);
+    assert_eq!(screen.address, "nt://win.lan");
+    assert!(matches!(screen.surface, Surface::Desktop { .. }));
+    let mut show = guatiao::Map::new();
+    show.set("surface", "terminal");
+    row.options.insert("show".to_owned(), Value::from(show));
+    assert!(matches!(opens(&row).surface, Surface::Terminal { .. }));
+    assert!(has_a_terminal("nt://ana@win.lan") && !has_a_terminal("rdp://win.lan"));
 }
 
 #[test]

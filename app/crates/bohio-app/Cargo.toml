@@ -19,6 +19,7 @@ bohio-proto.workspace = true
 bohio-android.workspace = true
 bohio-ipmi.workspace = true
 bohio-mdns.workspace = true
+bohio-nt.workspace = true
 bohio-proxmox.workspace = true
 bohio-rdp.workspace = true
 bohio-redfish.workspace = true

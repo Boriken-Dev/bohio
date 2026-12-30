@@ -52,3 +52,9 @@ pub use vault::{VaultError, Vaults};
 pub fn usual_surface(address: &str) -> model::Surface {
     here::usual(&address::own_scheme(address).unwrap_or_default())
 }
+
+/// Whether the machine `address` names gives a terminal.
+#[must_use]
+pub fn has_a_terminal(address: &str) -> bool {
+    address::own_scheme(address).is_none_or(|scheme| here::has_a_terminal(&scheme))
+}

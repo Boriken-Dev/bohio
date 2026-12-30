@@ -13,7 +13,12 @@
           },
           "screen": {
             "type": "boolean",
-            "description": "Its machines show a screen, so what to open there is [`Surface::Desktop`]; else a terminal.",
+            "description": "Its machines show a screen, which is what to open there when nothing else is said: [`Surface::Desktop`].",
+            "default": false
+          },
+          "terminal": {
+            "type": "boolean",
+            "description": "Its machines give a terminal. With a screen beside it, either is opened there.",
             "default": false
           },
           "in_the_clear": {

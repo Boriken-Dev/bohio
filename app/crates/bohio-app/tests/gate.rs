@@ -1,6 +1,8 @@
 //! Other apps see and open what the person shares with them, over loopback: machines with and without Bohío.
 
 mod common;
+#[allow(dead_code)]
+mod machine;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -28,7 +30,7 @@ use bohio_proto::gateway::Machine;
 use bohio_proto::gui::{GuiRequest, Snapshot, Want};
 use bohio_proto::shell::Request as Terminal;
 use cabuya::auth::{Identity, Method, Proof, Trust};
-use guatiao::Timestamp;
+use guatiao::{Map, Timestamp, Value};
 
 use common::kept::*;
 use common::sftp::FOLDER;
@@ -578,6 +580,49 @@ fn a_screen_is_seen_through_it_and_only_seen_by_a_viewer() {
         );
     });
     assert!(questions(&told) >= 1, "it has a password: {told:?}");
+}
+
+#[test]
+fn a_windows_machine_is_one_machine_with_a_screen_a_terminal_and_files() {
+    let machine = machine::Machine::new();
+    let app = App::new();
+    let mut row = connection("win", "nt", "127.0.0.1:1");
+    row.port = None;
+    row.username = Some(machine::USER.to_owned());
+    let mut rdp = Map::new();
+    rdp.set("port", i64::from(machine.port));
+    let mut off = Map::new();
+    off.set("enabled", false);
+    row.options.insert("rdp".to_owned(), Value::from(rdp));
+    row.options.insert("winrm".to_owned(), Value::from(off));
+    keep(&app, Record::Connection(row));
+    let other = Other::let_in(&app);
+    share(
+        &app,
+        &other,
+        None,
+        &["machine.see", "info", "gui.view", "shell"],
+    );
+    assert_eq!(other.list()[0].acts, ["info", "shell", "gui.view"]);
+
+    let ((), told) = attended(&app, Some(machine::PASSWORD), || {
+        let reached = other.open("win").expect("the machine opens");
+        let gui = Gui::open_within(&reached.link, &GuiRequest::new([Want::View]), Some(WAIT))
+            .expect("its screen");
+        let shot = gui
+            .snapshot(&Snapshot::default(), Some(WAIT))
+            .expect("a picture");
+        assert!(shot.header.width > 0 && shot.header.height > 0);
+        // The part that is off is refused, and the screen goes on.
+        assert!(Shell::start(&reached.link, &Terminal::console(None), Some(WAIT)).is_err());
+        gui.snapshot(&Snapshot::default(), Some(WAIT))
+            .expect("another picture");
+    });
+    assert_eq!(
+        questions(&told),
+        2,
+        "the machine and the password: {told:?}"
+    );
 }
 
 #[test]

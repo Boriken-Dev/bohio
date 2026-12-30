@@ -251,7 +251,8 @@ class _Words extends FormWords {
       'driver' => const FieldText(
         help: 'What opens it, when several can. Left empty: the usual one',
       ),
-      'options.show' => const FieldText(help: '', unset: 'A terminal'),
+      // What its machines usually show is in the setting's own description.
+      'options.show' => const FieldText(unset: 'The usual one'),
       'options.carrier' => const FieldText(
         help: '',
         unset: 'A plain connection',

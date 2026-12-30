@@ -148,7 +148,7 @@ fn find(places: &Places, args: &ConnectArgs, world: &mut World<'_>) -> Result<Ta
         let words = format!("no connection is named {}", quoted(&address));
         return Err(Failure::usage(words));
     }
-    if matches!(bohio_app::usual_surface(&address), Surface::Desktop { .. }) {
+    if !bohio_app::has_a_terminal(&address) {
         return Err(screen(&quoted(&address)));
     }
     Ok(Target::Address(address))
@@ -158,8 +158,8 @@ fn saved(shelf: &Shelf, connection: &Connection, any: bool) -> Result<Target, Fa
     let resolved = shelf.resolve(connection);
     let request = bohio_app::request_of(&resolved).map_err(Failure::failed)?;
     let surface = match request.surface {
-        // A node has a terminal whatever its connection is set to show.
-        Surface::Desktop { .. } if any && resolved.scheme == "bohio" => terminal(),
+        // A machine that has both has a terminal whatever its connection is set to show.
+        Surface::Desktop { .. } if any && bohio_app::has_a_terminal(&request.address) => terminal(),
         Surface::Desktop { .. } => return Err(screen(&text::clean(&connection.name))),
         surface => surface,
     };

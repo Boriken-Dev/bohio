@@ -75,6 +75,7 @@ final class ProtocolsProtocolsItem {
   const ProtocolsProtocolsItem({
     required this.scheme,
     this.screen,
+    this.terminal,
     this.inTheClear,
   });
 
@@ -89,6 +90,7 @@ final class ProtocolsProtocolsItem {
     return ProtocolsProtocolsItem(
       scheme: g.required(map, 'scheme', path, g.readString),
       screen: g.optional(map, 'screen', path, g.readBool),
+      terminal: g.optional(map, 'terminal', path, g.readBool),
       inTheClear: g.optional(map, 'in_the_clear', path, g.readBool),
     );
   }
@@ -96,8 +98,11 @@ final class ProtocolsProtocolsItem {
   /// What an address of it begins with, without `://`.
   final String scheme;
 
-  /// Its machines show a screen, so what to open there is [`Surface::Desktop`]; else a terminal.
+  /// Its machines show a screen, which is what to open there when nothing else is said: [`Surface::Desktop`].
   final bool? screen;
+
+  /// Its machines give a terminal. With a screen beside it, either is opened there.
+  final bool? terminal;
 
   /// All that crosses can be read on the way, whatever the machine is set to.
   final bool? inTheClear;
@@ -106,6 +111,7 @@ final class ProtocolsProtocolsItem {
   Map<String, Object?> toDart() => {
     'scheme': scheme,
     'screen': ?screen,
+    'terminal': ?terminal,
     'in_the_clear': ?inTheClear,
   };
 
@@ -118,6 +124,7 @@ final class ProtocolsProtocolsItem {
       other is ProtocolsProtocolsItem &&
           g.equal(scheme, other.scheme) &&
           g.equal(screen, other.screen) &&
+          g.equal(terminal, other.terminal) &&
           g.equal(inTheClear, other.inTheClear);
 
   @override
@@ -125,6 +132,7 @@ final class ProtocolsProtocolsItem {
     ProtocolsProtocolsItem,
     scheme,
     screen,
+    terminal,
     inTheClear,
   ]);
 
@@ -132,6 +140,7 @@ final class ProtocolsProtocolsItem {
   String toString() =>
       'ProtocolsProtocolsItem(scheme: $scheme, '
       'screen: $screen, '
+      'terminal: $terminal, '
       'inTheClear: $inTheClear)';
 }
 

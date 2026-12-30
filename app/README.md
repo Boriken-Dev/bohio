@@ -31,6 +31,7 @@ Bohío itself is the library and the program in this repository; this app is one
   [coqui-db](https://github.com/Boriken-Dev/coqui-db) database. It works out what a connection inherits.
 - The ways to reach a machine are providers of [Bohío](https://github.com/Boriken-Dev/bohio), which the core opens in its own process,
   so no node is needed: `bohio-ssh`, `bohio-serial`, `bohio-telnet`, `bohio-vnc` (the console of a Dell server too), `bohio-rdp`,
+  `bohio-nt` (the desktop, a prompt, commands and files of a Windows machine),
   `bohio-android`, `bohio-ipmi`, `bohio-proxmox`, `bohio-redfish`, and `bohio-mdns` for what announces itself on the local network. A
   search asks as a session does, and what it needs besides is in the settings of a source. The app does not offer power and virtual
   media yet.

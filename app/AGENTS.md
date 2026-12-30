@@ -42,7 +42,7 @@ flutter analyze
 flutter test
 ```
 
-Rust 1.94; `FLUTTER_WINDOWING=true` for everything Flutter does. Tests run real nodes and played
+Rust 1.100; `FLUTTER_WINDOWING=true` for everything Flutter does. Tests run real nodes and played
 machines on loopback only, make no window and touch no clipboard. `BOHIO_APP_HOME` and `BOHIO_APP_CONFIG` keep a run away from the person's
 own files.
 
