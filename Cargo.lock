@@ -523,6 +523,7 @@ dependencies = [
  "bohio-test-plugin-exec",
  "bohio-test-plugin-other",
  "bohio-transfer",
+ "bohio-winrm",
  "bohio-x11",
  "cabuya",
  "cap-fs-ext",
@@ -920,6 +921,38 @@ version = "0.0.0-alpha.0"
 dependencies = [
  "bohio-api",
  "bohio-vnc",
+]
+
+[[package]]
+name = "bohio-winrm"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bohio-api",
+ "bytes",
+ "coqui-syshttp",
+ "http-body-util",
+ "hyper",
+ "psrp-rs",
+ "quick-xml",
+ "sspi",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tower-service",
+ "tracing",
+ "unicode-width",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "bohio-winrm-plugin"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "bohio-api",
+ "bohio-winrm",
 ]
 
 [[package]]
@@ -1530,11 +1563,14 @@ source = "git+https://github.com/Boriken-Dev/coqui-syshttp?rev=df4f353b05d29a33a
 dependencies = [
  "coqui-proxy",
  "coqui-sslcontext",
+ "hyper",
+ "hyper-util",
  "reqwest",
  "rustls",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "tower-service",
  "tracing",
  "ureq",
 ]
@@ -3116,7 +3152,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.61.2",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -5246,6 +5282,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "psrp-rs"
+version = "5.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a6cf0e0cbbb69ec42ff22b484801aed25fbb675c336f474a5de414f18e88e64"
+dependencies = [
+ "aes 0.9.4",
+ "async-trait",
+ "indexmap",
+ "quick-xml",
+ "rand 0.10.4",
+ "rsa 0.10.0",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "winrm-rs",
+ "zeroize",
+]
+
+[[package]]
 name = "pulseaudio"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5958,6 +6015,7 @@ version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e891af845473308773346dc847b2c23ee78fe442e0472ac50e22a18a93d3ae5a"
 dependencies = [
+ "serde",
  "zeroize",
 ]
 
@@ -7249,6 +7307,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "webpki-roots"
+version = "1.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
+dependencies = [
+ "rustls-pki-types",
+]
+
+[[package]]
 name = "wide"
 version = "0.7.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7637,6 +7704,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "winrm-rs"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "705c519d7ba4319777de56d5294309f6601623bb501fd231829745d258c9ac38"
+dependencies = [
+ "base64 0.23.1",
+ "http",
+ "hyper-util",
+ "idna",
+ "md-5 0.11.0",
+ "md4",
+ "quick-xml",
+ "rand 0.10.4",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "secrecy",
+ "sha2 0.11.1",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+ "uuid",
+ "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]

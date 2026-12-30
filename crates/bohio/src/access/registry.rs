@@ -1090,6 +1090,10 @@ fn builtin_registry() -> Registry {
     registry
         .register_local("bohio-smb", bohio_smb::library)
         .expect("the smb provider registers");
+    #[cfg(feature = "winrm")]
+    registry
+        .register_local("bohio-winrm", bohio_winrm::library)
+        .expect("the winrm provider registers");
     registry
 }
 

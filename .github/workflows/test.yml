@@ -39,8 +39,8 @@ jobs:
     timeout-minutes: 45
     runs-on: ${{ matrix.os }}
     env:
-      # IronRDP and smb2 need a newer Rust than the rest.
-      NEWER: ${{ matrix.toolchain == '1.89' && '--exclude bohio-rdp --exclude bohio-rdp-plugin --exclude bohio-smb --exclude bohio-smb-plugin' || '' }}
+      # IronRDP, smb2 and psrp-rs need a newer Rust than the rest.
+      NEWER: ${{ matrix.toolchain == '1.89' && '--exclude bohio-rdp --exclude bohio-rdp-plugin --exclude bohio-smb --exclude bohio-smb-plugin --exclude bohio-winrm --exclude bohio-winrm-plugin' || '' }}
     defaults:
       run:
         shell: bash
@@ -57,13 +57,13 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y socat xvfb libpipewire-0.3-dev libclang-dev pkg-config
       - name: The features this toolchain builds
-        # `--all-features` turns on `bohio/smb`, so the older toolchain is given every other feature by name.
+        # `--all-features` turns on `bohio/smb` and `bohio/winrm`, so the older toolchain is given every other feature by name.
         run: |
           features=--all-features
           if [ "${{ matrix.toolchain }}" = "1.89" ]; then
             list=$(cargo metadata --no-deps --format-version 1 \
-              | jq -r '[.packages[] | select(.name | test("^bohio-(rdp|smb)") | not) | .name as $p
-                        | .features | keys[] | "\($p)/\(.)" | select(. != "bohio/smb")] | join(",")' \
+              | jq -r '[.packages[] | select(.name | test("^bohio-(rdp|smb|winrm)") | not) | .name as $p
+                        | .features | keys[] | "\($p)/\(.)" | select(. != "bohio/smb" and . != "bohio/winrm")] | join(",")' \
               | tr -d '\r')
             features="--features $list"
           fi

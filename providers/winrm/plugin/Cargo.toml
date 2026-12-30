@@ -1,0 +1,24 @@
+[package]
+name = "bohio-winrm-plugin"
+description = "The Bohío winrm provider as a library a node maps at run time"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.100"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "winrm", "plugin"]
+categories = ["network-programming"]
+exclude = [".*", "*.local.*"]
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bohio-api.workspace = true
+bohio-winrm = { workspace = true }
+
+# The library's one exported symbol is what `providers!` writes: `unsafe` cannot be forbidden here.
+[lints.rust]
+missing_docs = "warn"

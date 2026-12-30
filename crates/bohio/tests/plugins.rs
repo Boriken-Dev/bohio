@@ -76,6 +76,34 @@ fn smb_plugin() -> Option<PathBuf> {
     Some(artifacts::find(&file).unwrap_or_else(|| panic!("{file} is not built")))
 }
 
+/// Built here, not as a dev-dependency: `bohio-winrm` needs a newer Rust than this crate, whose other tests an older one
+/// still runs. None when the toolchain is that older one.
+fn winrm_plugin() -> Option<PathBuf> {
+    let file = format!(
+        "{}bohio_winrm_plugin{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    );
+    if let Some(dir) = std::env::var_os("BOHIO_LIBRARY_DIR").map(PathBuf::from) {
+        let candidate = dir.join(&file);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    let profile = artifacts::profile_dir().expect("a target profile folder");
+    let built = std::process::Command::new(env!("CARGO"))
+        .args(["build", "-p", "bohio-winrm-plugin", "--target-dir"])
+        .arg(profile.parent().expect("a target directory"))
+        .output()
+        .expect("cargo runs");
+    let said = String::from_utf8_lossy(&built.stderr);
+    if !built.status.success() && said.contains("requires rustc") {
+        return None;
+    }
+    assert!(built.status.success(), "{said}");
+    Some(artifacts::find(&file).unwrap_or_else(|| panic!("{file} is not built")))
+}
+
 fn other_plugin() -> PathBuf {
     built("bohio_test_plugin_other")
 }
@@ -216,6 +244,34 @@ fn the_smb_library_loads_and_offers_the_smb_provider() {
     );
     if cfg!(feature = "smb") {
         // The node has `smb` built in, and a library never replaces a built-in provider.
+        assert!(
+            library.detail.contains("already registered"),
+            "{}",
+            library.detail
+        );
+    } else {
+        assert!(library.detail.contains("1 provider"), "{}", library.detail);
+    }
+}
+
+#[test]
+fn the_winrm_library_loads_and_offers_the_winrm_provider() {
+    let Some(plugin) = winrm_plugin() else {
+        eprintln!("SKIPPED: bohio-winrm needs a newer Rust than this one");
+        return;
+    };
+    let dir = private_directory();
+    let file = put(dir.path(), "winrm", &plugin);
+    let report = started(providers(&[&file], true));
+    let library = entry(&report, &file);
+    assert_eq!(library.state, LibraryState::Loaded, "{library:?}");
+    assert!(
+        library.detail.contains("bohio-winrm-plugin"),
+        "{}",
+        library.detail
+    );
+    if cfg!(feature = "winrm") {
+        // The node has `winrm` built in, and a library never replaces a built-in provider.
         assert!(
             library.detail.contains("already registered"),
             "{}",

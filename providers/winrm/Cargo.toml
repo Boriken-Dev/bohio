@@ -1,0 +1,38 @@
+[package]
+name = "bohio-winrm"
+description = "A Bohío provider for a Windows machine over WinRM: commands and a PowerShell prompt, by PowerShell remoting"
+version.workspace = true
+edition.workspace = true
+# psrp-rs needs it; the rest of the workspace builds with an older one.
+rust-version = "1.100"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bohio", "winrm", "powershell", "provider"]
+categories = ["network-programming", "command-line-utilities"]
+exclude = [".*", "*.local.*"]
+# Its git dependencies are unpublished: released once they are.
+publish = false
+
+[dependencies]
+bohio-api.workspace = true
+psrp-rs.workspace = true
+sspi.workspace = true
+coqui-syshttp = { workspace = true, features = ["hyper"] }
+hyper.workspace = true
+tower-service.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+quick-xml.workspace = true
+base64.workspace = true
+uuid.workspace = true
+url.workspace = true
+unicode-width.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+tokio-util.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

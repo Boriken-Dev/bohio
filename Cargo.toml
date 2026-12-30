@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/bohio/tests/plugin_other", "crates/bohio/tests/plugin_exec", "crates/bohio/tests/plugin_echo", "crates/bohio-api", "crates/bohio-x11", "providers/terminal/serial", "providers/terminal/serial/plugin", "providers/mdns", "providers/ssh", "providers/ssh/plugin", "providers/smb", "providers/smb/plugin", "providers/android", "providers/android/plugin", "providers/ipmi", "providers/ipmi/plugin", "providers/proxmox", "providers/proxmox/plugin", "providers/rdp", "providers/rdp/plugin", "providers/redfish", "providers/redfish/plugin", "providers/telnet", "providers/telnet/plugin", "providers/vnc", "providers/vnc/plugin", "crates/bohio-proto", "crates/bohio-transfer", "crates/bohio-client", "crates/bohio", "crates/bohio-bench"]
+members = ["crates/bohio/tests/plugin_other", "crates/bohio/tests/plugin_exec", "crates/bohio/tests/plugin_echo", "crates/bohio-api", "crates/bohio-x11", "providers/terminal/serial", "providers/terminal/serial/plugin", "providers/mdns", "providers/ssh", "providers/ssh/plugin", "providers/smb", "providers/smb/plugin", "providers/winrm", "providers/winrm/plugin", "providers/android", "providers/android/plugin", "providers/ipmi", "providers/ipmi/plugin", "providers/proxmox", "providers/proxmox/plugin", "providers/rdp", "providers/rdp/plugin", "providers/redfish", "providers/redfish/plugin", "providers/telnet", "providers/telnet/plugin", "providers/vnc", "providers/vnc/plugin", "crates/bohio-proto", "crates/bohio-transfer", "crates/bohio-client", "crates/bohio", "crates/bohio-bench"]
 
 [workspace.package]
 version = "0.0.0-alpha.0"
@@ -143,6 +143,22 @@ coqui-rfc2217 = { git = "https://github.com/Boriken-Dev/coqui-rfc2217", rev = "1
 smb2 = "0.46.1"
 # HTTPS and other encrypted connections of the providers: the system's proxy, and its trust in certificates.
 coqui-syshttp = { git = "https://github.com/Boriken-Dev/coqui-syshttp", rev = "df4f353b05d29a33a77095fbb97f27c0df2a3283", features = ["reqwest", "stream"] }
+# The `winrm` provider: PowerShell remoting (MS-PSRP), which needs Rust 1.100, and its sign-in (NTLM and Kerberos).
+psrp-rs = "5.1.1"
+sspi = { version = "0.24.0", default-features = false }
+# WS-Management over one kept HTTP/1.1 connection, and its XML.
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+tower-service = "0.3"
+http-body-util = "0.1"
+bytes = "1"
+quick-xml = "0.42"
+base64 = "0.22"
+uuid = { version = "1", default-features = false, features = ["v4"] }
+url = "2"
+async-trait = "0.1"
+tokio-util = { version = "0.7", default-features = false }
+# The width of what is typed at a prompt the node draws itself.
+unicode-width = "0.2"
 reqwest = { version = "0.13", default-features = false }
 # The WebSocket of a console of Proxmox VE.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
@@ -175,6 +191,7 @@ bohio-serial-plugin = { path = "providers/terminal/serial/plugin" }
 bohio-ssh = { path = "providers/ssh" }
 bohio-ssh-plugin = { path = "providers/ssh/plugin" }
 bohio-smb = { path = "providers/smb" }
+bohio-winrm = { path = "providers/winrm" }
 bohio-android = { path = "providers/android" }
 bohio-ipmi = { path = "providers/ipmi" }
 bohio-proxmox = { path = "providers/proxmox" }
