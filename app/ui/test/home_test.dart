@@ -2724,30 +2724,6 @@ void main() {
     expect(find.text('Nothing is remembered.'), findsOne);
   });
 
-  testWidgets('what an earlier file held is told, and what was left out', (
-    tester,
-  ) async {
-    await start(tester, size: wide);
-    core.kept.imported = Imported(
-      new_: BigInt.two,
-      leftovers: const [
-        ImportedLeftoversItem(
-          section: 'providers',
-          entry: 1,
-          field: 'password',
-          words: 'it stays in the file',
-        ),
-      ],
-    );
-    unawaited(
-      takeOver(tester.element(find.byType(ConnectForm)), sessions, 'old.toml'),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('2 entries were taken over'), findsOne);
-    expect(find.text('providers, entry 1, password'), findsOne);
-    expect(find.text('it stays in the file'), findsOne);
-  });
-
   test('every look can be read, light and dark', () {
     expect(
       {for (final look in looks) look.id: checkLook(look.branded(brand))},

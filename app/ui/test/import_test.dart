@@ -40,13 +40,8 @@ Connection ssh(String id, String name, {String? parent}) => Connection(
   parent: parent,
 );
 
-ImportedLeftoversItem left(String section, String field, String words) =>
-    ImportedLeftoversItem(
-      section: section,
-      entry: 1,
-      field: field,
-      words: words,
-    );
+FoundLeftoversItem left(String section, String field, String words) =>
+    FoundLeftoversItem(section: section, entry: 1, field: field, words: words);
 
 List<String> names(Iterable<Record> records) => [
   for (final each in records) each.name,

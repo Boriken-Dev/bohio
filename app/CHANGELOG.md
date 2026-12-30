@@ -19,6 +19,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Vaults in the settings: how each stands, opening and locking them, what their providers offer (such as making their file),
   adding, changing, renaming and removing them. A vault's file is chosen in the system's dialog; on Android and televisions, which
   have none that names a file, one in the app's own folder is offered.
-- Import from PuTTY, mRemoteNG, Remmina, `.rdp` files, this app's own export and the `config.toml` of Batey, as the app was called before. Passwords are
-  never taken over.
+- Import from PuTTY, mRemoteNG, Remmina, `.rdp` files and this app's own export. Passwords are never taken over.
 - `bohio-app-cli`: the same connections in a console, and a gateway without a window.

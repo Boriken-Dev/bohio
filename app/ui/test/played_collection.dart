@@ -7,7 +7,6 @@ class PlayedCollection implements Collection {
   final openings = <HistoryOpeningsItem>[];
   final machines = <TrustedMachinesMachinesItem>[];
   var chosen = const Choices(keepHistory: true);
-  var imported = Imported(new_: BigInt.zero, leftovers: const []);
   String? refusal;
 
   /// The native core's own, for what keeps nothing: how the records are filled in, and how addresses read.
@@ -129,12 +128,6 @@ class PlayedCollection implements Collection {
   void choose(Choices choices) {
     _check();
     chosen = choices;
-  }
-
-  @override
-  Imported import(String file) {
-    _check();
-    return imported;
   }
 
   @override

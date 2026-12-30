@@ -19,7 +19,6 @@ Future<void> main(List<String> arguments) async {
       ('forms', 'Forms'),
       ('protocols', 'Protocols'),
       ('history', 'History'),
-      ('imported', 'Imported'),
       ('found', 'Found'),
       ('choices', 'Choices'),
       ('node_options', 'NodeOptions'),

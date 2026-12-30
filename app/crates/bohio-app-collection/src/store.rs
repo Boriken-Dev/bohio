@@ -4,16 +4,15 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use coqui_db::records::{
-    AnyTable, ColumnKind, Expr, Filter, Order, Query, RecordSchema, RecordTx, Step, Store, Stored,
+    AnyTable, ColumnKind, Expr, Filter, Order, Query, RecordSchema, RecordTx, Store, Stored,
     Table,
 };
 use coqui_db::{Database, ErrorKind, Location, Value as Cell};
 use guatiao::value::visit::{FromWalk, Walk};
 use guatiao::{FromValue, Schema, ToValue};
 
-use crate::import::Import;
 use crate::record::{
-    Choices, Connection, Folder, Guest, Host, Kind, Leftover, Opening, Profile, Record, Share,
+    Choices, Connection, Folder, Guest, Host, Kind, Opening, Profile, Record, Share,
     Source, Trusted,
 };
 
@@ -127,7 +126,6 @@ struct Tables {
     sources: Table<Source>,
     openings: Table<Opening>,
     choices: Table<Choices>,
-    leftovers: Table<Leftover>,
     trusted: Table<Trusted>,
     guests: Table<Guest>,
     shares: Table<Share>,
@@ -146,7 +144,6 @@ impl Tables {
                 .native_timestamp("at")
                 .index(&["at"]),
             choices: Table::new::<Choices>("choices").key_column("only", ColumnKind::Int),
-            leftovers: Table::new::<Leftover>("leftovers").assigned_key("number"),
             trusted: Table::new::<Trusted>("trusted")
                 .key(&["machine"])
                 .native_timestamp("at"),
@@ -158,23 +155,8 @@ impl Tables {
     }
 
     fn schema(&self) -> Result<RecordSchema, coqui_db::Error> {
-        let mut schema = RecordSchema::builder("bohio_app_collection", 4);
-        for column in [
-            "terminal_size",
-            "ctrl_v_typed",
-            "lines_unasked",
-            "look",
-            "mode",
-            "language",
-        ] {
-            schema = schema.step(2, Step::add_column("choices", column));
-        }
-        schema = schema.step(3, Step::add_column("choices", "share_at"));
-        for table in ["guests", "shares"] {
-            schema = schema.step(3, Step::add_table(table));
-        }
-        schema = schema.step(4, Step::add_column("choices", "shortcuts"));
-        schema
+        RecordSchema::builder("bohio_app_collection", 4)
+            .oldest(4)
             .table(&self.folders)
             .table(&self.hosts)
             .table(&self.connections)
@@ -182,7 +164,6 @@ impl Tables {
             .table(&self.sources)
             .table(&self.openings)
             .table(&self.choices)
-            .table(&self.leftovers)
             .table(&self.trusted)
             .table(&self.guests)
             .table(&self.shares)
@@ -521,39 +502,6 @@ impl Collection {
         })
     }
 
-    /// Takes over what [`import`](crate::import) read, all of it or nothing. What is there already stays as it is, so
-    /// taking a file over twice changes nothing. Answers how many records and openings were new.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Database`].
-    pub fn take_over(&self, import: &Import) -> Result<u64, Error> {
-        self.store.write(|tx| {
-            let tables = &self.tables;
-            let mut new = 0;
-            for record in &import.records {
-                new += u64::from(match record {
-                    Record::Folder(row) => add(tx, &tables.folders, &row.id, row)?,
-                    Record::Host(row) => add(tx, &tables.hosts, &row.id, row)?,
-                    Record::Connection(row) => add(tx, &tables.connections, &row.id, row)?,
-                    Record::Profile(row) => add(tx, &tables.profiles, &row.id, row)?,
-                    Record::Source(row) => add(tx, &tables.sources, &row.id, row)?,
-                });
-            }
-            for opening in &import.openings {
-                new += u64::from(add(tx, &tables.openings, &opening.id, opening)?);
-            }
-            if tx.get(&tables.choices, &only())?.is_none() {
-                tx.put_at(&tables.choices, &only(), &import.choices)?;
-            }
-            tx.delete_all(&tables.leftovers)?;
-            for leftover in &import.leftovers {
-                tx.insert_assigned(&tables.leftovers, leftover)?;
-            }
-            Ok(new)
-        })
-    }
-
     /// Keeps all of these new records, or none of them. One whose folder or host is neither among them nor kept goes
     /// to the top. Answers how many were kept.
     ///
@@ -627,28 +575,6 @@ impl Collection {
                 };
             }
             Ok(records.len() as u64)
-        })
-    }
-
-    /// What the last import could not take over, in the file's order.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Database`].
-    pub fn leftovers(&self) -> Result<Vec<Leftover>, Error> {
-        self.store
-            .read(|tx| all(tx, &self.tables.leftovers, &Order::by_key()))
-    }
-
-    /// Forgets them, once the person has seen them.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Database`].
-    pub fn clear_leftovers(&self) -> Result<(), Error> {
-        self.store.write(|tx| {
-            tx.delete_all(&self.tables.leftovers)?;
-            Ok(())
         })
     }
 
@@ -936,76 +862,4 @@ fn write<T: Walk>(
             error.into()
         }
     })
-}
-
-fn add<T: Walk + FromWalk>(
-    tx: &mut RecordTx<'_>,
-    table: &Table<T>,
-    id: &str,
-    row: &T,
-) -> Result<bool, Error> {
-    if tx.get(table, &[Cell::from(id)])?.is_some() {
-        return Ok(false);
-    }
-    tx.insert(table, row)?;
-    Ok(true)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// [`Choices`] as version 1 kept them.
-    #[derive(ToValue, FromValue, Schema)]
-    struct First {
-        #[map(default = true)]
-        keep_history: bool,
-        unlock: Option<String>,
-        lock_with_system: Option<bool>,
-    }
-
-    #[test]
-    fn a_collection_of_version_1_opens_with_what_it_held() {
-        let folder = tempfile::tempdir().expect("a folder");
-        let place = || Location::file(&folder.path().join("collection.sqlite3"));
-        let tables = Tables::new();
-        let first = Table::new::<First>("choices").key_column("only", ColumnKind::Int);
-        let schema = RecordSchema::builder("bohio_app_collection", 1)
-            .table(&tables.folders)
-            .table(&tables.hosts)
-            .table(&tables.connections)
-            .table(&tables.profiles)
-            .table(&tables.sources)
-            .table(&tables.openings)
-            .table(&first)
-            .table(&tables.leftovers)
-            .table(&tables.trusted)
-            .build()
-            .expect("a schema");
-        let database = Database::builder(place()).open().expect("it opens");
-        let store = Store::with_database(database, &schema).expect("it is made");
-        let chosen = First {
-            keep_history: false,
-            unlock: Some("start".to_owned()),
-            lock_with_system: Some(true),
-        };
-        store
-            .write(|tx| tx.put_at(&first, &only(), &chosen).map(drop))
-            .expect("it is kept");
-        drop(store);
-
-        let mut expected = Choices {
-            keep_history: false,
-            unlock: Some("start".to_owned()),
-            lock_with_system: Some(true),
-            ..Choices::default()
-        };
-        let collection = Collection::open(place()).expect("it opens again");
-        assert_eq!(collection.choices().expect("it reads"), expected);
-        expected.terminal_size = Some(16);
-        expected.look = Some("paper".to_owned());
-        expected.shortcuts = Some([("full".to_owned(), "F10".to_owned())].into());
-        collection.choose(&expected).expect("chosen");
-        assert_eq!(collection.choices().expect("it reads"), expected);
-    }
 }

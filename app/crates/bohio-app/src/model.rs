@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 pub use bohio_api::ask::{Identity, Question};
 pub use bohio_app_collection::others::{Found, Tool};
-use bohio_app_collection::{Leftover, Opening, RecordForm, Trusted};
+use bohio_app_collection::{Opening, RecordForm, Trusted};
 use guatiao::{Bytes, FromValue, Schema, Secret, ToValue, Value};
 
 /// What the core is built from.
@@ -630,15 +630,6 @@ pub struct Protocol {
     /// All that crosses can be read on the way, whatever the machine is set to.
     #[map(default)]
     pub in_the_clear: bool,
-}
-
-/// What became of an earlier version's file.
-#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
-pub struct Imported {
-    /// How many records and openings were new.
-    pub new: u64,
-    /// What no record took, and why.
-    pub leftovers: Vec<Leftover>,
 }
 
 /// What reaches a vault, and what it takes.

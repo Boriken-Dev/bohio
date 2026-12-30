@@ -60,7 +60,7 @@ class Findings {
   }
 
   final connections = <Connection>[];
-  final leftovers = <ImportedLeftoversItem>[];
+  final leftovers = <FoundLeftoversItem>[];
 
   /// The profiles and the sources that are not kept yet.
   final extras = <Record>[];

@@ -1441,9 +1441,6 @@ abstract interface class BohioAppCollection {
   /// Keeps what the person chose.
   void choose(Ref choices);
 
-  /// Takes over the file of an earlier version, which stays as it is.
-  Object? import_(String file);
-
   /// Every record as the text of a file that `look` reads. No password is in it, but where one is kept is.
   String export_();
 
@@ -1829,27 +1826,6 @@ final class BohioAppCollectionRemote extends KindRemote
     }
   }
 
-  /// Takes over the file of an earlier version, which stays as it is.
-  @override
-  Value import_(String file) {
-    final c = CallScope();
-    try {
-      final file$ = c.str(file);
-      final out = c.valueOut();
-      final err = c.errorOut();
-      final fn = slot(18)
-          .cast<NativeFunction<_BohioAppCollectionImportC>>()
-          .asFunction<_BohioAppCollectionImportD>();
-      gateEnter();
-      final status = fn(ctx, file$, out, err);
-      gateLeave();
-      c.check(status, err, 'import');
-      return c.valueAnswer(out);
-    } finally {
-      c.close();
-    }
-  }
-
   /// Every record as the text of a file that `look` reads. No password is in it, but where one is kept is.
   @override
   String export_() {
@@ -1857,7 +1833,7 @@ final class BohioAppCollectionRemote extends KindRemote
     try {
       final out = c.textOut();
       final err = c.errorOut();
-      final fn = slot(19)
+      final fn = slot(18)
           .cast<NativeFunction<_BohioAppCollectionExportC>>()
           .asFunction<_BohioAppCollectionExportD>();
       gateEnter();
@@ -1879,7 +1855,7 @@ final class BohioAppCollectionRemote extends KindRemote
       final file$ = c.borrowValue(file);
       final out = c.valueOut();
       final err = c.errorOut();
-      final fn = slot(20)
+      final fn = slot(19)
           .cast<NativeFunction<_BohioAppCollectionLookC>>()
           .asFunction<_BohioAppCollectionLookD>();
       gateEnter();
@@ -1901,7 +1877,7 @@ final class BohioAppCollectionRemote extends KindRemote
       final records$ = c.borrowValue(records);
       final out = c.arena<Uint64>();
       final err = c.errorOut();
-      final fn = slot(21)
+      final fn = slot(20)
           .cast<NativeFunction<_BohioAppCollectionTakeC>>()
           .asFunction<_BohioAppCollectionTakeD>();
       gateEnter();
@@ -1920,7 +1896,7 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
   BohioAppCollectionKind._()
     : super(
         name: 'bohio_app_collection',
-        floorHash: 3834623117,
+        floorHash: 2949051494,
         isObject: true,
         slots: const [
           KindSlot('contents', required: true, fallible: true),
@@ -1941,7 +1917,6 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
           KindSlot('unshare', required: true, fallible: true),
           KindSlot('choices', required: true, fallible: true),
           KindSlot('choose', required: true, fallible: true),
-          KindSlot('import', required: true, fallible: true),
           KindSlot('export', required: true, fallible: true),
           KindSlot('look', required: true, fallible: true),
           KindSlot('take', required: true, fallible: true),
@@ -1987,7 +1962,6 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
     18 => target is BohioAppCollection,
     19 => target is BohioAppCollection,
     20 => target is BohioAppCollection,
-    21 => target is BohioAppCollection,
     _ => false,
   };
 
@@ -2014,7 +1988,6 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
     18 => <T>[] is List<BohioAppCollection>,
     19 => <T>[] is List<BohioAppCollection>,
     20 => <T>[] is List<BohioAppCollection>,
-    21 => <T>[] is List<BohioAppCollection>,
     _ => false,
   };
 
@@ -2038,10 +2011,9 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
     15 => _serve_BohioAppCollectionUnshare.cast(),
     16 => _serve_BohioAppCollectionChoices.cast(),
     17 => _serve_BohioAppCollectionChoose.cast(),
-    18 => _serve_BohioAppCollectionImport.cast(),
-    19 => _serve_BohioAppCollectionExport.cast(),
-    20 => _serve_BohioAppCollectionLook.cast(),
-    21 => _serve_BohioAppCollectionTake.cast(),
+    18 => _serve_BohioAppCollectionExport.cast(),
+    19 => _serve_BohioAppCollectionLook.cast(),
+    20 => _serve_BohioAppCollectionTake.cast(),
     _ => throw RangeError.index(index, slots),
   };
 
@@ -2065,10 +2037,9 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
     15 => 'u(p{pz}p)',
     16 => 'u(ppp)',
     17 => 'u(ppp)',
-    18 => 'u(p{pz}pp)',
-    19 => 'u(ppp)',
+    18 => 'u(ppp)',
+    19 => 'u(pppp)',
     20 => 'u(pppp)',
-    21 => 'u(pppp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -2262,18 +2233,6 @@ typedef _BohioAppCollectionChooseC = Uint32 Function(
 );
 typedef _BohioAppCollectionChooseD = int Function(
   Pointer<Void>,
-  Pointer<guatiao_value>,
-  Pointer<guatiao_provider_error>,
-);
-typedef _BohioAppCollectionImportC = Uint32 Function(
-  Pointer<Void>,
-  guatiao_str,
-  Pointer<guatiao_value>,
-  Pointer<guatiao_provider_error>,
-);
-typedef _BohioAppCollectionImportD = int Function(
-  Pointer<Void>,
-  guatiao_str,
   Pointer<guatiao_value>,
   Pointer<guatiao_provider_error>,
 );
@@ -2748,32 +2707,6 @@ int _serve_BohioAppCollectionChooseBody(
     final choices$ = s.borrowedValue(choices)!;
     s.running();
     target.choose(choices$);
-  } on Object catch (e) {
-    s.fail(e);
-  }
-  return s.close();
-}
-
-final Pointer<NativeFunction<_BohioAppCollectionImportC>>
-_serve_BohioAppCollectionImport =
-    Pointer.fromFunction<_BohioAppCollectionImportC>(
-      _serve_BohioAppCollectionImportBody,
-      100,
-    );
-
-int _serve_BohioAppCollectionImportBody(
-  Pointer<Void> ctx,
-  guatiao_str file,
-  Pointer<guatiao_value> out,
-  Pointer<guatiao_provider_error> err,
-) {
-  final s = ServeScope('bohio_app_collection.import', err);
-  try {
-    final target = s.held<BohioAppCollection>(ctx);
-    final file$ = s.str(file);
-    s.running();
-    final result = target.import_(file$);
-    s.valueAnswer(out, result);
   } on Object catch (e) {
     s.fail(e);
   }

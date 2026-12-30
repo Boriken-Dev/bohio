@@ -288,7 +288,7 @@
     },
     {
       "name": "bohio_app_collection",
-      "floor_hash": 3834623117,
+      "floor_hash": 2949051494,
       "object": true,
       "doc": "What the person keeps: connections, hosts, folders, profiles and sources, and what was opened.",
       "slots": [
@@ -519,21 +519,6 @@
             }
           ],
           "doc": "Keeps what the person chose."
-        },
-        {
-          "name": "import",
-          "required": true,
-          "fallible": true,
-          "args": [
-            {
-              "name": "file",
-              "type": "str"
-            }
-          ],
-          "answer": {
-            "type": "value"
-          },
-          "doc": "Takes over the file of an earlier version, which stays as it is."
         },
         {
           "name": "export",

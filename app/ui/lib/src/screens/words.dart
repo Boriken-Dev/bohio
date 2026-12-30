@@ -190,7 +190,7 @@ String outcomeOf(String? outcome) {
 }
 
 /// Where in its file something was that was not taken over.
-String placeOf(ImportedLeftoversItem left) => [
+String placeOf(FoundLeftoversItem left) => [
   left.section,
   if (left.entry > 0) 'entry ${left.entry}',
   if (left.field.isNotEmpty) left.field,

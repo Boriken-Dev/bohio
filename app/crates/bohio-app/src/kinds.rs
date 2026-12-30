@@ -14,7 +14,7 @@ use bohio_app_collection::{
 };
 
 use crate::model::{
-    Clip, Forms, Found, History, Imported, News, Open, Protocols, Reply, Served, Serving,
+    Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving,
     TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders, VaultRow,
     VaultSaving, VaultUnlocking,
 };
@@ -209,9 +209,6 @@ pub trait Collection: Send + Sync {
 
     /// Keeps what the person chose.
     fn choose(&self, choices: Choices) -> Result<(), ProviderError>;
-
-    /// Takes over the file of an earlier version, which stays as it is.
-    fn import(&self, file: &str) -> Result<Imported, ProviderError>;
 
     /// Every record as the text of a file that `look` reads. No password is in it, but where one is kept is.
     fn export(&self) -> Result<String, ProviderError>;

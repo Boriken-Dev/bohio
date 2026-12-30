@@ -88,7 +88,7 @@ class ImportDialogState extends State<ImportDialog> {
           ours: false,
           records: const [],
           leftovers: [
-            ImportedLeftoversItem(
+            FoundLeftoversItem(
               section: name,
               entry: 0,
               field: '',
@@ -373,12 +373,12 @@ class ImportDialogState extends State<ImportDialog> {
 class _LeftOut extends StatelessWidget {
   const _LeftOut(this.leftovers);
 
-  final List<ImportedLeftoversItem> leftovers;
+  final List<FoundLeftoversItem> leftovers;
 
   @override
   Widget build(BuildContext context) {
     final look = LookTokens.of(context);
-    final why = <String, List<ImportedLeftoversItem>>{};
+    final why = <String, List<FoundLeftoversItem>>{};
     for (final each in leftovers) {
       (why[each.words] ??= []).add(each);
     }

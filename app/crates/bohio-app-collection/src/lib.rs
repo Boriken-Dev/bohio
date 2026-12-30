@@ -2,15 +2,13 @@
 //!
 //! A [`Collection`] is a store of [`Connection`]s, [`Host`]s, [`Folder`]s, [`Profile`]s and [`Source`]s, of what was
 //! opened, of the machines the person trusts, and of the apps they share with ([`Guest`], [`Share`]). [`Shelf`] is all of it read at once, and says what a connection opens with once everything it inherits is
-//! applied ([`Shelf::connection`]). [`import`] reads the one file earlier versions kept, and [`others`] what other
-//! tools keep.
+//! applied ([`Shelf::connection`]). [`others`] reads what other tools keep.
 //!
 //! No password is in a record: a record holds references, which a store of secrets resolves.
 
 #![forbid(unsafe_code)]
 
 mod form;
-pub mod import;
 pub mod others;
 mod record;
 mod resolve;

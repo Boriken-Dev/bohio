@@ -211,13 +211,6 @@ class Shelf extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Takes over the file of an earlier version, which stays as it is.
-  Imported import(String file) {
-    final imported = _there.import(file);
-    again();
-    return imported;
-  }
-
   /// All that is kept as the text of a file that [found] reads.
   String exported() => _there.export();
 

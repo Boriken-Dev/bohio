@@ -178,37 +178,6 @@ void main() {
     expect(shelf.shared().guests, isEmpty);
   });
 
-  test('an earlier file is taken over, and only read', () async {
-    final old = File('${folder.path}/config.toml')
-      ..writeAsStringSync('''
-[[connections]]
-id = "one"
-name = "Router"
-scheme = "ssh"
-address = "10.0.0.1"
-port = 2222
-username = "root"
-''');
-    final before = old.readAsStringSync();
-    File('${folder.path}/bohio-app.cfg').writeAsStringSync('');
-    final core = await NativeCore.start(
-      '${folder.path}/client.key',
-      collection: '${folder.path}/collection.sqlite3',
-      config: '${folder.path}/bohio-app.cfg',
-    );
-    final shelf = Shelf(core);
-    final imported = shelf.import(old.path);
-    expect(imported.leftovers, isEmpty);
-    final router = shelf.all.single as Connection;
-    expect(
-      (router.name, router.scheme, router.port, router.username),
-      ('Router', 'ssh', 2222, 'root'),
-    );
-    expect(shelf.import(old.path).new_, BigInt.zero);
-    expect(old.readAsStringSync(), before);
-    await core.close();
-  });
-
   test(
     "another tool's file is looked at, and what is chosen is kept",
     () async {

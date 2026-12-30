@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bohio_app_collection::{
     Choices, Collection, Connection, Contents, Guest, Kind, Record, Resolved, Share, Shared, Shelf,
-    Typed, import, others,
+    Typed, others,
 };
 use guatiao::library::{Object, ProviderError};
 use guatiao::{Provider, Secret};
@@ -14,7 +14,7 @@ use guatiao::{Provider, Secret};
 use crate::app::{self, BohioApp, Error};
 use crate::kinds::{self, Core, Session};
 use crate::model::{
-    Area, Clip, Forms, Found, History, Imported, News, Open, Protocols, Reply, Served, Serving,
+    Area, Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving,
     Settings, TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders,
     VaultRow, VaultSaving, VaultUnlocking,
 };
@@ -333,16 +333,6 @@ impl kinds::Collection for Keeper {
 
     fn choose(&self, choices: Choices) -> Result<(), ProviderError> {
         self.0.choose(&choices).map_err(|error| refusal(&error))
-    }
-
-    fn import(&self, file: &str) -> Result<Imported, ProviderError> {
-        let read = import::file(file.as_ref())
-            .map_err(|error| ProviderError::bad_value(&error.to_string()))?;
-        let new = self.0.take_over(&read).map_err(|error| refusal(&error))?;
-        Ok(Imported {
-            new,
-            leftovers: read.leftovers,
-        })
     }
 
     fn export(&self) -> Result<String, ProviderError> {

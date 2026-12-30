@@ -4,7 +4,6 @@ import 'contents.g.dart';
 import 'forms.g.dart';
 import 'found.g.dart' as g;
 import 'history.g.dart';
-import 'imported.g.dart';
 import 'choices.g.dart';
 import 'kinds.g.dart';
 import 'resolved.g.dart';
@@ -16,8 +15,8 @@ export 'choices.g.dart';
 export 'contents.g.dart'
     show ContentsRecordsItem, ContentsRecordsItemRecordProfileMatches;
 export 'forms.g.dart' show Forms;
+export 'found.g.dart' show FoundLeftoversItem;
 export 'history.g.dart';
-export 'imported.g.dart';
 export 'node_options.g.dart';
 export 'resolved.g.dart';
 export 'shared.g.dart' show Shared;
@@ -43,7 +42,7 @@ typedef Share = SharedSharesItem;
 typedef Found = ({
   bool ours,
   List<Record> records,
-  List<ImportedLeftoversItem> leftovers,
+  List<g.FoundLeftoversItem> leftovers,
 });
 
 /// What the person keeps. Every call may be refused with a `GuatiaoException` whose message says why.
@@ -98,9 +97,6 @@ abstract interface class Collection {
   /// What the person chose for all of it.
   Choices choices();
   void choose(Choices choices);
-
-  /// Takes over the file of an earlier version, which stays as it is.
-  Imported import(String file);
 
   /// Every record as the text of a file that [look] reads. No password is in it, but where one is kept is.
   String export();
@@ -183,25 +179,18 @@ class NativeCollection implements Collection {
   void choose(Choices choices) => _remote.choose(choices.toDart());
 
   @override
-  Imported import(String file) =>
-      _read(_remote.import_(file), Imported.fromValue);
-
-  @override
   String export() => _remote.export_();
 
   @override
   Found look(String? file) {
     final found = _read(_remote.look(file), g.Found.fromValue);
-    // The same records and leftovers, which each schema has a type of its own for.
+    // The same records, which each schema has a type of its own for.
     return (
       ours: found.tool == g.FoundTool.app,
       records: [
         for (final each in found.records) Record.fromDart(each.toDart()),
       ],
-      leftovers: [
-        for (final each in found.leftovers)
-          ImportedLeftoversItem.fromDart(each.toDart()),
-      ],
+      leftovers: found.leftovers,
     );
   }
 

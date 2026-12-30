@@ -6,7 +6,7 @@
 
 An app that **opens terminals and screens of other machines, and keeps the ways into them**. Machines that run
 [Bohío](https://github.com/Boriken-Dev/bohio) are reached through it, and machines that do not are reached as they are.
-Bohío itself is the library and the program in this repository; this app is one use of them. It was called Batey before.
+Bohío itself is the library and the program in this repository; this app is one use of them.
 
 > **Status: before its first release.** It is built and tested on Windows and Linux. It does not run on Android yet, and has not been
 > tried on macOS. File formats and interfaces may still change.
@@ -28,8 +28,7 @@ Bohío itself is the library and the program in this repository; this app is one
 - `crates/bohio-app`: opens sessions of [Bohío](https://github.com/Boriken-Dev/bohio) nodes and keeps what happens in
   them in one bounded queue. It never calls the app back.
 - `crates/bohio-app-collection`: what the person keeps: connections, hosts, folders, profiles and what was opened, in a
-  [coqui-db](https://github.com/Boriken-Dev/coqui-db) database. It works out what a connection inherits, and takes over the
-  `config.toml` that Batey kept.
+  [coqui-db](https://github.com/Boriken-Dev/coqui-db) database. It works out what a connection inherits.
 - The ways to reach a machine are providers of [Bohío](https://github.com/Boriken-Dev/bohio), which the core opens in its own process,
   so no node is needed: `bohio-ssh`, `bohio-serial`, `bohio-telnet`, `bohio-vnc` (the console of a Dell server too), `bohio-rdp`,
   `bohio-android`, `bohio-ipmi`, `bohio-proxmox`, `bohio-redfish`, and `bohio-mdns` for what announces itself on the local network. A

@@ -169,14 +169,6 @@ class SettingsPage extends StatelessWidget {
                         child: const Text('Export'),
                       ),
                     ),
-                    SettingsRow(
-                      title: 'Take over the connections of Batey',
-                      description: 'From its config.toml. The file is only read, and stays as it is.',
-                      control: OutlinedButton(
-                        onPressed: () => _import(context),
-                        child: const Text('Choose the file'),
-                      ),
-                    ),
                   ],
                 ),
                 SettingsGroup(
@@ -241,18 +233,6 @@ class SettingsPage extends StatelessWidget {
       Saved() => 'It was exported',
       _ => 'The file could not be written',
     }, kind: saved is Saved ? NoticeKind.info : NoticeKind.error);
-  }
-
-  Future<void> _import(BuildContext context) async {
-    final picked = await pickFiles(
-      context,
-      multiple: false,
-      accept: const ['.toml', '.json', '.yaml', '.yml'],
-    );
-    if (picked is! PickedFiles || picked.files.isEmpty) return;
-    final path = picked.files.first.path;
-    if (path == null || !context.mounted) return;
-    await takeOver(context, sessions, path);
   }
 }
 
@@ -319,52 +299,4 @@ class _TerminalSettings extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Takes over the file of Batey, this app under its earlier name, and says what came of it, and what did not.
-Future<void> takeOver(
-  BuildContext context,
-  Sessions sessions,
-  String file,
-) async {
-  Imported? imported;
-  tryIt(context, () => imported = sessions.shelf.import(file));
-  final result = imported;
-  if (result == null || !context.mounted) return;
-  await showShellDialog<void>(
-    context,
-    builder: (context) {
-      final look = LookTokens.of(context);
-      return ShellDialog(
-        title: result.new_ == BigInt.zero
-            ? 'Nothing new was in it'
-            : '${result.new_} entries were taken over',
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: look.padding,
-          children: [
-            Text(
-              result.leftovers.isEmpty
-                  ? 'Nothing was left out.'
-                  : 'This was not, and is still in the file:',
-            ),
-            for (final left in result.leftovers)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(placeOf(left)),
-                  Text(left.words, style: TextStyle(color: look.muted)),
-                ],
-              ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
-          ),
-        ],
-      );
-    },
-  );
 }
