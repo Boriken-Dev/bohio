@@ -160,8 +160,8 @@ guatiao-serde = { git = "https://github.com/Boriken-Dev/guatiao", rev = "79c9a64
 # Providers as programs: a child's standard input and output carry guatiao's remote protocol; no transport feature (no TLS, no sockets).
 guatiao-source-remote = { git = "https://github.com/Boriken-Dev/guatiao", rev = "79c9a64b01e60d3d44edd3fdc5939d329a4fec40", default-features = false }
 # The vaults a `secret:` reference is read from (feature `guacara` of `bohio`), at a revision that names the same guatiao.
-guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "b3f1597b866a8824a13748d0d7d23d1f833c6724", features = ["http"] }
-guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "b3f1597b866a8824a13748d0d7d23d1f833c6724", features = ["file", "system", "bitwarden", "remote"] }
+guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "d1223b3cd64585896a4887da81ae7ad78f187e28", features = ["http"] }
+guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "d1223b3cd64585896a4887da81ae7ad78f187e28", features = ["file", "system", "bitwarden", "remote"] }
 # Access lists and who a person is: the grant roles of a gateway, at a revision that names the same guatiao.
 coqui-access = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "0b5a8d1f158f5b12e287941f40c72b8e8a90eb39" }
 coqui-access-acl = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "0b5a8d1f158f5b12e287941f40c72b8e8a90eb39" }
