@@ -8,6 +8,7 @@ import 'package:bohio_app/src/screens/settings_page.dart';
 import 'package:bohio_app/src/screens/vault_secret_field.dart';
 import 'package:bohio_app/src/sessions/sessions.dart';
 import 'package:caney/caney.dart';
+import 'package:caney/testing.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -301,6 +302,8 @@ void main() {
   testWidgets(
     'without a dialog for it, a new vault gets a file of the app that goes by its name',
     (tester) async {
+      final files = TestDesktopFiles(pickersGivePaths: false);
+      addTearDown(files.dispose);
       await start(tester, first: two);
       await tap(tester, find.widgetWithText(OutlinedButton, 'Add'));
       String path() => tester.widget<TextField>(field('File')).controller!.text;
@@ -331,6 +334,12 @@ void main() {
     await start(tester, first: two);
     await tap(tester, find.widgetWithText(OutlinedButton, 'Add'));
     expect(tester.widget<TextField>(field('File')).controller!.text, isEmpty);
+    // The system's dialog for a new file would offer to replace the one that is meant.
+    await tap(
+      tester,
+      inDialog(find.byTooltip('Choose where to make the file')),
+    );
+    expect(find.text(const ShellWords().fileThereAsk), findsOne);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('what is typed for a secret and names no place is hidden', (

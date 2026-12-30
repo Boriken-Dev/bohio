@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:caney/look.dart';
 import 'package:caney/shell.dart';
+import 'package:caney/window_files.dart';
 import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../collection/shelf.dart';
 import '../collection/vault_uses.dart';
 import '../core/core.dart';
-import 'pick_path.dart';
 import 'vault_board.dart';
 import 'vault_schema.dart';
 import 'vault_secret_field.dart';
@@ -162,7 +162,7 @@ class _EditorState extends State<_Editor> {
   String? _ownFile(String key) {
     final file = widget.board.file;
     final end = file.lastIndexOf('/');
-    return choosesPaths || end < 0
+    return pickersGivePaths || end < 0
         ? null
         : '${file.substring(0, end)}/${_fileName(key)}';
   }
@@ -185,13 +185,28 @@ class _EditorState extends State<_Editor> {
   }
 
   Future<String?> _pickPath(String key, PathKind kind) async {
-    if (choosesPaths) return pickPath(context, kind, name: _fileName(key));
-    if (kind == PathKind.newFile) {
-      if (_ownFile(key) case final own?) return _offered[key] = own;
+    if (!pickersGivePaths) {
+      if (kind == PathKind.newFile) {
+        if (_ownFile(key) case final own?) return _offered[key] = own;
+      }
+      ShellNotices.maybeOf(context)
+          ?.show('This device names no place for it: type its path.');
+      return null;
     }
-    ShellNotices.maybeOf(context)
-        ?.show('This device names no place for it: type its path.');
-    return null;
+    switch (kind) {
+      case PathKind.file:
+        final picked = await pickFiles(context, multiple: false);
+        return picked is PickedFiles ? picked.files.firstOrNull?.path : null;
+      case PathKind.folder:
+        final picked = await pickFolder(context);
+        return picked is PickedFolder ? picked.path : null;
+      case PathKind.newFile:
+        final picked = await pickExistingOrNewFile(
+          context,
+          name: _fileName(key),
+        );
+        return picked is PickedNewFile ? picked.path : null;
+    }
   }
 
   VaultProvider? get _chosen =>
