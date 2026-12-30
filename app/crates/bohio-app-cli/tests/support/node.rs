@@ -6,7 +6,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use bohio::config::{ListenConfig, NodeConfig};
-use bohio::listen::Listening;
+use bohio::listen;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use bohio::policy::{Grant, Permission};
 use bohio_app::BohioApp;
@@ -37,8 +37,9 @@ impl TestNode {
             endpoint: "tcp://127.0.0.1:0".to_owned(),
             ..ListenConfig::default()
         };
-        let (listening, bound) =
-            Listening::bind(&entry, &config.link.settings()).expect("the listener binds");
+        let listening =
+            listen::bind(&entry, &config.link.settings(), None).expect("the listener binds");
+        let bound = listening.address().clone();
         let bound = bound.to_string();
         let port: u16 = bound
             .trim_end_matches('/')

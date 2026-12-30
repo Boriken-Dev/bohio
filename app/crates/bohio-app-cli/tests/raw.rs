@@ -5,7 +5,7 @@ mod support;
 
 use bohio_app_collection::Record;
 use bohio_client::connect::Connection as Link;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_client::link::Settings;
 use bohio_client::shell::{Event, Shell};
 use bohio_proto::shell::{Program, Request};
@@ -34,8 +34,10 @@ impl Console {
             .responders(Trust::asked(|_, _, _| true))
             .build()
             .expect("a proof");
-        let endpoint = Endpoint::parse(&format!("tcp://{}", node.address)).expect("an endpoint");
-        let link = Link::connect(&endpoint, WAIT, &proof, &Settings::default()).expect("a link");
+        let endpoint = Address::parse(&format!("tcp://{}", node.address)).expect("an endpoint");
+        let settings = Settings::default();
+        let link =
+            Link::connect(&endpoint, &settings.opening(), &proof, &settings).expect("a link");
         let mut request = Request::console(None);
         let program = env!("CARGO_BIN_EXE_bohio-app-cli").to_owned();
         let argv = std::iter::once(program)

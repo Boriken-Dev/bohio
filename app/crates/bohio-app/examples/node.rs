@@ -13,12 +13,12 @@ use std::thread;
 use bohio::config::{GuiConfig, ListenConfig, NodeConfig};
 use bohio::gateway::{Gateway, Machine, NoWay, Way};
 use bohio::gui::{Capabilities, Desktop, DesktopState, Frame, GuiError};
-use bohio::listen::Listening;
+use bohio::listen;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use bohio::policy::{Grant, Permission};
 use bohio_app::BohioApp;
 use bohio_app::model::Settings;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_proto::gui::{Button, ButtonAction, Display, DisplayId, InputEvent, Rect};
 use cabuya::auth::{Identity, Method};
 use coqui_peer::PeerId;
@@ -64,7 +64,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         endpoint: format!("tcp://127.0.0.1:{port}"),
         ..ListenConfig::default()
     };
-    let (listening, bound) = Listening::bind(&entry, &settings)?;
+    let listening = listen::bind(&entry, &settings, None)?;
+    let bound = listening.address().clone();
     lead(&port, app, id)?;
     println!("listening {bound} {id}");
     Arc::new(node).serve_listening(&listening, &AtomicBool::new(false))?;
@@ -95,7 +96,7 @@ impl Gateway for ToSheet {
 
     fn way(&self, peer: &PeerId, id: &str) -> Result<Way, NoWay> {
         self.offers(peer, id)?;
-        let endpoint = Endpoint::parse(&format!("tcp://127.0.0.1:{}", self.port))
+        let endpoint = Address::parse(&format!("tcp://127.0.0.1:{}", self.port))
             .map_err(|why| NoWay::Away(why.to_string()))?;
         Ok(Way::far(endpoint, self.id))
     }
@@ -118,7 +119,8 @@ fn lead(port: &str, app: PeerId, id: PeerId) -> Result<(), Box<dyn std::error::E
         endpoint: format!("tcp://127.0.0.1:{}", port.parse::<u16>()? + 1),
         ..ListenConfig::default()
     };
-    let (listening, bound) = Listening::bind(&entry, &settings)?;
+    let listening = listen::bind(&entry, &settings, None)?;
+    let bound = listening.address().clone();
     println!("leading {bound}");
     thread::spawn(move || Arc::new(node).serve_listening(&listening, &AtomicBool::new(false)));
     Ok(())

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bohio_client::Error;
 use bohio_client::connect::Connection;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::{Address, Carrier, Carriers, OpenError};
 use bohio_client::link::Settings;
 use cabuya::auth::{Identity, Method, Proof, Trust};
 use coqui_peer::storage::Folder;
@@ -64,7 +64,7 @@ pub(crate) fn identity(path: &Path) -> Result<Identity, String> {
 
 /// Where to go, who as, and who must be there.
 pub(crate) struct Reach<'a> {
-    pub(crate) endpoint: &'a Endpoint,
+    pub(crate) endpoint: &'a Address,
     /// The address as the person wrote it.
     pub(crate) address: &'a str,
     pub(crate) identity: &'a Identity,
@@ -108,7 +108,11 @@ pub(crate) fn open<T>(
     let answered = *answered.lock().unwrap_or_else(PoisonError::into_inner);
     let node = match (answered, expected) {
         (None, _) => {
-            let words = format!("could not connect to {}: {failure}", reach.address);
+            let why = match &failure {
+                Error::Unreached(error) => not_reached(error),
+                other => other.to_string(),
+            };
+            let words = format!("could not connect to {}: {why}", reach.address);
             return Err(Over::new(Ending::Unreachable, words));
         }
         (Some((node, false)), Some(only)) => {
@@ -140,6 +144,23 @@ pub(crate) fn open<T>(
     ))
 }
 
+/// Why nothing was reached, for a person. The details go to the log.
+fn not_reached(error: &OpenError) -> String {
+    tracing::info!("a node was not reached: {error}");
+    match error {
+        OpenError::Unresolved(_) => "no address was found for that name".to_owned(),
+        OpenError::Failed(tried) => match error.failure() {
+            Failure::Timeout => "it did not answer in time".to_owned(),
+            Failure::Certificate => format!(
+                "its certificate is not trusted: {}",
+                tried.last().map_or("", |tried| tried.why.as_str())
+            ),
+            _ => "nothing answers there".to_owned(),
+        },
+        other => other.to_string(),
+    }
+}
+
 /// Whether `error` says the link ended, rather than what the node answered.
 pub(crate) fn ended(error: &Error) -> bool {
     matches!(
@@ -152,6 +173,13 @@ pub(crate) fn ended(error: &Error) -> bool {
 fn refusal(error: &Error, node: &PeerId, client: &PeerId, needs: &str) -> Over {
     match error {
         Error::Remote(body) => Over::new(Ending::Refused, body.to_string()),
+        Error::Unreached(error) => Over::new(
+            Ending::Unreachable,
+            format!(
+                "the node {node} was there and is not now: {}",
+                not_reached(error)
+            ),
+        ),
         Error::Transport(Failure::Permission) => Over::new(
             Ending::Refused,
             format!(
@@ -174,10 +202,80 @@ fn refusal(error: &Error, node: &PeerId, client: &PeerId, needs: &str) -> Over {
     }
 }
 
-fn dial(endpoint: &Endpoint, identity: &Identity, trust: Trust) -> Result<Connection, Error> {
+fn dial(endpoint: &Address, identity: &Identity, trust: Trust) -> Result<Connection, Error> {
     let proof = Proof::builder(identity.clone())
         .responders(trust)
         .build()
         .map_err(|error| Error::Link(error.to_string()))?;
-    Connection::connect(endpoint, DIAL, &proof, &Settings::default())
+    let settings = Settings::default();
+    let mut opening = settings.opening();
+    opening.within = DIAL;
+    // Neither a device nor a program of this machine: the address may be somebody else's words.
+    opening.carriers = Carriers::of([Carrier::Tcp, Carrier::WebSocket, Carrier::WebTransport]);
+    Connection::connect(endpoint, &opening, &proof, &settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+    use std::thread;
+    use std::time::Duration;
+
+    use bohio::config::ListenConfig;
+    use bohio_client::dial::{Address, open};
+    use bohio_client::link::Settings;
+
+    /// What a person reads of an address that is not opened within `within`.
+    fn read(address: &str, within: Duration) -> String {
+        let mut opening = Settings::default().opening();
+        opening.within = within;
+        let address = Address::parse(address).expect("an address");
+        match open(&address, &opening) {
+            Ok(_) => panic!("{address} was opened"),
+            Err(error) => super::not_reached(&error),
+        }
+    }
+
+    #[test]
+    fn a_name_nobody_has_is_told_as_that() {
+        assert_eq!(
+            read("tcp://nowhere.invalid:7620", Duration::from_secs(10)),
+            "no address was found for that name"
+        );
+    }
+
+    #[test]
+    fn a_refused_connection_and_one_without_an_answer_are_told_apart() {
+        let silent = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let at = format!("ws://{}", silent.local_addr().expect("its address"));
+        assert_eq!(
+            read(&at, Duration::from_millis(300)),
+            "it did not answer in time"
+        );
+        drop(silent);
+        assert_eq!(read(&at, Duration::from_secs(10)), "nothing answers there");
+    }
+
+    #[test]
+    fn a_certificate_that_is_not_trusted_is_told_with_the_certificate() {
+        let entry = ListenConfig {
+            endpoint: "webtransport://127.0.0.1:0".to_owned(),
+            ..ListenConfig::default()
+        };
+        let listener = bohio::listen::bind(&entry, &Settings::default(), None).expect("it listens");
+        let hash = listener.certificate_hash().expect("a certificate it made");
+        let at = listener.address().to_string();
+        let dialing = thread::spawn(move || read(&at, Duration::from_secs(10)));
+        while !dialing.is_finished() {
+            // The handshake is run, as a node does: a connection dropped before it shows no certificate.
+            if let Ok(Some(arrival)) = listener.accept(Duration::from_millis(50)) {
+                let _ = arrival.open();
+            }
+        }
+        let words = dialing.join().expect("it is refused");
+        assert!(
+            words.starts_with("its certificate is not trusted: ") && words.contains(&hash),
+            "{words}"
+        );
+    }
 }

@@ -17,7 +17,7 @@ use bohio::config::{ListenConfig, NodeConfig};
 use bohio::gateway::rights::{self, Acl, Allowed, Child, Entry, Inherit, Person, Roles, Subject};
 use bohio::gateway::{Gateway, Machine, MadeFor, NoWay, Way};
 use bohio::link::{GrantsError, Keys, NodeEvent, NodeEvents};
-use bohio::listen::Listening;
+use bohio::listen;
 use bohio::node::{Grants, Node};
 use bohio::{Grant, Permission};
 use bohio_app_collection::{Collection, Resolved, Share, Shared, Shelf};
@@ -471,12 +471,12 @@ impl Gateway for Gate {
             Way::Here(node) => lock(&self.made)
                 .get(id)
                 .is_some_and(|made| Arc::ptr_eq(&made.node, node) && made.opening.stands(&view)),
-            Way::Far { endpoint, node } => {
+            Way::Far { address, node, .. } => {
                 let kept = view.shelf.connections.get(id).ok_or(NoWay::Gone)?;
                 kept.scheme == saved::SCHEME
                     && matches!(
                         self.far(&view.shelf.resolve(kept)),
-                        Ok(Way::Far { endpoint: now, node: who }) if now == *endpoint && who == *node
+                        Ok(Way::Far { address: now, node: who, .. }) if now == *address && who == *node
                     )
             }
             _ => false,
@@ -613,12 +613,12 @@ impl Open {
         let refused = |why: String| Error::NotServed(why);
         let mut listening = Vec::new();
         for endpoint in &how.endpoints {
-            let listen = ListenConfig {
+            let entry = ListenConfig {
                 endpoint: endpoint.clone(),
                 ..ListenConfig::default()
             };
             let bound =
-                Listening::bind(&listen, &settings).map_err(|why| refused(why.to_string()))?;
+                listen::bind(&entry, &settings, None).map_err(|why| refused(why.to_string()))?;
             listening.push(bound);
         }
         if listening.is_empty() {
@@ -636,7 +636,7 @@ impl Open {
         let node = Arc::new(node);
         let endpoints = listening
             .iter()
-            .map(|(_, bound)| bound.to_string())
+            .map(|listener| listener.address().to_string())
             .collect();
         let mut open = Self {
             gate,
@@ -647,11 +647,11 @@ impl Open {
                 endpoints,
             },
         };
-        for (listening, bound) in listening {
+        for listener in listening {
             let (node, stop) = (Arc::clone(&node), Arc::clone(&open.stop));
             open.spawn("app-gate", move || {
-                if let Err(why) = node.serve_listening(&listening, &stop) {
-                    tracing::warn!(%bound, %why, "nothing is served there any more");
+                if let Err(why) = node.serve_listening(&listener, &stop) {
+                    tracing::warn!(address = %listener.address(), %why, "nothing is served there any more");
                 }
             })?;
         }

@@ -14,7 +14,7 @@ use bohio_app_collection::{Folder, Guest, Host, Kind, Record, Share, Trusted};
 use bohio_client::Error as Refused;
 use bohio_client::connect::Connection as Link;
 use bohio_client::control::Control;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_client::exec::Exec;
 use bohio_client::fs::{self, Fs, PutOptions, Reader};
 use bohio_client::gateway::{self, Reached};
@@ -39,7 +39,7 @@ use common::*;
 /// Another app, with a key of its own.
 struct Other {
     identity: Identity,
-    endpoint: Endpoint,
+    endpoint: Address,
 }
 
 impl Other {
@@ -49,7 +49,7 @@ impl Other {
         assert_eq!(served.id, app.core.client_id().to_string());
         Self {
             identity: Identity::generate(Method::DEFAULT).expect("a key"),
-            endpoint: Endpoint::parse(&served.endpoints[0]).expect("an endpoint"),
+            endpoint: Address::parse(&served.endpoints[0]).expect("an endpoint"),
         }
     }
 
@@ -77,7 +77,8 @@ impl Other {
             .responders(Trust::asked(|_, _, _| true))
             .build()
             .expect("a proof");
-        let link = Link::connect(&self.endpoint, WAIT, &proof, &Settings::default())?;
+        let settings = Settings::default();
+        let link = Link::connect(&self.endpoint, &settings.opening(), &proof, &settings)?;
         link.opener().capabilities(WAIT)?;
         Ok(Arc::new(link))
     }

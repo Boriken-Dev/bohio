@@ -1,7 +1,7 @@
 //! Where a node is.
 
 use bohio_app_collection::{Typed, fragment, fragment_of};
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_proto::gateway::is_id;
 
 use crate::here;
@@ -29,13 +29,13 @@ pub(crate) fn leading(node: &str, id: &str) -> Result<String, String> {
     Ok(format!("{node}{}", fragment(id)?))
 }
 
-/// The endpoint of the node `text` names. A name is resolved here, so this can wait for the network.
-pub(crate) fn endpoint(text: &str) -> Result<Endpoint, String> {
+/// The address of the node `text` names, for dialing.
+pub(crate) fn endpoint(text: &str) -> Result<Address, String> {
     if behind(text)?.1.is_some() {
         return Err("only the node before it leads to that machine".to_owned());
     }
     let full = full(text)?;
-    Endpoint::parse(&full).map_err(|error| format!("{} cannot be reached: {error}", text.trim()))
+    Address::parse(&full).map_err(|error| format!("{} cannot be reached: {error}", text.trim()))
 }
 
 /// Whether `text` reads as an address, without touching the network.

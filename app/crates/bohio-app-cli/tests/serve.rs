@@ -13,7 +13,7 @@ use bohio_app_cli::{Cli, Input, World};
 use bohio_app_collection::Record;
 use bohio_client::Error as Refused;
 use bohio_client::connect::Connection as Link;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_client::gateway::{self, Reached};
 use bohio_client::link::Settings;
 use bohio_client::shell::Shell;
@@ -87,12 +87,13 @@ impl Other {
     }
 
     fn link(&self, endpoint: &str) -> Result<Arc<Link>, Refused> {
-        let endpoint = Endpoint::parse(endpoint).expect("an endpoint");
+        let endpoint = Address::parse(endpoint).expect("an endpoint");
         let proof = Proof::builder(self.identity.clone())
             .responders(Trust::asked(|_, _, _| true))
             .build()
             .expect("a proof");
-        let link = Link::connect(&endpoint, WAIT, &proof, &Settings::default())?;
+        let settings = Settings::default();
+        let link = Link::connect(&endpoint, &settings.opening(), &proof, &settings)?;
         link.opener().capabilities(WAIT)?;
         Ok(Arc::new(link))
     }

@@ -9,7 +9,7 @@ use bohio::policy::Permission;
 use bohio_app::model::{Ending, Event, Open, Reply, Surface};
 use bohio_app::{BohioApp, Error};
 use bohio_client::connect::Connection;
-use bohio_client::dial::Endpoint;
+use bohio_client::dial::Address;
 use bohio_client::link::Settings as LinkSettings;
 use bohio_client::shell::Shell;
 use bohio_proto::session::SessionRequest;
@@ -231,7 +231,11 @@ fn a_node_that_goes_away_ends_the_session_with_its_reason() {
     assert_ne!(words, "", "a lost node is not a clean end");
     let (ending, words) = app.refused(&node, terminal());
     assert_eq!(ending, Ending::Unreachable);
-    assert!(words.starts_with("could not connect to 127.0.0.1:"));
+    assert!(
+        words.starts_with("could not connect to 127.0.0.1:")
+            && words.ends_with(": nothing answers there"),
+        "{words}"
+    );
 }
 
 #[test]
@@ -245,9 +249,14 @@ fn ending_an_attached_session_leaves_it_running() {
         .responders(Trust::pinned([node.id]))
         .build()
         .unwrap();
-    let endpoint = Endpoint::parse(&format!("tcp://{}", node.address())).unwrap();
-    let connection =
-        Connection::connect(&endpoint, WAIT, &proof, &LinkSettings::default()).unwrap();
+    let endpoint = Address::parse(&format!("tcp://{}", node.address())).unwrap();
+    let connection = Connection::connect(
+        &endpoint,
+        &LinkSettings::default().opening(),
+        &proof,
+        &LinkSettings::default(),
+    )
+    .unwrap();
     let kind = bohio_proto::shell::ShellKind::KNOWN
         .into_iter()
         .find(|kind| kind.program() == SHELL)

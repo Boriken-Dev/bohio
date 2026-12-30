@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use bohio::config::{GuiConfig, LinkConfig, ListenConfig, NodeConfig, Span};
 use bohio::gui::{Capabilities, Changes, Desktop, DesktopState, Frame, GuiError, Pointer};
-use bohio::listen::Listening;
+use bohio::listen;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use bohio::policy::{Grant, Permission};
 use bohio_api::guatiao::Bytes;
@@ -91,8 +91,9 @@ impl TestNode {
             endpoint: format!("{carrier}://127.0.0.1:0"),
             ..ListenConfig::default()
         };
-        let (listening, bound) =
-            Listening::bind(&entry, &config.link.settings()).expect("the listener binds");
+        let listening =
+            listen::bind(&entry, &config.link.settings(), None).expect("the listener binds");
+        let bound = listening.address().clone();
         let bound = bound.to_string();
         let port = bound
             .trim_end_matches('/')
