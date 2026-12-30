@@ -1,3 +1,4 @@
+import 'package:caney/measures.dart';
 import 'package:caney/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -53,7 +54,7 @@ class HistoryPage extends StatelessWidget {
             id: 'at',
             label: 'When',
             flex: 2,
-            cell: (context, row) => Text(_when(context, row.at.toLocal())),
+            cell: (context, row) => Text(dayTimeOf(context, row.at.toLocal())),
           ),
           ItemColumn(
             id: 'outcome',
@@ -86,13 +87,4 @@ class HistoryPage extends StatelessWidget {
 
   static String _nameOf(HistoryOpeningsItem row) =>
       row.name.isEmpty ? row.address : row.name;
-
-  static String _when(BuildContext context, DateTime at) {
-    final words = MaterialLocalizations.of(context);
-    final time = words.formatTimeOfDay(
-      TimeOfDay.fromDateTime(at),
-      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-    );
-    return '${words.formatShortDate(at)}, $time';
-  }
 }

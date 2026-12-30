@@ -5,12 +5,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use anycfg::Options;
+use anycfg::{Document, FileUpdate, Options};
 use guatiao::{Map, ToValue, TryAsMut, TryAsRef, Value};
-use guatiao_serde::Presentation;
-use guatiao_serde::text::toml;
+use guatiao_serde::{Presentation, Serializable};
 use sha2::{Digest, Sha256};
-use toml_edit::{DocumentMut, Item, Table, TableLike};
 
 use crate::setup::{self, Error, Setup, VaultTable};
 
@@ -70,6 +68,16 @@ pub enum VaultChangeError {
     File(#[from] Error),
 }
 
+impl From<anycfg::Error> for VaultChangeError {
+    fn from(error: anycfg::Error) -> Self {
+        Self::File(match error {
+            anycfg::Error::File { path, cause } => refused(&path, &cause),
+            anycfg::Error::Locked { path } => refused(&path, &"another program is changing it"),
+            other => refused(Path::new(setup::NAME), &other),
+        })
+    }
+}
+
 impl VaultFiles {
     /// `config` alone, or without it the system's `bohio-app.cfg` and the user's.
     ///
@@ -98,21 +106,17 @@ impl VaultFiles {
     ///
     /// [`Error`] when one is there and cannot be read.
     pub fn read(&self) -> Result<(Setup, Setup), Error> {
-        let read = |file: &Path| match file.try_exists() {
-            Ok(false) => Ok(Setup::default()),
-            _ => Setup::read(file),
-        };
-        let system = self.system.as_deref().map(read).transpose()?;
-        Ok((system.unwrap_or_default(), read(&self.own)?))
+        Ok((self.system_setup()?, read_if_there(&self.own)?))
     }
 
-    /// What the written file holds now, to be handed to [`VaultFiles::change`]: another word for any other content.
+    /// What the written file holds now, to be handed to [`VaultFiles::change`]: another word for any other content, and an
+    /// empty one while it holds nothing.
     ///
     /// # Errors
     ///
     /// [`Error`] when it is there and cannot be read.
     pub fn revision(&self) -> Result<String, Error> {
-        Ok(revision(held(&self.own)?.as_deref()))
+        Ok(revision(&held(&self.own)?))
     }
 
     /// Whether the written file is TOML, and so changed in place; one that is not there is what its name says.
@@ -122,11 +126,12 @@ impl VaultFiles {
     /// [`Error`] when it cannot be read, or its format is none.
     pub fn is_toml(&self) -> Result<bool, Error> {
         let before = held(&self.own)?;
-        Ok(format_of(&self.own, before.as_deref().unwrap_or_default())? == TOML)
+        Ok(format_of(&self.own, &before)? == TOML)
     }
 
     /// Changes one table of the written file: adds `now` when there is no `was`, removes `was` when there is no `now`, and
-    /// with both changes `was` into `now`, under its new name when that differs.
+    /// with both changes `was` into `now`, under its new name when that differs. A program that changes the file by the same
+    /// lock (`.NAME.lock` beside it) waits meanwhile.
     ///
     /// # Errors
     ///
@@ -141,19 +146,47 @@ impl VaultFiles {
         now: Option<(&str, &VaultTable)>,
         otherwise: NotToml,
     ) -> Result<(), VaultChangeError> {
-        let before = held(&self.own)?;
-        if revision(before.as_deref()) != revision_read {
-            return Err(VaultChangeError::Changed(self.own.clone()));
-        }
-        let bytes = before.as_deref().unwrap_or_default();
-        let text =
-            std::str::from_utf8(bytes).map_err(|_| refused(&self.own, &"it is not UTF-8"))?;
-        let format = format_of(&self.own, bytes)?;
-        if format != TOML && otherwise == NotToml::Refuse {
-            return Err(VaultChangeError::NotToml(self.own.clone()));
-        }
-        let (system, own) = self.read()?;
-        let name = now.map(|(name, _)| name);
+        let system = self.system_setup()?;
+        FileUpdate::new(&self.own).private().run(|bytes| {
+            if revision(bytes) != revision_read {
+                return Err(VaultChangeError::Changed(self.own.clone()));
+            }
+            let format = format_of(&self.own, bytes)?;
+            if format != TOML && otherwise == NotToml::Refuse {
+                return Err(VaultChangeError::NotToml(self.own.clone()));
+            }
+            let text =
+                std::str::from_utf8(bytes).map_err(|_| refused(&self.own, &"it is not UTF-8"))?;
+            let own = Setup::from_bytes(&self.own, bytes)?;
+            self.check_names(&system, &own, was, now.map(|(name, _)| name))?;
+            let table = now
+                .map(|(name, table)| Ok::<_, Error>((name, map_of(&self.own, table)?)))
+                .transpose()?;
+            let table = table.as_ref().map(|(name, table)| (*name, table));
+            let after = if format == TOML {
+                in_place(&self.own, text, was, table)?.into_bytes()
+            } else {
+                whole(&self.own, &format, bytes, was, table)?
+            };
+            self.check_says(&after, was, now)?;
+            *bytes = after;
+            Ok(())
+        })
+    }
+
+    fn system_setup(&self) -> Result<Setup, Error> {
+        let read = self.system.as_deref().map(read_if_there).transpose()?;
+        Ok(read.unwrap_or_default())
+    }
+
+    /// The vault to change must be one of the written file, and a new name nobody's.
+    fn check_names(
+        &self,
+        system: &Setup,
+        own: &Setup,
+        was: Option<&str>,
+        name: Option<&str>,
+    ) -> Result<(), VaultChangeError> {
         if let Some(was) = was
             && !own.vault.contains_key(was)
         {
@@ -165,56 +198,29 @@ impl VaultFiles {
                 _ => VaultChangeError::NotThere(was.to_owned()),
             });
         }
-        if let Some(name) = name
-            && was != Some(name)
-            && (own.vault.contains_key(name) || system.vault.contains_key(name))
-        {
-            return Err(VaultChangeError::Taken(name.to_owned()));
-        }
-
-        let table = now
-            .map(|(name, table)| Ok::<_, Error>((name, map_of(&self.own, table)?)))
-            .transpose()?;
-        let table = table.as_ref().map(|(name, table)| (*name, table));
-        let after = if format == TOML {
-            let kept = was.and_then(|was| own.vault.get(was));
-            let kept = kept.map(|kept| map_of(&self.own, kept)).transpose()?;
-            in_place(&self.own, text, was, table, kept.as_ref())?
-        } else {
-            whole(&self.own, &format, before.as_deref(), was, table)?
-        };
-
-        let written = self.put(revision_read, &after)?;
-        let asked = self.read_back(was, now);
-        if asked.is_err() {
-            match &before {
-                Some(_) => replace(&written, text)?,
-                None => {
-                    fs::remove_file(&written).map_err(|error| refused(&written, &error.kind()))?
-                }
+        match name {
+            Some(name)
+                if was != Some(name)
+                    && (own.vault.contains_key(name) || system.vault.contains_key(name)) =>
+            {
+                Err(VaultChangeError::Taken(name.to_owned()))
             }
+            _ => Ok(()),
         }
-        Ok(asked?)
     }
 
-    /// Puts `text` in place of the written file, which answers where that is: a link stays one.
-    fn put(&self, revision_read: &str, text: &str) -> Result<PathBuf, VaultChangeError> {
-        let target = fs::canonicalize(&self.own).unwrap_or_else(|_| self.own.clone());
-        // Looked at once more, as late as can be.
-        if revision(held(&self.own)?.as_deref()) != revision_read {
-            return Err(VaultChangeError::Changed(self.own.clone()));
-        }
-        replace(&target, text)?;
-        Ok(target)
-    }
-
-    /// The written file must say what was asked of it.
-    fn read_back(&self, was: Option<&str>, now: Option<(&str, &VaultTable)>) -> Result<(), Error> {
-        let read = Setup::read(&self.own)?;
+    /// What is to be written must say what was asked of it.
+    fn check_says(
+        &self,
+        after: &[u8],
+        was: Option<&str>,
+        now: Option<(&str, &VaultTable)>,
+    ) -> Result<(), Error> {
+        let read = Setup::from_bytes(&self.own, after)?;
         let differs = || {
             refused(
                 &self.own,
-                &"what was written does not read as what was asked, so it is as it was",
+                &"what was to be written does not read as what was asked, so it is as it was",
             )
         };
         if let Some(was) = was
@@ -241,22 +247,28 @@ fn refused(file: &Path, why: &dyn std::fmt::Display) -> Error {
     }
 }
 
-/// The bytes of `file`, or none when it is not there.
-fn held(file: &Path) -> Result<Option<Vec<u8>>, Error> {
-    match fs::read(file) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(refused(file, &error.kind())),
+/// What `file` sets: nothing when it is not there.
+fn read_if_there(file: &Path) -> Result<Setup, Error> {
+    match file.try_exists() {
+        Ok(false) => Ok(Setup::default()),
+        _ => Setup::read(file),
     }
 }
 
-fn revision(held: Option<&[u8]>) -> String {
-    held.map_or_else(String::new, |bytes| {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
-    })
+/// The bytes of `file`, none when it is not there.
+fn held(file: &Path) -> Result<Vec<u8>, Error> {
+    match fs::read(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        read => read.map_err(|error| refused(file, &error.kind())),
+    }
+}
+
+fn revision(held: &[u8]) -> String {
+    if held.is_empty() {
+        return String::new();
+    }
+    let hash = Sha256::digest(held);
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The format of `file` holding `bytes`, as [`Setup`] reads it: by its first line, else by its name.
@@ -283,44 +295,51 @@ fn in_place(
     text: &str,
     was: Option<&str>,
     now: Option<(&str, &Map)>,
-    kept: Option<&Map>,
 ) -> Result<String, Error> {
-    let (mark, body) = text
-        .strip_prefix('\u{feff}')
-        .map_or(("", text), |body| ("\u{feff}", body));
-    let mut document: DocumentMut = body.parse().map_err(|error| not_toml(file, body, &error))?;
-    match now {
-        Some((name, table)) => set(&mut document, was, name, table, kept),
-        None => match was {
-            Some(was) => remove(&mut document, was),
-            None => Ok(()),
-        },
-    }
-    .map_err(|why| refused(file, &why))?;
-    let mut after = document.to_string();
-    // A file with a system's line ends keeps them.
-    if body.contains("\r\n") {
-        after = after.replace("\r\n", "\n").replace('\n', "\r\n");
-    }
-    after.insert_str(0, mark);
-    Ok(after)
+    // By its line alone: the parser's words may show what the line holds.
+    let mut document = Document::parse(text).map_err(|error| match error {
+        anycfg::Error::Parse {
+            line: Some(line), ..
+        } => refused(file, &format!("line {line} does not read as TOML")),
+        _ => refused(file, &"it does not read as TOML"),
+    })?;
+    let mut edit = || {
+        match (was, now) {
+            (Some(was), Some((name, _))) => drop(document.rename(&[HEAD, was], name)?),
+            (Some(was), None) => drop(document.remove(&[HEAD, was])?),
+            (None, _) => {}
+        }
+        if let Some((name, table)) = now {
+            let table = Value::from(table.clone());
+            document.set(
+                &[HEAD, name],
+                &Serializable::new(&table, Presentation::new()),
+            )?;
+        }
+        document.to_text()
+    };
+    edit().map_err(|error| match error {
+        anycfg::Error::NotATable { .. } => refused(file, &NOT_TABLES),
+        other => refused(file, &other),
+    })
 }
 
 /// The text of a file of another format after the change, written again from what it holds.
 fn whole(
     file: &Path,
     format: &str,
-    before: Option<&[u8]>,
+    before: &[u8],
     was: Option<&str>,
     now: Option<(&str, &Map)>,
-) -> Result<String, Error> {
+) -> Result<Vec<u8>, Error> {
     let formats = setup::formats().map_err(|error| refused(file, &error))?;
     let name = file.to_string_lossy();
-    let mut document = match before {
-        Some(bytes) => formats
-            .from_slice(bytes, Options::new().name(&name))
-            .map_err(|error| refused(file, &error))?,
-        None => Value::from(Map::new()),
+    let mut document = if before.is_empty() {
+        Value::from(Map::new())
+    } else {
+        formats
+            .from_slice(before, Options::new().name(&name))
+            .map_err(|error| refused(file, &error))?
     };
     let not = || refused(file, &NOT_TABLES);
     let root: &mut Map = document.try_as_mut().ok_or_else(not)?;
@@ -345,187 +364,5 @@ fn whole(
     } else {
         formats.to_vec(&document, format)
     };
-    let bytes = bytes.map_err(|error| refused(file, &error))?;
-    String::from_utf8(bytes).map_err(|_| refused(file, &"it is not UTF-8"))
-}
-
-/// Why `body` is not TOML, by its line alone: the parser's words may show what the line holds.
-fn not_toml(file: &Path, body: &str, error: &toml_edit::TomlError) -> Error {
-    let at = error.span().map_or(0, |span| span.start.min(body.len()));
-    let line = body.as_bytes()[..at]
-        .iter()
-        .filter(|b| **b == b'\n')
-        .count()
-        + 1;
-    refused(file, &format!("line {line} does not read as TOML"))
-}
-
-fn replace(file: &Path, text: &str) -> Result<(), Error> {
-    guacara::replace_file(file, text).map_err(|error| refused(file, &error))
-}
-
-/// The keys of `table` as TOML writes them, in the order it holds them.
-fn entries(table: &Map) -> Result<Vec<(String, toml_edit::Value)>, &'static str> {
-    const UNWRITTEN: &str = "a setting of the vault has no form in TOML";
-    let value = Value::from(table.clone());
-    let text = toml::to_string(&value, Presentation::new()).map_err(|_| UNWRITTEN)?;
-    let document: DocumentMut = text.parse().map_err(|_| UNWRITTEN)?;
-    let mut entries = Vec::new();
-    for (key, item) in document.iter() {
-        let mut value = item.clone().into_value().map_err(|_| UNWRITTEN)?;
-        value.decor_mut().clear();
-        entries.push((key.to_owned(), value));
-    }
-    Ok(entries)
-}
-
-/// Makes `table` hold what `now` says, leaving a line whose value does not change from `was` as it is.
-fn fill(table: &mut dyn TableLike, now: &Map, was: Option<&Map>) -> Result<(), &'static str> {
-    let entries = entries(now)?;
-    let gone: Vec<String> = table
-        .iter()
-        .map(|(key, _)| key.to_owned())
-        .filter(|key| entries.iter().all(|(kept, _)| kept != key))
-        .collect();
-    for key in gone {
-        table.remove(&key);
-    }
-    for (key, mut value) in entries {
-        let same = was.is_some_and(|was| {
-            matches!((was.get(&key), now.get(&key)), (Some(old), Some(new)) if old.same_pairs(new))
-        });
-        match table.get_mut(&key) {
-            Some(_) if same => {}
-            Some(item) => {
-                // The comment after a value stays with its line.
-                if let Some(old) = item.as_value() {
-                    *value.decor_mut() = old.decor().clone();
-                }
-                *item = Item::Value(value);
-            }
-            None => {
-                table.insert(&key, Item::Value(value));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Makes the vault `name` hold `table`: a new one without `was`, else the one named `was`, which keeps its place and its
-/// comments under `name`.
-fn set(
-    document: &mut DocumentMut,
-    was: Option<&str>,
-    name: &str,
-    table: &Map,
-    kept: Option<&Map>,
-) -> Result<(), &'static str> {
-    if !document.contains_key(HEAD) {
-        let mut head = Table::new();
-        head.set_implicit(true);
-        document.insert(HEAD, Item::Table(head));
-    }
-    let last = last_position(document.as_table());
-    if let Some(was) = was {
-        let head = document[HEAD].as_table_like_mut().ok_or(NOT_TABLES)?;
-        if name != was {
-            let item = head.remove(was).ok_or(NOT_TABLES)?;
-            head.insert(name, item);
-        }
-        let item = head.get_mut(name).ok_or(NOT_TABLES)?;
-        return fill(item.as_table_like_mut().ok_or(NOT_TABLES)?, table, kept);
-    }
-    if let Some(head) = document[HEAD].as_inline_table_mut() {
-        let mut made = toml_edit::InlineTable::new();
-        fill(&mut made, table, None)?;
-        head.insert(name, made.into());
-        return Ok(());
-    }
-    let mut made = Table::new();
-    fill(&mut made, table, None)?;
-    // After every table there is, so that it lands between no two of the person's.
-    made.set_position(Some(last.map_or(0, |last| last + 1)));
-    // And after what is written at the end of the file, which is about what is there.
-    let mut above = document.trailing().as_str().unwrap_or_default().to_owned();
-    if !above.trim().is_empty() {
-        if !above.ends_with('\n') {
-            above.push('\n');
-        }
-        above.push('\n');
-        made.decor_mut().set_prefix(above);
-        document.set_trailing("");
-    }
-    let head = document[HEAD].as_table_mut().ok_or(NOT_TABLES)?;
-    head.insert(name, Item::Table(made));
-    Ok(())
-}
-
-/// Takes the vault `name` out. The comments above its table stay, above what follows it.
-fn remove(document: &mut DocumentMut, name: &str) -> Result<(), &'static str> {
-    let head = document
-        .get_mut(HEAD)
-        .and_then(Item::as_table_like_mut)
-        .ok_or(NOT_TABLES)?;
-    let gone = head.remove(name).ok_or(NOT_TABLES)?;
-    keep_above(document, &gone);
-    Ok(())
-}
-
-fn last_position(table: &Table) -> Option<isize> {
-    table
-        .iter()
-        .filter_map(|(_, item)| item.as_table())
-        .flat_map(|table| [table.position(), last_position(table)])
-        .flatten()
-        .max()
-}
-
-/// The comments above a table that is removed go on above what follows it: they may be about more than the table.
-fn keep_above(document: &mut DocumentMut, gone: &Item) {
-    let Some(table) = gone.as_table() else {
-        return;
-    };
-    let above = table.decor().prefix().and_then(|prefix| prefix.as_str());
-    let Some(above) = above.filter(|above| above.contains('#')) else {
-        return;
-    };
-    let Some(at) = table.position() else {
-        return;
-    };
-    match next_after(document.as_table_mut(), at) {
-        Some(position) => prefix_at(document.as_table_mut(), position, above),
-        None => {
-            let trailing = document.trailing().as_str().unwrap_or_default();
-            let trailing = format!("{above}{trailing}");
-            document.set_trailing(trailing);
-        }
-    }
-}
-
-/// The first place of a table after `at`.
-fn next_after(table: &Table, at: isize) -> Option<isize> {
-    table
-        .iter()
-        .filter_map(|(_, item)| item.as_table())
-        .flat_map(|table| {
-            let own = table.position().filter(|position| *position > at);
-            own.into_iter().chain(next_after(table, at))
-        })
-        .min()
-}
-
-/// Writes `above` before the header of the table at `position`.
-fn prefix_at(table: &mut Table, position: isize, above: &str) {
-    for (_, item) in table.iter_mut() {
-        let Some(table) = item.as_table_mut() else {
-            continue;
-        };
-        if table.position() == Some(position) {
-            let prefix = table.decor().prefix().and_then(|prefix| prefix.as_str());
-            let joined = format!("{above}{}", prefix.unwrap_or("\n"));
-            table.decor_mut().set_prefix(joined);
-            return;
-        }
-        prefix_at(table, position, above);
-    }
+    bytes.map_err(|error| refused(file, &error))
 }

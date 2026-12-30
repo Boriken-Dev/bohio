@@ -681,7 +681,7 @@ fn a_file_that_is_not_toml_is_written_whole_only_when_the_person_says_so() {
 
 #[test]
 fn an_app_in_another_language_reaches_the_vaults() {
-    let (app, folder, _file) = managing("");
+    let (app, folder, _file) = managing("# Mine.\n");
     let mut registry = Registry::new("test", "1");
     registry
         .register_local("the core", app_local::library)

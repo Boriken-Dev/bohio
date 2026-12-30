@@ -88,14 +88,30 @@ impl Setup {
     ///
     /// [`Error`] when it cannot be read, or sets something this version does not know.
     pub fn read(file: &Path) -> Result<Self, Error> {
+        Self::of(file, |formats| formats.load(file, Options::new()))
+    }
+
+    /// What `file` would set if it held `bytes`; nothing when there are none.
+    pub(crate) fn from_bytes(file: &Path, bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.is_empty() {
+            return Ok(Self::default());
+        }
+        let name = file.to_string_lossy();
+        Self::of(file, |formats| {
+            formats.from_slice(bytes, Options::new().name(&name))
+        })
+    }
+
+    fn of(
+        file: &Path,
+        read: impl FnOnce(&Formats<Value>) -> Result<Value, anycfg::Error>,
+    ) -> Result<Self, Error> {
         let refused = |words: String| Error {
             file: file.to_owned(),
             words,
         };
         let formats = formats().map_err(|error| refused(error.to_string()))?;
-        let value = formats
-            .load(file, Options::new())
-            .map_err(|error| refused(error.to_string()))?;
+        let value = read(&formats).map_err(|error| refused(error.to_string()))?;
         let mut setup = Self::from_value(&value).map_err(|error| refused(error.to_string()))?;
         let base = file.parent().unwrap_or(Path::new(""));
         for library in &mut setup.vault_libraries {

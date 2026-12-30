@@ -97,11 +97,13 @@ fn a_table_is_added_renamed_and_removed() {
     let files = written(folder.path(), WRITTEN);
     let attic = table("system", &[]);
     change(&files, None, Some(("attic", &attic))).expect("added");
-    // At the end, after the comment that was there.
     let added = text(&files);
     assert_eq!(
         added,
-        format!("{WRITTEN}\n[vault.attic]\nprovider = \"system\"\n")
+        WRITTEN.replace(
+            "# The end.",
+            "\n[vault.attic]\nprovider = \"system\"\n# The end."
+        )
     );
     assert!(matches!(
         change(&files, None, Some(("work", &attic))),
@@ -121,8 +123,8 @@ fn a_table_is_added_renamed_and_removed() {
     let gone = "[vault.den]\nprovider = \"file\" # sealed\n# Where it is.\npath = 'home.sealed'\nlocks_after_secs = 60\n";
     assert!(!removed.contains("vault.den"), "{removed}");
     assert!(!removed.contains("# Where it is."), "{removed}");
-    // What stood above it is kept.
-    assert!(removed.contains("# The vault of home.\n"), "{removed}");
+    // The comment of its own goes with it.
+    assert!(!removed.contains("# The vault of home."), "{removed}");
     assert!(
         removed.contains("# The vault of work.\n[vault.work]"),
         "{removed}"
@@ -137,12 +139,7 @@ fn a_table_is_added_renamed_and_removed() {
     change(&files, Some("attic"), None).expect("removed");
     let none = text(&files);
     assert!(!none.contains("[vault"), "{none}");
-    for kept in [
-        "# Mine.",
-        "collection",
-        "# The vault of home.",
-        "# The end.",
-    ] {
+    for kept in ["# Mine.", "collection", "# beside this file", "# The end."] {
         assert!(none.contains(kept), "{kept} in {none}");
     }
     assert!(Setup::read(&files.own).expect("it reads").vault.is_empty());
@@ -166,7 +163,17 @@ fn a_file_that_is_not_there_is_made_with_its_folder() {
     assert_eq!(read.vault["home"].provider, "file");
     assert_eq!(read.vault["home"].settings.len(), 2);
     let beside = fs::read_dir(files.own.parent().expect("a folder")).expect("listed");
-    assert_eq!(beside.count(), 1, "nothing is left beside it");
+    let mut names: Vec<_> = beside
+        .map(|each| each.expect("listed").file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, [".bohio-app.cfg.lock", "bohio-app.cfg"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let held = fs::metadata(&files.own).expect("it is there");
+        assert_eq!(held.permissions().mode() & 0o777, 0o600);
+    }
 }
 
 #[test]

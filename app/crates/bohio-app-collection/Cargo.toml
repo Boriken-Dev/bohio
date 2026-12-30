@@ -12,15 +12,14 @@ publish.workspace = true
 anycfg.workspace = true
 coqui-db.workspace = true
 # Puts a new file in place of the old one, with the old one's permissions.
-guacara = { workspace = true, features = ["config-file"] }
 guamo.workspace = true
+guatiao-guamo.workspace = true
 guatiao.workspace = true
 guatiao-intake = { workspace = true, features = ["derive"] }
 guatiao-serde = { workspace = true, features = ["anycfg", "json", "toml", "yaml"] }
 quick-xml.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-toml_edit.workspace = true
 uuid.workspace = true
 
 [target.'cfg(windows)'.dependencies]

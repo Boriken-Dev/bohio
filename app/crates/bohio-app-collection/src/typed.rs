@@ -175,7 +175,7 @@ pub fn options_of(path: &str) -> Result<(String, Vec<(String, String)>), String>
 ///
 /// Which option is not one of the schema's or not as it says, for a person. It never repeats what was given.
 pub fn settings_of(path: &str, schema: SchemaRef<'_>) -> Result<Value, String> {
-    guamo::schema::read(after_a_host(path)?.options(), schema).map_err(|error| error.to_string())
+    guatiao_guamo::read(after_a_host(path)?.options(), schema).map_err(|error| error.to_string())
 }
 
 /// What follows the `#` of an address, as what it stands for; `None` when it has none.
