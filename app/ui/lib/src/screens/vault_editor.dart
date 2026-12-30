@@ -453,7 +453,7 @@ class _FirstFieldState extends State<_FirstField> {
     controller: widget.controller,
     focusNode: _focus,
     autocorrect: false,
-    textInputAction: TextInputAction.next,
+    onSubmitted: (_) => CaneyForm.save(context),
     decoration: const InputDecoration(
       labelText: 'Name',
       helperText: 'What you call this vault. It holds no slash.',

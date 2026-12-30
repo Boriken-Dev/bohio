@@ -385,7 +385,9 @@ void main() {
     );
     await tap(tester, inRow('home', 'Edit'));
     await tester.enterText(field('Name'), 'attic');
-    await tap(tester, button('Save'));
+    // Enter in the name saves as the button does.
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
     expect(find.text('Write the whole file?'), findsOne);
     await tap(tester, find.widgetWithText(TextButton, 'Cancel'));
     expect(vaults.saved, isEmpty);
