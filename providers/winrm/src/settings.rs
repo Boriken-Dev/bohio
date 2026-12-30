@@ -121,7 +121,7 @@ pub(crate) struct Settings {
     pub pins: Option<Pins>,
     pub user: String,
     pub domain: String,
-    pub password: Secret<String>,
+    pub password: bohio_api::sign_in::SharedPassword,
     pub kdc: Option<Url>,
     pub configuration: String,
     pub connect_timeout: Duration,
@@ -247,7 +247,10 @@ impl WinrmSettings {
     }
 
     /// Checks every key and parses the values; nothing touches the network.
-    pub(crate) fn read(&self) -> Result<Settings, ProviderError> {
+    pub(crate) fn read(
+        &self,
+        shared: Option<bohio_api::sign_in::SharedPassword>,
+    ) -> Result<Settings, ProviderError> {
         let host = self.host.trim();
         if host.is_empty()
             || host.chars().any(|c| {
@@ -274,10 +277,14 @@ impl WinrmSettings {
             })?),
         };
         let (user, domain) = account(&self.user, self.domain.as_deref())?;
-        let password = self
-            .password
-            .clone()
-            .ok_or_else(|| refuse("password is not set"))?;
+        let password = match shared {
+            Some(password) => password,
+            None => bohio_api::sign_in::SharedPassword::new(Some(
+                self.password
+                    .clone()
+                    .ok_or_else(|| refuse("password is not set"))?,
+            )),
+        };
         let configuration = self.configuration.trim();
         if configuration.is_empty()
             || configuration
@@ -356,7 +363,7 @@ mod tests {
     fn refused(change: impl FnOnce(&mut WinrmSettings)) -> String {
         let mut settings = settings();
         change(&mut settings);
-        match settings.read() {
+        match settings.read(None) {
             Ok(_) => panic!("accepted: {settings:?}"),
             Err(error) => error.message().to_owned(),
         }
@@ -365,20 +372,20 @@ mod tests {
     #[test]
     fn the_port_follows_tls_unless_given() {
         assert_eq!(
-            settings().read().unwrap().url(),
+            settings().read(None).unwrap().url(),
             "http://server.invalid:5985/wsman"
         );
         let mut secure = settings();
         secure.tls = true;
         assert_eq!(
-            secure.read().unwrap().url(),
+            secure.read(None).unwrap().url(),
             "https://server.invalid:5986/wsman"
         );
         secure.port = Some(8443);
-        assert_eq!(secure.read().unwrap().port, 8443);
+        assert_eq!(secure.read(None).unwrap().port, 8443);
         let mut six = settings();
         six.host = "fe80::1".to_owned();
-        let read = six.read().unwrap();
+        let read = six.read(None).unwrap();
         assert_eq!(read.authority(), "[fe80::1]:5985");
         assert_eq!(read.principal(), "HTTP/fe80::1");
         assert!(settings().non_default().is_empty());
@@ -400,7 +407,7 @@ mod tests {
         let mut pinned = settings();
         pinned.tls = true;
         pinned.public_key_pin = Some(pin);
-        assert!(pinned.read().unwrap().pins.is_some());
+        assert!(pinned.read(None).unwrap().pins.is_some());
     }
 
     #[test]

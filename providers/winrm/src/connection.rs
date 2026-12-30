@@ -176,8 +176,23 @@ fn signing(settings: &Settings, error: &sspi::Error) -> Failure {
     );
     match error.error_type {
         ErrorKind::NoAuthenticatingAuthority | ErrorKind::TimeSkew => Failure::Unreachable(text),
+        ErrorKind::LogonDenied => Failure::Credentials(text),
+        _ if judges_account(&error.description) => Failure::Credentials(text),
         _ => Failure::Refused(text),
     }
+}
+
+/// Whether a domain controller's words are about the password or the account. Its refusals differ in nothing else.
+fn judges_account(description: &str) -> bool {
+    let described = description.to_ascii_lowercase();
+    [
+        "pre-authentication information was invalid",
+        "client not found",
+        "revoked",
+        "password has expired",
+    ]
+    .iter()
+    .any(|words| described.contains(words))
 }
 
 /// The client's side of a sign-in, one step at a time.
@@ -188,7 +203,7 @@ struct SignIn<'a> {
 }
 
 impl<'a> SignIn<'a> {
-    fn new(settings: &'a Settings) -> Result<Self, Failure> {
+    fn new(settings: &'a Settings, password: &str) -> Result<Self, Failure> {
         let failed = |error: sspi::Error| signing(settings, &error);
         let client: Box<dyn sspi::negotiate::ProtocolConfig> = match &settings.kdc {
             Some(url) => Box::new(KerberosConfig::new(
@@ -209,7 +224,7 @@ impl<'a> SignIn<'a> {
             .map_err(|_| Failure::Refused("user and domain do not name an account".to_owned()))?;
         let identity = Credentials::AuthIdentity(AuthIdentity {
             username,
-            password: settings.password.expose().to_owned().into(),
+            password: password.to_owned().into(),
         });
         let credentials = negotiate
             .acquire_credentials_handle()
@@ -304,9 +319,25 @@ impl Connection {
         let mut sender = tokio::time::timeout(settings.connect_timeout, connected)
             .await
             .map_err(|_| late())??;
-        let seal = tokio::time::timeout(settings.connect_timeout, sign_in(&mut sender, settings))
+        // Another client of the account may be signing in: the wait for it is not this sign-in's time.
+        let attempt = settings
+            .password
+            .attempt()
             .await
-            .map_err(|_| late())??;
+            .map_err(|error| Failure::Refused(error.message().to_owned()))?;
+        let seal = tokio::time::timeout(
+            settings.connect_timeout,
+            sign_in(&mut sender, settings, attempt.password().expose()),
+        )
+        .await
+        .map_err(|_| late())?;
+        match &seal {
+            Ok(_) => attempt.accept(),
+            Err(Failure::Credentials(why)) => attempt.refuse(why),
+            Err(Failure::TurnedDown(why)) => attempt.doubt(why),
+            Err(_) => drop(attempt),
+        }
+        let seal = seal?;
         Ok(Self {
             sender,
             seal: (!settings.tls).then_some(seal),
@@ -408,6 +439,7 @@ impl Connection {
 async fn sign_in(
     sender: &mut SendRequest<Full<Bytes>>,
     settings: &Settings,
+    password: &str,
 ) -> Result<Negotiate, Failure> {
     let refused = |what: &str| {
         Failure::Refused(format!(
@@ -420,7 +452,7 @@ async fn sign_in(
     let step = |sign_in: &mut SignIn<'_>, challenge| {
         tokio::task::block_in_place(|| sign_in.step(challenge))
     };
-    let mut state = SignIn::new(settings)?;
+    let mut state = SignIn::new(settings, password)?;
     let (mut token, mut done) = step(&mut state, None)?;
     for round in 0..ROUNDS {
         let reply = post(sender, settings, Some(&token), SOAP, Vec::new())
@@ -457,6 +489,8 @@ async fn sign_in(
                 }
                 match reply.token {
                     Some(challenge) if !done => (token, done) = step(&mut state, Some(challenge))?,
+                    // What proves the password was sent, and this is the answer to it.
+                    _ if done => return Err(Failure::TurnedDown(refused("").to_string())),
                     _ => return Err(refused("")),
                 }
             }

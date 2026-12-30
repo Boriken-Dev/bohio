@@ -37,6 +37,8 @@ pub mod media;
 pub mod model;
 pub mod pixels;
 pub mod power;
+#[cfg(feature = "shared-password")]
+pub mod sign_in;
 pub mod sound;
 pub mod terminal;
 #[cfg(feature = "testing")]

@@ -15,7 +15,7 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-bohio-api.workspace = true
+bohio-api = { workspace = true, features = ["shared-password"] }
 psrp-rs.workspace = true
 sspi.workspace = true
 coqui-syshttp = { workspace = true, features = ["hyper"] }

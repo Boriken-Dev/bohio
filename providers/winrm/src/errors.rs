@@ -20,6 +20,12 @@ pub(crate) enum Failure {
     /// The account was turned down: never tried again.
     #[error("{0}")]
     Refused(String),
+    /// The domain controller turned down the password or the account.
+    #[error("{0}")]
+    Credentials(String),
+    /// The server refused what proves the password, and said no more.
+    #[error("{0}")]
+    TurnedDown(String),
     /// The server said something that is not WinRM as it is written down.
     #[error("{0}")]
     Protocol(String),
@@ -38,7 +44,9 @@ impl Failure {
         let text = self.to_string();
         match self {
             Self::Unreachable(_) | Self::Late(_) => unavailable(&text),
-            Self::Refused(_) => ProviderError::new(Status::GUATIAO_ERR_REFUSED, &text),
+            Self::Refused(_) | Self::Credentials(_) | Self::TurnedDown(_) => {
+                ProviderError::new(Status::GUATIAO_ERR_REFUSED, &text)
+            }
             Self::Fault { code, .. } if code.ends_with("AccessDenied") => {
                 ProviderError::new(Status::GUATIAO_ERR_REFUSED, &text)
             }

@@ -24,6 +24,7 @@ use bohio_api::ask::Nobody;
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::guatiao::{FromValue, Provider, Schema, Secret, Status, ToValue};
 use bohio_api::model::{DesktopOpen, SourceInfo};
+use bohio_api::sign_in::SharedPassword;
 use bohio_api::{Asker, DesktopSession, DesktopSource, Interval, vocab};
 use coqui_syshttp::tls::Trust;
 
@@ -124,6 +125,8 @@ pub(crate) struct Settings {
     pub(crate) port: u16,
     pub(crate) user: Option<String>,
     pub(crate) password: Option<Secret<String>>,
+    /// The password shared with other clients of the account, which then stands for `password`.
+    pub(crate) shared: Option<SharedPassword>,
     pub(crate) domain: Option<String>,
     /// The Kerberos key distribution center, when Kerberos is to be used.
     pub(crate) kdc: Option<kdc::Center>,
@@ -197,6 +200,7 @@ impl TryFrom<RdpConfig> for Settings {
             password: config
                 .password
                 .filter(|password| !password.expose().is_empty()),
+            shared: None,
             domain: given(config.domain),
             kdc,
             trust,
@@ -228,6 +232,27 @@ impl TryFrom<RdpConfig> for Rdp {
     fn try_from(config: RdpConfig) -> Result<Self, Self::Error> {
         Ok(Self {
             settings: Some(config.try_into()?),
+        })
+    }
+}
+
+impl Rdp {
+    /// A source whose password is `password`, shared with the other clients of the account: `config`'s own is not read.
+    /// One that has none yet is asked for, after the machine's certificate, and set in it. One a server turned down is
+    /// not sent again, by this source or by another client.
+    ///
+    /// # Errors
+    ///
+    /// As the settings conversion.
+    pub fn with_password(
+        mut config: RdpConfig,
+        password: SharedPassword,
+    ) -> Result<Self, ProviderError> {
+        config.password = None;
+        let mut settings = Settings::try_from(config)?;
+        settings.shared = Some(password);
+        Ok(Self {
+            settings: Some(settings),
         })
     }
 }

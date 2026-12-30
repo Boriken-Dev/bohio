@@ -62,7 +62,27 @@ impl TryFrom<WinrmSettings> for Winrm {
 
     /// Checks the settings and starts the runtime; nothing touches the network.
     fn try_from(settings: WinrmSettings) -> Result<Self, Self::Error> {
-        let read = settings.read()?;
+        Self::make(settings, None)
+    }
+}
+
+impl Winrm {
+    /// Builds a source using a password shared with other clients for this account.
+    ///
+    /// # Errors
+    /// As in the settings conversion. No password is read and no network connection is made.
+    pub fn with_password(
+        settings: WinrmSettings,
+        password: bohio_api::sign_in::SharedPassword,
+    ) -> Result<Self, ProviderError> {
+        Self::make(settings, Some(password))
+    }
+
+    fn make(
+        settings: WinrmSettings,
+        password: Option<bohio_api::sign_in::SharedPassword>,
+    ) -> Result<Self, ProviderError> {
+        let read = settings.read(password)?;
         for line in settings.non_default() {
             tracing::warn!("non-default: winrm source {}: {line}", read.url());
         }
@@ -93,6 +113,10 @@ impl Winrm {
     /// `info`, unavailable with the reason when the server cannot be reached and signed in to.
     fn checked(&self, info: SourceInfo) -> Result<SourceInfo, ProviderError> {
         let link = self.link()?;
+        // A check with no password would be kept as a refusal of the sign-in.
+        if link.client.settings.password.get().is_none() {
+            return Ok(info.unavailable("no password was given yet"));
+        }
         Ok(match link.block_on(link.client.check()) {
             Ok(()) => info,
             Err(failure) => info.unavailable(&failure.to_string()),

@@ -12,7 +12,9 @@ trust) with `hyper` (HTTP/1.1), `tokio` (a small runtime for each source) and `t
 Imports: the root holds `Winrm` (the provider; `Winrm::try_from(settings)`, which checks the settings and touches no network),
 `WinrmSettings` (its settings; `WinrmSettings::new(host, user)` has every default, and the embedder sets `password`), `ID` (`"winrm"`)
 and `library` (written by `guatiao::local_providers!`: `registry.register_local("bohio-winrm", bohio_winrm::library)`; `bohio` does it
-with feature `winrm`, which is not on by default).
+with feature `winrm`, which is not on by default). `Winrm::with_password(settings, SharedPassword)` is for a host that has other
+clients of the account: the password is that one (`bohio_api::sign_in`), and `settings.password` is not read. A source whose
+shared password is not set yet is `unavailable` and starts nothing.
 
 ## The provider
 
@@ -63,7 +65,9 @@ source can do.
   it, and two while input or a stop goes beside the wait for output; a terminal waiting at its prompt has no request in flight and uses
   none of them. Each is signed in once; `idle_connections` of them are kept.
 - **A refused sign-in is sent once.** After the server has judged the account every use is `unavailable` with that reason until the
-  source is made again, because accounts lock.
+  source is made again, because accounts lock. With a shared password the other clients of the account are told too: a domain
+  controller's refusal of the account is told to them at once, and a 401 to the proof with no reason (which does not tell a wrong
+  password from a want of right) unless the password was accepted before.
 - Kerberos: the domain controller is found as `sspi` finds it (DNS on Windows and macOS, `krb5.conf` elsewhere) or named by `kdc`; with
   none found the sign-in is NTLM. No KDC proxy over HTTP, and no channel binding over HTTPS: a server whose
   `CbtHardeningLevel` is `Strict` refuses an HTTPS sign-in.

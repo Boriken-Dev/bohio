@@ -81,7 +81,7 @@ pub(crate) struct Settings {
     pub root: String,
     pub user: String,
     pub domain: String,
-    pub password: Secret<String>,
+    pub password: bohio_api::sign_in::SharedPassword,
     pub require_encryption: bool,
     pub connect_timeout: Duration,
     pub operation_timeout: Duration,
@@ -169,7 +169,10 @@ impl SmbSettings {
     }
 
     /// Checks every key and parses the values; nothing touches the network.
-    pub(crate) fn read(&self) -> Result<Settings, ProviderError> {
+    pub(crate) fn read(
+        &self,
+        shared: Option<bohio_api::sign_in::SharedPassword>,
+    ) -> Result<Settings, ProviderError> {
         let host = self.host.trim();
         if host.is_empty()
             || host
@@ -205,10 +208,14 @@ impl SmbSettings {
             }
         }
         let (user, domain) = account(&self.user, self.domain.as_deref())?;
-        let password = self
-            .password
-            .clone()
-            .ok_or_else(|| refuse("password is not set"))?;
+        let password = match shared {
+            Some(password) => password,
+            None => bohio_api::sign_in::SharedPassword::new(Some(
+                self.password
+                    .clone()
+                    .ok_or_else(|| refuse("password is not set"))?,
+            )),
+        };
         let time = |key: &str, value: Interval| -> Result<Duration, ProviderError> {
             if value.get().is_zero() {
                 return Err(Interval::zero_refused(key));
@@ -272,7 +279,7 @@ mod tests {
     fn refused(edit: impl FnOnce(&mut SmbSettings)) -> String {
         let mut settings = settings();
         edit(&mut settings);
-        match settings.read() {
+        match settings.read(None) {
             Ok(_) => panic!("accepted"),
             Err(error) => error.message().to_string(),
         }
@@ -280,7 +287,7 @@ mod tests {
 
     #[test]
     fn the_defaults_read() {
-        let read = settings().read().unwrap();
+        let read = settings().read(None).unwrap();
         assert_eq!(read.address(), "host.invalid:445");
         assert_eq!(read.target(), r"\\host.invalid\media");
         assert_eq!(read.root, "");
@@ -294,7 +301,7 @@ mod tests {
         for host in ["fe80::1", "[fe80::1]"] {
             let mut settings = settings();
             settings.host = host.to_owned();
-            assert_eq!(settings.read().unwrap().address(), "[fe80::1]:445");
+            assert_eq!(settings.read(None).unwrap().address(), "[fe80::1]:445");
         }
     }
 
@@ -324,7 +331,7 @@ mod tests {
     fn the_root_takes_either_separator_and_never_goes_up() {
         let mut settings = settings();
         settings.root = Some(r"/a\b/./c/".to_owned());
-        assert_eq!(settings.read().unwrap().root, "a/b/c");
+        assert_eq!(settings.read(None).unwrap().root, "a/b/c");
         for root in ["..", "a/../b", r"a\..", "a\0"] {
             assert!(
                 refused(|settings| settings.root = Some(root.to_owned())).contains("root"),
@@ -351,7 +358,7 @@ mod tests {
         assert!(refused(|s| s.operation_timeout = zero).contains("operation_timeout"));
         let mut settings = settings();
         settings.reconnect_after = zero;
-        assert!(settings.read().is_ok());
+        assert!(settings.read(None).is_ok());
     }
 
     #[test]

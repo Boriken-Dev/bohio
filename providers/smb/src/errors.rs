@@ -121,6 +121,15 @@ pub(crate) fn refuses_sign_in(error: &Error) -> bool {
     }
 }
 
+/// Whether the server turned down the password or the account itself, rather than what the account may do.
+pub(crate) fn rejects_password(error: &Error) -> bool {
+    matches!(error, Error::Protocol { status, .. } if matches!(status.0,
+        // WRONG_PASSWORD, NO_SUCH_USER, LOGON_FAILURE, ACCOUNT_LOCKED_OUT.
+        0xC000_006A | 0xC000_0064 | 0xC000_006D | 0xC000_0234
+        // ACCOUNT_DISABLED, ACCOUNT_EXPIRED, PASSWORD_EXPIRED, PASSWORD_MUST_CHANGE.
+        | 0xC000_0072 | 0xC000_0193 | 0xC000_0071 | 0xC000_0224))
+}
+
 #[cfg(test)]
 mod tests {
     use bohio_api::files::{failure_kind, word};

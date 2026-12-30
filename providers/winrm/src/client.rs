@@ -86,7 +86,10 @@ impl Client {
                 Ok(connection)
             }
             Err(failure) => {
-                if matches!(failure, Failure::Refused(_)) {
+                if matches!(
+                    failure,
+                    Failure::Refused(_) | Failure::Credentials(_) | Failure::TurnedDown(_)
+                ) {
                     gate.refused = Some(failure.clone());
                 } else {
                     gate.failed = Some((Instant::now(), failure.clone()));

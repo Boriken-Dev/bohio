@@ -15,7 +15,7 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-bohio-api.workspace = true
+bohio-api = { workspace = true, features = ["shared-password"] }
 # The names of keys, which a request may use in place of their numbers.
 bohio-x11.workspace = true
 # Who vouches for a certificate.

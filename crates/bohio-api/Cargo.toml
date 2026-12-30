@@ -20,9 +20,12 @@ rustdoc-args = ["--cfg", "docsrs"]
 [features]
 # In-memory sources for tests (`bohio_api::testing`): a terminal, a desktop, a power and a media provider whose far end a test plays.
 testing = []
+# One account's password, shared by the clients that sign in to it (`bohio_api::sign_in`).
+shared-password = ["dep:tokio"]
 
 [dependencies]
 guatiao.workspace = true
+tokio = { version = "1", default-features = false, features = ["sync"], optional = true }
 
 [dev-dependencies]
 guatiao = { workspace = true, features = ["load"] }

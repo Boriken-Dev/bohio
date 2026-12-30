@@ -12,6 +12,8 @@ pub(crate) enum Failure {
     Password(String),
     /// Signing in is refused, and no password changes that.
     Refused(String),
+    /// The account itself is refused, whatever it would do: locked, disabled or out of date.
+    Account(String),
     /// Anything else: the connection did not come about.
     Broken(String),
 }
@@ -40,11 +42,11 @@ fn status(code: u32) -> Failure {
     match code {
         // LOGON_FAILURE, WRONG_PASSWORD, NO_SUCH_USER.
         0xC000_006D | 0xC000_006A | 0xC000_0064 => Failure::Password(WRONG.to_owned()),
-        0xC000_0234 => refused(LOCKED),
-        0xC000_0072 => refused(DISABLED),
-        0xC000_0193 => refused("the account has expired"),
+        0xC000_0234 => Failure::Account(LOCKED.to_owned()),
+        0xC000_0072 => Failure::Account(DISABLED.to_owned()),
+        0xC000_0193 => Failure::Account("the account has expired".to_owned()),
         // PASSWORD_EXPIRED, PASSWORD_MUST_CHANGE.
-        0xC000_0071 | 0xC000_0224 => refused(EXPIRED),
+        0xC000_0071 | 0xC000_0224 => Failure::Account(EXPIRED.to_owned()),
         // LOGON_TYPE_NOT_GRANTED, ACCOUNT_RESTRICTION, LOGON_HOURS, WORKSTATION, ACCESS_DENIED.
         0xC000_015B | 0xC000_006E | 0xC000_006F | 0xC000_0070 | 0xC000_0022 => refused(NOT_REMOTE),
         // NOT_SUPPORTED, NTLM_BLOCKED.
@@ -65,16 +67,15 @@ pub(crate) fn of(error: &ConnectorError) -> Failure {
             }
             // A Kerberos server's refusals differ only in their description.
             let described = sign_in.description.to_ascii_lowercase();
-            let refused = |words: &str| Failure::Refused(words.to_owned());
             if described.contains("pre-authentication information was invalid")
                 || described.contains("client not found")
                 || sign_in.error_type == ErrorKind::LogonDenied
             {
                 Failure::Password(WRONG.to_owned())
             } else if described.contains("revoked") {
-                refused("the account is locked or disabled")
+                Failure::Account("the account is locked or disabled".to_owned())
             } else if described.contains("password has expired") {
-                refused(EXPIRED)
+                Failure::Account(EXPIRED.to_owned())
             } else if sign_in.error_type == ErrorKind::NoAuthenticatingAuthority {
                 Failure::Broken(format!(
                     "the Kerberos server could not be reached: {}",
@@ -122,7 +123,7 @@ mod tests {
             (0xC000_0418, "authentication"),
             (0xC000_1234, "0xc0001234"),
         ] {
-            let Failure::Refused(told) = of_status(code) else {
+            let (Failure::Refused(told) | Failure::Account(told)) = of_status(code) else {
                 panic!("{code:#x} asks again");
             };
             assert!(told.contains(words), "{told}");
@@ -138,7 +139,7 @@ mod tests {
             ("clients credentials have been revoked", "locked"),
             ("password has expired; change password to reset", "expired"),
         ] {
-            let Failure::Refused(told) = told(ErrorKind::UnknownCredentials, description, None)
+            let Failure::Account(told) = told(ErrorKind::UnknownCredentials, description, None)
             else {
                 panic!("{description} asks again");
             };

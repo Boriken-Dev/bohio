@@ -199,14 +199,28 @@ impl Link {
         conn.set_require_encryption(settings.require_encryption);
         // Nothing but the server's silence ends these: a sign-in given up half way may still be judged, and would then
         // be sent a second time.
+        let attempt = settings
+            .password
+            .attempt()
+            .await
+            .map_err(|error| Refused(error.message().to_owned()))?;
         let session = Session::setup(
             &mut conn,
             &settings.user,
-            settings.password.expose(),
+            attempt.password().expose(),
             &settings.domain,
         )
-        .await
-        .map_err(|error| {
+        .await;
+        match &session {
+            // A guest session is no answer about the password.
+            Ok(session) if session.should_sign => attempt.accept(),
+            Err(error) if crate::errors::rejects_password(error) => attempt.refuse(&format!(
+                "{}: the SMB sign-in was refused ({error})",
+                settings.target()
+            )),
+            _ => drop(attempt),
+        }
+        let session = session.map_err(|error| {
             if refuses_sign_in(&error) {
                 Refused(error.to_string())
             } else {

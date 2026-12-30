@@ -23,6 +23,7 @@ impl RdpConfig {
     pub fn from_link(link: &str) -> Option<Result<Self, ProviderError>>;      // None: not this shape of link
 }
 impl TryFrom<RdpConfig> for Rdp          // BAD_VALUE names what is wrong
+impl Rdp { pub fn with_password(config: RdpConfig, password: bohio_api::sign_in::SharedPassword) -> Result<Self, ProviderError>; }
 impl DesktopSource for Rdp   // offers capture, input, clipboard, news, pointer_picture, resize, refresh, asks, sound
 ```
 
@@ -46,6 +47,10 @@ know) and `resize` (until the server opens the channel for it).
 | `connect_timeout` | `"30s"` | how long the connection may take, up to the first picture, without the time questions stand; not zero |
 
 An empty `user`, `password` or `domain` counts as absent.
+
+`with_password` is for a host that has other clients of the account: `config.password` is not read, one that is not set yet is
+asked for (after the certificate) and set in it, a refusal is told to the others, and there are no three tries: a refused shared
+password is for good.
 
 `from_link` reads `rdp://full%20address=s:HOST:PORT&username=s:NAME` links: the address, user name, domain and desktop size; everything
 else is left aside, a saved password included. Any other shape is `None`; a link of that shape that names no machine, or a bad value, is

@@ -9,6 +9,7 @@ use bohio_api::contract::{ContractSettings, desktop};
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::guatiao::{Secret, Status};
 use bohio_api::model::{DesktopNews, DesktopOpen, InputModel, RectModel};
+use bohio_api::sign_in::SharedPassword;
 use bohio_api::testing::{FakeAnswer, FakeAsker};
 use bohio_api::vocab::{self, desktop as word, ending, input, pixels};
 use bohio_api::{Asker, DesktopSession, DesktopSource, Interval, SoundWanted};
@@ -160,6 +161,20 @@ fn a_wrong_password_is_told_as_such_and_not_tried_again() {
     assert!(why.contains("password"), "{why}");
     assert!(!why.contains("wrong\""), "{why}");
     machine.log().has("ended");
+    assert_eq!(connections(&machine), 1);
+}
+
+#[test]
+fn a_shared_password_that_was_refused_is_not_sent_again() {
+    let machine = Machine::new();
+    let shared = SharedPassword::new(Some(Secret::new("wrong".to_owned())));
+    let source = Rdp::with_password(settings(&machine), shared.clone()).expect("settings");
+    let why = failed(source.open());
+    assert_eq!(why.status, Status::GUATIAO_ERR_REFUSED, "{why}");
+    assert!(shared.refusal().is_some(), "{why}");
+    machine.log().has("ended");
+    let again = failed(source.open());
+    assert!(again.to_string().contains("not sent again"), "{again}");
     assert_eq!(connections(&machine), 1);
 }
 

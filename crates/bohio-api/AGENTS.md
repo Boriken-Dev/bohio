@@ -7,6 +7,7 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 | Feature | Adds | Default |
 | --- | --- | --- |
 | `testing` | `bohio_api::testing`: in-memory sources for tests | off |
+| `shared-password` | `bohio_api::sign_in`: one account's password shared by the clients that sign in to it (it adds `tokio`'s `sync`) | off |
 
 MSRV Rust 1.89. Depends on `guatiao` (a git revision, feature `provider`), re-exported as `bohio_api::guatiao`.
 `#![forbid(unsafe_code)]`: guatiao's macros generate the C shims safely. Version `0.0.0-alpha.0`, not published.
@@ -15,7 +16,7 @@ Imports: the root holds the seven source traits (`TerminalSource`, `DesktopSourc
 `FilesSource`, `DiscoverySource`), the object kinds (`Terminal`, `Search`, `DesktopSession`, `SoundSession`, `VideoSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `unavailable(msg)` (the
 `ProviderError` a provider answers when its source cannot be used now; `ProviderError::unsupported`, `::not_found` and the rest are guatiao's), and `Interval(pub Duration)`, the type of a provider setting that is a length of time: a number of
 seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `clipboard`, `sound`, `video`, `power`, `media`, `exec`, `files`, `discovery`, `interval`, `model`, `pixels`, `vocab`, `contract`,
-`testing` (feature).
+`sign_in` and `testing` (features).
 
 ## Kinds
 
@@ -185,6 +186,23 @@ pub struct Nobody;                                // an Asker whose every questi
 - `who()` names whose answers these are, not the machine or link that carries them; a host that cannot tell gives each opening a name
   of its own. What one's answers gave (a login, a trusted key) serves only the same name, and an empty name is equal to none.
 - A provider answers `REFUSED` when it needed an answer and got none, and offers `asks` when `open_asking` may ask.
+
+## One password for several clients (`bohio_api::sign_in`, feature `shared-password`)
+
+```rust
+#[derive(Clone, Default)] pub struct SharedPassword;   // clones are the same account
+impl SharedPassword { fn new(Option<Secret<String>>) -> Self; fn set(&self, Secret<String>) /* the first stays */;
+    fn get(&self) -> Option<&Secret<String>>; fn refusal(&self) -> Option<&str>; fn downgrade(&self) -> WeakPassword;
+    async fn attempt(&self) -> Result<Attempt<'_>, ProviderError>; }
+pub struct WeakPassword;   impl WeakPassword { fn upgrade(&self) -> Option<SharedPassword>; }
+impl Attempt<'_> { fn password(&self) -> &Secret<String>; fn accept(self); fn refuse(self, why); fn doubt(self, why); }
+```
+
+- A client takes an `Attempt` for each sign-in: one is in flight at a time, and `REFUSED` answers one asked for after a refusal, or
+  before any password was set. Letting it go says nothing of the password (the server was not reached, or refused something else).
+- `refuse` is for a server that said the password or the account is turned down: no client sends it again. `doubt` is for a refusal
+  with no reason: the same, unless the password was accepted before.
+- `smb`, `winrm` and `rdp` take one through their `with_password`.
 
 ## What a desktop tells
 

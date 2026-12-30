@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use bohio_api::guatiao::Secret;
 use bohio_api::guatiao::library::ProviderError;
+use bohio_api::sign_in::Attempt;
 use bohio_api::unavailable;
 use coqui_syshttp::tls::{ClientCertificates, Tls};
 use ironrdp_cliprdr::CliprdrClient;
@@ -78,7 +79,22 @@ struct Reached {
 enum Stop {
     /// The account or the password was turned down.
     Password(String),
+    /// The server ended the sign-in without a word, as it does for a wrong password.
+    Ended(String),
+    /// The account is locked, disabled or out of date.
+    Account(ProviderError),
     Failed(ProviderError),
+}
+
+/// Tells the other clients of the account what the sign-in said of the password.
+fn settle(attempt: Attempt<'_>, result: &Result<(), Stop>) {
+    match result {
+        Ok(()) => attempt.accept(),
+        Err(Stop::Password(why)) => attempt.refuse(why),
+        Err(Stop::Ended(why)) => attempt.doubt(why),
+        Err(Stop::Account(error)) => attempt.refuse(error.message()),
+        Err(Stop::Failed(_)) => {}
+    }
 }
 
 /// What one opening needs on every connection it makes.
@@ -301,7 +317,7 @@ impl Plan {
     /// A failure that no other answer changes.
     fn told(&self, error: &ConnectorError) -> ProviderError {
         match failure::of(error) {
-            Failure::Password(why) | Failure::Refused(why) => {
+            Failure::Password(why) | Failure::Refused(why) | Failure::Account(why) => {
                 ProviderError::refused(&format!("{}: {why}", self.machine))
             }
             Failure::Broken(why) => self.broke(&why),
@@ -311,6 +327,7 @@ impl Plan {
     fn stop(&self, error: &ConnectorError) -> Stop {
         match failure::of(error) {
             Failure::Password(why) => Stop::Password(why),
+            Failure::Account(_) => Stop::Account(self.told(error)),
             _ => Stop::Failed(self.told(error)),
         }
     }
@@ -344,7 +361,7 @@ impl Plan {
             // there, without a word, has turned it down.
             let ended = |sent: u32, why: std::io::Error| {
                 if sent >= 2 {
-                    Stop::Password(
+                    Stop::Ended(
                         "the server ended the sign-in, as it does when the password is wrong"
                             .to_owned(),
                     )
@@ -380,7 +397,11 @@ impl Plan {
             .map_err(|why| self.stop(&why))
     }
 
-    async fn sign_in(&self, mut reached: Reached) -> Result<Connected, Stop> {
+    async fn sign_in(
+        &self,
+        mut reached: Reached,
+        attempt: Option<Attempt<'_>>,
+    ) -> Result<Connected, Stop> {
         let by_address = self.settings.host.parse::<IpAddr>().is_ok();
         let auth = match &self.settings.kdc {
             // A Kerberos ticket is for a name.
@@ -392,7 +413,12 @@ impl Plan {
             _ => CredsspAuth::Ntlm,
         };
         if reached.connector.should_perform_credssp() {
-            self.credssp(&mut reached, auth).await?;
+            let result = self.credssp(&mut reached, auth).await;
+            // The password is judged here; what follows is not another client's to wait for.
+            if let Some(attempt) = attempt {
+                settle(attempt, &result);
+            }
+            result?;
         }
         let Reached {
             mut framed,
@@ -446,6 +472,8 @@ impl Plan {
         let limit = self.settings.limit;
         let start = Instant::now();
         let mut user = self.settings.user.clone();
+        // With a shared password, what one client was given or asked is every client's.
+        let shared = self.settings.shared.as_ref();
         let mut password: Option<Secret<String>> = self.settings.password.clone();
         let mut again: Option<String> = None;
         let mut logins = 0;
@@ -456,6 +484,12 @@ impl Plan {
                     .account(user.as_deref(), Some(&why))
                     .ok_or_else(|| ProviderError::refused(&format!("{}: {why}", self.machine)))?;
                 (user, password) = (Some(name), Some(secret));
+            }
+            if let Some(shared) = shared {
+                if let Some(why) = shared.refusal() {
+                    return Err(ProviderError::refused(&format!("{}: {why}", self.machine)));
+                }
+                password = shared.get().cloned();
             }
             self.asking.begin();
             let known = password.as_ref().map(|secret| secret.expose().as_str());
@@ -473,6 +507,9 @@ impl Plan {
                     .asking
                     .account(user.as_deref(), None)
                     .ok_or_else(|| self.unanswered())?;
+                if let Some(shared) = shared {
+                    shared.set(secret.clone());
+                }
                 (user, password) = (Some(name), Some(secret));
                 continue;
             }
@@ -480,16 +517,21 @@ impl Plan {
                 // It may have given up on this connection while the person read.
                 continue;
             }
-            let sign_in = self.sign_in(reached);
+            let attempt = match shared {
+                Some(shared) => Some(shared.attempt().await?),
+                None => None,
+            };
+            let sign_in = self.sign_in(reached, attempt);
             match within(&self.asking, limit, start, sign_in)
                 .await
                 .ok_or_else(|| self.late())?
             {
                 Ok(connected) => return Ok(connected),
-                Err(Stop::Failed(error)) => return Err(error),
-                Err(Stop::Password(why)) => {
+                Err(Stop::Failed(error) | Stop::Account(error)) => return Err(error),
+                Err(Stop::Password(why) | Stop::Ended(why)) => {
                     logins += 1;
-                    if logins == LOGINS {
+                    // A shared password is not exchanged for another: its refusal is for good.
+                    if logins == LOGINS || shared.is_some() {
                         return Err(ProviderError::refused(&format!("{}: {why}", self.machine)));
                     }
                     again = Some(why);

@@ -11,7 +11,9 @@ No Cargo features. **MSRV Rust 1.90** (`smb2` needs it; the rest of the workspac
 Imports: the root holds `Smb` (the provider; `Smb::try_from(settings)`, which checks the settings and touches no network), `SmbSettings`
 (its settings; `SmbSettings::new(host, share, user)` has every default, and the embedder sets `password`), `ID` (`"smb"`) and `library`
 (written by `guatiao::local_providers!`: `registry.register_local("bohio-smb", bohio_smb::library)`; `bohio` does it with feature `smb`,
-which is not on by default).
+which is not on by default). `Smb::with_password(settings, SharedPassword)` is for a host that has other clients of the account:
+the password is that one (`bohio_api::sign_in`), and `settings.password` is not read. A source whose shared password is not set
+yet is `unavailable` and opens nothing.
 
 ## The provider
 
@@ -45,7 +47,9 @@ A key it does not have, or a value that cannot work, is refused naming the key b
 - **A refused sign-in is sent once.** After the server has judged the account (a wrong password, a locked, disabled or expired account, a
   logon type it does not allow, a guest session) every use is `unavailable` with that reason until the source is made again (a changed
   setting or password), because accounts lock. A connection that fails for another reason, one that hangs up or stays silent during the
-  sign-in included, is tried again at a use after `reconnect_after`.
+  sign-in included, is tried again at a use after `reconnect_after`. With a shared password, a status that says the password or the
+  account is turned down is told to the other clients, which then do not send it; a logon type the server does not allow and a
+  guest session are this source's own.
 - Encryption needs SMB 3. A server or a share that asks for it gets it. With `require_encryption` a server speaking SMB 2.0.2 or 2.1, or
   offering no cipher, is `unavailable` saying so.
 

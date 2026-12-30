@@ -448,6 +448,10 @@ impl Share {
             ],
             &[w::CONFINED, w::SYMLINK, w::HARD_LINK, w::SET_MODE],
         );
+        // A check with no password would be kept as a refusal of the sign-in.
+        if self.0.settings.password.get().is_none() {
+            return info.unavailable("no password was given yet");
+        }
         match self.0.block_on(self.0.live()) {
             Ok(_) => info,
             Err(error) => info.unavailable(error.message()),

@@ -46,7 +46,27 @@ impl TryFrom<SmbSettings> for Smb {
 
     /// Checks the settings and starts the runtime; nothing touches the network.
     fn try_from(settings: SmbSettings) -> Result<Self, Self::Error> {
-        let read = settings.read()?;
+        Self::make(settings, None)
+    }
+}
+
+impl Smb {
+    /// Builds a source using a password shared with other clients for this account.
+    ///
+    /// # Errors
+    /// As in the settings conversion. No password is read and no network connection is made.
+    pub fn with_password(
+        settings: SmbSettings,
+        password: bohio_api::sign_in::SharedPassword,
+    ) -> Result<Self, ProviderError> {
+        Self::make(settings, Some(password))
+    }
+
+    fn make(
+        settings: SmbSettings,
+        password: Option<bohio_api::sign_in::SharedPassword>,
+    ) -> Result<Self, ProviderError> {
+        let read = settings.read(password)?;
         for line in settings.non_default() {
             tracing::warn!("non-default: smb source {}: {line}", read.target());
         }
