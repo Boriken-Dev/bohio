@@ -11,7 +11,8 @@ pub struct FileSettings {
     /// The sealed file the items are kept in.
     #[schema(
         title = "File",
-        description = "The encrypted file this vault is kept in."
+        description = "The encrypted file this vault is kept in.",
+        format = "new-file-path"
     )]
     pub path: PathBuf,
     /// Whether the instance offers `set_up` to make the file when it is not there. Default false: a missing file

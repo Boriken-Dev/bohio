@@ -1,4 +1,4 @@
-# guacara/crates/guacara at b3f1597b866a8824a13748d0d7d23d1f833c6724, with what it inherits written out.
+# guacara/crates/guacara at d1223b3cd64585896a4887da81ae7ad78f187e28, with what it inherits written out.
 test = [{ name = "cache_file", required-features = ["cache-file", "config-file"] }, { name = "mcp_caller", required-features = ["mcp"] }, { name = "inject", required-features = ["inject"] }, { name = "sign", required-features = ["sign"] }, { name = "ssh_agent", required-features = ["ssh-agent"] }, { name = "peers", required-features = ["peers"] }, { name = "onward", required-features = ["peers"] }, { name = "serve", required-features = ["serve"] }, { name = "rest", required-features = ["rest"] }, { name = "share", required-features = ["peers"] }, { name = "config", required-features = ["config-file"] }]
 [package]
 name = "guacara"

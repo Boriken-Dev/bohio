@@ -314,7 +314,8 @@ Settings::to_text(&self, name: &str) -> Result<String, Error>        // JSON for
 Settings::write_file(&self, &Path) -> Result<(), Error>              // makes the folder and replaces the file by a rename, under a lock on
                                                                      // `.<name>.lock` beside it. Keeps the format of the file there, the first line that
                                                                      // names it and the paths it writes relative, while they are the same place. TOML:
-                                                                     // only what differs is written, comments and order stay; JSON is written whole
+                                                                     // only what differs is written, comments and order stay; JSON is written whole.
+                                                                     // A new file is 0600 on Unix; one that is there keeps its mode
 Settings::change_file<T>(&Path, impl FnOnce(&mut Settings) -> T) -> Result<T, Error>   // read, changed and written under that lock; no file: the
                                                                      // defaults; a file that cannot be read is an error and stays
 ```

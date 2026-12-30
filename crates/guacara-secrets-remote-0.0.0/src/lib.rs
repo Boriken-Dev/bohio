@@ -41,6 +41,7 @@ pub struct RemoteSettings {
     /// configuration directory, which pairing uses too, and on this computer `guacara/programs/NAME.pem` by the name of the program.
     #[schema(
         title = "This machine's identity",
+        format = "new-file-path",
         annotate("x-guacara-use", SettingUse::MACHINE_IDENTITY)
     )]
     pub identity: Option<PathBuf>,

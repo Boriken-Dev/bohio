@@ -309,6 +309,8 @@ impl Settings {
     /// differs is written: comments, order and spelling stay. JSON is written whole. A path the file writes relative stays so while
     /// it is the same place.
     ///
+    /// A file made new is its owner's alone where files have modes (`0600`); one that is there keeps its mode.
+    ///
     /// The file is replaced by a rename, so a reader sees the old one or the new one, and is held meanwhile by a lock on
     /// `.<name>.lock` beside it. The folder is made when it is not there.
     ///
@@ -316,7 +318,7 @@ impl Settings {
     ///
     /// [`Error::Config`] with the path and what failed; what was there stays.
     pub fn write_file(&self, path: &Path) -> Result<(), Error> {
-        FileUpdate::new(path).run(|bytes| {
+        FileUpdate::new(path).private().run(|bytes| {
             *bytes = self.over(bytes, path)?;
             Ok(())
         })
@@ -330,7 +332,7 @@ impl Settings {
     ///
     /// [`Error::Config`] with the path and what failed; what was there stays.
     pub fn change_file<T>(path: &Path, change: impl FnOnce(&mut Self) -> T) -> Result<T, Error> {
-        FileUpdate::new(path).run(|bytes| {
+        FileUpdate::new(path).private().run(|bytes| {
             let mut settings =
                 Self::from_slice(bytes, file_name(path)).map_err(|error| match error {
                     Error::Config { why } => config(format!("{}: {why}", path.display())),
