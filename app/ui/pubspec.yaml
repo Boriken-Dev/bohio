@@ -13,12 +13,12 @@ dependencies:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 6287f21dad14b54fbc913a91d9e632575b04a07b
+      ref: 76fc3ec62e23eb122eea650602783bd2218570ad
   caney_forms:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_forms
-      ref: 6287f21dad14b54fbc913a91d9e632575b04a07b
+      ref: 76fc3ec62e23eb122eea650602783bd2218570ad
   desktop_view:
     path: packages/desktop_view
   # Its Rust code is that of the revision in ../Cargo.toml, with the same functions; this one is that of caney_forms.
@@ -56,7 +56,7 @@ dependency_overrides:
 flutter:
   uses-material-design: true
   assets:
-    - assets/notices.json
+    - assets/native_notices.txt
     - assets/icon/bohio-app_mark.png
 
 # The app ships one native file: the core with guatiao in it.

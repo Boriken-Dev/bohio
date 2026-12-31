@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:bohio_app/src/screens/about.dart';
 import 'package:caney/caney.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,7 +18,9 @@ void main() {
 
   test('what the native file holds has its licences', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    final all = await nativeLicences(rootBundle).toList();
+    addLicenses('assets/native_notices.txt', bundle: rootBundle);
+    addTearDown(LicenseRegistry.reset);
+    final all = await LicenseRegistry.licenses.toList();
     final names = {for (final each in all) ...each.packages};
     expect(names, containsAll(['russh', 'rustls', 'coqui-vnc', 'guatiao']));
     for (final each in all) {

@@ -2,21 +2,10 @@
 
 use std::env::consts::{ARCH, OS};
 
-use guatiao::{Alloc, FromValue};
-use guatiao_serde::Presentation;
-use guatiao_serde::text::json;
-
 use crate::{Failure, World};
 
-/// The app's `assets/notices.json` as it was when this was built; empty when it was not there.
-const NOTICES: &str = include_str!(concat!(env!("OUT_DIR"), "/notices.json"));
-
-/// One licence text and the packages it is of.
-#[derive(FromValue)]
-struct Notice {
-    packages: Vec<String>,
-    text: String,
-}
+/// The app's `assets/native_notices.txt` as it was when this was built; empty when it was not there.
+const NOTICES: &str = include_str!(concat!(env!("OUT_DIR"), "/native_notices.txt"));
 
 pub(crate) fn about(world: &mut World<'_>) -> Result<u8, Failure> {
     let build = if cfg!(debug_assertions) {
@@ -39,17 +28,7 @@ pub(crate) fn licences(world: &mut World<'_>) -> Result<u8, Failure> {
     if NOTICES.is_empty() {
         writeln!(world.err, "this build was made without the licence notices")?;
     } else {
-        let notices =
-            json::from_str(NOTICES, Alloc::rust(), Presentation::new()).map_err(Failure::failed)?;
-        for notice in Vec::<Notice>::from_value(&notices).map_err(Failure::failed)? {
-            let packages = notice.packages.join(", ");
-            writeln!(
-                world.out,
-                "{packages}\n\n{}\n\n{}\n",
-                notice.text,
-                "-".repeat(72)
-            )?;
-        }
+        write!(world.out, "{NOTICES}")?;
     }
     Ok(0)
 }

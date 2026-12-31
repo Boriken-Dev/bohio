@@ -1502,7 +1502,7 @@ dependencies = [
 [[package]]
 name = "coqui-rfc2217"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-rfc2217?rev=16bc39761c7607f1e3c9dbdb174f7e8b5a8b0b1c#16bc39761c7607f1e3c9dbdb174f7e8b5a8b0b1c"
+source = "git+https://github.com/Boriken-Dev/coqui-rfc2217?rev=f7b1094d2d4194a6b4853f2908099240c02dfc14#f7b1094d2d4194a6b4853f2908099240c02dfc14"
 dependencies = [
  "coqui-serial",
  "coqui-telnet",
@@ -1516,7 +1516,7 @@ source = "git+https://github.com/Boriken-Dev/coqui-route?rev=e89da61dd915d4cf1e1
 [[package]]
 name = "coqui-serial"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-serial.git?rev=b93f924b4fd420753d60768f7db83e16dc855c5f#b93f924b4fd420753d60768f7db83e16dc855c5f"
+source = "git+https://github.com/Boriken-Dev/coqui-serial.git?rev=4e277ff6dded06fba37b10234242c1e0fdb93895#4e277ff6dded06fba37b10234242c1e0fdb93895"
 
 [[package]]
 name = "coqui-sslcontext"
@@ -1563,7 +1563,7 @@ dependencies = [
 [[package]]
 name = "coqui-telnet"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-telnet?rev=e1211bd0df68c51fe97128850098a74b938b64af#e1211bd0df68c51fe97128850098a74b938b64af"
+source = "git+https://github.com/Boriken-Dev/coqui-telnet?rev=68d1326aed9f713fb586d33c875036dcaea0de16#68d1326aed9f713fb586d33c875036dcaea0de16"
 
 [[package]]
 name = "coqui-transport"

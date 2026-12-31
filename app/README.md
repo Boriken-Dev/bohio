@@ -69,8 +69,8 @@ flutter test
 flutter build linux        # or windows
 ```
 
-After a change of `Cargo.lock`, `python ui/tool/notices.py` gathers the licence texts that the app shows; with `--check` it
-tells whether they are old.
+After a change of `Cargo.lock`, `dart run caney:notices --manifest ../Cargo.toml --package bohio-app-native --package bohio-app-cli --texts licences` in `ui`
+gathers the licence texts that the app shows; with `--check` it tells whether they are old.
 
 `bohio-app [--config FILE] [--screen] [--node ID] ADDRESS` starts it with a session.
 

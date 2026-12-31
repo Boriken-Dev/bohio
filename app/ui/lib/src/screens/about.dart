@@ -1,11 +1,8 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:ffi' show Abi;
 import 'dart:io' show Platform;
 
 import 'package:caney/caney.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../look.dart';
@@ -27,16 +24,6 @@ String aboutText() {
   ].join('\n');
 }
 
-/// The licences of what the native file holds; those of the Dart packages Flutter has.
-Stream<LicenseEntry> nativeLicences(AssetBundle bundle) async* {
-  final said = await bundle.loadString('assets/notices.json', cache: false);
-  for (final entry in jsonDecode(said) as List<Object?>) {
-    final {'packages': List<Object?> packages, 'text': String text} =
-        entry! as Map;
-    yield LicenseEntryWithLineBreaks(packages.cast(), text);
-  }
-}
-
 bool _added = false;
 
 /// What the app is, and the licences of all it is made of.
@@ -46,7 +33,7 @@ class AboutSettings extends StatelessWidget {
   void _showLicences(BuildContext context) {
     if (!_added) {
       _added = true;
-      LicenseRegistry.addLicense(() => nativeLicences(rootBundle));
+      addLicenses('assets/native_notices.txt');
     }
     showLicensePage(context: context, applicationName: brand.name);
   }
