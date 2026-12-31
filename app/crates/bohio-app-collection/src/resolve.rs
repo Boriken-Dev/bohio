@@ -152,7 +152,10 @@ impl Shelf {
     #[must_use]
     pub fn applies_to(&self, profile: &Profile, row: &Connection) -> bool {
         let (_, folders, address) = self.placed(row);
-        applies(&profile.matches, &target_of(row, address.as_ref(), &folders))
+        applies(
+            &profile.matches,
+            &target_of(row, address.as_ref(), &folders),
+        )
     }
 
     /// What the profile `id` states itself, for whatever it applies to.
