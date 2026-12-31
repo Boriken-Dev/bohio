@@ -1,9 +1,10 @@
 //! What a person does at the desktop, as the fast-path input of RDP (MS-RDPBCGR 2.2.8.1.2).
 //!
-//! A key goes by its scan code (PC, set 1), so the far side's own keyboard layout says what it types. Without one in
-//! the request its keysym names the key, taken from the US layout; a character no key there makes goes as itself.
+//! A key goes by its scan code (PC, set 1), so the far side's own keyboard layout says what it types. A keysym names the
+//! key as the US layout has it, and a character no key there makes goes as itself; with a command held it goes by the
+//! scan code beside it, so Ctrl+C is that on a Greek keyboard too.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bohio_api::guatiao::Status;
 use bohio_api::guatiao::library::ProviderError;
@@ -168,6 +169,26 @@ pub(crate) struct Hands {
     buttons: [bool; BUTTONS.len()],
     keys: BTreeSet<u16>,
     letters: BTreeSet<u16>,
+    /// How each key that is down went, by what named it: what else is held may be another as it is let go.
+    down: BTreeMap<KeyName, Stroke>,
+}
+
+/// What an event names a key by: its place, or else its keysym or its name.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum KeyName {
+    Place(u64),
+    Sym(u64),
+    Name(String),
+}
+
+impl KeyName {
+    fn of(event: &InputModel) -> Option<Self> {
+        let place = event.scan_code.map(Self::Place);
+        let sym = || event.keysym.map(Self::Sym);
+        place
+            .or_else(sym)
+            .or_else(|| event.key.clone().map(Self::Name))
+    }
 }
 
 fn scan(code: u16, down: bool) -> Vec<FastPathInputEvent> {
@@ -274,6 +295,20 @@ impl Hands {
         Some(Stroke::Character(letter))
     }
 
+    /// How the key of `event` goes as it is pressed.
+    fn pressed_as(&self, event: &InputModel) -> Option<Stroke> {
+        let place = event.scan_code.and_then(named_scan).map(Stroke::Scan);
+        let keysym = match (event.keysym, event.key.as_deref()) {
+            (Some(keysym), _) => u32::try_from(keysym).ok(),
+            (None, Some(name)) if place.is_none() => bohio_x11::keysym_of(name),
+            (None, _) => None,
+        };
+        match keysym.and_then(|keysym| self.stroke(keysym)) {
+            Some(Stroke::Character(_)) if self.holds(&COMMANDS) && place.is_some() => place,
+            named => named.or(place),
+        }
+    }
+
     fn key(&mut self, stroke: Stroke, down: bool, out: &mut Vec<FastPathInputEvent>) {
         match stroke {
             Stroke::Scan(code) => {
@@ -376,21 +411,15 @@ impl Hands {
                 }
             }
             input::KEY => {
-                let stroke = match event.scan_code.and_then(named_scan) {
-                    Some(code) => Stroke::Scan(code),
-                    None => {
-                        let keysym = match (event.keysym, event.key.as_deref()) {
-                            (Some(keysym), _) => u32::try_from(keysym).ok(),
-                            (None, Some(name)) => bohio_x11::keysym_of(name),
-                            (None, None) => None,
-                        };
-                        keysym
-                            .and_then(|keysym| self.stroke(keysym))
-                            .ok_or_else(|| refuse("no such key"))?
-                    }
-                };
+                let name = KeyName::of(event).ok_or_else(|| refuse("no such key"))?;
+                let held = self.down.remove(&name);
+                let stroke = held.or_else(|| self.pressed_as(event));
+                let stroke = stroke.ok_or_else(|| refuse("no such key"))?;
                 if action != "release" {
                     self.key(stroke, true, out);
+                }
+                if action == "press" {
+                    self.down.insert(name, stroke);
                 }
                 if action != "press" {
                     self.key(stroke, false, out);
@@ -421,6 +450,7 @@ impl Hands {
     /// Lets go of every key and button that is down.
     pub(crate) fn let_go(&mut self) -> Vec<FastPathInputEvent> {
         let mut out = Vec::new();
+        self.down.clear();
         for (which, down) in std::mem::take(&mut self.buttons).into_iter().enumerate() {
             if down {
                 out.push(button(which, false, self.at));
@@ -507,6 +537,25 @@ mod tests {
             sent(&mut hands, keysym('C', "press")),
             [pressed(DOWN, 0x2E)]
         );
+    }
+
+    #[test]
+    fn a_letter_no_command_has_goes_by_its_place_and_is_let_go_as_it_was_pressed() {
+        let mut hands = Hands::default();
+        // The key that is C on a US keyboard, on a Greek one.
+        let psi = |action: &str| InputModel {
+            scan_code: Some(0x2E),
+            keysym: Some(0x0100_03C8),
+            ..key("", action)
+        };
+        let character = |flags| FastPathInputEvent::UnicodeKeyboardEvent(flags, 0x3C8);
+        assert_eq!(sent(&mut hands, psi("press")), [character(DOWN)]);
+        assert_eq!(sent(&mut hands, psi("release")), [character(UP)]);
+        sent(&mut hands, key("control", "press"));
+        assert_eq!(sent(&mut hands, psi("press")), [pressed(DOWN, 0x2E)]);
+        sent(&mut hands, key("control", "release"));
+        assert_eq!(sent(&mut hands, psi("release")), [pressed(UP, 0x2E)]);
+        assert!(hands.let_go().is_empty());
     }
 
     #[test]
