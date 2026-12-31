@@ -4,8 +4,9 @@ use alloc::sync::Arc;
 use core::net::SocketAddr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Instant, SystemTime};
+use std::{io, thread};
 
 use cabuya::auth::{Proof, Trust};
 use cabuya::pairing::{self, Answered, Ended, PairingHost};
@@ -14,9 +15,9 @@ use coqui_peer::storage::Memory;
 use coqui_peer::{PeerId, TrustStore};
 use coqui_transport::Channel as _;
 
-use crate::address::{Arrived, Listener, Route};
+use crate::address::{Listener, Route};
 use crate::standing::{Seats, Source, seats};
-use crate::wire::{PAIRED_WITHIN, PROOF_MESSAGE, PROOF_WITHIN, before_proof};
+use crate::wire::{PAIRED_WITHIN, PROOF_MESSAGE, PROOF_WITHIN, Wire, before_proof};
 use crate::{Error, Identity, MAX_PINS};
 
 /// The PIN a person types at the other machine.
@@ -65,6 +66,76 @@ pub fn pair_answer(
     listener: &Listener,
     identity: &Identity,
     stop: &Arc<AtomicBool>,
+    show: impl FnMut(Shown<'_>),
+) -> Result<PeerId, Error> {
+    let mut next = |wait| {
+        Ok(match listener.accept(wait)? {
+            Some(arrival) => Next::Came(Came {
+                source: arrival.source(),
+                end: arrival.ender(),
+                open: Box::new(move || arrival.open().map(Arc::new)),
+            }),
+            None => Next::Nobody,
+        })
+    };
+    show_pins(&mut next, identity, stop, show)
+}
+
+/// As [`pair_answer`], for a program that takes the connections itself and hands each to `wires`, with where it came from when it
+/// knows: a gateway that passes on what reaches it, say. Whoever drops the sender ends the pairing.
+///
+/// # Errors
+///
+/// As [`pair_answer`].
+pub fn pair_answer_over(
+    wires: &Receiver<(Wire, Option<SocketAddr>)>,
+    identity: &Identity,
+    stop: &Arc<AtomicBool>,
+    show: impl FnMut(Shown<'_>),
+) -> Result<PeerId, Error> {
+    let mut next = |wait| {
+        Ok(match wires.recv_timeout(wait) {
+            Ok((wire, source)) => {
+                let wire = Arc::new(wire);
+                let ended = Arc::clone(&wire);
+                Next::Came(Came {
+                    source,
+                    // Closing waits for what was sent to be read, which whoever is at the other end may never do.
+                    end: Box::new(move || {
+                        thread::spawn(move || ended.close());
+                    }),
+                    open: Box::new(move || Ok(wire)),
+                })
+            }
+            Err(RecvTimeoutError::Timeout) => Next::Nobody,
+            Err(RecvTimeoutError::Disconnected) => Next::Closed,
+        })
+    };
+    show_pins(&mut next, identity, stop, show)
+}
+
+/// One other end that may pair. It has proven nothing.
+struct Came {
+    source: Option<SocketAddr>,
+    /// Ends it from another thread, without waiting.
+    end: Box<dyn FnOnce() + Send>,
+    open: Box<dyn FnOnce() -> Result<Arc<Wire>, Error> + Send>,
+}
+
+enum Next {
+    Came(Came),
+    /// Nobody in the time given.
+    Nobody,
+    /// Nobody can come any more.
+    Closed,
+}
+
+type Nexts<'a> = &'a mut dyn FnMut(Duration) -> io::Result<Next>;
+
+fn show_pins(
+    next: Nexts<'_>,
+    identity: &Identity,
+    stop: &AtomicBool,
     mut show: impl FnMut(Shown<'_>),
 ) -> Result<PeerId, Error> {
     let desk = Arc::new(Desk {
@@ -85,7 +156,7 @@ pub fn pair_answer(
             seconds: left.as_secs(),
             wrong,
         });
-        let answered = desk.answer(listener, Instant::now() + left, stop);
+        let answered = desk.answer(&mut *next, Instant::now() + left, stop);
         desk.pins.clear_pin();
         match answered? {
             Round::Paired(peer) => return Ok(peer),
@@ -125,7 +196,7 @@ impl Desk {
     /// Answers connections until one pairs, the PIN shown is spent, `until` passes or `stop` is raised.
     fn answer(
         self: &Arc<Self>,
-        listener: &Listener,
+        next: Nexts<'_>,
         until: Instant,
         stop: &AtomicBool,
     ) -> Result<Round, Error> {
@@ -155,40 +226,45 @@ impl Desk {
                     _ => Err(failed(Ended::TimedOut)),
                 };
             }
-            match listener.accept(POLL) {
+            match next(POLL) {
                 // With no PIN shown it is closed at once: kept, its old PIN would spend the next one.
-                Ok(Some(arrival)) if spent => arrival.ender()(),
-                Ok(Some(arrival)) => {
-                    let source = arrival.source();
+                Ok(Next::Came(came)) if spent => (came.end)(),
+                Ok(Next::Came(Came { source, end, open })) => {
                     let counted = source.map_or(Source::Program(None), |source| {
                         Source::Machine(self.seats.limits().source(source.ip()))
                     });
                     // Seated here and not on its thread: the order they came in says which one is the oldest.
-                    let seat = self.seats.enter(counted, arrival.ender());
+                    let seat = self.seats.enter(counted, end);
                     let (desk, report) = (Arc::clone(self), report.clone());
                     running += 1;
-                    std::thread::spawn(move || {
-                        let paired = desk.one(arrival, source);
+                    thread::spawn(move || {
+                        let paired = desk.one(open, source);
                         drop(seat);
                         let _ = report.send((source, paired));
                     });
                 }
-                Ok(None) => {}
+                Ok(Next::Nobody) => {}
+                Ok(Next::Closed) if running == 0 => return Err(failed(Ended::Cancelled)),
+                Ok(Next::Closed) => thread::sleep(POLL),
                 Err(error) => {
                     tracing::warn!("a connection was not accepted: {error}");
-                    std::thread::sleep(POLL);
+                    thread::sleep(POLL);
                 }
             }
         }
     }
 
-    /// Pairs with the machine at the other end of `arrival`.
-    fn one(&self, arrival: Arrived, source: Option<SocketAddr>) -> Result<PeerId, Failed> {
+    /// Pairs with the machine at the other end of what `open` opens.
+    fn one(
+        &self,
+        open: impl FnOnce() -> Result<Arc<Wire>, Error>,
+        source: Option<SocketAddr>,
+    ) -> Result<PeerId, Failed> {
         let other = |why: String| Failed {
             pairing: false,
             why,
         };
-        let wire = arrival.open().map_err(|error| other(error.to_string()))?;
+        let wire = open().map_err(|error| other(error.to_string()))?;
         // This listener only pairs: a machine that proves itself instead is turned away.
         let proof = Proof::builder(self.identity.0.clone())
             .initiators(Trust::pinned(Vec::<PeerId>::new()))
@@ -200,7 +276,7 @@ impl Desk {
             desk: &self.pins,
         };
         let answered = pairing::answer(
-            &wire,
+            &*wire,
             &proof,
             PROOF_MESSAGE,
             Some(host),
@@ -231,10 +307,25 @@ struct Failed {
 ///
 /// [`Error::Address`]; [`Error::Unreachable`]; [`Error::Pairing`] for a PIN that is not one, is wrong or is spent.
 pub fn pair_join(route: impl Into<Route>, identity: &Identity, pin: &str) -> Result<PeerId, Error> {
-    let pin =
-        Pin::parse(&CodeAlphabet::pin(), pin.trim()).map_err(|_| failed("that is not a PIN"))?;
-    let wire = route.into().open()?;
-    let paired = pairing::join_shared(&wire, &identity.0, pin, &keys(), PROOF_WITHIN);
+    let pin = read(pin)?;
+    join(&route.into().open()?, identity, pin)
+}
+
+/// As [`pair_join`], over a connection the caller made.
+///
+/// # Errors
+///
+/// As [`pair_join`], but for those of an address.
+pub fn pair_join_over(wire: Wire, identity: &Identity, pin: &str) -> Result<PeerId, Error> {
+    join(&wire, identity, read(pin)?)
+}
+
+fn read(pin: &str) -> Result<Pin, Error> {
+    Pin::parse(&CodeAlphabet::pin(), pin.trim()).map_err(|_| failed("that is not a PIN"))
+}
+
+fn join(wire: &Wire, identity: &Identity, pin: Pin) -> Result<PeerId, Error> {
+    let paired = pairing::join_shared(wire, &identity.0, pin, &keys(), PROOF_WITHIN);
     wire.close();
     paired
         .map(|paired| paired.peer.id())

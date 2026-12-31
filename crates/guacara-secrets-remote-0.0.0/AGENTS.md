@@ -23,7 +23,8 @@ pub struct RemoteSettings { pub address: String, pub peer: String /* sha256:... 
 - `identity`: the file with the key to ask as, made on first use. Absent, `guacara_link::Identity::default_path()` for a machine,
   `Identity::program_path()` on this computer. Whoever shares there asks the person about this key the first time.
 - `Caller::through` of a request goes along to the other side.
-- `describe`: `can_list`, `can_look`, `can_write`, `relays`; it writes and removes, and every slot not named here is unsupported.
+- `hold` and `watch` ask the other side; unsupported where the vault there does not do it. A `watch` waits 25 seconds at most.
+- `describe`: `can_list`, `can_look`, `can_write`, `can_hold`, `can_watch`, `relays`; it writes and removes, and every slot not named here is unsupported.
   Whether this machine may is the other's to say: `Refused`. A write or a removal is asked for once; `Unreachable` then
   says that it may have been done. `state` is always unlocked: the locks are
   the other machine's, and an item behind one answers `Unavailable` ("locked at the other machine").

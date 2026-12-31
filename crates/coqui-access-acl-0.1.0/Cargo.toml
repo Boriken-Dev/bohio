@@ -1,4 +1,4 @@
-# coqui-access/crates/coqui-access-acl at 7fd0eeb90aba927061b65bcd54edf3fc0be79f80, with what it inherits written out.
+# coqui-access/crates/coqui-access-acl at ff0f8f358da0566ab9e99a4d926ab29ab0615e19, with what it inherits written out.
 [package]
 name = "coqui-access-acl"
 description = "Access control lists on items: named rights, ordered, deny-overrides, additive, POSIX and most-specific evaluation, inheritance, and an authorizer"

@@ -1,4 +1,4 @@
-# guacara/providers/secrets/system at 2ad3a36d6a865d81857713521663714bddb6ef11, with what it inherits written out.
+# guacara/providers/secrets/system at 8b09efe1980d34fe1f0de6980b99a9c1ae38b99e, with what it inherits written out.
 [package]
 name = "guacara-secrets-system"
 description = "A Guácara provider over the system's own credential store: Credential Manager, Keychain or Secret Service"
@@ -15,6 +15,10 @@ exclude = [".*", "*.local.*"]
 path = "crates/guacara-api"
 [dependencies.percent-encoding]
 version = "2"
+default-features = false
+features = ["alloc"]
+[dependencies.base64]
+version = "0.22"
 default-features = false
 features = ["alloc"]
 [dependencies.zeroize]
@@ -66,7 +70,7 @@ path = "crates/guacara-api"
 features = ["testing"]
 [dev-dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
+rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552"
 features = ["provider", "load"]
 [dev-dependencies.guacara-secrets-system-plugin]
 path = "plugin"

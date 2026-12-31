@@ -12,7 +12,8 @@ use guatiao::{FromValue, Secret, ToValue};
 
 use crate::error::bad_value;
 use crate::model::{
-    Field, FieldInfo, ItemInfo, Outcome, Place, Read, Reading, Removing, USERNAME, Writing, Written,
+    EXPIRES_AT, Field, FieldInfo, ItemInfo, Outcome, Place, Read, Reading, Removing, USERNAME,
+    USES_AT_ONCE, Writing, Written,
 };
 
 /// One field of a [`KeptItem`]. Stores hold it by the names of its fields here.
@@ -106,6 +107,20 @@ impl KeptItem {
             .or_else(|| may.find(|field| !field.public))
     }
 
+    /// The value of the public field `name`.
+    fn public(&self, name: &str) -> Option<&String> {
+        self.fields
+            .iter()
+            .find(|field| field.public && field.name == name)
+            .map(|field| field.value.expose())
+    }
+
+    /// How many may use it at once, when its public field [`USES_AT_ONCE`] says so.
+    #[must_use]
+    pub fn uses_at_once(&self) -> Option<u64> {
+        self.public(USES_AT_ONCE)?.trim().parse().ok()
+    }
+
     /// What `request` asks of it, under no lease: the fields named that are there, or the main one when none is named.
     #[must_use]
     pub fn read(&self, request: &Reading) -> Read {
@@ -126,14 +141,10 @@ impl KeptItem {
         Read::of(fields).with_revision(revision, None, None)
     }
 
-    /// What a listing says of it as item `id`: names, kinds, places and its revision, and no value but a public user name.
+    /// What a listing says of it as item `id`: names, kinds, places and its revision, and no value but a public user name
+    /// and end.
     #[must_use]
     pub fn info(&self, id: &str) -> ItemInfo {
-        let username = self
-            .fields
-            .iter()
-            .find(|field| field.public && field.name == USERNAME)
-            .map(|field| field.value.expose().clone());
         let main = self.main().map(|field| field.name.as_str());
         let fields = self
             .fields
@@ -148,7 +159,8 @@ impl KeptItem {
             .collect();
         ItemInfo::new(id, self.kind.as_str())
             .with_title(self.title.clone())
-            .with_username(username)
+            .with_username(self.public(USERNAME).cloned())
+            .with_expires_at(self.public(EXPIRES_AT).cloned())
             .with_fields(fields, self.hosts.clone())
             .with_revision(self.revision.to_string())
             .with_places(self.places.clone())

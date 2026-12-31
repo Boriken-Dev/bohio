@@ -1,4 +1,4 @@
-# batey/. at d060884115d06e280c4df55866a60c4a00842f4f, with what it inherits written out.
+# batey/. at 23d06d2efc4dfa5041d4d367763d0f15b9286084, with what it inherits written out.
 [package]
 name = "batey"
 description = "Sharing a store between programs and machines: who may do what, asking a person, and a list that changes"
@@ -19,10 +19,10 @@ place = ["dep:coqui-transport-pipe"]
 [dependencies]
 [dependencies.coqui-access]
 git = "https://github.com/Boriken-Dev/coqui-access"
-rev = "7fd0eeb90aba927061b65bcd54edf3fc0be79f80"
+rev = "ff0f8f358da0566ab9e99a4d926ab29ab0615e19"
 [dependencies.coqui-access-acl]
 git = "https://github.com/Boriken-Dev/coqui-access"
-rev = "7fd0eeb90aba927061b65bcd54edf3fc0be79f80"
+rev = "ff0f8f358da0566ab9e99a4d926ab29ab0615e19"
 [dependencies.coqui-transport-pipe]
 git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
 rev = "73dd923ff72140a09eac79bb6a684701579797e7"

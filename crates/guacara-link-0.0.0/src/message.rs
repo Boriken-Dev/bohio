@@ -2,7 +2,7 @@
 
 use guacara_api::guatiao::value::wire;
 use guacara_api::guatiao::{Alloc, FromValue, Schema, ToValue, Value};
-use guacara_api::{Listing, Looking, Reading, Removing, Vaulting, Writing};
+use guacara_api::{Holding, Listing, Looking, Reading, Removing, Vaulting, Watching, Writing};
 use zeroize::Zeroizing;
 
 use crate::{Error, MAX_ANSWER, PeerId};
@@ -27,6 +27,10 @@ pub struct Asking {
     pub remove: Option<Removing>,
     /// The vaults this machine may know of.
     pub vaults: Option<Vaulting>,
+    /// What to do with the holds on an item.
+    pub hold: Option<Holding>,
+    /// Items to be told of a change of.
+    pub watch: Option<Watching>,
     /// Of a request that is passed on: the ids it came through, who asked first at the front
     /// ([`Caller::through`](guacara_api::Caller::through)). It does not name this machine, which the link proves.
     pub through: Vec<String>,
@@ -97,6 +101,44 @@ impl Asking {
             through,
             ..Self::default()
         }
+    }
+
+    /// Asks for something with the holds on an item.
+    #[must_use]
+    pub fn hold(mut holding: Holding) -> Self {
+        let through = core::mem::take(&mut holding.caller).through;
+        Self {
+            hold: Some(holding),
+            through,
+            ..Self::default()
+        }
+    }
+
+    /// Asks to be told when an item changed.
+    #[must_use]
+    pub fn watch(mut watching: Watching) -> Self {
+        let through = core::mem::take(&mut watching.caller).through;
+        Self {
+            watch: Some(watching),
+            through,
+            ..Self::default()
+        }
+    }
+
+    /// Whether it asks exactly one thing.
+    #[must_use]
+    pub fn is_one(&self) -> bool {
+        let parts = [
+            self.list.is_some(),
+            self.look.is_some(),
+            self.read.is_some(),
+            self.write.is_some(),
+            self.remove.is_some(),
+            self.vaults.is_some(),
+            self.hold.is_some(),
+            self.watch.is_some(),
+        ];
+        parts.into_iter().filter(|part| *part).count() == 1
     }
 
     /// Who the request came through before the peer that sends it, who asked first at the front.

@@ -239,7 +239,10 @@ typedef struct guatiao_entry guatiao_entry;
 #define GUATIAO_VERIFY_SAME_THREAD 1
 
 /*
- Shallow: top-level keys replace, nested maps are not recursed into.
+ Shallow: top-level keys replace, nested maps are not recursed into, and
+ a list is overwritten by position. Two maps at one index become one, so a
+ later layer that leaves an entry out, or moves one, gives what stands
+ there the keys it does not name, a password among them.
  */
 #define GUATIAO_MERGE_SIMPLE 1
 
@@ -255,7 +258,8 @@ typedef struct guatiao_entry guatiao_entry;
 
 /*
  `mergelists`: [`GUATIAO_MERGE_DEEP`] merges map elements of a list by
- position rather than appending them.
+ position rather than appending them, with what
+ [`GUATIAO_MERGE_SIMPLE`] says of two maps at one index.
  */
 #define GUATIAO_MERGE_OPT_MERGELISTS 1
 
@@ -3312,8 +3316,9 @@ guatiao_status guatiao_schema_redact(const struct guatiao_value *schema,
  A field marked `x-destination` binds the secrets of its entry (the whole
  document, a list's element, an open map's value) and of the entries
  below; an entry holding no secret binds the nearest above that holds
- one. `true` counts any change of the value, `"origin"` on a field of
- `format: "uri"` a change of scheme, user, host or port. A placeholder
+ one. `true` counts any change of the value (of a record or a list, any
+ but a change of its secrets), `"origin"` on a field of `format: "uri"` a
+ change of scheme, user, host or port. A placeholder
  bound by a destination that changed, appeared or was taken out is
  refused. A secret typed new is always taken. `docs/encodings.md` states
  the whole rule.
@@ -3385,6 +3390,40 @@ guatiao_status guatiao_schema_destinations_changed(const struct guatiao_value *s
                                                    struct guatiao_str placeholder,
                                                    const struct guatiao_alloc *alloc,
                                                    struct guatiao_value *out);
+
+/*
+ Where the secrets of `value` stand: every place `guatiao_schema_redact`
+ replaces, written to `out` through `alloc` as a list of maps
+ `{key, declared}` in the document's order, empty when there is none.
+
+ For a host that keeps secrets apart from the settings, taking each out
+ when they are saved and putting it back when they are used. `key` is a
+ path as `guatiao_schema_validate` spells one (`relays[0].key`), read by
+ `guatiao_intake_path_get`, and empty for the whole value, which has no
+ path. No value is ever in the list. A place is listed whatever it holds, a
+ null included, and a secret that is a map or a list is one place.
+
+ `declared` is a boolean: `true` where the schema marks a secret, `false`
+ where nothing describes the value (a key the schema does not declare, a
+ value no arm of a union or a variant takes, a map or a list where a scalar
+ is named), which a host may decide by a rule of its own. A value several
+ arms of a union accept and would hide differently is one place, `true`
+ when any of them marks a secret in it. Local `$ref`s are followed first.
+
+ `GUATIAO_ERR_WRONG_KIND` for a schema that is not a map,
+ `GUATIAO_ERR_BAD_VALUE` for a tree nested past `GUATIAO_MAX_DEPTH`,
+ `GUATIAO_ERR_ALLOC` for a null or unusable allocator. `out` is written
+ ABSENT first.
+
+ # Safety
+
+ Every non-null pointer addresses what its type says, and `out` addresses
+ writable storage for one value.
+ */
+guatiao_status guatiao_schema_secret_places(const struct guatiao_value *schema,
+                                            const struct guatiao_value *value,
+                                            const struct guatiao_alloc *alloc,
+                                            struct guatiao_value *out);
 
 /*
  Where `value` differs from `baseline`, or from the schema's defaults

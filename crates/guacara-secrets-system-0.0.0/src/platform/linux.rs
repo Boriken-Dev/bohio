@@ -8,6 +8,9 @@
 
 use alloc::sync::Arc;
 use core::time::Duration;
+use std::io::{self, Read as _, Write as _};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::Instant;
@@ -16,6 +19,7 @@ use futures_util::StreamExt as _;
 use secret_service::blocking::SecretService;
 use secret_service::{EncryptionType, Error as SsError};
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy};
+use zeroize::Zeroizing;
 
 use crate::vault::{Fault, Requested, Standing};
 use crate::window::{Asking, Window};
@@ -30,6 +34,11 @@ const OPEN_FOR: Duration = Duration::from_secs(2);
 const SERVICE: &str = "org.freedesktop.secrets";
 const SERVICE_PATH: &str = "/org/freedesktop/secrets";
 
+/// How long GNOME Keyring may take to answer a password.
+const CONTROL_LIMIT: Duration = Duration::from_secs(20);
+/// Its control socket's word for "unlock the login keyring with this password, or make it".
+const CONTROL_UNLOCK: u32 = 1;
+
 const NO_SERVICE: &str = "there is no Secret Service on the session bus";
 
 /// What one instance has seen of the bus, and the window it asked for.
@@ -43,6 +52,39 @@ pub(crate) struct Native {
 struct Seen {
     absent_until: Option<Instant>,
     open_until: Option<Instant>,
+}
+
+/// Where a running GNOME Keyring takes a password, as a login gives it one. The Secret Service itself has no call for that.
+fn control_socket() -> Option<PathBuf> {
+    let named = std::env::var_os("GNOME_KEYRING_CONTROL").map(PathBuf::from);
+    let usual = std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join("keyring"));
+    [named, usual]
+        .into_iter()
+        .flatten()
+        .map(|dir| dir.join("control"))
+        .find(|socket| socket.exists())
+}
+
+/// Gives the daemon at `socket` the password and answers its result: 0 opened, 1 denied. A message is its length, the
+/// request and each argument behind its own length, the numbers big-endian, after one byte that carries who asks.
+fn hand_over(socket: &Path, password: &str) -> io::Result<u32> {
+    let too_long = |_| io::Error::from(io::ErrorKind::InvalidInput);
+    let length = u32::try_from(password.len()).map_err(too_long)?;
+    let whole = length.checked_add(12).ok_or(io::ErrorKind::InvalidInput)?;
+    let mut message = Zeroizing::new(Vec::with_capacity(password.len() + 13));
+    message.push(0);
+    for number in [whole, CONTROL_UNLOCK, length] {
+        message.extend_from_slice(&number.to_be_bytes());
+    }
+    message.extend_from_slice(password.as_bytes());
+    let mut stream = UnixStream::connect(socket)?;
+    stream.set_read_timeout(Some(CONTROL_LIMIT))?;
+    stream.set_write_timeout(Some(CONTROL_LIMIT))?;
+    stream.write_all(&message)?;
+    let mut answer = [0; 8];
+    stream.read_exact(&mut answer)?;
+    let [.., a, b, c, d] = answer;
+    Ok(u32::from_be_bytes([a, b, c, d]))
 }
 
 /// Reads the default collection's lock on a connection of its own.
@@ -154,6 +196,23 @@ impl Native {
             }
         }
         read
+    }
+
+    pub(crate) fn takes_password(&self) -> bool {
+        control_socket().is_some()
+    }
+
+    pub(crate) fn open_with(&self, password: &str) -> Result<(), Fault> {
+        let socket = control_socket().ok_or(Fault::Unreachable)?;
+        match hand_over(&socket, password) {
+            // Opened, or not its password: which of the two is asked of the store.
+            Ok(0 | 1) => Ok(()),
+            _ => Err(Fault::Unreachable),
+        }
+    }
+
+    pub(crate) fn look_again(&self) {
+        *self.seen() = Seen::default();
     }
 
     pub(crate) fn request_unlock(&self) -> Result<Requested, Fault> {

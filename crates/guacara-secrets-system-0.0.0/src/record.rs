@@ -1,5 +1,6 @@
 //! What one item is when it is kept: the record of its fields, and the small head that says which copy is current.
 
+use guacara_api::Holds;
 use guacara_api::guatiao::value::wire;
 use guacara_api::guatiao::{Alloc, FromValue, ToValue};
 use guacara_api::kept::{KeptField, KeptItem};
@@ -44,6 +45,17 @@ pub(crate) fn decode(bytes: &[u8], revision: u64) -> Option<KeptItem> {
     item.hosts = record.hosts;
     item.fields = record.fields;
     Some(item)
+}
+
+/// The holds of an item as bytes, in memory that is wiped when it is dropped.
+pub(crate) fn encode_holds(holds: &Holds) -> Option<Zeroizing<Vec<u8>>> {
+    let value = holds.to_value_in(Alloc::wiping()).ok()?;
+    wire::to_bytes_exact(&value).map(Zeroizing::new).ok()
+}
+
+/// The holds `bytes` say, or none when they are not that.
+pub(crate) fn decode_holds(bytes: &[u8]) -> Option<Holds> {
+    Holds::from_value(&wire::decode_in(Alloc::wiping(), bytes).ok()?).ok()
 }
 
 /// Which copy of an item is current: its revision, and how many chunks of what size make it up.

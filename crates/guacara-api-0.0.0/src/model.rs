@@ -39,6 +39,11 @@ pub enum Outcome {
     NeedsInput,
     /// Several items answer the name given: the ids are in `matches`.
     Ambiguous,
+    /// The vault at the other end of a link cannot do this at all.
+    Unsupported,
+    /// The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as
+    /// [`ItemInfo::sealed_for`] names them, can read it.
+    Sealed,
     /// A word an older build does not know; the word is kept. It is not done.
     #[map(other)]
     Unknown(String),
@@ -122,6 +127,10 @@ pub struct ProviderInfo {
     pub relays: bool,
     /// Whether `vaults` answers.
     pub can_tell_vaults: bool,
+    /// Whether `hold` answers.
+    pub can_hold: bool,
+    /// Whether `watch` answers.
+    pub can_watch: bool,
 }
 
 impl ProviderInfo {
@@ -566,8 +575,8 @@ impl PlaceInfo {
 
 /// What an item is and how it stands, without any value.
 ///
-/// The words of `kind`: `login`, `token`, `key`, `note`, `file`, and `session`: the logon of the process that uses
-/// it, which has no secret field and is never passed on to another machine.
+/// The words of `kind`: `login`, `token`, `key`, `note`, `file`, and `session`: a logon that is good on the computer that made
+/// it alone, such as that of the process that uses it, and is never passed on to another machine unless a person allowed it.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]
 #[map(default)]
 #[non_exhaustive]
@@ -600,6 +609,12 @@ pub struct ItemInfo {
     /// The user name it signs in as, for telling items apart: the value of a public field of it, and absent when the
     /// provider holds the user name as a secret or not at all.
     pub username: Option<String>,
+    /// When what it holds stops being good, as RFC 3339 in UTC: the value of its public field [`EXPIRES_AT`]; absent when it has
+    /// none.
+    pub expires_at: Option<String>,
+    /// Who can open it, by name, when this vault cannot: it keeps the item under a key it does not hold, and a read of it is
+    /// [`Outcome::Sealed`]. Empty when the vault reads it.
+    pub sealed_for: Vec<String>,
 }
 
 impl ItemInfo {
@@ -631,6 +646,20 @@ impl ItemInfo {
     #[must_use]
     pub fn with_username(mut self, username: Option<String>) -> Self {
         self.username = username;
+        self
+    }
+
+    /// This, good until `expires_at`, which a public field of it holds.
+    #[must_use]
+    pub fn with_expires_at(mut self, expires_at: Option<String>) -> Self {
+        self.expires_at = expires_at;
+        self
+    }
+
+    /// This, which only those named can open.
+    #[must_use]
+    pub fn sealed_for(mut self, names: Vec<String>) -> Self {
+        self.sealed_for = names;
         self
     }
 
@@ -1245,6 +1274,9 @@ pub struct Writing {
     pub drop: Vec<String>,
     /// Whether the item must not be there already: when it is, the answer is conflict.
     pub create_only: bool,
+    /// The hold it is done under, as [`Held::hold`](crate::Held::hold) gave it: needed while the item is held to be renewed. One
+    /// that has ended is a conflict.
+    pub hold: Option<Secret<String>>,
     /// The revision this replaces, as a read answered it: a provider holding another answers conflict, so an older
     /// value never replaces a newer one. Absent writes without a check. The check and the write are one step that
     /// holds a lock between processes sharing the store.
@@ -1263,6 +1295,8 @@ pub struct Writing {
 pub struct Removing {
     /// The item, by its id.
     pub item: String,
+    /// The hold it is done under, as a write's.
+    pub hold: Option<Secret<String>>,
     /// The revision to remove, checked as a write's is.
     pub expect: Option<String>,
     /// Who asks.
@@ -1402,6 +1436,14 @@ pub const PUBLIC_KEY: &str = "public_key";
 
 /// The field of a `login` item that holds its user name; one that is public is the item's `username` in a listing.
 pub const USERNAME: &str = "username";
+
+/// The public field that says when what an item holds stops being good, as RFC 3339 in UTC (`2027-01-31T08:00:00Z`): the item's
+/// `expires_at` in a listing.
+pub const EXPIRES_AT: &str = "expires_at";
+
+/// The public field that says how many may use an item at once, as a whole number: what a hold to use it goes by. Without it
+/// there is no limit.
+pub const USES_AT_ONCE: &str = "uses_at_once";
 
 /// What `sign` is asked.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Default)]

@@ -40,6 +40,19 @@ impl Native {
         })
     }
 
+    /// Never: neither system takes the password of its store from a program here.
+    pub(crate) fn takes_password(&self) -> bool {
+        false
+    }
+
+    pub(crate) fn open_with(&self, _password: &str) -> Result<(), Fault> {
+        Err(Fault::Unavailable(
+            "this system's store takes no password".to_owned(),
+        ))
+    }
+
+    pub(crate) fn look_again(&self) {}
+
     pub(crate) fn request_unlock(&self) -> Result<Requested, Fault> {
         Ok(if cfg!(windows) {
             Requested::Open

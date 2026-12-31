@@ -1,19 +1,24 @@
 //! Items kept as entries of a store: a head that names the current copy, and the chunks of that copy.
 //!
+//! Who holds an item is kept in the entries `l/<id>/<n>`, the first byte of the first saying how many they are; they are read and
+//! written under the lock alone, and ones that cannot be read hold nothing.
+//!
 //! An item is the entry `h/<id>` (its [`Head`]) and the entries `c/<id>/<revision>/<n>` (its record, cut into chunks).
 //! A new copy's chunks are written before the head points at them, so a write that stops half way leaves the old
 //! copy whole. One counter of the service hands out every revision, so a removed item written again never repeats
-//! one and a revision says nothing of the value; the counter goes with the last item, so revisions start again only
-//! once a service is empty. A check and the write it guards hold a file lock.
+//! one and a revision says nothing of the value; the counter goes with the last item, and a new one starts at the time
+//! in milliseconds, so past the one before it. A check and the write it guards hold a file lock.
 
 use alloc::sync::Arc;
 use std::path::Path;
 
+use guacara_api::Holds;
 use guacara_api::kept::KeptItem;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use zeroize::Zeroizing;
 
 use crate::lock::{Held, ServiceLock};
+use crate::others::Other;
 use crate::record::{self, CHUNK, Head};
 use crate::vault::{Fault, Requested, Standing, Vault};
 
@@ -41,6 +46,19 @@ fn head_user(id: &str) -> String {
 
 fn chunk_user(id: &str, revision: u64, number: u64) -> String {
     format!("c/{}/{revision}/{number}", utf8_percent_encode(id, SAFE))
+}
+
+/// Milliseconds since 1970.
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|since| u64::try_from(since.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+fn holds_user(id: &str, number: usize) -> String {
+    format!("l/{}/{number}", utf8_percent_encode(id, SAFE))
 }
 
 /// Whether an id fits in the name of an entry.
@@ -73,6 +91,22 @@ impl Keep {
     /// Asks the system to show the window that opens the store, and returns at once.
     pub(crate) fn request_unlock(&self) -> Result<Requested, Fault> {
         self.vault.request_unlock()
+    }
+
+    /// Whether the store can be handed its password.
+    pub(crate) fn takes_password(&self) -> bool {
+        self.vault.takes_password()
+    }
+
+    /// Hands the store `password`.
+    pub(crate) fn open_with(&self, password: &str) -> Result<(), Fault> {
+        self.vault.open_with(password)
+    }
+
+    /// Whether the store is locked, looked at anew.
+    pub(crate) fn is_still_locked(&self) -> Result<Standing, Fault> {
+        self.vault.look_again();
+        self.vault.is_locked()
     }
 
     /// Takes the lock of the service until the guard drops.
@@ -113,6 +147,28 @@ impl Keep {
             return Ok(Some((head, item)));
         }
         Err(Fault::Damaged("an item in the store lost a chunk"))
+    }
+
+    /// What other programs keep in the store, in the order of their names.
+    pub(crate) fn others(&self) -> Result<Vec<Other>, Fault> {
+        let mut others = self.vault.others()?;
+        others.sort();
+        others.dedup_by(|one, other| one.name == other.name);
+        Ok(others)
+    }
+
+    /// What another program keeps under `name`, with its value.
+    pub(crate) fn other(&self, name: &str) -> Result<Option<KeptItem>, Fault> {
+        let Some(found) = self.others()?.into_iter().find(|other| other.name == name) else {
+            return Ok(None);
+        };
+        let value = self.vault.other(name)?;
+        Ok(value.map(|value| found.with_value(&value)))
+    }
+
+    /// Takes the entry another program calls `name` away, and whether there was one.
+    pub(crate) fn forget_other(&self, name: &str) -> Result<bool, Fault> {
+        self.vault.forget_other(name)
     }
 
     /// The id of every item, in order. Only a store that can list answers.
@@ -164,8 +220,53 @@ impl Keep {
         Ok(revision)
     }
 
+    /// Who holds item `id`. The caller holds the lock.
+    pub(crate) fn holds(&self, id: &str) -> Result<Holds, Fault> {
+        let mut whole = Zeroizing::new(Vec::new());
+        for number in 0..self.entries_of_holds(id)? {
+            let entry = self.vault.get(&holds_user(id, number))?;
+            whole.extend_from_slice(entry.as_deref().map_or(&[], Vec::as_slice));
+        }
+        Ok(whole
+            .get(1..)
+            .and_then(record::decode_holds)
+            .unwrap_or_default())
+    }
+
+    /// Keeps `holds` as who holds item `id`, or takes them away when there is none. The caller holds the lock.
+    pub(crate) fn store_holds(&self, id: &str, holds: Option<&Holds>) -> Result<(), Fault> {
+        let before = self.entries_of_holds(id)?;
+        let mut count = 0;
+        if let Some(holds) = holds {
+            let bytes = record::encode_holds(holds)
+                .ok_or(Fault::Damaged("the holds of an item could not be encoded"))?;
+            let mut whole = Zeroizing::new(Vec::with_capacity(bytes.len() + 1));
+            whole.push(0);
+            whole.extend_from_slice(&bytes);
+            count = whole.len().div_ceil(CHUNK);
+            whole[0] = u8::try_from(count).map_err(|_| Fault::Refused)?;
+            for (number, entry) in whole.chunks(CHUNK).enumerate() {
+                self.vault.set(&holds_user(id, number), entry)?;
+            }
+        }
+        // The first goes last: it says how many there are.
+        for number in (count..before).rev() {
+            self.vault.delete(&holds_user(id, number))?;
+        }
+        Ok(())
+    }
+
+    /// How many entries hold who holds item `id`.
+    fn entries_of_holds(&self, id: &str) -> Result<usize, Fault> {
+        let first = self.vault.get(&holds_user(id, 0))?;
+        Ok(first
+            .and_then(|entry| entry.first().copied())
+            .map_or(0, usize::from))
+    }
+
     /// Takes item `id` away, as `head` says it stands. The caller holds the lock.
     pub(crate) fn erase(&self, id: &str, head: Head) -> Result<(), Fault> {
+        self.store_holds(id, None)?;
         self.vault.delete(&head_user(id))?;
         self.forget_chunks(id, head.revision, head.chunks);
         self.forget_counter_if_empty();
@@ -196,7 +297,7 @@ impl Keep {
     /// The next revision of the service.
     fn next_revision(&self) -> Result<u64, Fault> {
         let last = match self.vault.get(COUNTER)? {
-            None => 0,
+            None => now_ms(),
             Some(bytes) => {
                 let bytes: [u8; 8] = bytes
                     .as_slice()

@@ -14,7 +14,7 @@ exports everything below; there are no public modules.
 pub struct System { /* private */ }            // SecretProvider; Debug
 impl TryFrom<SystemSettings> for System { type Error = ProviderError; }
 
-pub struct SystemSettings { pub service: String }   // Default: "guacara"; ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq
+pub struct SystemSettings { pub service: String, pub others: bool }   // Default: "guacara", false; ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq
 pub const NO_REAL_STORE: &str = "GUACARA_NO_REAL_STORE";
 ```
 
@@ -33,8 +33,9 @@ the first call that needs it.
 | `list` | items by id, a page at a time (default 100, most 1000), `query` loose over id, title, user name and hosts, `host` equal to one host without regard to case; unsupported when `can_list` is false |
 | `write` | makes or changes an item; `Written::item` is its id; a new id is `item-<32 hex digits>` |
 | `remove` | `Missing` for an item not there |
-| `unlock` | asks the system to open its store; see Locked. A secret is `Refused` |
-| `lock`, `act` | unsupported |
+| `hold` | the holds of an item, in entries of the store beside it, so every program of this user goes by them |
+| `unlock` | asks the system to open its store; see Locked. A secret opens it on Linux with GNOME Keyring and is `Refused` elsewhere |
+| `lock`, `act`, `watch` | unsupported |
 
 Every slot that needs the store answers, as data and never a fault: `Locked` with `needs_person` (the store is locked,
 and only a person at the system can open it), `Unavailable` (no store, or refused: see below), `Unreachable` (the
@@ -49,20 +50,28 @@ holds under this service that is not one this provider wrote. A `why` never quot
   `key`. Fields not named by a write stay; `drop` takes fields away; `hosts` absent leaves them, a list replaces
   them, an empty list clears them. `options` is a bad value.
 - **Revisions.** One counter of the service, in the store; every write takes the next number. It is never a digest of
-  a value, never repeats while the service holds an item, and survives a removed item written again. Removing the
-  last item takes the counter away (where the store can list), so a service that is empty leaves nothing behind and
-  its revisions start at 1 again with the next first write; a store that cannot list keeps the counter. `expect` and `create_only` are checked with the
+  a value, never repeats, and survives a removed item written again. Removing the
+  last item takes the counter away (where the store can list), so a service that is empty leaves nothing behind; a new
+  counter starts at the time in milliseconds, past every revision before it unless the clock was set back; a store that
+  cannot list keeps the counter. `expect` and `create_only` are checked with the
   write under a lock file shared by every process using the service: `Conflict` with the revision held, nothing
   changed.
 - **Entries.** Under the escaped service: `h/<id>` (the head: revision, chunk count, length), `c/<id>/<revision>/<n>`
   (the record in Guatiao's wire encoding, in chunks of 2,048 bytes) and `n/revision`. The service and the id are
   percent-escaped except letters, digits, `-` and `_`. An id is at most 200 characters once escaped (a bad value for a
   write, `Missing` for a read). A write puts the chunks, then the head, then takes the old chunks away.
+- **Other programs' entries.** With `others` they are listed after the same order of ids, as `other:<name>`, marked `foreign`: the
+  target name on Windows, `service/user` elsewhere. The kind is not said, there is no revision, and the one secret field is
+  `password`: text, also where it was written as UTF-16, else base64 with `encoding`. They are read and removed; a write or a hold is
+  `Refused`. Another instance's entries, of another `service`, show up there as they are. Reading one may have the Keychain ask the
+  person, and listing them may have the Secret Service ask for the password of another keyring that is locked.
 - **The lock file.** `<escaped service>.lock` in `%LOCALAPPDATA%\guacara`, `~/Library/Application Support/guacara` or
   `$XDG_DATA_HOME/guacara` (else `~/.local/share/guacara`; the temporary directory when none is known). It is empty.
   A writer waits up to 15 seconds for another, then answers `Unreachable`.
 - **Locked.** Only the system locks its store, so `lock` is unsupported and `unlock` asks the system to open it. It
-  takes no secret (`Refused`). Unattended it answers `Locked` with `needs_person` and shows nothing; attended it asks
+  takes no secret (`Refused`), but where GNOME Keyring runs: `state` then says `takes_secret`, and `unlock` hands it the password at
+  its control socket (`$GNOME_KEYRING_CONTROL/control`, else `$XDG_RUNTIME_DIR/keyring/control`), as a login does, then looks at
+  the store again: `Refused` when it is still locked. It makes the keyring where there is none yet. Unattended it answers `Locked` with `needs_person` and shows nothing; attended it asks
   for the system's window and answers `Waiting` once the system has the request, without waiting for the person
   (one window at a time; a request that could not be made is `Unreachable`; one closed without opening the store
   is `Refused` once). A slot that needs the store answers `Locked` with `needs_person` without making the call that

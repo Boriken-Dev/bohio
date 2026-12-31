@@ -35,6 +35,68 @@ impl Drop for Cleanup {
     }
 }
 
+/// On a bus and in a home of its own, where there is no keyring yet: `dbus-run-session` with `HOME` and `XDG_RUNTIME_DIR` set
+/// to empty folders.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "makes a keyring where it runs: set GUACARA_TEST_NEW_KEYRING=1, with a bus and a home of its own"]
+fn a_password_makes_a_keyring_and_opens_it_again() {
+    assert_eq!(
+        std::env::var("GUACARA_TEST_NEW_KEYRING").as_deref(),
+        Ok("1")
+    );
+    let dir = std::env::temp_dir().join(format!("guacara-real-lock-{}", std::process::id()));
+    let system = System {
+        keep: Keep::new(Arc::new(Real::new("guacara-test")), &dir, "guacara-test"),
+        others: true,
+    };
+    let state = || system.state(Stating::default(), &NoHost).expect("a state");
+    let unlock = |password: &str| {
+        let mut request = guacara_api::Unlocking::default();
+        request.secret = Some(password.to_owned().into());
+        let answer = system.unlock(request, &NoHost).expect("answers");
+        guacara_api::Unlocked::from_answer(&answer).expect("an Unlocked")
+    };
+    let before = state();
+    assert_eq!(
+        (before.state, before.takes_secret),
+        (LockState::Locked, true)
+    );
+    let opened = unlock("first-password");
+    assert_eq!(opened.outcome, Outcome::Done, "{:?}", opened.why);
+    assert_eq!(state().state, LockState::Unlocked);
+    lock_the_default_collection();
+    system.keep.is_still_locked().expect("looked at anew");
+    assert_eq!(state().state, LockState::Locked);
+    assert_eq!(unlock("another").outcome, Outcome::Refused);
+    assert_eq!(unlock("first-password").outcome, Outcome::Done);
+
+    let another = Real::new("another-program");
+    another.set("ana", b"theirs").expect("kept");
+    let listed = system.list(Listing::default(), &NoHost).expect("a list");
+    let ids: Vec<&str> = listed.items.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(ids, ["other:another-program/ana"], "{:?}", listed.why);
+    assert!(listed.items[0].foreign);
+    let mut ask = Reading::default();
+    ask.item = ids[0].to_owned();
+    let read = Read::from_answer(&system.read(ask, &NoHost).expect("read")).expect("Read");
+    assert_eq!(read.fields[0].value.expose(), "theirs");
+    let mut remove = Removing::default();
+    remove.item = ids[0].to_owned();
+    let removed = system.remove(remove, &NoHost).expect("remove");
+    assert_eq!(removed.outcome, Outcome::Done);
+    assert!(another.get("ana").expect("looked for").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(target_os = "linux")]
+fn lock_the_default_collection() {
+    use secret_service::{EncryptionType, blocking::SecretService};
+    let service = SecretService::connect(EncryptionType::Plain).expect("a service");
+    let collection = service.get_default_collection().expect("a collection");
+    collection.lock().expect("locked");
+}
+
 #[test]
 #[ignore = "uses the system's real credential store: set GUACARA_TEST_REAL_STORE=1 and pass --ignored"]
 fn the_real_store_writes_reads_lists_and_removes_an_item_across_chunks() {
@@ -57,7 +119,10 @@ fn the_real_store_writes_reads_lists_and_removes_an_item_across_chunks() {
         ids: vec![id.to_owned()],
         dir: dir.clone(),
     };
-    let system = System { keep };
+    let system = System {
+        keep,
+        others: false,
+    };
 
     let state = system.state(Stating::default(), &NoHost).expect("state");
     assert_eq!(state.state, LockState::Unlocked, "the store answers");
@@ -164,6 +229,7 @@ fn the_secret_service_is_seen_as_the_environment_says_and_never_slowly() {
             &std::env::temp_dir().join("guacara-bus-test"),
             "guacara-test-bus",
         ),
+        others: false,
     };
     for _ in 0..3 {
         let started = Instant::now();

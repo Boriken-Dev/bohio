@@ -17,10 +17,11 @@ pub struct FileSettings {
     )]
     pub path: PathBuf,
     /// Whether the instance offers `set_up` to make the file when it is not there, and its folder when that alone is missing.
+    /// With `key` the first write makes it too, opened by that key and no password.
     /// Default false: a missing file makes the instance unavailable.
     #[schema(
         title = "Offer to make the file",
-        description = "Turn this on for a new vault: when the file is not there you are asked for a password and it is made.",
+        description = "Turn this on for a new vault: when the file is not there you are asked for a password and it is made. With a key below, the first item you save makes it.",
         annotate("x-guacara-use", SettingUse::MAKES_STORE)
     )]
     #[map(default)]

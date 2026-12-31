@@ -7,6 +7,7 @@ use guatiao::Value;
 use guatiao::library::ProviderError;
 
 use crate::error::unsupported;
+use crate::hold::{Holding, Watched, Watching};
 use crate::model::{
     Acting, Carry, Fetch, Filing, Listed, Listing, Lock, Locking, Looked, Looking, Placed, Placing,
     ProviderInfo, Reading, Removing, Run, Signed, Signing, Stating, Unlocking, Vaulted, Vaulting,
@@ -161,5 +162,22 @@ pub trait SecretProvider: Send + Sync {
     fn vaults(&self, request: Vaulting, host: &dyn Host) -> Result<Vaulted, ProviderError> {
         let _ = (request, host);
         Err(unsupported("this provider does not tell its vaults"))
+    }
+
+    /// Takes, extends, gives back or tells the holds on one item, and answers a [`Held`](crate::Held) as a value: so that one
+    /// program at a time renews a login and no more use it than may. It answers at once; a host that is to wait asks again.
+    /// While somebody holds an item to renew it, [`write`](Self::write) and [`remove`](Self::remove) are done for that hold
+    /// alone, and one that names a hold that ended is a conflict whatever the revision. The default: unsupported.
+    #[sensitive]
+    fn hold(&self, request: Holding, host: &dyn Host) -> Result<Value, ProviderError> {
+        let _ = (request, host);
+        Err(unsupported("the items of this provider cannot be held"))
+    }
+
+    /// Waits until one of the items named is at another revision than the caller knows, or the time is up, and tells which: for
+    /// a provider that hears of a change. The default: unsupported, for one whose host looks at the revisions now and then.
+    fn watch(&self, request: Watching, host: &dyn Host) -> Result<Watched, ProviderError> {
+        let _ = (request, host);
+        Err(unsupported("this provider does not tell of changes"))
     }
 }

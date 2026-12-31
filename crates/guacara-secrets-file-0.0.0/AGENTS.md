@@ -4,7 +4,7 @@ Header-file-style reference for the `guacara-secrets-file` crate: every public i
 gotchas, so the crate can be used without reading its source. It ships inside the package and is self-contained.
 Development documentation lives with the source at <https://github.com/Boriken-Dev/guacara>.
 
-No Cargo features. MSRV 1.89, edition 2024. Depends on `guacara-api`, `guacara-sealed`, `base64` and `zeroize`. The
+No Cargo features. MSRV 1.89, edition 2024. Depends on `guacara-api`, `guacara-sealed`, `base64`, `getrandom`, `web-time` and `zeroize`. The
 crate forbids `unsafe`. The crate root exports everything below; there are no public modules.
 
 ```rust
@@ -23,6 +23,7 @@ pub const ADD_PASSWORD: &str = "add_password";
 pub const CHANGE_PASSWORD: &str = "change_password";
 pub const REMOVE_PASSWORD: &str = "remove_password";
 pub const PASSPHRASE: &str = "passphrase";       // the label of the password set_up makes
+pub const KEY: &str = "key";                     // the label of the slot made for the setting `key`
 ```
 
 The settings derive `ToValue`, `FromValue`, `Schema`, `Debug`, `Clone`, `PartialEq` and `Eq`; an unknown key is
@@ -40,6 +41,8 @@ base64. It touches no file.
   - the file's directory is not there: unavailable, unless `create` is set and the directory above it is there;
   - the file is not there and `create` is set: locked, `takes_secret` false, with the action `set_up`; `unlock`
     answers `Locked` and every item call answers `Locked`;
+  - the same with `key`: unlocked and empty, with the action `set_up`; the first write makes the file, opened by the key
+    and no password, and `set_up` makes one that both open;
   - the file is not there and `create` is not set: unavailable;
   - the file is there and not open: locked, `takes_secret` true.
 - **Unlock and lock.** `unlock` takes a password and tries the file's password slots; a wrong one, or none, is
@@ -54,6 +57,8 @@ base64. It touches no file.
   A read with a lease is `Refused`. Writes honour `create_only`, `expect` and `drop`, take a missing `kind` as
   `login` and a field's missing kind from its name; an item with no id is named `item-<n>`. Options are a bad value.
   Revisions are one counter for the whole file, so a revision is never repeated, even for a removed item.
+- **Holds.** Kept in the file, sealed, so every program that opens it goes by them; taking one leaves the vault's `revision` as it is.
+  `watch` is unsupported.
 - **Vaults.** `vaults` answers one, as `state` stands, where every act is allowed. While open it has an `id`, random, kept with
   the items from the first save on, so a copied, moved or re-keyed file has the same; a `revision`, random, new at every save;
   and `changed_at`. Locked, or before the first save, it has none of the three. A build that does not know them drops them when

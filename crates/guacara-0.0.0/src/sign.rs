@@ -68,7 +68,7 @@ mod here {
     use std::sync::{Mutex, PoisonError};
 
     use guacara_api::model::{PRIVATE_KEY, PUBLIC_KEY};
-    use guacara_api::{Caller, FieldInfo, ItemInfo, Outcome, Reading, Signed, Signing};
+    use guacara_api::{Caller, FieldInfo, ItemInfo, Outcome, Place, Reading, Signed, Signing};
     use signature::Signer;
     use ssh_key::private::KeypairData;
     use ssh_key::{HashAlg, PrivateKey, PublicKey};
@@ -128,6 +128,8 @@ mod here {
         pub title: Option<String>,
         /// The public key as OpenSSH writes one on a line.
         pub public_key: String,
+        /// Where the item sits.
+        pub places: Vec<Place>,
     }
 
     /// The field that holds the private key: the one of kind `key`, the one called `private_key` when several are.
@@ -360,6 +362,7 @@ mod here {
                         public_key: public.to_openssh().ok()?,
                         title: item.title,
                         item: item.id,
+                        places: item.places,
                     })
                 })
                 .collect()

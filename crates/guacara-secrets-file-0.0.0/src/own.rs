@@ -3,7 +3,7 @@
 use guacara_api::error::bad_value;
 use guacara_api::guatiao::library::ProviderError;
 use guacara_api::guatiao::{FromValue, Schema, Secret};
-use guacara_api::{Acted, Acting, ActionInfo, Outcome};
+use guacara_api::{Acted, Acting, ActionInfo, Caller, Outcome};
 use guacara_sealed::{Error as SealedError, NewSlot, Place, Sealed, SlotKind, create_within};
 
 use crate::book::Book;
@@ -19,6 +19,9 @@ pub const CHANGE_PASSWORD: &str = "change_password";
 pub const REMOVE_PASSWORD: &str = "remove_password";
 /// The label of the password `set_up` makes.
 pub const PASSPHRASE: &str = "passphrase";
+
+/// The label of the key slot made for an instance's own key.
+pub const KEY: &str = "key";
 
 /// What `set_up` is given.
 #[derive(FromValue, Schema)]
@@ -242,7 +245,27 @@ impl FileStore {
         }
     }
 
-    /// Makes the file with one password, and opens it.
+    /// Makes the file with the instance's key alone, and opens it. One another writer made meanwhile is opened in place of it.
+    pub(crate) fn make_with_key(
+        &self,
+        state: &mut State,
+        caller: &Caller,
+    ) -> Result<(), ProviderError> {
+        let Some(key) = &self.key else {
+            return Ok(());
+        };
+        self.make_folder()?;
+        match create_within(self.place(), NewSlot::key(KEY, key), lock_limit(caller)) {
+            Ok(sealed) => {
+                state.open = Some(self.opening(sealed));
+                Ok(())
+            }
+            Err(SealedError::Exists) => self.opened(state).map(|_| ()),
+            Err(error) => Err(fault(&error)),
+        }
+    }
+
+    /// Makes the file with one password, and the instance's key when it has one, and opens it.
     pub(crate) fn set_up(
         &self,
         state: &mut State,
@@ -260,6 +283,9 @@ impl FileStore {
                 sealed
                     .write(&Book::default().encode()?)
                     .map_err(|error| fault(&error))?;
+                if let Some(key) = &self.key {
+                    sealed.add_key(KEY, key).map_err(|error| fault(&error))?;
+                }
                 state.open = Some(self.opening(sealed));
                 state.locked_by_hand = false;
                 Ok(Acted::done(None))

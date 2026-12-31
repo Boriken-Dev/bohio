@@ -1,12 +1,13 @@
 //! What a peer may do with a vault or an item, decided by lists that allow and deny: one for every vault, one for the vault, one
-//! for the item, the nearer over the farther, and a deny over an allow beside it.
+//! for the places the item sits in, one for the item, the nearer over the farther, and a deny over an allow beside it.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use batey::acts::{
-    Acl, AclError, Acts, Allowed, Child, Entry, Inherit, Person, Principal, inherited, list,
+    Acl, AclError, Acts, Allowed, Child, Effect, Entry, Inherit, Person, Principal, inherited, list,
 };
-use guacara_api::VaultInfo;
+use guacara_api::{ItemInfo, Place, VaultInfo};
 
 use crate::agents::names_whole;
 use crate::settings::{Access, PeerSettings, Rule};
@@ -24,22 +25,24 @@ pub(crate) const PLACE: &str = "item.place";
 pub(crate) const OPTIONS: &str = "item.options";
 pub(crate) const LEASE: &str = "item.lease";
 
+const ACTS: [&str; 11] = [
+    SEE,
+    READ,
+    ADD,
+    CHANGE,
+    REMOVE,
+    KEY_READ,
+    KEY_USE,
+    SESSION_USE,
+    PLACE,
+    OPTIONS,
+    LEASE,
+];
+
 /// The acts, and the roles by the names of [`Access`].
 pub(crate) fn acts() -> Result<Acts, AclError> {
     let mut acts = Acts::builder();
-    for act in [
-        SEE,
-        READ,
-        ADD,
-        CHANGE,
-        REMOVE,
-        KEY_READ,
-        KEY_USE,
-        SESSION_USE,
-        PLACE,
-        OPTIONS,
-        LEASE,
-    ] {
+    for act in ACTS {
         acts = acts.act(act);
     }
     acts.role("read", [SEE, READ])
@@ -71,10 +74,37 @@ fn inside(mut entry: Entry) -> Entry {
     entry
 }
 
+/// An item by its id, and where it sits: nowhere, as far as rules about places go, while that is not known.
+#[derive(Clone, Copy)]
+pub(crate) struct Spot<'i> {
+    id: &'i str,
+    places: &'i [Place],
+}
+
+impl<'i> Spot<'i> {
+    pub(crate) const fn new(id: &'i str, places: &'i [Place]) -> Self {
+        Self { id, places }
+    }
+}
+
+impl<'i> From<&'i str> for Spot<'i> {
+    fn from(id: &'i str) -> Self {
+        Self::new(id, &[])
+    }
+}
+
+impl<'i> From<&'i ItemInfo> for Spot<'i> {
+    fn from(item: &'i ItemInfo) -> Self {
+        Self::new(&item.id, &item.places)
+    }
+}
+
 /// What one peer may do, by its settings.
 pub(crate) struct May<'a> {
     acts: Option<&'a Acts>,
     pub(crate) settings: &'a PeerSettings,
+    /// The rules about a place, the farthest from the top last.
+    placed: Vec<(&'a Rule, Place)>,
 }
 
 impl<'a> May<'a> {
@@ -90,9 +120,15 @@ impl<'a> May<'a> {
                 "a rule cannot be read, and its peer may do nothing: {why}"
             );
         }
+        let rules = settings.rules.iter();
+        let mut placed: Vec<_> = rules
+            .filter_map(|rule| Some((rule, Place::parse(rule.place.as_deref()?))))
+            .collect();
+        placed.sort_by_key(|(_, place)| place.segments.len());
         Self {
             acts: acts.filter(|_| wrong.is_none()),
             settings,
+            placed,
         }
     }
 
@@ -102,15 +138,79 @@ impl<'a> May<'a> {
             .unwrap_or_default()
     }
 
-    /// The entries of the rules about exactly `on`.
+    /// The entries of the rules about exactly `on`, whatever the place.
     fn rules(&self, on: &str) -> impl Iterator<Item = Entry> {
-        let about = self.settings.rules.iter().filter(move |rule| rule.on == on);
-        about.flat_map(|rule| {
-            let allow = (!rule.allow.is_empty())
-                .then(|| Entry::allow(Principal::Everyone, rule.allow.iter().cloned()));
-            let deny = (!rule.deny.is_empty())
-                .then(|| Entry::deny(Principal::Everyone, rule.deny.iter().cloned()));
-            allow.into_iter().chain(deny).map(inside)
+        let rules = self.settings.rules.iter();
+        let about = rules.filter(move |rule| rule.on == on && rule.place.is_none());
+        about.flat_map(said)
+    }
+
+    /// Whether `acts`, as a rule names them, hold `act`.
+    fn names(&self, acts: &[String], act: &str) -> bool {
+        let mut one = list();
+        one.entries.push(allow(acts.iter().map(String::as_str)));
+        self.allowed(&one).holds(act)
+    }
+
+    /// What the rules about places of `vault` say of what sits in `places`. It is decided place by place, so that a deeper rule about one
+    /// says nothing of another.
+    fn within(&self, vault: &str, places: &[Place]) -> Vec<Entry> {
+        let about: Vec<_> = self
+            .placed
+            .iter()
+            .filter(|(rule, _)| rule.on == vault)
+            .collect();
+        if about.is_empty() {
+            return Vec::new();
+        }
+        let from = |place: &Place, mut begin: Acl| {
+            let holding: Vec<_> = about.iter().filter(|(_, on)| on.holds(place)).collect();
+            for level in holding.chunk_by(|(_, one), (_, other)| one == other) {
+                begin = nearer(
+                    begin,
+                    level.iter().flat_map(|(rule, _)| said(rule)).collect(),
+                );
+            }
+            self.allowed(&begin)
+        };
+        let mut everything = list();
+        everything.entries.push(allow(ACTS));
+        let mut entries = Vec::new();
+        for place in places {
+            let (given, left) = (from(place, list()), from(place, everything.clone()));
+            let given: Vec<&str> = given.iter().collect();
+            if !given.is_empty() {
+                entries.push(allow(given));
+            }
+            let kept: Vec<&str> = ACTS.into_iter().filter(|act| !left.holds(act)).collect();
+            if !kept.is_empty() {
+                entries.push(inside(Entry::deny(Principal::Everyone, kept)));
+            }
+        }
+        entries
+    }
+
+    /// Whether a rule about a place that holds `place`, or about any where none is named, allows `act` on what `instance` keeps there as
+    /// `item`. It is for what is not known to be somewhere yet: what holds is said by where the item sits.
+    pub(crate) fn by_place(
+        &self,
+        instance: &str,
+        item: &str,
+        place: Option<&Place>,
+        act: &str,
+    ) -> bool {
+        let holds = |on: &str| match on.strip_prefix(instance) {
+            Some("") => true,
+            Some(within) => within.strip_prefix('/').is_some_and(|within| {
+                item.strip_prefix(within)
+                    .is_some_and(|rest| rest.starts_with('/'))
+            }),
+            None => false,
+        };
+        self.placed.iter().any(|(rule, on)| {
+            holds(&rule.on)
+                && place.is_none_or(|place| on.holds(place))
+                && self.names(&rule.allow, act)
         })
     }
 
@@ -134,10 +234,20 @@ impl<'a> May<'a> {
         inherited(&outer, Child::Container, &own, None)
     }
 
-    /// The list around what is at `path` in `instance`, whose own is `vault`: what is denied of a path is denied of all beneath
-    /// it, so that a vault of another machine (`desk/personal`) is kept back by its name. An allow is about its path alone, unless
-    /// it ends with `/` (`desk/personal/`), which is about all beneath it. `key` is the entry that granted signing.
-    fn around(&self, vault: Acl, instance: &str, path: &str, key: Option<&str>) -> Acl {
+    /// The list around what is at `path` in `instance` and sits in `places`, whose own is `vault`: what is denied of a path is denied of
+    /// all beneath it, so that a vault of another machine (`desk/personal`) is kept back by its name. An allow is about its path alone,
+    /// unless it ends with `/` (`desk/personal/`), which is about all beneath it. What is denied of a place stays denied on every path.
+    /// `key` is the entry that granted signing.
+    fn around(
+        &self,
+        vault: Acl,
+        instance: &str,
+        (path, places): (&str, &[Place]),
+        key: Option<&str>,
+    ) -> Acl {
+        let placed = self.within(instance, places);
+        let mut kept: Vec<Entry> = placed.iter().filter(denies).cloned().collect();
+        let vault = nearer(vault, placed);
         path.match_indices('/').fold(vault, |outer, (at, _)| {
             let on = format!("{instance}/{}", &path[..at]);
             let beneath = format!("{on}/");
@@ -156,21 +266,21 @@ impl<'a> May<'a> {
             let about = self.settings.rules.iter().filter(|rule| rule.on == on);
             own.entries.extend(
                 about
-                    .filter(|rule| !rule.deny.is_empty())
+                    .filter(|rule| rule.place.is_none() && !rule.deny.is_empty())
                     .map(|rule| Entry::deny(Principal::Everyone, rule.deny.iter().cloned()))
                     .map(inside),
             );
-            if own.entries.is_empty() {
-                return outer;
-            }
-            inherited(&outer, Child::Container, &own, None)
+            let mut placed = self.within(&on, places);
+            placed.append(&mut kept);
+            kept = placed.iter().filter(denies).cloned().collect();
+            nearer(nearer(outer, own.entries), placed)
         })
     }
 
     /// The list of `item`; `key` is the entry that granted signing, where it is not the instance's name.
-    fn list_of_item(&self, vault: Acl, instance: &str, item: &str, key: Option<&str>) -> Acl {
-        let around = self.around(vault, instance, item, key);
-        let on = format!("{instance}/{item}");
+    fn list_of_item(&self, vault: Acl, instance: &str, item: Spot<'_>, key: Option<&str>) -> Acl {
+        let around = self.around(vault, instance, (item.id, item.places), key);
+        let on = format!("{instance}/{}", item.id);
         let mut own = list();
         own.entries.extend(self.rules(&on));
         let named = |entries: &[String]| !names_whole(entries, instance) && entries.contains(&on);
@@ -187,55 +297,51 @@ impl<'a> May<'a> {
         inherited(&around, Child::Item, &own, None)
     }
 
-    /// What it may do with the whole of `instance`, or of the vault `within` it that another machine keeps.
-    fn vault(&self, instance: &str, within: &str) -> Allowed {
+    /// What it may do with the whole of `instance`, or of the vault `within` it that another machine keeps; in one of its places, where
+    /// `places` holds one.
+    fn vault(&self, instance: &str, within: &str, places: &[Place]) -> Allowed {
+        let path = match within {
+            "" => String::new(),
+            within => format!("{within}/"),
+        };
         let vault = self.list_of(instance, false);
-        self.allowed(&match within {
-            "" => vault,
-            within => self.around(vault, instance, &format!("{within}/"), None),
-        })
+        self.allowed(&self.around(vault, instance, (&path, places), None))
     }
 
-    fn item(&self, instance: &str, item: &str) -> Allowed {
+    fn item(&self, instance: &str, item: Spot<'_>) -> Allowed {
         self.allowed(&self.list_of_item(self.list_of(instance, false), instance, item, None))
     }
 
-    pub(crate) fn read(&self, instance: &str, item: &str) -> bool {
-        self.item(instance, item).holds(READ)
+    /// Whether it may do `act` with `item`, as far as it is known where that sits.
+    pub(crate) fn lets<'i>(&self, instance: &str, item: impl Into<Spot<'i>>, act: &str) -> bool {
+        self.item(instance, item.into()).holds(act)
     }
 
-    /// Whether an item of kind `session`, or whose kind is not said, is one for it: only a rule gives that, no level does.
-    pub(crate) fn sessions(&self, instance: &str, item: &str) -> bool {
-        self.item(instance, item).holds(SESSION_USE)
+    /// Whether it may do `act` with `item` in each of `places` by itself, or at the top where there is none.
+    pub(crate) fn everywhere(
+        &self,
+        instance: &str,
+        item: &str,
+        places: &[Place],
+        act: &str,
+    ) -> bool {
+        match places {
+            [] => self.lets(instance, item, act),
+            places => places
+                .chunks(1)
+                .all(|place| self.lets(instance, Spot::new(item, place), act)),
+        }
     }
 
-    /// Whether a rule gives `act`, one of those no level has. A new item goes by its vault.
-    pub(crate) fn beyond(&self, instance: &str, item: &str, act: &str) -> bool {
-        self.item(instance, item).holds(act)
-    }
-
-    /// Whether it may read a private key: by full access, or where it is granted the item by name.
-    pub(crate) fn read_keys(&self, instance: &str, item: &str) -> bool {
-        self.item(instance, item).holds(KEY_READ)
-    }
-
-    pub(crate) fn change(&self, instance: &str, item: &str) -> bool {
-        self.item(instance, item).holds(CHANGE)
-    }
-
-    pub(crate) fn remove(&self, instance: &str, item: &str) -> bool {
-        self.item(instance, item).holds(REMOVE)
-    }
-
-    /// Whether it may add `item`, or one that is named there where it is empty or ends with `/`.
-    pub(crate) fn add(&self, instance: &str, item: &str) -> bool {
+    /// Whether it may add `item`, or one that is named there where it is empty or ends with `/`, in every one of `places`.
+    pub(crate) fn add(&self, instance: &str, item: &str, places: &[Place]) -> bool {
         let within = item.rsplit_once('/').map_or("", |(within, _)| within);
-        self.vault(instance, within).holds(ADD)
-    }
-
-    /// Whether it may know that the item is there.
-    pub(crate) fn see(&self, instance: &str, item: &str) -> bool {
-        self.item(instance, item).holds(SEE)
+        match places {
+            [] => self.vault(instance, within, &[]).holds(ADD),
+            places => places
+                .chunks(1)
+                .all(|place| self.vault(instance, within, place).holds(ADD)),
+        }
     }
 
     /// Whether anything is granted that needs a request for secrets, or one for signatures.
@@ -250,11 +356,15 @@ impl<'a> May<'a> {
     }
 
     /// Whether it may sign with the key `item` of `instance`, which `entry` of its grants found: a grant may name a key by its
-    /// title, and a rule names it by its id. An entry for all beneath a path signs only with what is there.
-    pub(crate) fn sign(&self, entry: &str, instance: &str, item: &str) -> bool {
+    /// title, and a rule names it by its id. An entry for all beneath a path signs only with what is there, and one a rule about a place
+    /// brought only with what sits in it.
+    pub(crate) fn sign<'i>(&self, entry: &str, instance: &str, item: impl Into<Spot<'i>>) -> bool {
+        let looks = self.placed.iter().any(|(rule, _)| looked_in(rule) == entry);
+        let granted = !looks || self.settings.keys.iter().any(|key| key == entry);
         let whole = !entry.contains('/');
-        let vault = self.list_of(instance, whole);
-        self.allowed(&self.list_of_item(vault, instance, item, (!whole).then_some(entry)))
+        let vault = self.list_of(instance, granted && whole);
+        let key = (granted && !whole).then_some(entry);
+        self.allowed(&self.list_of_item(vault, instance, item.into(), key))
             .holds(KEY_USE)
     }
 
@@ -264,16 +374,10 @@ impl<'a> May<'a> {
         if self.settings.access == Access::Full {
             keys.extend(vaults);
         }
-        keys.extend(self.allowing(&[KEY_USE, "full"]).map(ToOwned::to_owned));
-        keys
-    }
-
-    /// What the rules name that allow one of `acts`.
-    fn allowing(&self, acts: &[&str]) -> impl Iterator<Item = &'a str> {
+        let signs = |rule: &&Rule| rule.allow.iter().any(|act| act == KEY_USE || act == "full");
         let rules = self.settings.rules.iter();
-        rules
-            .filter(|rule| rule.allow.iter().any(|act| acts.contains(&act.as_str())))
-            .map(|rule| rule.on.as_str())
+        keys.extend(rules.filter(signs).map(looked_in));
+        keys
     }
 
     /// What is granted by its name: instances, and items as `<instance>/<item>`.
@@ -294,13 +398,17 @@ impl<'a> May<'a> {
                 || item
                     .strip_prefix(within)
                     .is_some_and(|rest| rest.starts_with('/'));
-            Some(inside && self.see(instance, item))
+            Some(inside && self.lets(instance, item, SEE))
         };
-        let vault = self.vault(instance, within);
+        let vault = self.vault(instance, within, &[]);
         [SEE, READ, ADD, CHANGE, REMOVE]
             .iter()
             .any(|act| vault.holds(act))
             || self.named().any(|entry| seen(entry) == Some(true))
+            || self
+                .placed
+                .iter()
+                .any(|(rule, _)| !rule.allow.is_empty() && touches(&rule.on, instance, within))
     }
 
     /// Leaves of `vault`, which is `instance` or the vault it names within it, what this peer may do with every item of it,
@@ -310,12 +418,16 @@ impl<'a> May<'a> {
             "" => String::new(),
             within => format!("{within}/"),
         };
-        let may = self.vault(instance, &vault.name);
+        let may = self.vault(instance, &vault.name, &[]);
         let kept_from = |act: &str| {
             let rules = self.settings.rules.iter();
-            let mut items =
-                rules.filter_map(|rule| rule.on.strip_prefix(instance)?.strip_prefix('/'));
-            items.any(|item| item.starts_with(&within) && !self.item(instance, item).holds(act))
+            let mut items = rules
+                .filter(|rule| rule.place.is_none())
+                .filter_map(|rule| rule.on.strip_prefix(instance)?.strip_prefix('/'));
+            items.any(|item| item.starts_with(&within) && !self.lets(instance, item, act))
+                || self.placed.iter().any(|(rule, _)| {
+                    touches(&rule.on, instance, &vault.name) && self.names(&rule.deny, act)
+                })
         };
         let every = |act: &str| may.holds(act) && !kept_from(act);
         vault.may.retain(|act| match act.as_str() {
@@ -334,6 +446,51 @@ impl<'a> May<'a> {
     }
 }
 
+fn denies(entry: &&Entry) -> bool {
+    entry.effect == Effect::Deny
+}
+
+/// `outer` with `entries`, which are nearer.
+fn nearer(outer: Acl, entries: Vec<Entry>) -> Acl {
+    if entries.is_empty() {
+        return outer;
+    }
+    let mut own = list();
+    own.entries = entries;
+    inherited(&outer, Child::Container, &own, None)
+}
+
+/// The entries a rule stands for.
+fn said(rule: &Rule) -> impl Iterator<Item = Entry> {
+    let allow = (!rule.allow.is_empty())
+        .then(|| Entry::allow(Principal::Everyone, rule.allow.iter().cloned()));
+    let deny = (!rule.deny.is_empty())
+        .then(|| Entry::deny(Principal::Everyone, rule.deny.iter().cloned()));
+    allow.into_iter().chain(deny).map(inside)
+}
+
+/// Where the keys a rule allows to sign with are looked for: what it is on, or all of the vault whose place it is about.
+fn looked_in(rule: &Rule) -> String {
+    match rule.place {
+        Some(_) if rule.on.contains('/') => format!("{}/", rule.on),
+        _ => rule.on.clone(),
+    }
+}
+
+/// Whether the vault `on` is the one `within` `instance`, holds it or is held by it.
+fn touches(on: &str, instance: &str, within: &str) -> bool {
+    let vault = match within {
+        "" => instance.to_owned(),
+        within => format!("{instance}/{within}"),
+    };
+    let holds = |outer: &str, inner: &str| {
+        inner
+            .strip_prefix(outer)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    holds(on, &vault) || holds(&vault, on)
+}
+
 /// Why a rule cannot be read.
 fn unreadable(acts: &Acts, rule: &Rule) -> Option<String> {
     let (instance, item) = rule
@@ -344,6 +501,11 @@ fn unreadable(acts: &Acts, rule: &Rule) -> Option<String> {
         });
     if instance.is_empty() || item == Some("") {
         return Some("`on` is a vault, or an item as `<vault>/<item>`".to_owned());
+    }
+    if let Some(place) = &rule.place
+        && (Place::parse(place).is_top() || rule.on.ends_with('/'))
+    {
+        return Some("`place` is a folder or a collection of the vault `on`".to_owned());
     }
     if rule.allow.is_empty() && rule.deny.is_empty() {
         return Some("it allows and denies nothing".to_owned());
@@ -372,6 +534,7 @@ mod tests {
     fn rule(on: &str, allow: &[&str], deny: &[&str]) -> Rule {
         Rule {
             on: on.to_owned(),
+            place: None,
             allow: words(allow),
             deny: words(deny),
         }
@@ -404,14 +567,18 @@ mod tests {
                         let what = format!("{settings:?} {vault}/{item}");
                         let read = access >= Access::Read || is(&settings.secrets);
                         let change = access >= Access::Modify || is(&settings.write);
-                        assert_eq!(may.read(vault, item), read, "{what}");
-                        assert_eq!(may.change(vault, item), change, "{what}");
-                        assert_eq!(may.see(vault, item), read || change, "{what}");
+                        assert_eq!(may.lets(vault, item, READ), read, "{what}");
+                        assert_eq!(may.lets(vault, item, CHANGE), change, "{what}");
+                        assert_eq!(may.lets(vault, item, SEE), read || change, "{what}");
                         let keys = access == Access::Full || is(&settings.secrets);
-                        assert_eq!(may.read_keys(vault, item), keys, "{what}");
-                        assert_eq!(may.remove(vault, item), access == Access::Full, "{what}");
+                        assert_eq!(may.lets(vault, item, KEY_READ), keys, "{what}");
+                        assert_eq!(
+                            may.lets(vault, item, REMOVE),
+                            access == Access::Full,
+                            "{what}"
+                        );
                         let add = access >= Access::Modify || names_whole(&settings.write, vault);
-                        assert_eq!(may.add(vault, ""), add, "{what}");
+                        assert_eq!(may.add(vault, "", &[]), add, "{what}");
                         let within = |entry: &String| {
                             entry == vault || entry.starts_with(&format!("{vault}/"))
                         };
@@ -438,14 +605,23 @@ mod tests {
             ..PeerSettings::default()
         };
         let may = May::new(Some(&acts), &settings);
-        assert!(!may.see("work", "x") && !may.read("work", "x") && !may.add("work", ""));
-        assert!(may.read("work", "shared") && !may.change("work", "shared"));
-        assert!(may.know("work", ""), "for the one item");
-        assert!(may.read("home", "x") && may.remove("home", "x"));
         assert!(
-            !may.see("home", "bank") && !may.read("home", "bank") && !may.read_keys("home", "bank")
+            !may.lets("work", "x", SEE)
+                && !may.lets("work", "x", READ)
+                && !may.add("work", "", &[])
         );
-        assert!(!may.read("home", "both"), "a deny wins beside an allow");
+        assert!(may.lets("work", "shared", READ) && !may.lets("work", "shared", CHANGE));
+        assert!(may.know("work", ""), "for the one item");
+        assert!(may.lets("home", "x", READ) && may.lets("home", "x", REMOVE));
+        assert!(
+            !may.lets("home", "bank", SEE)
+                && !may.lets("home", "bank", READ)
+                && !may.lets("home", "bank", KEY_READ)
+        );
+        assert!(
+            !may.lets("home", "both", READ),
+            "a deny wins beside an allow"
+        );
         assert!(may.sign("home", "home", "key") && !may.sign("work", "work", "key"));
 
         let every = || {
@@ -464,6 +640,116 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_about_a_place_is_about_all_that_sits_in_it() {
+        let acts = acts().unwrap();
+        let placed = |on: &str, place: &str, allow: &[&str], deny: &[&str]| Rule {
+            place: Some(place.to_owned()),
+            ..rule(on, allow, deny)
+        };
+        let settings = PeerSettings {
+            rules: vec![
+                placed("work", "Ops", &["modify", "key.use"], &[]),
+                placed("work", "Ops/Bank", &[], &["full"]),
+                placed("work", "Ops/Bank/Open", &["read"], &[]),
+                placed("desk/lab", "Ops", &["read", "key.use"], &[]),
+                rule("work/named", &["read"], &[]),
+            ],
+            ..PeerSettings::default()
+        };
+        let may = May::new(Some(&acts), &settings);
+        let lets = |vault: &str, item: &str, places: &[&str], act: &str| {
+            let places: Vec<Place> = places.iter().map(|place| Place::parse(place)).collect();
+            may.lets(vault, Spot::new(item, &places), act)
+        };
+        for (places, reads, changes) in [
+            (&["Ops"][..], true, true),
+            (&["Ops/Mail"], true, true),
+            (&["Ops/Bank"], false, false),
+            (&["Ops/Bank/Open"], true, false),
+            (&["Operations"], false, false),
+            (&["ops"], false, false),
+            (&["Other/Ops"], false, false),
+            (&[], false, false),
+            // Allowed by one of its places, whatever another says nothing about; denied by one, denied.
+            (&["Other", "Ops"], true, true),
+            (&["Ops/Mail", "Ops/Bank"], false, false),
+            (&["Ops/Bank/Open", "Ops/Bank"], false, false),
+        ] {
+            assert_eq!(lets("work", "x", places, READ), reads, "{places:?}");
+            assert_eq!(lets("work", "x", places, CHANGE), changes, "{places:?}");
+        }
+        assert!(
+            lets("work", "named", &["Ops/Bank"], READ),
+            "its own rule is nearer"
+        );
+        assert!(lets("desk", "lab/x", &["Ops"], READ) && !lets("desk", "x", &["Ops"], READ));
+        assert!(!lets("desk", "labs/x", &["Ops"], READ) && !lets("home", "x", &["Ops"], READ));
+        let ops = [Place::parse("Ops/New")];
+        assert!(may.add("work", "", &ops) && may.add("work", "x", &ops));
+        assert!(!may.add("work", "", &[]) && !may.add("work", "x", &[Place::parse("Ops/Bank")]));
+        assert!(!may.add("work", "", &[ops[0].clone(), Place::parse("Else")]));
+
+        assert!(may.secrets() && may.signatures());
+        assert!(may.know("work", "") && may.know("desk", "") && may.know("desk", "lab"));
+        assert!(!may.know("desk", "other") && !may.know("home", ""));
+        assert_eq!(may.keys(core::iter::empty()), ["work", "desk/lab/"]);
+        let ops = [Place::parse("Ops")];
+        for (entry, vault, item, places, signs) in [
+            ("work", "work", "key", &ops[..], true),
+            ("work", "work", "key", &[], false),
+            ("desk/lab/", "desk", "lab/key", &ops, true),
+            ("desk/lab/", "desk", "lab/key", &[], false),
+        ] {
+            let held = Spot::new(item, places);
+            assert_eq!(may.sign(entry, vault, held), signs, "{vault} {places:?}");
+        }
+    }
+
+    #[test]
+    fn a_place_kept_back_is_kept_from_whoever_has_the_vault() {
+        let acts = acts().unwrap();
+        let mut settings = PeerSettings {
+            access: Access::Full,
+            keys: words(&["work"]),
+            rules: vec![Rule {
+                place: Some("Bank".to_owned()),
+                ..rule("work", &[], &["full"])
+            }],
+            ..PeerSettings::default()
+        };
+        let bank = [Place::parse("Bank/Cards")];
+        let may = May::new(Some(&acts), &settings);
+        let kept = Spot::new("x", &bank);
+        assert!(!may.lets("work", kept, SEE) && !may.sign("work", "work", kept));
+        assert!(may.lets("work", "x", REMOVE) && may.sign("work", "work", "x"));
+        assert!(!may.add("work", "", &bank) && may.add("work", "", &[]));
+        let mut told = VaultInfo::new("", guacara_api::LockState::Unlocked)
+            .allowing([VaultInfo::READ, VaultInfo::ADD]);
+        told.revision = Some("7".to_owned());
+        may.limit("work", &mut told);
+        assert_eq!((told.may, told.revision), (words(&["add"]), None));
+        // A grant of one vault of another machine's opens nothing of a place that is kept back there.
+        let there = PeerSettings {
+            secrets: words(&["desk/lab/"]),
+            rules: vec![Rule {
+                place: Some("Bank".to_owned()),
+                ..rule("desk", &[], &["full"])
+            }],
+            ..PeerSettings::default()
+        };
+        let may = May::new(Some(&acts), &there);
+        assert!(
+            !may.lets("desk", Spot::new("lab/x", &bank), READ) && may.lets("desk", "lab/x", READ)
+        );
+        for (on, place) in [("work", ""), ("work", "/"), ("work/", "Bank")] {
+            settings.rules[0].on = on.to_owned();
+            settings.rules[0].place = Some(place.to_owned());
+            let may = May::new(Some(&acts), &settings);
+            assert!(!may.lets("home", "x", READ), "{on} {place:?}");
+        }
+    }
+
+    #[test]
     fn a_rule_gives_a_single_act() {
         let acts = acts().unwrap();
         let settings = PeerSettings {
@@ -476,7 +762,11 @@ mod tests {
         let may = May::new(Some(&acts), &settings);
         assert_eq!(may.keys(core::iter::empty()), ["work/key"]);
         assert!(may.sign("work/key", "work", "key") && may.signatures() && may.secrets());
-        assert!(may.see("work", "x") && !may.read("work", "x") && !may.read_keys("work", "key"));
+        assert!(
+            may.lets("work", "x", SEE)
+                && !may.lets("work", "x", READ)
+                && !may.lets("work", "key", KEY_READ)
+        );
         // Granted by its title, and kept back by its id.
         let settings = PeerSettings {
             keys: words(&["work/My key"]),
@@ -507,14 +797,17 @@ mod tests {
                 ..PeerSettings::default()
             };
             let may = May::new(Some(&acts), &settings);
-            assert!(!may.read("home", "x") && !may.know("home", ""), "{wrong:?}");
+            assert!(
+                !may.lets("home", "x", READ) && !may.know("home", ""),
+                "{wrong:?}"
+            );
             assert!(!may.sign("work", "work", "x") && !may.secrets() && !may.signatures());
         }
         let full = PeerSettings {
             access: Access::Full,
             ..PeerSettings::default()
         };
-        assert!(!May::new(None, &full).read("home", "x"));
+        assert!(!May::new(None, &full).lets("home", "x", READ));
     }
 
     /// `desk/lab/` is one vault of another machine, in every list, and no other of them.
@@ -533,10 +826,14 @@ mod tests {
             ..PeerSettings::default()
         };
         let may = May::new(Some(&acts), &settings);
-        assert!(may.read("desk", "lab/mail") && may.read("desk", "lab/a/b"));
-        assert!(may.change("desk", "lab/mail") && !may.remove("desk", "lab/mail"));
-        assert!(may.add("desk", "lab/") && !may.add("desk", "") && !may.add("desk", "safe/"));
-        assert!(may.read("desk", "safe/mail") && !may.change("desk", "safe/mail"));
+        assert!(may.lets("desk", "lab/mail", READ) && may.lets("desk", "lab/a/b", READ));
+        assert!(may.lets("desk", "lab/mail", CHANGE) && !may.lets("desk", "lab/mail", REMOVE));
+        assert!(
+            may.add("desk", "lab/", &[])
+                && !may.add("desk", "", &[])
+                && !may.add("desk", "safe/", &[])
+        );
+        assert!(may.lets("desk", "safe/mail", READ) && !may.lets("desk", "safe/mail", CHANGE));
         for kept in [
             "lab",
             "lab/bank",
@@ -544,7 +841,10 @@ mod tests {
             "laboratory/mail",
             "other/mail",
         ] {
-            assert!(!may.see("desk", kept) && !may.read("desk", kept), "{kept}");
+            assert!(
+                !may.lets("desk", kept, SEE) && !may.lets("desk", kept, READ),
+                "{kept}"
+            );
             assert!(!may.sign("desk/lab/", "desk", kept), "{kept}");
         }
         assert!(
@@ -558,7 +858,7 @@ mod tests {
             rules: vec![rule("desk/lab", &[], &["full"])],
             ..PeerSettings::default()
         };
-        assert!(!May::new(Some(&acts), &settings).read("desk", "lab/mail"));
+        assert!(!May::new(Some(&acts), &settings).lets("desk", "lab/mail", READ));
     }
 
     #[test]
@@ -574,15 +874,18 @@ mod tests {
             ..PeerSettings::default()
         };
         let may = May::new(Some(&acts), &settings);
-        assert!(!may.see("desk", "personal/mail") && !may.see("desk", "personal/a/b"));
-        assert!(!may.add("desk", "personal/") && !may.add("desk", "personal/new"));
-        assert!(may.read("desk", "personal/wifi"), "its own rule is nearer");
-        for (item, reads) in [("personally/mail", true), ("work/mail", true)] {
-            assert_eq!(may.read("desk", item), reads, "{item}");
-        }
-        assert!(may.add("desk", "work/") && may.add("desk", ""));
+        assert!(!may.lets("desk", "personal/mail", SEE) && !may.lets("desk", "personal/a/b", SEE));
+        assert!(!may.add("desk", "personal/", &[]) && !may.add("desk", "personal/new", &[]));
         assert!(
-            !may.read_keys("desk", "open/key"),
+            may.lets("desk", "personal/wifi", READ),
+            "its own rule is nearer"
+        );
+        for (item, reads) in [("personally/mail", true), ("work/mail", true)] {
+            assert_eq!(may.lets("desk", item, READ), reads, "{item}");
+        }
+        assert!(may.add("desk", "work/", &[]) && may.add("desk", "", &[]));
+        assert!(
+            !may.lets("desk", "open/key", KEY_READ),
             "an allow is about its path"
         );
         assert!(may.know("desk", "work") && may.know("desk", "personal"));

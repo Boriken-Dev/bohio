@@ -251,6 +251,8 @@ fn word(outcome: &Outcome) -> &'static str {
         Outcome::Conflict => "conflict",
         Outcome::NeedsInput => "needs_input",
         Outcome::Ambiguous => "ambiguous",
+        Outcome::Unsupported => "unsupported",
+        Outcome::Sealed => "sealed",
         _ => "unknown",
     }
 }

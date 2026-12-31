@@ -39,12 +39,18 @@ Listener::certificate(&self) -> Option<String>                        // the has
 pub struct Shown<'a> { pub pin: &'a str, pub seconds: u64, pub wrong: u32 /* PINs a wrong guess spent before it */ }   // non_exhaustive; Debug hides the PIN
 pub fn pair_answer(&Listener, &Identity, stop: &Arc<AtomicBool>, show: impl FnMut(Shown<'_>)) -> Result<PeerId, Error>
 pub fn pair_join(impl Into<Route>, &Identity, pin: &str) -> Result<PeerId, Error>
+pub fn pair_answer_over(&mpsc::Receiver<(Wire, Option<SocketAddr>)>, &Identity, stop: &Arc<AtomicBool>, show: impl FnMut(Shown<'_>)) -> Result<PeerId, Error>
+                                                                      // over connections the caller takes and hands in, with where each came
+                                                                      // from; ends when the sender is dropped
+pub fn pair_join_over(Wire, &Identity, pin: &str) -> Result<PeerId, Error>
 
 pub enum Protocol { SshAgent /* "ssh-agent/1" */, Secrets /* "guacara-secrets/1" */ }   // non_exhaustive; Display
 Protocol::ALL; Protocol::name(self) -> &'static str
 pub struct Asking { pub list: Option<Listing>, pub look: Option<Looking>, pub read: Option<Reading>,
-                    pub write: Option<Writing>, pub remove: Option<Removing>, pub vaults: Option<Vaulting> }   // non_exhaustive, Default
-Asking::{list(Listing), look(Looking), read(Reading), write(Writing), remove(Removing), vaults(Vaulting)} -> Asking   // each empties `caller`, and keeps its `through`
+                    pub write: Option<Writing>, pub remove: Option<Removing>, pub vaults: Option<Vaulting>,
+                    pub hold: Option<Holding>, pub watch: Option<Watching> }   // non_exhaustive, Default; exactly one is there
+Asking::{list(Listing), look(Looking), read(Reading), write(Writing), remove(Removing), vaults(Vaulting), hold(Holding), watch(Watching)} -> Asking   // each empties `caller`, and keeps its `through`
+    .is_one(&self) -> bool                                           // asks exactly one thing
     .came_through(&self) -> Result<Vec<PeerId>, Error>               // Refused: no id
 
 pub struct Link;                                                      // Debug; closes on drop
@@ -58,6 +64,7 @@ pub trait Asks {                                                      // Link an
     fn request(&self, Protocol, &[u8], within: Option<Duration>) -> Result<Zeroizing<Vec<u8>>, Error>;
     fn list(Listing), look(Looking), read(Reading), vaults(Vaulting)  // (&self, .., within: Option<Duration>) -> Result<Listed | Looked | Read | Vaulted, Error>
     fn write(Writing), remove(Removing)                               // -> Result<Written, Error>; may be done though the link ended
+    fn hold(Holding), watch(Watching)                                 // -> Result<Held | Watched, Error>; a watch waits WATCHED_AT_ONCE (25 s) at most
 }
 pub struct Carrier<'a> { pub host: &'a dyn Host, pub address: &'a str, pub peer: PeerId, pub certificate: Option<&'a str> }
                                                                       // Asks through Host::carry, where nothing here can connect
@@ -72,9 +79,10 @@ Dialer::ask_once(&self, impl FnOnce(&Link) -> Result<T, Error>) -> Result<T, Err
 pub trait Serving: Send + Sync {
     fn admits(&self, &PeerId) -> bool;
     fn knows(&self, &PeerId) -> bool { self.admits(..) }              // whether the person decided about it: at a door others have few links
+    fn most_through(&self) -> usize { MOST_THROUGH }                  // the most machines and programs a request may have come through before the one that asks
     fn grants(&self, &PeerId, Protocol) -> bool;
     fn ssh_agent(&self, &PeerId, request: &[u8]) -> Vec<u8>;
-    fn secrets(&self, &PeerId, Asking) -> Option<Value>;              // Listed, Looked, Read, Written or Vaulted as a value; None: no answer
+    fn secrets(&self, &PeerId, Asking) -> Option<Value>;              // Listed, Looked, Read, Written, Vaulted, Held or Watched as a value; None: no answer
 }
 pub fn serve(&Listener, &Identity, &Arc<dyn Serving>, stop: &AtomicBool)
 pub fn serve_door(&door::Listener, &Identity, serving: &(dyn Fn(Option<u32>) -> Arc<dyn Serving> + Sync), stop: &AtomicBool)
@@ -98,7 +106,7 @@ pub const MAX_LINKS_OF_A_PROGRAM = 16; MAX_STRANGERS = 8; MAX_STRANGERS_OF_A_PRO
   carrier's certificate says nothing of who the peer is.
 - **On the wire**: over TCP and pipes, messages under a `u32` big-endian length; over the others, the carrier's own messages. Then a Noise handshake that proves both keys, then named
   streams. Each request is a stream of its own opened under the protocol's name: one message, one answer. An answer of
-  `guacara-secrets/1` is the `Listed`, `Looked`, `Read`, `Written` or `Vaulted` asked for, in Guatiao's wire format; an `Asking` with no part
+  `guacara-secrets/1` is the `Listed`, `Looked`, `Read`, `Written`, `Vaulted`, `Held` or `Watched` asked for, in Guatiao's wire format; an `Asking` with no part
   this build knows is answered refused by `guacara::peers`. An item there is named `<instance>/<item>`.
 - **A door** (`guacara_link::door`) is a named pipe (Windows) or a socket (elsewhere) that only this user can open, for the
   programs of one computer:
@@ -112,7 +120,7 @@ pub const MAX_LINKS_OF_A_PROGRAM = 16; MAX_STRANGERS = 8; MAX_STRANGERS_OF_A_PRO
   door::listen(&PipeName) -> Result<Listener, DoorError>
   door::knock(&PipeName) -> Result<Stream, DoorError>           // a connection, once the system says it is this user's
   door::is_ours(&Stream) -> bool                                // not being told counts as no
-  pub enum DoorError { NotRunning, NotOurs, Taken, Failed(String) }   // non_exhaustive
+  pub enum DoorError { NotRunning, NotOurs, Taken, NoPlace { variable: Option<String>, why: String }, Failed(String) }   // non_exhaustive
   ```
 
   `door::shared` never goes on: a text that names no door, or a door where nobody answers, is the answer. Only programs that ask
@@ -129,7 +137,7 @@ pub const MAX_LINKS_OF_A_PROGRAM = 16; MAX_STRANGERS = 8; MAX_STRANGERS_OF_A_PRO
   and `Shown::wrong` counting, `MAX_PINS` in all, then `Error::Pairing` says that wrong PINs ended it and where the last
   came from. While whoever spent a PIN is still being answered, new connections are closed. It keeps nothing: the id it
   answers is the caller's to keep.
-- **Before the proof** (`serve`, `pair_answer`): a connection holds one of `MAX_UNPROVEN` seats, of which one address (of
+- **Before the proof** (`serve`, `pair_answer`, `pair_answer_over`): a connection holds one of `MAX_UNPROVEN` seats, of which one address (of
   IPv6 a /64) has `MAX_UNPROVEN_OF_A_SOURCE`, for 5 seconds (10 to pair). One more ends the oldest of its address, or,
   with every seat taken, the oldest of an address that holds the most. `MAX_LINKS` counts proven links only, so what
   proves nothing ends no peer's link; from the peer's own address, or from many, it can still keep one from connecting.

@@ -157,13 +157,17 @@ pub enum Access {
     Full,
 }
 
-/// What a paired machine or a program may do with one vault or one item, whatever is granted more widely. A rule about an item
-/// wins over one about its vault, and a deny over an allow about the same. Unknown keys are refused.
+/// What a paired machine or a program may do with one vault, one place in it or one item, whatever is granted more widely. A rule
+/// about an item wins over one about its vault, and a deny over an allow about the same. Unknown keys are refused.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Default)]
 #[map(default, deny_unknown_fields, crate = ::guacara_api::guatiao)]
 pub struct Rule {
     /// The vault (`work`), or the item by its id (`work/github`).
     pub on: String,
+    /// A folder or a collection of the vault `on`, as its names from the top with `/` between (`Operations/Mail`; `\/` is a `/` in a
+    /// name): the rule is then about every item in it and beneath it, nearer than one about the vault and farther than one about the
+    /// item. A deeper place is nearer than one that holds it, and for an item in several, what one of them denies is denied.
+    pub place: Option<String>,
     /// What it may do there: `read`, `modify` or `full`, or single acts: `item.see`, `item.read`, `item.add`, `item.change`,
     /// `item.remove`, `key.read` (read a private key), `key.use` (sign with it). No level includes these: `session.use`, with
     /// which the others hold for items of kind `session` too, such as a browser's, and those whose vault does not say their kind;

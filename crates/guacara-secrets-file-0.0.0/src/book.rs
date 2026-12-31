@@ -11,11 +11,11 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use guacara_api::error::internal;
 use guacara_api::guatiao::library::ProviderError;
 use guacara_api::guatiao::value::wire;
-use guacara_api::guatiao::{Alloc, FromValue, ToValue};
+use guacara_api::guatiao::{Alloc, FromValue, Secret, ToValue};
 use guacara_api::kept::{KeptItem, check_write, remove_conflict, write_conflict};
 use guacara_api::{
-    Listed, Listing, Looked, Outcome, Placed, Placing, Read, Reading, Removing, VaultInfo, Writing,
-    Written,
+    Held, Holding, Holds, Listed, Listing, Looked, Outcome, Placed, Placing, Read, Reading,
+    Removing, VaultInfo, Writing, Written,
 };
 use zeroize::Zeroizing;
 
@@ -30,6 +30,8 @@ pub(crate) struct Book {
     made: u64,
     /// The items by id.
     items: BTreeMap<String, KeptItem>,
+    /// Who holds an item now, by its id.
+    holds: BTreeMap<String, Holds>,
     /// What this vault is called wherever the file is copied or moved to: random, made at the first save and never changed.
     vault: String,
     /// What this content is called: random, another at every save, so two copies that were changed apart never look alike as
@@ -39,10 +41,21 @@ pub(crate) struct Book {
     saved_at: u64,
 }
 
-/// What a change to the book answers, and whether the book changed.
+/// What a change to the book answers, and what of the book changed.
 pub(crate) struct Changed<T> {
     pub answer: T,
-    pub changed: bool,
+    pub what: What,
+}
+
+/// What is to be saved.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum What {
+    /// Nothing.
+    Nothing,
+    /// Who holds an item: the content is the same.
+    Holds,
+    /// The items.
+    Items,
 }
 
 impl Book {
@@ -150,6 +163,9 @@ impl Book {
             None => self.fresh_id(),
         };
         let current = self.items.get(&id).map(|item| item.revision);
+        if let Some(kept_back) = self.held_back(&id, request.hold.as_ref()) {
+            return Ok(unchanged(kept_back));
+        }
         if let Some(conflict) = write_conflict(request, current) {
             return Ok(unchanged(conflict));
         }
@@ -161,7 +177,7 @@ impl Book {
             .apply(request, revision);
         Ok(Changed {
             answer: Written::done(Some(id), Some(revision.to_string())),
-            changed: true,
+            what: What::Items,
         })
     }
 
@@ -170,14 +186,54 @@ impl Book {
         let Some(item) = self.items.get(&request.item) else {
             return unchanged(Written::not(Outcome::Missing, "no such item", None));
         };
+        if let Some(kept_back) = self.held_back(&request.item, request.hold.as_ref()) {
+            return unchanged(kept_back);
+        }
         if let Some(conflict) = remove_conflict(request, item.revision) {
             return unchanged(conflict);
         }
         self.items.remove(&request.item);
+        self.holds.remove(&request.item);
         Changed {
             answer: Written::done(Some(request.item.clone()), None),
-            changed: true,
+            what: What::Items,
         }
+    }
+
+    /// Why the item `id` is not written or removed under `hold`, or under none.
+    fn held_back(&self, id: &str, hold: Option<&Secret<String>>) -> Option<Written> {
+        let nothing = Holds::default();
+        let (outcome, why) = self
+            .holds
+            .get(id)
+            .unwrap_or(&nothing)
+            .keeps_from_writing(hold, now_ms())?;
+        let revision = self.items.get(id).map(|item| item.revision.to_string());
+        Some(Written::not(outcome, why, revision))
+    }
+
+    /// Does what `request` asks with the holds on an item.
+    ///
+    /// # Errors
+    ///
+    /// A bad value for a request that lacks what its act needs; a fault when the system gives no random numbers.
+    pub(crate) fn hold(&mut self, request: &Holding) -> Result<Changed<Held>, ProviderError> {
+        let Some(item) = self.items.get(&request.item) else {
+            return Ok(unchanged(Held::not(Outcome::Missing, "no such item")));
+        };
+        let now = now_ms();
+        self.holds.retain(|_, holds| !holds.is_empty(now));
+        let holds = self.holds.entry(request.item.clone()).or_default();
+        let held = holds.apply(request, item.uses_at_once(), now, random_mark)?;
+        let what = if Holds::changed(&request.act, &held) {
+            What::Holds
+        } else {
+            What::Nothing
+        };
+        if holds.is_empty(now) {
+            self.holds.remove(&request.item);
+        }
+        Ok(Changed { answer: held, what })
     }
 
     /// An id no item has.
@@ -202,6 +258,14 @@ fn random_mark() -> Result<String, ProviderError> {
 fn unchanged<T>(answer: T) -> Changed<T> {
     Changed {
         answer,
-        changed: false,
+        what: What::Nothing,
     }
+}
+
+/// Milliseconds since 1970.
+fn now_ms() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| {
+        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+    })
 }

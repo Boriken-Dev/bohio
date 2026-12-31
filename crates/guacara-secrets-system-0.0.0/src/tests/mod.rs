@@ -35,6 +35,7 @@ impl Rig {
         let double = Arc::new(Double::new(listable));
         let system = System {
             keep: Keep::new(double.clone(), &dir, service),
+            others: false,
         };
         Self {
             system,

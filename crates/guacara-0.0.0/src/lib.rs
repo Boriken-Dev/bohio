@@ -15,6 +15,7 @@ mod error;
 #[cfg(feature = "http")]
 mod fetch;
 mod guacara;
+mod hold;
 #[cfg(not(target_family = "wasm"))]
 mod host;
 #[cfg(feature = "inject")]

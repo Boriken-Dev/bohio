@@ -9,6 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use keyring_core::{CredentialStore, Entry, Error as KeyError};
 use zeroize::Zeroizing;
 
+use crate::others::Other;
 use crate::platform::Native;
 use crate::vault::{Fault, Requested, Standing, Vault};
 
@@ -128,6 +129,44 @@ fn entry(store: &Arc<CredentialStore>, service: &str, user: &str) -> Result<Entr
         HashMap::new()
     };
     store.build(service, user, Some(&modifiers))
+}
+
+/// Every entry of the store that is not of `service`, with the name to ask for it by. One the store gives no such name is left out.
+fn entries_of_others(
+    store: &Arc<CredentialStore>,
+    service: &str,
+) -> Result<Vec<(Other, Entry)>, KeyError> {
+    let found = store.search(&HashMap::new())?;
+    let named = found.into_iter().filter_map(|entry| {
+        let specifiers = entry.get_specifiers();
+        if specifiers.as_ref().is_some_and(|(of, _)| of == service) {
+            return None;
+        }
+        // Credential Manager names an entry by its target and tells the user apart; elsewhere the two are its name.
+        let mut attributes = if cfg!(windows) {
+            entry.get_attributes().unwrap_or_default()
+        } else {
+            HashMap::new()
+        };
+        let (name, user) = match (attributes.remove("target_name"), specifiers) {
+            (Some(target), _) => (target, attributes.remove("username")),
+            (None, Some((of, user))) => (format!("{of}/{user}"), Some(user)),
+            (None, None) => return None,
+        };
+        let fits = !name.is_empty() && !name.chars().any(char::is_control);
+        let user = user.filter(|user| !user.is_empty());
+        fits.then_some((Other { name, user }, entry))
+    });
+    Ok(named.collect())
+}
+
+fn entry_of_another(
+    store: &Arc<CredentialStore>,
+    service: &str,
+    name: &str,
+) -> Result<Option<Entry>, KeyError> {
+    let mut entries = entries_of_others(store, service)?.into_iter();
+    Ok(entries.find_map(|(other, entry)| (other.name == name).then_some(entry)))
 }
 
 /// The store of the system, once, for this process.
@@ -259,6 +298,44 @@ impl Vault for Real {
         })
     }
 
+    fn others(&self) -> Result<Vec<Other>, Fault> {
+        let service = self.service.clone();
+        self.with_store(move |store| {
+            Ok(entries_of_others(store, &service)?
+                .into_iter()
+                .map(|(other, _)| other)
+                .collect())
+        })
+    }
+
+    fn other(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Fault> {
+        let (service, name) = (self.service.clone(), name.to_owned());
+        self.with_store(move |store| {
+            let Some(entry) = entry_of_another(store, &service, &name)? else {
+                return Ok(None);
+            };
+            match entry.get_secret() {
+                Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
+                Err(KeyError::NoEntry) => Ok(None),
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    fn forget_other(&self, name: &str) -> Result<bool, Fault> {
+        let (service, name) = (self.service.clone(), name.to_owned());
+        self.with_store(move |store| {
+            let Some(entry) = entry_of_another(store, &service, &name)? else {
+                return Ok(false);
+            };
+            match entry.delete_credential() {
+                Ok(()) => Ok(true),
+                Err(KeyError::NoEntry) => Ok(false),
+                Err(error) => Err(error),
+            }
+        })
+    }
+
     fn is_locked(&self) -> Result<Standing, Fault> {
         self.allowed()?;
         self.native.is_locked()
@@ -267,6 +344,19 @@ impl Vault for Real {
     fn request_unlock(&self) -> Result<Requested, Fault> {
         self.allowed()?;
         self.native.request_unlock()
+    }
+
+    fn takes_password(&self) -> bool {
+        self.allowed().is_ok() && self.native.takes_password()
+    }
+
+    fn open_with(&self, password: &str) -> Result<(), Fault> {
+        self.allowed()?;
+        self.native.open_with(password)
+    }
+
+    fn look_again(&self) {
+        self.native.look_again();
     }
 }
 

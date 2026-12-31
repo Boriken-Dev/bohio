@@ -12,7 +12,9 @@
       "refused",
       "conflict",
       "needs_input",
-      "ambiguous"
+      "ambiguous",
+      "unsupported",
+      "sealed"
     ],
     "x-enum-labels": {
       "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -24,7 +26,9 @@
       "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
       "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
       "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-      "ambiguous": "Several items answer the name given: the ids are in `matches`."
+      "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+      "unsupported": "The vault at the other end of a link cannot do this at all.",
+      "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
     },
     "properties": {}
   },
@@ -167,6 +171,16 @@
       "can_tell_vaults": {
         "type": "boolean",
         "description": "Whether `vaults` answers.",
+        "default": false
+      },
+      "can_hold": {
+        "type": "boolean",
+        "description": "Whether `hold` answers.",
+        "default": false
+      },
+      "can_watch": {
+        "type": "boolean",
+        "description": "Whether `watch` answers.",
         "default": false
       }
     },
@@ -494,7 +508,9 @@
           "refused",
           "conflict",
           "needs_input",
-          "ambiguous"
+          "ambiguous",
+          "unsupported",
+          "sealed"
         ],
         "x-enum-labels": {
           "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -506,7 +522,9 @@
           "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
           "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
           "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
         },
         "description": "How the call ended: done once it is open, refused for a secret that is not the right one, needs input when it asks for more."
       },
@@ -880,6 +898,21 @@
           "null"
         ],
         "description": "The user name it signs in as, for telling items apart: the value of a public field of it, and absent when the provider holds the user name as a secret or not at all."
+      },
+      "expires_at": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When what it holds stops being good, as RFC 3339 in UTC: the value of its public field [`EXPIRES_AT`]; absent when it has none."
+      },
+      "sealed_for": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Who can open it, by name, when this vault cannot: it keeps the item under a key it does not hold, and a read of it is [`Outcome::Sealed`]. Empty when the vault reads it.",
+        "default": []
       }
     },
     "additionalProperties": false
@@ -1022,7 +1055,9 @@
           "refused",
           "conflict",
           "needs_input",
-          "ambiguous"
+          "ambiguous",
+          "unsupported",
+          "sealed"
         ],
         "x-enum-labels": {
           "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -1034,7 +1069,9 @@
           "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
           "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
           "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
         },
         "description": "How the call ended: done, locked, unavailable, unreachable or refused."
       },
@@ -1197,6 +1234,21 @@
                 "null"
               ],
               "description": "The user name it signs in as, for telling items apart: the value of a public field of it, and absent when the provider holds the user name as a secret or not at all."
+            },
+            "expires_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "When what it holds stops being good, as RFC 3339 in UTC: the value of its public field [`EXPIRES_AT`]; absent when it has none."
+            },
+            "sealed_for": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Who can open it, by name, when this vault cannot: it keeps the item under a key it does not hold, and a read of it is [`Outcome::Sealed`]. Empty when the vault reads it.",
+              "default": []
             }
           },
           "additionalProperties": false
@@ -1312,7 +1364,9 @@
           "refused",
           "conflict",
           "needs_input",
-          "ambiguous"
+          "ambiguous",
+          "unsupported",
+          "sealed"
         ],
         "x-enum-labels": {
           "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -1324,7 +1378,9 @@
           "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
           "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
           "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
         },
         "description": "How the call ended: done, missing, ambiguous, locked, unavailable, unreachable or refused."
       },
@@ -1488,6 +1544,21 @@
               "null"
             ],
             "description": "The user name it signs in as, for telling items apart: the value of a public field of it, and absent when the provider holds the user name as a secret or not at all."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When what it holds stops being good, as RFC 3339 in UTC: the value of its public field [`EXPIRES_AT`]; absent when it has none."
+          },
+          "sealed_for": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Who can open it, by name, when this vault cannot: it keeps the item under a key it does not hold, and a read of it is [`Outcome::Sealed`]. Empty when the vault reads it.",
+            "default": []
           }
         },
         "additionalProperties": false,
@@ -1626,7 +1697,9 @@
           "refused",
           "conflict",
           "needs_input",
-          "ambiguous"
+          "ambiguous",
+          "unsupported",
+          "sealed"
         ],
         "x-enum-labels": {
           "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -1638,7 +1711,9 @@
           "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
           "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
           "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
         },
         "description": "How the call ended. Fields are present only when it is done."
       },
@@ -1858,6 +1933,15 @@
         "description": "Whether the item must not be there already: when it is, the answer is conflict.",
         "default": false
       },
+      "hold": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The hold it is done under, as [`Held::hold`](crate::Held::hold) gave it: needed while the item is held to be renewed. One that has ended is a conflict."
+      },
       "expect": {
         "type": [
           "string",
@@ -1960,6 +2044,15 @@
         "description": "The item, by its id.",
         "default": ""
       },
+      "hold": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The hold it is done under, as a write's."
+      },
       "expect": {
         "type": [
           "string",
@@ -2048,7 +2141,9 @@
           "refused",
           "conflict",
           "needs_input",
-          "ambiguous"
+          "ambiguous",
+          "unsupported",
+          "sealed"
         ],
         "x-enum-labels": {
           "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -2060,7 +2155,9 @@
           "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
           "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
           "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
         },
         "description": "How the call ended."
       },
@@ -2216,7 +2313,9 @@
           "refused",
           "conflict",
           "needs_input",
-          "ambiguous"
+          "ambiguous",
+          "unsupported",
+          "sealed"
         ],
         "x-enum-labels": {
           "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -2228,7 +2327,9 @@
           "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
           "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
           "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
         },
         "description": "How the call ended: waiting when somebody else must act first."
       },
@@ -2392,6 +2493,21 @@
               "null"
             ],
             "description": "The user name it signs in as, for telling items apart: the value of a public field of it, and absent when the provider holds the user name as a secret or not at all."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When what it holds stops being good, as RFC 3339 in UTC: the value of its public field [`EXPIRES_AT`]; absent when it has none."
+          },
+          "sealed_for": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Who can open it, by name, when this vault cannot: it keeps the item under a key it does not hold, and a read of it is [`Outcome::Sealed`]. Empty when the vault reads it.",
+            "default": []
           }
         },
         "additionalProperties": false,
@@ -2773,7 +2889,9 @@
           "refused",
           "conflict",
           "needs_input",
-          "ambiguous"
+          "ambiguous",
+          "unsupported",
+          "sealed"
         ],
         "x-enum-labels": {
           "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -2785,7 +2903,9 @@
           "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
           "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
           "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
         },
         "description": "`done` with the answer; `refused` when the machine takes nothing of that protocol from this one, or proved another key."
       },
@@ -3022,7 +3142,9 @@
           "refused",
           "conflict",
           "needs_input",
-          "ambiguous"
+          "ambiguous",
+          "unsupported",
+          "sealed"
         ],
         "x-enum-labels": {
           "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -3034,7 +3156,9 @@
           "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
           "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
           "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
         },
         "description": "How the call ended: done, locked, unavailable, unreachable or refused."
       },
@@ -3265,7 +3389,9 @@
           "refused",
           "conflict",
           "needs_input",
-          "ambiguous"
+          "ambiguous",
+          "unsupported",
+          "sealed"
         ],
         "x-enum-labels": {
           "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -3277,7 +3403,9 @@
           "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
           "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
           "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
         },
         "description": "How the call ended: done, unavailable, unreachable or refused. A vault that is locked is listed as such."
       },
@@ -3358,6 +3486,551 @@
         },
         "description": "The vaults the caller may know of, each name once.",
         "default": []
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "Holding": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": "string",
+        "description": "The item, by its id.",
+        "default": ""
+      },
+      "act": {
+        "type": "string",
+        "examples": [
+          "see",
+          "take",
+          "extend",
+          "release",
+          "free"
+        ],
+        "x-enum-labels": {
+          "see": "Tells who holds the item.",
+          "take": "Takes a new hold.",
+          "extend": "Has the hold named last from now on again.",
+          "release": "Gives the hold named back; one already gone is done.",
+          "free": "Ends another's hold, named by [`Holder::id`]: for a person."
+        },
+        "description": "What to do.",
+        "default": "see"
+      },
+      "purpose": {
+        "type": "string",
+        "examples": [
+          "use",
+          "renew"
+        ],
+        "x-enum-labels": {
+          "use": "To use the item, with as many others as its public field [`USES_AT_ONCE`](crate::model::USES_AT_ONCE) allows.",
+          "renew": "To write the item anew. One holder at a time, who does not wait for those that use it; reading goes on, and a write that does not name the hold waits."
+        },
+        "description": "What a hold is taken for.",
+        "default": "use"
+      },
+      "hold": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The hold to extend or to release, as [`Held::hold`] gave it."
+      },
+      "id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The hold to free, by [`Holder::id`]."
+      },
+      "holder": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Who holds it, in words a person knows (`Desk on this laptop`); absent is the caller's `who`."
+      },
+      "seconds": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many seconds it lasts from now; absent is [`RENEW_SECONDS`] or [`USE_SECONDS`], and [`MOST_SECONDS`] is the most."
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false,
+          "through": []
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "Holder": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "What [`HoldAct::Free`] names it by. It is not the hold, which only its holder has."
+      },
+      "name": {
+        "type": "string",
+        "description": "Who it says it is.",
+        "default": ""
+      },
+      "purpose": {
+        "type": "string",
+        "examples": [
+          "use",
+          "renew"
+        ],
+        "x-enum-labels": {
+          "use": "To use the item, with as many others as its public field [`USES_AT_ONCE`](crate::model::USES_AT_ONCE) allows.",
+          "renew": "To write the item anew. One holder at a time, who does not wait for those that use it; reading goes on, and a write that does not name the hold waits."
+        },
+        "description": "What for.",
+        "default": "use"
+      },
+      "ends_in": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many seconds from now it ends.",
+        "default": 0
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id"
+    ]
+  },
+  "Held": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous",
+          "unsupported",
+          "sealed"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
+        },
+        "description": "How the call ended: `waiting` while others hold the item, `conflict` when the hold named has ended."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "hold": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The hold taken or extended: what a write names, and what extends and releases it."
+      },
+      "ends_in": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many seconds from now that hold ends."
+      },
+      "holders": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "What [`HoldAct::Free`] names it by. It is not the hold, which only its holder has."
+            },
+            "name": {
+              "type": "string",
+              "description": "Who it says it is.",
+              "default": ""
+            },
+            "purpose": {
+              "type": "string",
+              "examples": [
+                "use",
+                "renew"
+              ],
+              "x-enum-labels": {
+                "use": "To use the item, with as many others as its public field [`USES_AT_ONCE`](crate::model::USES_AT_ONCE) allows.",
+                "renew": "To write the item anew. One holder at a time, who does not wait for those that use it; reading goes on, and a write that does not name the hold waits."
+              },
+              "description": "What for.",
+              "default": "use"
+            },
+            "ends_in": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "How many seconds from now it ends.",
+              "default": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ]
+        },
+        "description": "Everyone who holds the item now, the caller included.",
+        "default": []
+      },
+      "uses_at_once": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How many may use the item at once, when it says."
+      },
+      "needs_person": {
+        "type": "boolean",
+        "description": "Whether only a person can do this: nothing the host could give would do.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "Known": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": "string",
+        "description": "The item, by its id.",
+        "default": ""
+      },
+      "revision": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The revision known; absent, any revision is news."
+      }
+    },
+    "additionalProperties": false
+  },
+  "Watching": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "The item, by its id.",
+              "default": ""
+            },
+            "revision": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The revision known; absent, any revision is news."
+            }
+          },
+          "additionalProperties": false
+        },
+        "description": "The items, at most [`MOST_WATCHED`].",
+        "default": []
+      },
+      "wait_ms": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How long to wait for a change, in milliseconds; absent or 0 answers at once. A provider may answer sooner with none."
+      },
+      "caller": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "description": "Who asks: a program, a service, a person's session. Empty when the host does not say.",
+            "default": ""
+          },
+          "on_behalf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person or the job the program acts for, apart from the program in `who`."
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for, in the host's words."
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How many seconds the caller means to use what it gets."
+          },
+          "deadline_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The latest moment the answer is any use, in milliseconds from now; a provider that cannot answer by then says so instead of working on."
+          },
+          "attended": {
+            "type": "boolean",
+            "description": "Whether a person is there to be asked. A provider never waits for one inside a call; it uses this to say whether its own window may be shown (see `unlock`).",
+            "default": false
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of a request that came over a link: the ids of the machines and programs it came through, who asked first at the front. Only the last was proven to this host; the others are what it told. A provider that asks another machine passes them on.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "description": "Who asks.",
+        "default": {
+          "who": "",
+          "attended": false,
+          "through": []
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "News": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "item": {
+        "type": "string",
+        "description": "The item, by its id."
+      },
+      "revision": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The revision it is at now."
+      },
+      "expires_at": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When it stops being good, as its public field says ([`ItemInfo::expires_at`](crate::ItemInfo::expires_at))."
+      },
+      "gone": {
+        "type": "boolean",
+        "description": "Whether it is not there any more.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "item"
+    ]
+  },
+  "Watched": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous",
+          "unsupported",
+          "sealed"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
+        },
+        "description": "How the call ended."
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it was not done, in words that hold no value."
+      },
+      "news": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "The item, by its id."
+            },
+            "revision": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The revision it is at now."
+            },
+            "expires_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "When it stops being good, as its public field says ([`ItemInfo::expires_at`](crate::ItemInfo::expires_at))."
+            },
+            "gone": {
+              "type": "boolean",
+              "description": "Whether it is not there any more.",
+              "default": false
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "item"
+          ]
+        },
+        "description": "What changed, without a value.",
+        "default": []
+      },
+      "needs_person": {
+        "type": "boolean",
+        "description": "Whether only a person can do this: nothing the host could give would do.",
+        "default": false
       }
     },
     "additionalProperties": false,
@@ -3476,7 +4149,9 @@
           "refused",
           "conflict",
           "needs_input",
-          "ambiguous"
+          "ambiguous",
+          "unsupported",
+          "sealed"
         ],
         "x-enum-labels": {
           "done": "It was done: the fields were read, the item was kept, the action took effect.",
@@ -3488,7 +4163,9 @@
           "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
           "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
           "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
-          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+          "ambiguous": "Several items answer the name given: the ids are in `matches`.",
+          "unsupported": "The vault at the other end of a link cannot do this at all.",
+          "sealed": "The vault keeps the item under a key it does not hold, so unlocking it does not help: whoever holds the key, as [`ItemInfo::sealed_for`] names them, can read it."
         },
         "description": "How the call ended: refused for an algorithm the key does not have or one that uses SHA-1."
       },

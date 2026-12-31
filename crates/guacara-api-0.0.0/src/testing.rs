@@ -245,12 +245,13 @@ pub mod suite {
     use super::{NoHost, NoisyHost, PROGRAM_SECRET, Setup};
     use crate::answer::Answer;
     use crate::error::is_unsupported;
+    use crate::hold::{Held, HoldAct, HoldPurpose, Holding, Known, Watched, Watching};
     use crate::kinds::{Host, SecretProvider};
     use crate::model::{
         Acted, Acting, Caller, Field, ItemInfo, Listed, Listing, Lock, LockState, Locking, Looked,
         Looking, Outcome, PUBLIC_KEY, Place, Placed, Placing, ProviderInfo, Read, Reading,
-        Removing, Signed, Signing, Stating, USERNAME, Unlocked, Unlocking, Vaulted, Vaulting,
-        Writing, Written,
+        Removing, Signed, Signing, Stating, USERNAME, USES_AT_ONCE, Unlocked, Unlocking, Vaulted,
+        Vaulting, Writing, Written,
     };
 
     /// The provider under test, lent the setup's host in place of whatever host a call passes: every helper of the
@@ -310,6 +311,14 @@ pub mod suite {
 
         fn vaults(&self, request: Vaulting, _: &dyn Host) -> Result<Vaulted, ProviderError> {
             self.inner.vaults(request, &*self.host)
+        }
+
+        fn hold(&self, request: Holding, _: &dyn Host) -> Result<Value, ProviderError> {
+            self.inner.hold(request, &*self.host)
+        }
+
+        fn watch(&self, request: Watching, _: &dyn Host) -> Result<Watched, ProviderError> {
+            self.inner.watch(request, &*self.host)
         }
     }
 
@@ -371,6 +380,10 @@ pub mod suite {
         an_action_in_a_listing_runs_and_changes_the_status(provider, setup);
         a_provider_level_action_runs(provider, setup);
         a_key_that_signs_says_its_public_key(provider, setup);
+        one_at_a_time_renews_an_item(provider, setup);
+        an_item_says_how_many_use_it_at_once(provider, setup);
+        two_that_take_an_item_at_once_leave_one_holding_it(provider, setup);
+        a_watch_tells_which_item_changed(provider, setup);
         a_slot_the_provider_does_not_offer_answers_unsupported(provider, setup);
         why_never_quotes_a_programs_output(provider, &NoisyHost, setup);
     }
@@ -490,6 +503,7 @@ pub mod suite {
             item: item.to_string(),
             expect: expect.map(ToString::to_string),
             caller: caller(),
+            ..Removing::default()
         };
         provider.remove(request, &NoHost).expect("remove answers")
     }
@@ -695,6 +709,10 @@ pub mod suite {
         agrees(info.can_sign, "sign", signed.as_ref().err());
         let told = provider.vaults(Vaulting::new(caller()), &NoHost);
         agrees(info.can_tell_vaults, "vaults", told.as_ref().err());
+        let held = provider.hold(holding(NOBODY, HoldAct::See, HoldPurpose::Use), &NoHost);
+        agrees(info.can_hold, "hold", held.as_ref().err());
+        let watched = provider.watch(Watching::default(), &NoHost);
+        agrees(info.can_watch, "watch", watched.as_ref().err());
         assert_eq!(
             info.can_place, setup.places,
             "describe says whether items sit in places as the setup does"
@@ -1466,11 +1484,20 @@ pub mod suite {
             return;
         }
         open(provider, setup);
-        let (a, b) = ("guacara-suite/digest-a", "guacara-suite/digest-b");
+        let (a, b, c) = (
+            "guacara-suite/digest-a",
+            "guacara-suite/digest-b",
+            "guacara-suite/digest-c",
+        );
         let first = put(provider, a, &[("password", "suite-same-value")]);
         let other = put(provider, b, &[("password", "suite-same-value")]);
+        let unlike = put(provider, c, &[("password", "suite-another-value")]);
         if let (Some(first), Some(other)) = (&first.revision, &other.revision) {
-            assert_ne!(first, other, "two items with one value have two revisions");
+            // A count of each item's own changes may be the same for all three: it tells nothing of a value.
+            assert!(
+                first != other || unlike.revision.as_ref() == Some(first),
+                "the revisions of two items tell that their values are one"
+            );
             let again = put(provider, a, &[("password", "suite-same-value")]);
             assert_ne!(
                 again.revision.as_ref(),
@@ -1478,8 +1505,9 @@ pub mod suite {
                 "one value written twice changes the revision"
             );
         }
-        remove(provider, a, None);
-        remove(provider, b, None);
+        for item in [a, b, c] {
+            remove(provider, item, None);
+        }
     }
 
     /// A read that names the revision the caller holds answers done with no fields and `unchanged` while the item
@@ -2326,6 +2354,255 @@ pub mod suite {
                 .expect_err("it tells no vaults");
             assert!(is_unsupported(&error), "vaults is unsupported");
         }
+        if !info.can_hold {
+            let error = provider
+                .hold(holding(NOBODY, HoldAct::See, HoldPurpose::Use), &NoHost)
+                .expect_err("its items cannot be held");
+            assert!(is_unsupported(&error), "hold is unsupported");
+        }
+        if !info.can_watch {
+            let error = provider
+                .watch(Watching::default(), &NoHost)
+                .expect_err("it does not tell of changes");
+            assert!(is_unsupported(&error), "watch is unsupported");
+        }
+    }
+
+    fn holding(item: &str, act: HoldAct, purpose: HoldPurpose) -> Holding {
+        Holding {
+            caller: caller(),
+            ..Holding::new(item, act, purpose)
+        }
+    }
+
+    fn hold(provider: &dyn SecretProvider, request: Holding) -> Held {
+        let answer = provider.hold(request, &NoHost).expect("hold answers");
+        Held::from_answer(&answer).expect("a hold answers a Held")
+    }
+
+    fn put_holding(provider: &dyn SecretProvider, item: &str, hold: &Secret<String>) -> Outcome {
+        let mut request = writing(item, &[("password", "suite-renewed")]);
+        request.hold = Some(hold.clone());
+        write_as(provider, request).outcome
+    }
+
+    /// Whether the suite can ask for holds here: the provider offers them, and writes items to hold.
+    fn holds(provider: &dyn SecretProvider) -> bool {
+        let info = provider.describe().expect("describe answers");
+        info.can_hold && info.can_write
+    }
+
+    /// While somebody renews an item it is read and used on, and written or removed only for that hold; a hold given back or
+    /// ended is worth nothing, however the item stands. A provider whose items cannot be held is not asked.
+    ///
+    /// # Panics
+    ///
+    /// When the provider breaks the contract.
+    pub fn one_at_a_time_renews_an_item(provider: &dyn SecretProvider, setup: &Setup) {
+        use HoldAct::{Extend, Free, Release, See, Take};
+        use HoldPurpose::{Renew, Use};
+        let provider = &Hosted::new(provider, setup);
+        if !holds(provider) {
+            return;
+        }
+        open(provider, setup);
+        let item = "guacara-suite/held";
+        let missing = hold(provider, holding(NOBODY, Take, Renew));
+        assert_eq!(missing.outcome, Outcome::Missing);
+        assert_eq!(
+            put(provider, item, &[("password", "suite-1")]).outcome,
+            Outcome::Done
+        );
+        assert!(hold(provider, holding(item, See, Use)).holders.is_empty());
+
+        let mut taking = holding(item, Take, Renew);
+        taking.holder = Some("the first".to_string());
+        let first = hold(provider, taking);
+        assert_eq!(first.outcome, Outcome::Done);
+        assert!(first.ends_in.is_some_and(|left| left > 0));
+        assert_eq!(first.holders.len(), 1);
+        assert!(first.holders[0].name.contains("the first"));
+        let first = first.hold.expect("a hold taken is told");
+
+        let second = hold(provider, holding(item, Take, Renew));
+        assert_eq!(second.outcome, Outcome::Waiting, "one at a time renews it");
+        assert!(second.hold.is_none());
+        assert_eq!(
+            second.holders.len(),
+            1,
+            "who waits is told who has it and until when"
+        );
+
+        // Whoever uses it is not in the way, nor kept from it.
+        let using = hold(provider, holding(item, Take, Use));
+        assert_eq!(using.outcome, Outcome::Done);
+        let using = using.hold.expect("a hold taken is told");
+        assert_eq!(read(provider, item, &["password"]).outcome, Outcome::Done);
+
+        assert_eq!(
+            put(provider, item, &[("password", "suite-2")]).outcome,
+            Outcome::Waiting,
+            "a write that names no hold waits"
+        );
+        assert_eq!(put_holding(provider, item, &using), Outcome::Waiting);
+        assert_eq!(remove(provider, item, None).outcome, Outcome::Waiting);
+        let kept = read(provider, item, &["password"]);
+        assert_eq!(value_of(&kept, "password"), Some("suite-1"));
+
+        let extended = hold(provider, holding(item, Extend, Renew).naming(first.clone()));
+        assert_eq!(extended.outcome, Outcome::Done);
+        assert_eq!(put_holding(provider, item, &first), Outcome::Done);
+        let kept = read(provider, item, &["password"]);
+        assert_eq!(value_of(&kept, "password"), Some("suite-renewed"));
+
+        for hold_of in [&first, &using] {
+            for _ in 0..2 {
+                let released = hold(
+                    provider,
+                    holding(item, Release, Use).naming(hold_of.clone()),
+                );
+                assert_eq!(released.outcome, Outcome::Done, "also one already gone");
+            }
+        }
+        assert_eq!(
+            put_holding(provider, item, &first),
+            Outcome::Conflict,
+            "a hold that is gone writes nothing"
+        );
+        let late = hold(provider, holding(item, Extend, Renew).naming(first));
+        assert_eq!(late.outcome, Outcome::Conflict, "and is not made again");
+
+        let again = hold(provider, holding(item, Take, Renew));
+        assert_eq!(again.outcome, Outcome::Done);
+        let mut freeing = holding(item, Free, Renew);
+        freeing.id = Some(again.holders[0].id.clone());
+        assert_eq!(hold(provider, freeing).outcome, Outcome::Done);
+        let gone = again.hold.expect("a hold taken is told");
+        assert_eq!(put_holding(provider, item, &gone), Outcome::Conflict);
+        assert_eq!(remove(provider, item, None).outcome, Outcome::Done);
+    }
+
+    /// An item whose public field `uses_at_once` holds a number is used by no more than that at once, and one without it by
+    /// any number. A provider whose items cannot be held is not asked.
+    ///
+    /// # Panics
+    ///
+    /// When the provider breaks the contract.
+    pub fn an_item_says_how_many_use_it_at_once(provider: &dyn SecretProvider, setup: &Setup) {
+        use HoldPurpose::Use;
+        let provider = &Hosted::new(provider, setup);
+        if !holds(provider) {
+            return;
+        }
+        open(provider, setup);
+        let item = "guacara-suite/used";
+        let mut request = writing(item, &[("password", "suite-1")]);
+        let mut two = Field::new(USES_AT_ONCE, "2");
+        two.public = true;
+        request.fields.push(two);
+        assert_eq!(write_as(provider, request).outcome, Outcome::Done);
+
+        let first = hold(provider, holding(item, HoldAct::Take, Use));
+        let second = hold(provider, holding(item, HoldAct::Take, Use));
+        assert!(first.outcome.is_done() && second.outcome.is_done());
+        assert_eq!(second.uses_at_once, Some(2));
+        let third = hold(provider, holding(item, HoldAct::Take, Use));
+        assert_eq!(third.outcome, Outcome::Waiting);
+        assert_eq!(third.holders.len(), 2);
+
+        let first = first.hold.expect("a hold taken is told");
+        hold(provider, holding(item, HoldAct::Release, Use).naming(first));
+        let third = hold(provider, holding(item, HoldAct::Take, Use));
+        assert_eq!(third.outcome, Outcome::Done, "one that was given back");
+        assert_eq!(
+            remove(provider, item, None).outcome,
+            Outcome::Done,
+            "using it keeps nobody from changing it"
+        );
+        put(provider, item, &[("password", "suite-2")]);
+        let anew = hold(provider, holding(item, HoldAct::See, Use));
+        assert!(anew.holders.is_empty(), "a new item has nobody's holds");
+        assert_eq!(remove(provider, item, None).outcome, Outcome::Done);
+    }
+
+    /// Two that take an item to renew it at the same moment: one has it, and the other waits.
+    ///
+    /// # Panics
+    ///
+    /// When the provider breaks the contract.
+    pub fn two_that_take_an_item_at_once_leave_one_holding_it(
+        provider: &dyn SecretProvider,
+        setup: &Setup,
+    ) {
+        let provider = &Hosted::new(provider, setup);
+        if !holds(provider) {
+            return;
+        }
+        open(provider, setup);
+        let item = "guacara-suite/race-hold";
+        put(provider, item, &[("password", "suite-1")]);
+        let gate = Barrier::new(2);
+        let take = || {
+            gate.wait();
+            hold(provider, holding(item, HoldAct::Take, HoldPurpose::Renew))
+        };
+        let held = std::thread::scope(|scope| {
+            let (one, other) = (scope.spawn(take), scope.spawn(take));
+            [one, other].map(|taker| taker.join().expect("a taker finishes"))
+        });
+        let done = held.iter().filter(|held| held.outcome.is_done()).count();
+        assert_eq!(done, 1, "one of the two has it");
+        assert!(held.iter().any(|held| held.outcome == Outcome::Waiting));
+        let hold = held.into_iter().find_map(|held| held.hold);
+        let request = Removing {
+            item: item.to_string(),
+            hold,
+            ..Removing::default()
+        };
+        let removed = provider.remove(request, &NoHost).expect("remove answers");
+        assert_eq!(removed.outcome, Outcome::Done);
+    }
+
+    /// A watch answers with the items that are not at the revision known, with no value, and with none when all are. A
+    /// provider that does not tell of changes is not asked.
+    ///
+    /// # Panics
+    ///
+    /// When the provider breaks the contract.
+    pub fn a_watch_tells_which_item_changed(provider: &dyn SecretProvider, setup: &Setup) {
+        let provider = &Hosted::new(provider, setup);
+        let info = provider.describe().expect("describe answers");
+        if !(info.can_watch && info.can_write) {
+            return;
+        }
+        open(provider, setup);
+        let (item, other) = ("guacara-suite/watched", "guacara-suite/watched-too");
+        let known = [item, other]
+            .map(|id| Known::new(id, put(provider, id, &[("password", "suite-1")]).revision));
+        if known.iter().all(|known| known.revision.is_some()) {
+            let watch = |wait_ms| {
+                let request = Watching {
+                    items: known.to_vec(),
+                    wait_ms,
+                    caller: caller(),
+                };
+                let watched = provider.watch(request, &NoHost).expect("watch answers");
+                assert_eq!(watched.outcome, Outcome::Done);
+                watched.news
+            };
+            assert!(watch(None).is_empty());
+            assert!(watch(Some(50)).is_empty(), "the time is up");
+            let now = put(provider, item, &[("password", "suite-2")]).revision;
+            let news = watch(Some(5_000));
+            assert_eq!(news.len(), 1, "only the one that changed");
+            assert_eq!((news[0].item.as_str(), news[0].gone), (item, false));
+            assert_eq!(news[0].revision, now);
+            assert_eq!(remove(provider, item, None).outcome, Outcome::Done);
+            assert!(watch(Some(5_000)).iter().any(|news| news.gone));
+        } else {
+            remove(provider, item, None);
+        }
+        remove(provider, other, None);
     }
 
     /// A provider that signs answers missing for an item it does not hold and refuses SHA-1; each key item it lists

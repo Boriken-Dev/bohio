@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-source-remote at 0f8ef9acf2ef1baa42c2e353cda02d13a5797597, with what it inherits written out.
+# guatiao/crates/guatiao-source-remote at 7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552, with what it inherits written out.
 bin = [{ name = "guatiao-remote-server", path = "src/bin/guatiao-remote-server.rs" }]
 example = [{ name = "datagram_echo", required-features = ["webtransport"] }]
 [package]

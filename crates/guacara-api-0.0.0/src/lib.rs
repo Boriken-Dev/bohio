@@ -10,6 +10,7 @@ extern crate std;
 
 pub mod answer;
 pub mod error;
+pub mod hold;
 pub mod kept;
 pub mod kinds;
 pub mod model;
@@ -23,6 +24,9 @@ pub mod testing;
 pub use guatiao;
 
 pub use answer::Answer;
+pub use hold::{
+    Held, HoldAct, HoldPurpose, Holder, Holding, Holds, Known, News, Watched, Watching,
+};
 pub use kinds::{Host, SecretProvider};
 pub use model::{
     Acted, Acting, ActionInfo, Caller, Carried, Carry, EnvVar, Fetch, Fetched, Field, FieldInfo,

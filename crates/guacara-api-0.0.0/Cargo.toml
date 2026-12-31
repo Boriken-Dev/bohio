@@ -1,4 +1,4 @@
-# guacara/crates/guacara-api at 2ad3a36d6a865d81857713521663714bddb6ef11, with what it inherits written out.
+# guacara/crates/guacara-api at 8b09efe1980d34fe1f0de6980b99a9c1ae38b99e, with what it inherits written out.
 [package]
 name = "guacara-api"
 description = "The kinds and models of Guácara: what a provider of secrets implements and a host calls"
@@ -21,7 +21,7 @@ testing = []
 [dependencies]
 [dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
+rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552"
 features = ["provider"]
 [dependencies.percent-encoding]
 version = "2"
@@ -30,7 +30,7 @@ features = ["alloc"]
 [dev-dependencies]
 [dev-dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
+rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552"
 [lints]
 [lints.rust]
 unsafe_code = "forbid"

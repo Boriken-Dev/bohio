@@ -3,9 +3,9 @@
 
 use guacara_api::guatiao::library::ProviderError;
 use guacara_api::{
-    Acted, Acting, Answer, Caller, Field, Listed, Listing, Lock, Locking, Looked, Looking, Outcome,
-    Placed, Placing, Read, Reading, Reference, Removing, SecretProvider, Signed, Stating, Unlocked,
-    Unlocking, Writing, Written,
+    Acted, Acting, Answer, Caller, Field, Held, Listed, Listing, Lock, Locking, Looked, Looking,
+    Outcome, Placed, Placing, Read, Reading, Reference, Removing, SecretProvider, Signed, Stating,
+    Unlocked, Unlocking, Watched, Writing, Written,
 };
 
 use crate::cache::{Key, Lookup};
@@ -48,7 +48,9 @@ macro_rules! reply {
         }
     )+};
 }
-reply!(Read, Listed, Looked, Placed, Written, Acted, Signed);
+reply!(
+    Read, Listed, Looked, Placed, Written, Acted, Signed, Held, Watched
+);
 
 type Provider<'a> = &'a dyn SecretProvider;
 

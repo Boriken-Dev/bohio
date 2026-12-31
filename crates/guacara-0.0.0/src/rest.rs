@@ -335,11 +335,12 @@ fn status_of(answer: &Value) -> StatusCode {
     match outcome.map(Outcome::from_value) {
         Some(Ok(Outcome::Done)) => StatusCode::OK,
         Some(Ok(Outcome::Missing)) => StatusCode::NOT_FOUND,
-        Some(Ok(Outcome::Refused)) => StatusCode::FORBIDDEN,
+        Some(Ok(Outcome::Refused | Outcome::Sealed)) => StatusCode::FORBIDDEN,
         Some(Ok(Outcome::Locked)) => StatusCode::LOCKED,
         Some(Ok(Outcome::Conflict | Outcome::Ambiguous)) => StatusCode::CONFLICT,
         Some(Ok(Outcome::NeedsInput)) => StatusCode::UNPROCESSABLE_ENTITY,
         Some(Ok(Outcome::Waiting)) => StatusCode::ACCEPTED,
+        Some(Ok(Outcome::Unsupported)) => StatusCode::NOT_IMPLEMENTED,
         Some(Ok(Outcome::Unreachable)) => StatusCode::BAD_GATEWAY,
         _ => StatusCode::SERVICE_UNAVAILABLE,
     }

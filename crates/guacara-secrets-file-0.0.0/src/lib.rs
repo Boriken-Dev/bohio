@@ -15,9 +15,9 @@ use guacara_api::error::{bad_value, internal};
 use guacara_api::guatiao::library::ProviderError;
 use guacara_api::guatiao::{Provider, Value};
 use guacara_api::{
-    Acted, Acting, Answer, Caller, Host, Listed, Listing, Lock, Locking, Looked, Looking, Outcome,
-    Placed, Placing, ProviderInfo, Read, Reading, Removing, SecretProvider, Stating, Unlocked,
-    Unlocking, VaultInfo, Vaulted, Vaulting, Writing, Written,
+    Acted, Acting, Answer, Caller, Held, Holding, Host, Listed, Listing, Lock, Locking, Looked,
+    Looking, Outcome, Placed, Placing, ProviderInfo, Read, Reading, Removing, SecretProvider,
+    Stating, Unlocked, Unlocking, VaultInfo, Vaulted, Vaulting, Writing, Written,
 };
 use guacara_sealed::{DEFAULT_LOCK_TIMEOUT, Error as SealedError, Place, Sealed};
 use web_time::Instant;
@@ -28,10 +28,10 @@ mod kept;
 mod own;
 mod settings;
 
-pub use own::{ADD_PASSWORD, CHANGE_PASSWORD, PASSPHRASE, REMOVE_PASSWORD, SET_UP};
+pub use own::{ADD_PASSWORD, CHANGE_PASSWORD, KEY, PASSPHRASE, REMOVE_PASSWORD, SET_UP};
 pub use settings::FileSettings;
 
-use book::{Book, Changed};
+use book::{Book, Changed, What};
 use kept::Lent;
 
 /// How many times a write reads the file again after another writer changed it, before it gives up.
@@ -79,7 +79,7 @@ enum Closed {
     NoDirectory,
     /// The file is not there, and the instance does not make it.
     NoFile,
-    /// The file is not there, and `set_up` makes it.
+    /// The file is not there, and `set_up` makes it, or the first write of an instance that has a key.
     NotMade,
     /// The file is there and not open.
     Locked,
@@ -307,10 +307,18 @@ impl FileStore {
         }
     }
 
+    /// Whether a file that is not made counts as an empty one, which the first write makes: the instance has the key to open
+    /// it with, and nobody locked it.
+    fn makes_itself(&self, state: &State) -> bool {
+        self.key.is_some() && !state.locked_by_hand
+    }
+
     /// The items as the file holds them now, or why they cannot be had.
     fn load(&self, state: &mut State) -> Result<Result<Book, Closed>, ProviderError> {
+        let makes_itself = self.makes_itself(state);
         let opened = match self.opened(state)? {
             Ok(opened) => opened,
+            Err(Closed::NotMade) if makes_itself => return Ok(Ok(Book::default())),
             Err(closed) => return Ok(Err(closed)),
         };
         match opened.sealed.read() {
@@ -336,11 +344,18 @@ impl FileStore {
                 Ok(book) => book,
                 Err(closed) => return Ok(Err(closed)),
             };
-            let Changed { answer, changed } = apply(&mut book)?;
-            if !changed {
+            let Changed { answer, what } = apply(&mut book)?;
+            if what == What::Nothing {
                 return Ok(Ok(answer));
             }
-            book.mark()?;
+            if state.open.is_none() && self.makes_itself(state) {
+                self.make_with_key(state, caller)?;
+                // Another writer may have made the file and put items in it: the change is applied to what is there.
+                continue;
+            }
+            if what == What::Items {
+                book.mark()?;
+            }
             let bytes = book.encode()?;
             let Some(opened) = state.open.as_mut() else {
                 return Ok(Err(Closed::Locked));
@@ -367,9 +382,12 @@ impl FileStore {
                 lock.locks_in = opened.until.map(seconds_until);
                 lock
             }
-            Err(Closed::NotMade) => {
-                Lock::locked(Closed::NotMade.why(), false).with_actions(own::closed_actions())
+            Err(Closed::NotMade) => if self.makes_itself(state) {
+                Lock::unlocked()
+            } else {
+                Lock::locked(Closed::NotMade.why(), false)
             }
+            .with_actions(own::closed_actions()),
             Err(Closed::Locked) => Lock::locked(Closed::Locked.why(), true),
             Err(closed) => Lock::unavailable(closed.why()),
         })
@@ -388,6 +406,7 @@ impl SecretProvider for FileStore {
         info.can_place = true;
         info.can_write_places = true;
         info.can_tell_vaults = true;
+        info.can_hold = true;
         Ok(info)
     }
 
@@ -502,6 +521,16 @@ impl SecretProvider for FileStore {
                     Err(closed) => Written::not(closed.outcome(), closed.why(), None),
                 },
             )
+        })
+    }
+
+    fn hold(&self, request: Holding, host: &dyn Host) -> Result<Value, ProviderError> {
+        self.with(host, |state| {
+            match self.change(state, &request.caller, |book| book.hold(&request))? {
+                Ok(held) => held,
+                Err(closed) => Held::not(closed.outcome(), closed.why()),
+            }
+            .to_answer()
         })
     }
 

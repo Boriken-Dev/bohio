@@ -5,14 +5,15 @@ use core::fmt;
 use core::time::Duration;
 use std::path::PathBuf;
 
-use guacara_api::error::bad_value;
+use guacara_api::error::{bad_value, unsupported};
 use guacara_api::guatiao::library::ProviderError;
 use guacara_api::guatiao::{FromValue, Provider, Schema, ToValue, Value};
 use guacara_api::{
-    Answer as _, Caller, Host, Listed, Listing, LockState, Looked, Looking, Outcome, ProviderInfo,
-    Read, Reading, Removing, SecretProvider, SettingUse, Vaulted, Vaulting, Writing, Written,
+    Answer as _, Caller, Held, Holding, Host, Listed, Listing, LockState, Looked, Looking, Outcome,
+    ProviderInfo, Read, Reading, Removing, SecretProvider, SettingUse, Vaulted, Vaulting, Watched,
+    Watching, Writing, Written,
 };
-use guacara_link::{Asks, Error, PeerId};
+use guacara_link::{Asks, Error, PeerId, WATCHED_AT_ONCE};
 #[cfg(not(target_family = "wasm"))]
 use guacara_link::{Dialer, Route, door};
 
@@ -271,6 +272,8 @@ impl SecretProvider for Remote {
         info.can_look = true;
         // Whether this side may is the other's to say, at each request.
         info.can_write = true;
+        info.can_hold = true;
+        info.can_watch = true;
         info.relays = true;
         info.can_tell_vaults = true;
         Ok(info)
@@ -339,5 +342,37 @@ impl SecretProvider for Remote {
     fn remove(&self, request: Removing, host: &dyn Host) -> Result<Written, ProviderError> {
         let within = within(&request.caller);
         Ok(self.changed(self.ask_once(host, |link| link.remove(request, within))))
+    }
+
+    fn hold(&self, request: Holding, host: &dyn Host) -> Result<Value, ProviderError> {
+        let within = within(&request.caller);
+        let mut held = self
+            .ask_once(host, |link| link.hold(request, within))
+            .unwrap_or_else(|error| {
+                let (outcome, why) = unanswered(&error);
+                Held::not(outcome, why)
+            });
+        if held.outcome == Outcome::Unsupported {
+            return Err(unsupported("the items of that vault cannot be held"));
+        }
+        self.there(&mut held.outcome, &mut held.why);
+        held.to_answer()
+    }
+
+    fn watch(&self, request: Watching, host: &dyn Host) -> Result<Watched, ProviderError> {
+        // The other side answers once its wait is over: what the caller gives the answer is counted from there.
+        let wait = Duration::from_millis(request.wait_ms.unwrap_or(0)).min(WATCHED_AT_ONCE);
+        let within = within(&request.caller).map(|within| within.saturating_add(wait));
+        let mut watched = self
+            .ask(host, |link| link.watch(request.clone(), within))
+            .unwrap_or_else(|error| {
+                let (outcome, why) = unanswered(&error);
+                Watched::not(outcome, why)
+            });
+        if watched.outcome == Outcome::Unsupported {
+            return Err(unsupported("that vault cannot be watched"));
+        }
+        self.there(&mut watched.outcome, &mut watched.why);
+        Ok(watched)
     }
 }

@@ -183,10 +183,13 @@ fn a_revision_counts_up_across_items_and_a_removed_item_never_repeats_one() {
 }
 
 #[test]
-fn the_counter_goes_with_the_last_item_and_a_new_first_write_starts_again() {
+fn the_counter_goes_with_the_last_item_and_a_later_item_repeats_no_revision() {
     let rig = Rig::new(true);
     put(&rig, "a", vec![Field::new("password", SECRET)]);
-    put(&rig, "b", vec![Field::new("password", SECRET)]);
+    let before: u64 = put(&rig, "b", vec![Field::new("password", SECRET)])
+        .revision
+        .and_then(|revision| revision.parse().ok())
+        .expect("a revision");
     for (item, counter_stays) in [("a", true), ("b", false)] {
         let mut remove = Removing::default();
         remove.item = item.to_owned();
@@ -202,10 +205,13 @@ fn the_counter_goes_with_the_last_item_and_a_new_first_write_starts_again() {
         );
     }
     assert!(rig.double.names().is_empty(), "nothing is left");
-    let restarted = put(&rig, "c", vec![Field::new("password", SECRET)])
+    // Two writes and a removal took less than two milliseconds only on a clock that stands still.
+    std::thread::sleep(core::time::Duration::from_millis(5));
+    let after: u64 = put(&rig, "b", vec![Field::new("password", SECRET)])
         .revision
+        .and_then(|revision| revision.parse().ok())
         .expect("a revision");
-    assert_eq!(restarted, "1");
+    assert!(after > before);
 }
 
 #[test]
@@ -408,6 +414,7 @@ fn a_service_that_cannot_name_a_namespace_is_refused() {
     for service in ["", "  ", "a\nb", &"s".repeat(100)] {
         let settings = SystemSettings {
             service: service.to_owned(),
+            ..SystemSettings::default()
         };
         assert!(System::try_from(settings).is_err(), "{service:?}");
     }
@@ -509,6 +516,57 @@ fn unlock(rig: &Rig, attended: bool, secret: Option<&str>) -> Unlocked {
 }
 
 #[test]
+fn what_other_programs_keep_is_told_only_where_asked_for_and_never_changed() {
+    let mut rig = Rig::new(true);
+    rig.double
+        .another_keeps("git:https://example.org", Some("octo"), b"gho_other");
+    put(&rig, "mine", vec![Field::new("password", SECRET)]);
+    let theirs = "other:git:https://example.org";
+    let list = |rig: &Rig| -> Vec<ItemInfo> {
+        let mut listing = Listing::default();
+        let mut found = Vec::new();
+        listing.limit = Some(1);
+        loop {
+            let page = rig.system.list(listing.clone(), &NoHost).expect("listed");
+            found.extend(page.items);
+            match page.next {
+                Some(next) => listing.after = Some(next),
+                None => return found,
+            }
+        }
+    };
+    assert_eq!(list(&rig).len(), 1, "off unless asked for");
+    assert!(look(&rig, theirs).is_none());
+    assert_eq!(get(&rig, theirs, &[]).outcome, Outcome::Missing);
+
+    rig.system.others = true;
+    let listed = list(&rig);
+    let ids: Vec<&str> = listed.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(ids, ["mine", theirs]);
+    assert!(listed[1].foreign && !listed[0].foreign);
+    assert_eq!(listed[1].username.as_deref(), Some("octo"));
+    assert_eq!((listed[1].kind.as_str(), &listed[1].revision), ("", &None));
+    assert_eq!(look(&rig, theirs).as_ref(), Some(&listed[1]));
+    let read = get(&rig, theirs, &[]);
+    assert_eq!(text(&read, "password").as_deref(), Some("gho_other"));
+
+    let changed = put(&rig, theirs, vec![Field::new("password", "x")]);
+    assert_eq!(changed.outcome, Outcome::Refused);
+    let mut removing = Removing::default();
+    removing.item = theirs.to_owned();
+    removing.expect = Some("1".to_owned());
+    let remove = |removing: &Removing| {
+        let removed = rig.system.remove(removing.clone(), &NoHost);
+        removed.expect("answers").outcome
+    };
+    assert_eq!(remove(&removing), Outcome::Conflict);
+    removing.expect = None;
+    assert_eq!(remove(&removing), Outcome::Done);
+    assert_eq!(remove(&removing), Outcome::Missing);
+    assert_eq!(list(&rig).len(), 1);
+}
+
+#[test]
 fn an_unattended_unlock_of_a_locked_store_asks_for_nothing() {
     let rig = Rig::new(true);
     rig.double.lock(true);
@@ -579,6 +637,30 @@ fn a_request_the_system_never_got_is_not_a_window_that_waits() {
     assert_eq!(unlock(&rig, true, None).outcome, Outcome::Unreachable);
     rig.double.reached_after(Some(core::time::Duration::ZERO));
     assert_eq!(unlock(&rig, true, None).outcome, Outcome::Waiting);
+}
+
+#[test]
+fn a_password_opens_a_store_that_takes_one() {
+    let rig = Rig::new(true);
+    rig.double.lock(true);
+    rig.double.opened_by(SECRET);
+    let state = rig
+        .system
+        .state(Stating::default(), &NoHost)
+        .expect("state");
+    assert!(state.takes_secret, "the host may ask for the password");
+    let unlock = |password: &str| {
+        let mut request = Unlocking::default();
+        request.secret = Some(password.to_owned().into());
+        Unlocked::from_answer(&rig.system.unlock(request, &NoHost).expect("answers"))
+            .expect("an Unlocked")
+    };
+    let wrong = unlock("guess");
+    assert_eq!(wrong.outcome, Outcome::Refused);
+    assert!(!wrong.why.unwrap_or_default().contains("guess"));
+    assert_eq!(unlock(SECRET).outcome, Outcome::Done);
+    assert_eq!(unlock(SECRET).outcome, Outcome::Done);
+    assert_eq!(rig.double.windows(), 0);
 }
 
 #[test]

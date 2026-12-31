@@ -8,6 +8,7 @@ use std::sync::Mutex;
 
 use zeroize::Zeroizing;
 
+use crate::others::Other;
 use crate::vault::{Fault, Requested, Standing, Vault};
 use crate::window::{Asking, Window};
 
@@ -63,15 +64,22 @@ impl Desktop {
     }
 }
 
+/// What another program keeps: who for, and the value.
+type Kept = (Option<String>, Vec<u8>);
+
 /// Entries in memory, under one service.
 #[derive(Debug)]
 pub(crate) struct Double {
     entries: Mutex<BTreeMap<String, Vec<u8>>>,
+    /// What other programs keep there, by name.
+    others: Mutex<BTreeMap<String, Kept>>,
     desktop: Arc<Desktop>,
     window: Arc<Window>,
     listable: bool,
     /// Whether the store can say it is locked without a call that prompts (a Secret Service can, a Keychain cannot).
     probing: AtomicBool,
+    /// The password that opens it, where it takes one.
+    password: Mutex<Option<&'static str>>,
     /// How many entries a call may still write before the store fails it, to stop a write half way.
     writes_left: Mutex<Option<usize>>,
 }
@@ -80,6 +88,7 @@ impl Double {
     pub(super) fn new(listable: bool) -> Self {
         Self {
             entries: Mutex::new(BTreeMap::new()),
+            others: Mutex::new(BTreeMap::new()),
             desktop: Arc::new(Desktop {
                 locked: AtomicBool::new(false),
                 person: Mutex::new(Person::Waits),
@@ -89,6 +98,7 @@ impl Double {
             window: Arc::default(),
             listable,
             probing: AtomicBool::new(true),
+            password: Mutex::new(None),
             writes_left: Mutex::new(None),
         }
     }
@@ -101,6 +111,17 @@ impl Double {
     /// Makes the store unable to say whether it is locked, as a Keychain is.
     pub(super) fn stop_probing(&self) {
         self.probing.store(false, Ordering::SeqCst);
+    }
+
+    /// Has another program keep `value` there.
+    pub(super) fn another_keeps(&self, name: &str, user: Option<&str>, value: &[u8]) {
+        let kept = (user.map(str::to_owned), value.to_vec());
+        self.others.lock().unwrap().insert(name.to_owned(), kept);
+    }
+
+    /// Has the store take a password, which this one is.
+    pub(super) fn opened_by(&self, password: &'static str) {
+        *self.password.lock().unwrap() = Some(password);
     }
 
     /// What the person does with the next window.
@@ -190,6 +211,44 @@ impl Vault for Double {
             Standing::Open
         })
     }
+
+    fn others(&self) -> Result<Vec<Other>, Fault> {
+        self.check()?;
+        let others = self.others.lock().unwrap();
+        Ok(others
+            .iter()
+            .map(|(name, (user, _))| Other {
+                name: name.clone(),
+                user: user.clone(),
+            })
+            .collect())
+    }
+
+    fn other(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Fault> {
+        self.check()?;
+        let others = self.others.lock().unwrap();
+        Ok(others
+            .get(name)
+            .map(|(_, value)| Zeroizing::new(value.clone())))
+    }
+
+    fn forget_other(&self, name: &str) -> Result<bool, Fault> {
+        self.check()?;
+        Ok(self.others.lock().unwrap().remove(name).is_some())
+    }
+
+    fn takes_password(&self) -> bool {
+        self.password.lock().unwrap().is_some()
+    }
+
+    fn open_with(&self, password: &str) -> Result<(), Fault> {
+        if *self.password.lock().unwrap() == Some(password) {
+            self.lock(false);
+        }
+        Ok(())
+    }
+
+    fn look_again(&self) {}
 
     fn request_unlock(&self) -> Result<Requested, Fault> {
         if !self.probing.load(Ordering::SeqCst) {

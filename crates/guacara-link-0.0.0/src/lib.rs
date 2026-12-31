@@ -39,7 +39,7 @@ pub use error::Error;
 pub use identity::Identity;
 pub use message::Asking;
 #[cfg(not(target_family = "wasm"))]
-pub use pair::{Shown, pair_answer, pair_join};
+pub use pair::{Shown, pair_answer, pair_answer_over, pair_join, pair_join_over};
 #[cfg(not(target_family = "wasm"))]
 pub use server::{Serving, serve, serve_door, serve_link};
 #[cfg(not(target_family = "wasm"))]
@@ -81,6 +81,9 @@ pub const MAX_STRANGERS_OF_A_PROCESS: usize = 2;
 pub const IDLE_AT_A_DOOR: Duration = Duration::from_secs(60);
 /// How long an answer may take: a person may have to be asked at the other end.
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(150);
+
+/// The longest one question for changes is kept waiting by the side that answers; whoever waits longer asks again.
+pub const WATCHED_AT_ONCE: Duration = Duration::from_secs(25);
 
 /// What a link carries. Each request is a stream of its own, opened under the protocol's name: one message, one answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

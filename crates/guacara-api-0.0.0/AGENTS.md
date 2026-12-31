@@ -6,14 +6,14 @@ Development documentation lives with the source at <https://github.com/Boriken-D
 
 | Feature | Adds | Default |
 | --- | --- | --- |
-| `testing` | `testing::{NoHost, NoisyHost, Setup, suite, plugin_library}` | off |
+| `testing` | `testing::{NoHost, NoisyHost, SharedHost, Setup, suite, plugin_library}` | off |
 
 MSRV 1.89, edition 2024. `no_std` with `alloc`. A default build depends on `guatiao` (feature `provider`) and
 `percent-encoding`. The crate forbids `unsafe`.
 
 Imports: the root re-exports `guatiao` (a provider names Guatiao only through it), `Answer`, `Host`,
-`SecretProvider`, every model, `Reference`, `ReferenceError`, `PREFIX` and `KINDS`. Public modules: `answer`,
-`error`, `kinds`, `model`, `reference` and, with `testing`, `testing`.
+`SecretProvider`, every model, `Reference`, `ReferenceError`, `SettingUse`, `PREFIX` and `KINDS`. Public modules: `answer`,
+`error`, `hold`, `kept`, `kinds`, `model`, `question`, `reference` and, with `testing`, `testing`.
 
 ## Constants (crate root)
 
@@ -24,8 +24,8 @@ pub const KINDS: &[guatiao::library::kind::Describe];  // both kinds, for kind_d
 
 | Kind | `NAME` | `OBJECT` | `FLOOR_HASH` |
 | --- | --- | --- | --- |
-| `dyn SecretProvider` | `guacara_secrets` | no | 1338228883 |
-| `dyn Host` | `guacara_host` | yes | 1691643206 |
+| `dyn SecretProvider` | `guacara_secrets` | no | 1921809744 |
+| `dyn Host` | `guacara_host` | yes | 3604731069 |
 
 **Each kind is one generation until a release.** A new slot is appended with a default body, so a provider without it
 compiles unchanged. Any change to a slot changes the floor hash, and a provider built before it is refused at load
@@ -62,12 +62,11 @@ pub trait SecretProvider: Send + Sync {
     #[sensitive] fn write(&self, request: Writing, host: &dyn Host) -> Result<Value, ProviderError>;  // a Written; default: unsupported
     fn remove(&self, request: Removing, host: &dyn Host) -> Result<Written, ProviderError>;  // default: unsupported
     #[sensitive] fn act(&self, request: Acting, host: &dyn Host) -> Result<Value, ProviderError>;     // an Acted; default: unsupported
-    #[guatiao(since = 1)]
     fn places(&self, request: Placing, host: &dyn Host) -> Result<Placed, ProviderError>; // default: unsupported
-    #[guatiao(since = 2)]
     fn sign(&self, request: Signing, host: &dyn Host) -> Result<Signed, ProviderError>; // default: unsupported; for a provider whose keys cannot be read
-    #[guatiao(since = 3)]
     fn vaults(&self, request: Vaulting, host: &dyn Host) -> Result<Vaulted, ProviderError>; // default: unsupported; opens nothing, asks nobody
+    #[sensitive] fn hold(&self, request: Holding, host: &dyn Host) -> Result<Value, ProviderError>;   // a Held; default: unsupported; never waits
+    fn watch(&self, request: Watching, host: &dyn Host) -> Result<Watched, ProviderError>; // default: unsupported; for a provider that hears of changes
 }
 ```
 
@@ -99,6 +98,8 @@ and `Unlocked`, and `state` of `Lock`; an answer without it fails to decode. `Ou
     Done, Missing /* the item is not there */, Locked, Unavailable /* not on this system */,
     Unreachable /* not just now: try again later */, Waiting, Refused, Conflict, NeedsInput,
     Ambiguous /* several items answer the name: ids in `matches` */,
+    Unsupported /* the vault at the other end of a link cannot do this; a provider here fails with `unsupported` */,
+    Sealed /* kept under a key this vault does not hold; ItemInfo::sealed_for says who can read it */,
     Unknown(String) /* a word this build does not know: kept, written back, not done */ }  // snake_case words
 Outcome::is_done(&self) -> bool
 pub enum LockState { Unlocked, Locked, Unavailable,
@@ -116,7 +117,8 @@ pub struct ProviderInfo { pub title: String, pub description: Option<String>, pu
                           pub can_write: bool, pub can_lock: bool, pub can_act: bool, pub write_options: Option<Value>,
                           pub can_place: bool /* places answers */, pub can_write_places: bool /* Writing::places taken */,
                           pub can_sign: bool /* sign answers */, pub relays: bool /* its answers are another machine's: served on only where the instance's `passes_on` says so */,
-                          pub can_tell_vaults: bool /* vaults answers */ }
+                          pub can_tell_vaults: bool /* vaults answers */,
+                          pub can_hold: bool /* hold answers */, pub can_watch: bool /* watch answers */ }
 ProviderInfo::new(title: impl Into<String>) -> ProviderInfo      // reads only; write_options is the schema of Writing::options
 
 pub struct Lock { pub state: LockState /* required */, pub why: Option<String>, pub takes_secret: bool,
@@ -139,12 +141,14 @@ pub struct ItemInfo { pub id: String, pub title: Option<String>, pub kind: Strin
                       pub hosts: Vec<String>, pub revision: Option<String>, pub status: Option<String>,
                       pub status_ends_in: Option<u64>, pub actions: Vec<ActionInfo>, pub foreign: bool,
                       pub places: Vec<Place> /* none: the top; the first is the main one */,
-                      pub username: Option<String> /* the value of a public field, never of a secret one */ }
+                      pub username: Option<String> /* the value of a public field, never of a secret one */,
+                      pub expires_at: Option<String> /* of the public field of that name */,
+                      pub sealed_for: Vec<String> /* who can open it when this vault cannot; else empty */ }
 ItemInfo::new(id, kind);  .with_title(Option<String>);  .with_username(Option<String>);
 .with_fields(Vec<FieldInfo>, hosts: Vec<String>);
 .has_id(&self, asked: &str) -> bool                   // letter for letter; a provider may find an item by its title
 .with_revision(impl Into<String>);  .with_status(Option<String>, ends_in: Option<u64>, Vec<ActionInfo>);
-.with_places(Vec<Place>);  .is_in(&self, under: &Place, deep: bool) -> bool   // no places sits at the top
+.with_expires_at(Option<String>);  .sealed_for(Vec<String>);  .with_places(Vec<Place>);  .is_in(&self, under: &Place, deep: bool) -> bool   // no places sits at the top
 
 pub struct Place { pub segments: Vec<String> }        // Default (the top), Eq, Ord, Hash, Display
 Place::new(segments: impl IntoIterator<Item: Into<String>>) -> Place   // empty segments left out
@@ -193,8 +197,9 @@ Read::with_revision(self, revision, lease: Option<Secret<String>>, expires_in: O
 pub struct Writing { pub item: Option<String>, pub title: Option<String>, pub kind: Option<String>,
                      pub hosts: Option<Vec<String>>, pub options: Option<Value> /* sensitive */, pub fields: Vec<Field>,
                      pub drop: Vec<String>, pub create_only: bool, pub expect: Option<String>, pub caller: Caller,
-                     pub places: Option<Vec<Place>> /* absent leaves, empty: to the top */ }
-pub struct Removing { pub item: String, pub expect: Option<String>, pub caller: Caller }
+                     pub places: Option<Vec<Place>> /* absent leaves, empty: to the top */,
+                     pub hold: Option<Secret<String>> /* the hold to renew it, when there is one */ }
+pub struct Removing { pub item: String, pub expect: Option<String>, pub caller: Caller, pub hold: Option<Secret<String>> }
 pub struct Written { pub outcome: Outcome, pub why: Option<String>, pub revision: Option<String>,
                      pub item: Option<String>, pub needs_person: bool }
 Written::done(item: Option<String>, revision: Option<String>);  Written::not(outcome, why, revision: Option<String>)
@@ -208,6 +213,7 @@ Acted::done(item: Option<ItemInfo>);  Acted::not(outcome, why, item: Option<Item
 Acted::with_lease(self, Option<Secret<String>>, ends_in: Option<u64>)
 
 pub const PRIVATE_KEY: &str = "private_key"; pub const PUBLIC_KEY: &str = "public_key";   // guacara_api::model: a `key` item's fields
+pub const EXPIRES_AT: &str = "expires_at"; pub const USES_AT_ONCE: &str = "uses_at_once";   // guacara_api::model: public fields of a login that is held
 pub const USERNAME: &str = "username";                 // a `login` item's; public, it is the item's `username` in a listing
 pub struct Signing { pub item: String, pub data: Buffer, pub algorithm: Option<String> /* SSH name; absent: the key's own */,
                      pub lease: Option<Secret<String>>, pub caller: Caller }           // Default
@@ -240,6 +246,57 @@ Filing::read(name) -> Filing;  Filing::write(name, content: &[u8]) -> Filing
 pub struct Filed { pub content: Option<Secret<Buffer>> /* none: not there, or it was a write */ }  // Default
 Filed::holding(content: Option<&[u8]>) -> Filed
 ```
+
+### Holding and watching (`guacara_api::hold`)
+
+```rust
+pub enum HoldPurpose { Use /* default */, Renew, Unknown(String) }
+pub enum HoldAct { See /* default */, Take, Extend, Release, Free, Unknown(String) }
+pub struct Holding { pub item: String, pub act: HoldAct, pub purpose: HoldPurpose, pub hold: Option<Secret<String>>, pub id: Option<String>,
+                     pub holder: Option<String>, pub seconds: Option<u64>, pub caller: Caller }   // Holding::new(item, act, purpose).naming(hold)
+pub struct Held { pub outcome: Outcome, pub why: Option<String>, pub hold: Option<Secret<String>>, pub ends_in: Option<u64>,
+                  pub holders: Vec<Holder>, pub uses_at_once: Option<u64>, pub needs_person: bool }   // Held::done(), Held::not(outcome, why)
+pub struct Holder { pub id: String, pub name: String, pub purpose: HoldPurpose, pub ends_in: u64 }
+pub struct Watching { pub items: Vec<Known>, pub wait_ms: Option<u64>, pub caller: Caller }
+pub struct Known { pub item: String, pub revision: Option<String> }                       // Known::new(item, revision)
+pub struct Watched { pub outcome: Outcome, pub why: Option<String>, pub news: Vec<News>, pub needs_person: bool }   // Watched::of(news), ::not(outcome, why)
+pub struct News { pub item: String, pub revision: Option<String>, pub expires_at: Option<String>, pub gone: bool }
+pub struct Holds;                                    // the holds of one item, for a provider that keeps it: ToValue, FromValue, Default, Clone
+Holds::apply(&mut self, &Holding, uses_at_once: Option<u64>, now_ms: u64, random: impl FnMut() -> Result<String, ProviderError>) -> Result<Held, ProviderError>
+Holds::changed(&HoldAct, &Held) -> bool              // whether the table is to be kept again
+Holds::keeps_from_writing(&self, hold: Option<&Secret<String>>, now_ms: u64) -> Option<(Outcome, String)>   // asked before every write and removal
+Holds::holders(&self, now_ms: u64) -> Vec<Holder>;  Holds::is_empty(&self, now_ms: u64) -> bool
+RENEW_SECONDS 60, USE_SECONDS 300, MOST_SECONDS 86400, MOST_HOLDS 256, MOST_WATCHED 100
+```
+
+- `Take` for `Renew`: one holder at a time, who does not wait for those that use the item. Reading goes on; a write or removal that
+  names no hold, or one to use, is `Waiting`. `Take` for `Use`: as many at once as the item's public field `uses_at_once` says, any
+  number without it. One that is taken already is `Waiting`, with `holders` (who, and for how many seconds more).
+- `Held::hold` is known to its holder alone: `Writing::hold` and `Removing::hold` name it, `Extend` and `Release` take it. It ends
+  with its time and not with the program. A hold that ended is a `Conflict` on a write and on `Extend`, whatever the revision;
+  `Release` of one is done.
+- `Free` ends another's hold by `Holder::id`: for a person, when whoever held it is gone.
+- Watching never answers a value. An item is news when its revision is not the one known, and always when none is known.
+
+### The login of an account
+
+How programs keep the login of an account with a service in an item, so that any of them can use and renew it:
+
+| Part | Holds |
+| --- | --- |
+| id | the program's own name for the account |
+| `kind` | `login` when it works on any computer, `session` when only on the one that made it |
+| fields | one for each part of the login, by the name the program that signs in gives it; a whole file is of kind `file`. Text is kept as it is; what is not UTF-8 is base64, and the field's `encoding` says so |
+| `username`, public where a listing may show it | the account's name at the service |
+| `login_kind`, public | which way of signing in it is, in the word of the program that signs in |
+| `expires_at`, public | when it stops being good, in RFC 3339 and UTC; left out when not known |
+| `uses_at_once`, public | how many may use it at once; left out for any number |
+| `state`, public | `needs_sign_in` when only a person can make it good again; left out when it is |
+| `hosts` | empty: no web page is filled with it |
+
+To renew one: take a hold for `Renew`, read it, renew it at the service, write every field at once with that `hold` and the revision
+read as `expect`, naming fields that are gone in `drop`, and release the hold. When the hold was `Waiting`, read again first: whoever
+had it may have renewed it. A new account is written with `create_only`.
 
 The words of an item's `kind`: `login`, `token`, `key`, `note`, `file`, and `session`: the logon of the process that
 uses it, with no secret field, never passed on to another machine. The words of a field's `kind`: `text`,
@@ -317,6 +374,7 @@ KeptItem::new(revision: u64) -> KeptItem                      // a login with no
 KeptItem::main(&self) -> Option<&KeptField>                   // the password, else the first secret field; never a seed or a key
 KeptItem::read(&self, request: &Reading) -> Read              // looks at `fields` and `unless_revision`; a lease is the provider's
 KeptItem::info(&self, id: &str) -> ItemInfo
+KeptItem::uses_at_once(&self) -> Option<u64>                  // what its public field says, for Holds::apply
 KeptItem::apply(&mut self, request: &Writing, revision: u64)  // after the two checks below
 pub fn check_write(request: &Writing) -> Result<(), ProviderError>   // bad value: an empty id, a field with no name, any options
 pub fn write_conflict(request: &Writing, current: Option<u64>) -> Option<Written>    // create_only, expect
@@ -325,8 +383,8 @@ pub fn remove_conflict(request: &Removing, current: u64) -> Option<Written>
 
 For a provider that is the store. Where the items are, their ids, the counter their revisions come from and the lock
 between two writers stay the provider's: the check and the write are one step it holds together. The names of the fields
-of both structs are what stores hold: they never change, and one added defaults. `Listed::page(&request, infos)` makes the
-page a `Listing` asks for from infos in the order of their ids, starting after `request.after`.
+of both structs are what stores hold: they never change, and one added defaults. `Listed::page(&request, infos) -> Result<Listed, E>` makes the
+page a `Listing` asks for from infos (each a `Result<ItemInfo, E>`) in the order of their ids, starting after `request.after`.
 
 ## What a provider says of its settings (`guacara_api::SettingUse`)
 
@@ -420,7 +478,7 @@ exclusive, so it changes the item's status, or many leases of one item stand at 
 its input, that is safe to run; `places` and `writes_places` (`with_places`) are what `describe` must say in
 `can_place` and `can_write_places`.
 
-`testing::suite` has one function per rule, each `fn(&dyn SecretProvider, &Setup)` that panics when broken (the last
+`testing::suite` has one function per rule, each `fn(&dyn SecretProvider, &Setup)` (`describe_is_stable` takes the provider alone) that panics when broken (the last
 also takes a `&dyn Host`), and `run_all(provider: &dyn SecretProvider, setup: &Setup)` runs them all:
 
 | Function | Asserts |
@@ -440,7 +498,7 @@ also takes a `&dyn Host`), and `run_all(provider: &dyn SecretProvider, setup: &S
 | `drop_takes_fields_away` | dropped fields are gone, a name not there is no fault |
 | `a_stale_revision_conflicts_and_leaves_the_value` | `Conflict` for write and remove, with the revision held |
 | `two_writers_at_once_leave_one_done_and_one_conflict` | two threads with one `expect`, and two with `create_only`: one done, one `Conflict` |
-| `a_revision_is_never_a_digest_of_the_value` | two items with one value have two revisions; one value twice changes it |
+| `a_revision_is_never_a_digest_of_the_value` | revisions do not tell that two items have one value; one value written twice changes it |
 | `unchanged_answers_when_the_item_is_at_the_revision` | `unchanged` with no fields, then the fields after a write |
 | `removing_what_is_not_there_answers_missing` | `Missing`, also the second time |
 | `a_listing_never_holds_a_value_and_pages` | pages through `next` hold each item once; a query keeps what holds it; a user name it says is the value of a public field |
@@ -454,6 +512,10 @@ also takes a `&dyn Host`), and `run_all(provider: &dyn SecretProvider, setup: &S
 | `every_place_of_a_listed_item_is_a_place` | for any provider that keeps places: each place of a listed item and its parents are named by `places`, and the item is listed under it |
 | `an_action_in_a_listing_runs_and_changes_the_status` | the first action runs and answers a lease, a read under it works; exclusive: the status changes and checking in is done twice; not exclusive: two leases stand, the status stays, and one checked in leaves the other reading |
 | `a_provider_level_action_runs` | the action is named in `state().actions` and runs with no item |
+| `one_at_a_time_renews_an_item` | with `can_hold`: a second to renew is `Waiting`, as is a write that names no hold; a hold that ended is a `Conflict`; freeing ends one |
+| `an_item_says_how_many_use_it_at_once` | `uses_at_once` 2: the third is `Waiting` until one is released; an item made anew has no holds |
+| `two_that_take_an_item_at_once_leave_one_holding_it` | two threads: one `Done`, one `Waiting` |
+| `a_watch_tells_which_item_changed` | with `can_watch`: nothing while nothing changed, then the one item, then that it is gone |
 | `a_key_that_signs_says_its_public_key` | with `can_sign`: `Missing` for an unknown item; each listed `key` item says `public_key`, signs, and refuses `ssh-rsa` and `ssh-dss` |
 | `a_slot_the_provider_does_not_offer_answers_unsupported` | every slot a `can_*` flag denies answers unsupported |
 | `why_never_quotes_a_programs_output(p, host, setup)` | with `NoisyHost`, no answer or error message holds `PROGRAM_SECRET` |

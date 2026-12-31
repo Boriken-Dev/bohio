@@ -14,12 +14,20 @@ pub struct SystemSettings {
         advanced
     )]
     pub service: String,
+    /// Whether what other programs keep in the system's store is listed too, read and removed, never changed. Default off.
+    #[schema(
+        title = "Show what other programs keep there",
+        description = "Also lists the entries other programs made in the system's own store. You can read and remove them here, and only change them in the program that made them. The system may ask you before it shows one.",
+        advanced
+    )]
+    pub others: bool,
 }
 
 impl Default for SystemSettings {
     fn default() -> Self {
         Self {
             service: "guacara".to_owned(),
+            others: false,
         }
     }
 }

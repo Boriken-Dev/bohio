@@ -118,6 +118,10 @@ field_of<'a>(&'a Read, &Reference) -> Result<&'a Field, Error>
 - `places` is the provider's answer as it is: a provider that keeps no places is `Error::Fault` with `unsupported:
   true` (see `ProviderInfo::can_place`). A reference never names a place; an item is found by its id wherever it
   sits.
+- `hold(&self, instance: &str, &Holding, wait: Duration) -> Result<Held, Error>` asks again while others hold the item, for `wait`.
+- `watch(&self, instance: &str, Watching) -> Result<Watched, Error>` returns when an item changed or `wait_ms` is over, and drops what
+  the cache held of it. It opens nothing and asks nobody. A provider that does not tell of changes is looked at every 3 seconds,
+  and at once when this library wrote. In a browser neither call waits.
 - `write` and `remove` drop what the cache held of the item; `lock` drops what it held of the instance, and an
   instance seen answering `Locked` is dropped too.
 - `lock` of a provider that cannot lock, and any slot a provider does not offer, is `Error::Fault` with
@@ -298,12 +302,12 @@ pub struct PeerSettings { pub id: String, pub address: Option<String>, pub certi
                           pub secrets: Vec<String> /* [] */, pub write: Vec<String> /* [] */, pub rules: Vec<Rule> /* [] */,
                           pub confirm: bool /* true */ }
 // An entry of `keys`, `secrets` or `write`, and `on`: `<vault>`, `<vault>/<item id>`, or `<vault>/<path>/` for all beneath, such as one vault of another machine's
-pub struct Rule { pub on: String, pub allow: Vec<String> /* [] */, pub deny: Vec<String> /* [] */ }
+pub struct Rule { pub on: String, pub place: Option<String> /* none: all of `on` */, pub allow: Vec<String> /* [] */, pub deny: Vec<String> /* [] */ }
 pub struct ProgramSettings { pub id: String, pub by_key: bool /* false: over the link */, pub runs_programs: bool /* false */, pub path: Option<String>, pub access: Access, pub secrets: Vec<String> /* [] */,
                              pub write: Vec<String> /* [] */, pub rules: Vec<Rule> /* [] */,
                              pub confirm: bool /* true */ }   // as_peer(&self) -> PeerSettings
 pub struct ServeSettings { pub listen: Option<String> /* none */, pub certificate: Option<PathBuf>, pub certificate_key: Option<PathBuf> /* the same file */, pub browser_origins: Option<Vec<String>> /* guacara_link::EXTENSION_ORIGIN; "*" any */, pub announce: bool /* false */, pub http: Option<String> /* none */, pub http_in_app: bool /* false */, pub http_hosts: Vec<String> /* [] */, pub http_origins: Vec<String> /* [] */, pub identity: Option<PathBuf>,
-                           pub most_links: usize /* 32 */, pub most_links_of_one: usize /* 4 */,
+                           pub most_through: Option<u32> /* 3 */, pub most_links: Option<u32> /* 32 */, pub most_links_of_one: Option<u32> /* 4 */,
                            pub in_app: bool /* false */,
                            pub programs_in_app: bool /* false */, pub door: Option<String>,
                            pub programs_id: Option<String> /* the app's id, written by the app */ }
@@ -316,7 +320,7 @@ pub struct CacheSettings { pub enabled: bool /* false */, pub ceiling: u64 /* 30
                            pub serve_when_unreachable: bool /* false */, pub max_entries: u32 /* 1024 */,
                            pub file: Option<CacheFileSettings>, pub file_allowed: bool /* true */,
                            pub serve_fresh_from_file: bool /* false */ }
-pub struct CacheFileSettings { pub path: PathBuf, pub key: Option<Reference> /* text */ }
+pub struct CacheFileSettings { pub path: PathBuf, pub key: Option<Reference> /* text */, pub ask: bool /* false */ }
 pub struct AgentSettings { pub accept_values: bool /* false */, pub run: RunPolicy /* never */,
                            pub programs: Vec<String> /* [] */, pub variables: Vec<String> /* [] */, pub reveal: Vec<String> /* [] */,
                            pub write: Vec<String> /* [] */, pub hosts: bool /* false */ }
@@ -332,7 +336,7 @@ pub struct Denied { pub why: String }                 // names the setting that 
 // feature config-file
 Settings::default_path() -> Result<PathBuf, Error>        // guacara/guacara.cfg in %APPDATA%; $XDG_CONFIG_HOME, else ~/.config
 Settings::from_file(&Path) -> Result<Settings, Error>     // .cfg: TOML, or what a first line names (#!json); .toml; .json. Relative `libraries`,
-                                                          // `cache.file.path`, `serve.identity` and `serve.certificate(_key)` are made relative to the file's directory
+                                                          // `cache.file.path`, `serve.identity`, `serve.certificate(_key)` and a `unix:` path in `serve.door` are made relative to the file's directory
 Settings::from_slice(&[u8], name: &str) -> Result<Settings, Error>   // `name` is the file's: its extension and the first line choose the format
 Settings::to_text(&self, name: &str) -> Result<String, Error>        // JSON for a `.json` name, else TOML; LF, trailing newline
 Settings::write_file(&self, &Path) -> Result<(), Error>              // makes the folder and replaces the file by a rename, under a lock on
@@ -342,6 +346,7 @@ Settings::write_file(&self, &Path) -> Result<(), Error>              // makes th
                                                                      // A new file is 0600 on Unix; one that is there keeps its mode
 Settings::change_file<T>(&Path, impl FnOnce(&mut Settings) -> T) -> Result<T, Error>   // read, changed and written under that lock; no file: the
                                                                      // defaults; a file that cannot be read is an error and stays
+Settings::make_absolute(&mut self, dir: &Path)                       // the paths `from_file` makes relative to the file's directory, made so for a file in `dir`
 ```
 
 `InstanceSettings::settings` is the provider's own settings: they are checked against the provider's schema before it
@@ -551,6 +556,12 @@ key its link proved; two entries with one id are refused both.
   lease, which is told back. With one that cannot be read (an unknown
   act, an `on` that names neither, nothing allowed or denied) the peer may do nothing, and the log says which. An item kept back
   is refused by its id, and by its title it is `Missing`, as one that is not there.
+- A rule with a `place` (`on = "work", place = "Operations/Mail"`, a folder or a collection as `Place::parse` reads it) is about what sits
+  there and beneath: nearer than one about the vault, farther than one about the item. The deeper place is nearer; what one of an
+  item's places denies is denied, whatever another allows. For whoever has only such a rule, an item elsewhere in the vault is
+  `Missing`, as one that is not there, and a watch of one that left the place says `gone`. A new item is judged by each of the
+  `places` its write names, which needs no `item.place` where the rule that lets it add there is about that place. The rule goes by the
+  place's name: after the place is renamed it holds for nothing.
 - `write` names an instance (its items and new ones) or one item (changes of it only). It shows those items and reads
   none. A change is written with `create_only` when it is a new item, so nothing that came meanwhile is replaced. Refused:
   a write with `options` without `item.options` or with `places` without `item.place` (a place may share an item), one of kind `session` or of an empty kind without `session.use`, one that names no instance
@@ -558,6 +569,9 @@ key its link proved; two entries with one id are refused both.
 - A change or removal names the revision of the item it was decided on (`expect`), so one that changed since is a
   `Conflict`; after a question the item is looked at again, and one that is not as it was is `Refused`. So is a read of an
   item whose kind or title changed meanwhile.
+- A hold to use an item, and seeing who holds it, goes with `item.read`, one to renew it with `item.change`, and ending another's with
+  `item.remove`. Its holder is shown as `<name it gives> on <name of the machine>`. A watch goes with `item.see`; an item among those
+  it names that may not be seen has the whole refused.
 - An instance whose name holds a `/` is not served: a peer names an item `<instance>/<item>`.
 - `keys` and `secrets` name an instance or one item (`vault/github`) by its id letter for letter as it is stored: an item
   a provider finds by its title or another spelling is refused, with a warning that names the stored id. `keys` opens

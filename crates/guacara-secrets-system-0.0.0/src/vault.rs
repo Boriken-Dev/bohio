@@ -4,6 +4,8 @@ use core::fmt;
 
 use zeroize::Zeroizing;
 
+use crate::others::Other;
+
 /// Why a store call did not give what was asked. Never holds a value or the system's own words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Fault {
@@ -34,12 +36,24 @@ pub(crate) trait Vault: Send + Sync + fmt::Debug {
     fn can_list(&self) -> bool;
     /// The names of every entry under the service. Only a store that [`can_list`](Vault::can_list) answers.
     fn users(&self) -> Result<Vec<String>, Fault>;
+    /// What other programs keep in the store. Only a store that [`can_list`](Vault::can_list) answers.
+    fn others(&self) -> Result<Vec<Other>, Fault>;
+    /// The value of the entry of another program that is called `name`, or none when there is none.
+    fn other(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Fault>;
+    /// Takes the entry of another program that is called `name` away, and whether there was one.
+    fn forget_other(&self, name: &str) -> Result<bool, Fault>;
     /// Whether the store is locked, asked without a call that could prompt or wait for a person.
     fn is_locked(&self) -> Result<Standing, Fault>;
     /// Asks the system to show its window that opens the store, and returns once the system has the request, without
     /// waiting for the person.
     /// A window already up is not made again.
     fn request_unlock(&self) -> Result<Requested, Fault>;
+    /// Whether [`open_with`](Self::open_with) can hand this store a password.
+    fn takes_password(&self) -> bool;
+    /// Hands the store `password`, which opens it or makes one that is not there yet. Whether it opened is asked after.
+    fn open_with(&self, password: &str) -> Result<(), Fault>;
+    /// Looks at the store itself the next time it is asked how it stands: somebody may have opened it just now.
+    fn look_again(&self);
 }
 
 /// What a store can say of its lock without a call that could ask a person.

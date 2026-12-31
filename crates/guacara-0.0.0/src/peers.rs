@@ -9,22 +9,28 @@
 
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::sync::Arc;
+use core::time::Duration;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use batey::acts::Acts;
 use batey::rests::{RestLimits, Rests};
 use guacara_api::guatiao::{Alloc, Map, ToValue as _, TryAsRef, Value};
+use guacara_api::hold::MOST_WATCHED;
 use guacara_api::model::PRIVATE_KEY;
 use guacara_api::question::{MAX_LISTED, MAX_TEXT, first_few, plain, site};
 use guacara_api::{
-    Caller, Field, ItemInfo, Listed, Listing, LockState, Looked, Looking, Outcome, Read, Reading,
-    Removing, VaultInfo, Vaulted, Writing, Written,
+    Caller, Field, Held, HoldAct, HoldPurpose, Holding, ItemInfo, Known, Listed, Listing,
+    LockState, Looked, Looking, News, Outcome, Place, Read, Reading, Removing, VaultInfo, Vaulted,
+    Watched, Watching, Writing, Written,
 };
-use guacara_link::{Asking, PeerId, Protocol, Serving};
+use guacara_link::{Asking, PeerId, Protocol, Serving, WATCHED_AT_ONCE};
 
 use crate::ask::{Ask, Asked as Said, Asker};
 use crate::confirm::Confirmed;
-use crate::may::{self, LEASE, May, OPTIONS, PLACE};
+use crate::may::{
+    self, ADD, CHANGE, KEY_READ, LEASE, May, OPTIONS, PLACE, READ, REMOVE, SEE, SESSION_USE, Spot,
+};
 use crate::settings::{Access, PeerSettings, ProgramSettings, SshAgentSettings};
 use crate::ssh_agent::{SERVED, SshAgent, failure};
 use crate::view::without_username;
@@ -177,6 +183,20 @@ fn stopped(instance: &str, error: &Error) -> Not {
     }
 }
 
+/// [`stopped`], or that the vault does not do this at all.
+fn cannot(instance: &str, error: &Error) -> Not {
+    match error {
+        Error::Fault {
+            unsupported: true, ..
+        } => Not {
+            outcome: Outcome::Unsupported,
+            why: "that vault cannot do this".to_owned(),
+            needs_person: false,
+        },
+        error => stopped(instance, error),
+    }
+}
+
 /// `<instance>/<item>`, as a peer names an item.
 fn parts(name: &str) -> Option<(&str, &str)> {
     name.split_once('/')
@@ -201,6 +221,9 @@ fn may_be_session(kind: &str) -> bool {
 }
 
 const CHANGED: &str = "what is granted changed meanwhile";
+const NOT_ANSWERED: &str = "that is not something this machine answers";
+/// How often the vaults of a watch over several are looked at in turn.
+const TURNS_EVERY: Duration = Duration::from_secs(1);
 
 /// Whether reading `fields` of `item` hands over a private key. A field of kind `key` is one, also when its vault calls it
 /// public: it is what a signature is made with.
@@ -269,6 +292,7 @@ fn is_same(now: &ItemInfo, then: &ItemInfo) -> bool {
         && now.title == then.title
         && now.fields == then.fields
         && now.hosts == then.hosts
+        && now.places == then.places
         && now.revision == then.revision
 }
 
@@ -487,15 +511,21 @@ impl Peers {
         caller
     }
 
-    /// The item a request names, once the peer may use it.
-    fn item<'a, 'n>(
-        asked: &Asked<'a>,
+    /// The item a request names, once the peer may do `act` with it. Where that depends on the place it sits in, one that is kept from
+    /// the peer answers as one that is not there.
+    fn item<'n>(
+        asked: &Asked<'_>,
         name: &'n str,
         caller: &Caller,
-        may: fn(&May<'a>, &str, &str) -> bool,
+        act: &str,
     ) -> Result<(&'n str, ItemInfo), Not> {
+        let missing = || Not {
+            outcome: Outcome::Missing,
+            why: "no such item".to_owned(),
+            needs_person: false,
+        };
         let (instance, item) = parts(name).ok_or_else(not_granted)?;
-        if !may(&asked.may, instance, item) {
+        if !asked.may.lets(instance, item, act) && !asked.may.by_place(instance, item, None, act) {
             return Err(not_granted());
         }
         if asked.library.is_held_back(instance, caller) {
@@ -508,11 +538,7 @@ impl Peers {
         let Some(found) = looked.item.filter(|_| looked.outcome.is_done()) else {
             return Err(match looked.outcome {
                 // The same words whether nothing is there or an item has that title: it may be one that is kept from the peer.
-                Outcome::Done | Outcome::Missing => Not {
-                    outcome: Outcome::Missing,
-                    why: "no such item".to_owned(),
-                    needs_person: false,
-                },
+                Outcome::Done | Outcome::Missing => missing(),
                 outcome => Not {
                     outcome,
                     why: looked.why.unwrap_or_default(),
@@ -520,7 +546,13 @@ impl Peers {
                 },
             });
         };
-        if may_be_session(&found.kind) && !asked.may.sessions(instance, &found.id) {
+        if !asked.may.lets(instance, &found, act) {
+            return Err(match asked.may.lets(instance, &found, SEE) {
+                true => not_granted(),
+                false => missing(),
+            });
+        }
+        if may_be_session(&found.kind) && !asked.may.lets(instance, &found, SESSION_USE) {
             return Err(refused(
                 "a session, or an item whose vault does not say its kind, is given only where a rule allows session.use",
             ));
@@ -529,7 +561,7 @@ impl Peers {
     }
 
     fn look(&self, asked: &Asked<'_>, looking: &Looking) -> Looked {
-        match Self::item(asked, &looking.item, &self.asking_nobody(asked), May::see) {
+        match Self::item(asked, &looking.item, &self.asking_nobody(asked), SEE) {
             Ok((instance, item)) => Looked::of(shown(instance, item)),
             Err(not) => {
                 let mut looked = Looked::not(not.outcome, not.why);
@@ -556,14 +588,14 @@ impl Peers {
         }
         let named = core::mem::take(&mut reading.item);
         let caller = self.caller_of(asked);
-        let (instance, item) = Self::item(asked, &named, &caller, May::read)?;
-        let leases = asked.may.beyond(instance, &item.id, LEASE);
+        let (instance, item) = Self::item(asked, &named, &caller, READ)?;
+        let leases = asked.may.lets(instance, &item, LEASE);
         if reading.lease.is_some() && !leases {
             return Err(refused(
                 "a lease is taken only where a rule allows item.lease",
             ));
         }
-        let keys = asked.may.read_keys(instance, &item.id);
+        let keys = asked.may.lets(instance, &item, KEY_READ);
         let no_key = || refused("a private key is not given to who asks");
         if !keys && reads_private_key(&item, &reading.fields) {
             return Err(no_key());
@@ -609,7 +641,7 @@ impl Peers {
             .map_err(|error| stopped(instance, &error))?;
         // The value may be another item's than the one decided on: one that took its id while a person was asked.
         if read.outcome.is_done() {
-            let (_, now) = Self::item(asked, &named, &reading_again, May::read)?;
+            let (_, now) = Self::item(asked, &named, &reading_again, READ)?;
             if now.id != found.id || now.kind != found.kind || now.title != found.title {
                 return Err(changed_meanwhile());
             }
@@ -633,9 +665,10 @@ impl Peers {
     }
 
     /// The vault a new item goes to when the request names none: the one the peer may add to, when there is one.
-    fn only_vault(asked: &Asked<'_>, caller: &Caller) -> Result<String, Not> {
-        let mut open = vaults(&asked.library)
-            .filter(|name| asked.may.add(name, "") && !asked.library.is_relay(name, caller));
+    fn only_vault(asked: &Asked<'_>, caller: &Caller, places: &[Place]) -> Result<String, Not> {
+        let mut open = vaults(&asked.library).filter(|name| {
+            asked.may.add(name, "", places) && !asked.library.is_relay(name, caller)
+        });
         match (open.next(), open.next()) {
             (Some(one), None) => Ok(one),
             (None, _) => Err(not_granted()),
@@ -688,37 +721,16 @@ impl Peers {
             return Err(refused("too many fields, or a name too long"));
         }
         let caller = self.caller_of(asked);
+        writing.places = writing.places.map(Place::tidy);
+        let places = writing.places.clone().unwrap_or_default();
         let name = match writing.item.take() {
             Some(name) => name,
-            None => format!("{}/", Self::only_vault(asked, &caller)?),
+            None => format!("{}/", Self::only_vault(asked, &caller, &places)?),
         };
         let (instance, item) = name
             .split_once('/')
             .filter(|(instance, _)| name.len() <= NAME && !instance.is_empty())
             .ok_or_else(not_granted)?;
-        if writing.kind.as_deref().is_some_and(may_be_session)
-            && !asked.may.sessions(instance, item)
-        {
-            return Err(refused(
-                "a session, or an item with an empty kind, is taken only where a rule allows session.use",
-            ));
-        }
-        for (given, act, why) in [
-            (
-                writing.options.is_some(),
-                OPTIONS,
-                "a vault's own options are taken only where a rule allows item.options",
-            ),
-            (
-                writing.places.is_some(),
-                PLACE,
-                "where an item is kept is taken only where a rule allows item.place",
-            ),
-        ] {
-            if given && !asked.may.beyond(instance, item, act) {
-                return Err(refused(why));
-            }
-        }
         // `<vault>/` of another machine's leaves the naming to that vault, as an empty item does here.
         let unnamed = match item.split_once('/') {
             Some((_, "")) => asked.library.is_relay(instance, &caller),
@@ -727,14 +739,14 @@ impl Peers {
         let found = if unnamed {
             None
         } else {
-            match Self::item(asked, &name, &caller, May::change) {
+            match Self::item(asked, &name, &caller, CHANGE) {
                 Ok((_, found)) => Some(found),
                 Err(not) if not.outcome == Outcome::Missing => None,
                 Err(not) => return Err(not),
             }
         };
         if found.is_none() {
-            if !asked.may.add(instance, item) {
+            if !asked.may.add(instance, item, &places) {
                 return Err(not_granted());
             }
             if asked.library.is_held_back(instance, &caller) {
@@ -742,6 +754,7 @@ impl Peers {
             }
         }
         let id = found.as_ref().map_or(item, |found| found.id.as_str());
+        Self::beyond(asked, instance, (id, found.as_ref()), &writing)?;
         let what = match &found {
             Some(found) => format!("change {}", named(found)),
             None => {
@@ -766,6 +779,57 @@ impl Peers {
             .write(instance, writing)
             .map_err(|error| stopped(instance, &error))?;
         Ok(theirs(instance, written))
+    }
+
+    /// Refuses what no level includes unless rules allow it: a session, the vault's own options, and saying where the item is kept. A
+    /// new item is judged by where it goes, and a change by where the item is and by each place it comes to.
+    fn beyond(
+        asked: &Asked<'_>,
+        instance: &str,
+        (id, found): (&str, Option<&ItemInfo>),
+        writing: &Writing,
+    ) -> Result<(), Not> {
+        let places = writing.places.as_deref().unwrap_or_default();
+        let holds = |act: &str| match found {
+            Some(found) => asked.may.lets(instance, found, act),
+            None => asked.may.everywhere(instance, id, places, act),
+        };
+        if writing.kind.as_deref().is_some_and(may_be_session) && !holds(SESSION_USE) {
+            return Err(refused(
+                "a session, or an item with an empty kind, is taken only where a rule allows session.use",
+            ));
+        }
+        if writing.options.is_some() && !holds(OPTIONS) {
+            return Err(refused(
+                "a vault's own options are taken only where a rule allows item.options",
+            ));
+        }
+        if writing.places.is_none() {
+            return Ok(());
+        }
+        let placed = match found {
+            Some(found) => {
+                let new: Vec<Place> = places
+                    .iter()
+                    .filter(|place| !found.places.contains(place))
+                    .cloned()
+                    .collect();
+                let joins =
+                    |act: &str| new.is_empty() || asked.may.everywhere(instance, id, &new, act);
+                holds(PLACE) && joins(PLACE) && joins(CHANGE)
+            }
+            // Whoever a rule lets add items to a place says it by naming it.
+            None => {
+                let given = |place| asked.may.by_place(instance, id, Some(place), ADD);
+                holds(PLACE) || (!places.is_empty() && places.iter().all(given))
+            }
+        };
+        match placed {
+            true => Ok(()),
+            false => Err(refused(
+                "where an item is kept is taken only where a rule allows item.place",
+            )),
+        }
     }
 
     /// What a change does, for the question about it: every field it sets and removes, the kind, the title and the
@@ -841,7 +905,7 @@ impl Peers {
     fn remove(&self, asked: &Asked<'_>, mut removing: Removing) -> Result<Written, Not> {
         let caller = self.caller_of(asked);
         let name = core::mem::take(&mut removing.item);
-        let (instance, item) = Self::item(asked, &name, &caller, May::remove)?;
+        let (instance, item) = Self::item(asked, &name, &caller, REMOVE)?;
         let question = format!(
             "Let {} remove {} from {instance:?}?",
             asked.called(),
@@ -863,6 +927,85 @@ impl Peers {
     }
 
     /// A page of what the peer may see.
+    /// Does what a peer asks with the holds on an item it may use: whoever may read it holds it to use, whoever may change it
+    /// holds it to renew, and whoever may remove it ends another's hold. A hold is shown with the name this machine knows the
+    /// peer by.
+    fn hold(&self, asked: &Asked<'_>, mut holding: Holding) -> Result<Held, Not> {
+        let caller = self.caller_of(asked);
+        let named = core::mem::take(&mut holding.item);
+        let act = match (&holding.act, &holding.purpose) {
+            (HoldAct::Free, _) => REMOVE,
+            (HoldAct::Take, HoldPurpose::Renew) => CHANGE,
+            _ => READ,
+        };
+        let (instance, item) = Self::item(asked, &named, &caller, act)?;
+        holding.holder = Some(match holding.holder.take() {
+            Some(holder) => format!("{} on {}", plain(&holder, MAX_TEXT), asked.name),
+            None => asked.name.to_owned(),
+        });
+        holding.item = item.id;
+        holding.caller = caller;
+        // The one who asks does the waiting: a request kept here would hold one of the few its link carries at once.
+        asked
+            .library
+            .hold(instance, &holding, Duration::ZERO)
+            .map_err(|error| cannot(instance, &error))
+    }
+
+    /// Waits for a change of items the peer may see, at most [`WATCHED_AT_ONCE`].
+    fn watch(&self, asked: &Asked<'_>, watching: Watching) -> Result<Watched, Not> {
+        if watching.items.len() > MOST_WATCHED {
+            return Err(refused("too many items to watch at once"));
+        }
+        let caller = self.asking_nobody(asked);
+        let mut vaults: BTreeMap<&str, Vec<Known>> = BTreeMap::new();
+        let mut gone = Vec::new();
+        for known in &watching.items {
+            match Self::item(asked, &known.item, &caller, SEE) {
+                Ok((instance, found)) => {
+                    let known = Known::new(found.id, known.revision.clone());
+                    vaults.entry(instance).or_default().push(known);
+                }
+                // One that is gone is news, and so is one that went to where the peer does not see it.
+                Err(not) if not.outcome == Outcome::Missing => {
+                    gone.push(News::gone(&known.item));
+                }
+                Err(not) => return Err(not),
+            }
+        }
+        let wait = match gone.is_empty() {
+            true => Duration::from_millis(watching.wait_ms.unwrap_or(0)).min(WATCHED_AT_ONCE),
+            false => Duration::ZERO,
+        };
+        let until = Instant::now() + wait;
+        let alone = vaults.len() == 1;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            let mut news = gone.clone();
+            for (instance, items) in &vaults {
+                let mut watching = Watching::default();
+                watching.items.clone_from(items);
+                watching.caller = caller.clone();
+                watching.wait_ms = alone.then(|| u64::try_from(left.as_millis()).unwrap_or(0));
+                let watched = asked
+                    .library
+                    .watch(instance, watching)
+                    .map_err(|error| cannot(instance, &error))?;
+                if !watched.outcome.is_done() {
+                    return Ok(watched);
+                }
+                news.extend(watched.news.into_iter().map(|mut news| {
+                    news.item = format!("{instance}/{}", news.item);
+                    news
+                }));
+            }
+            if alone || !news.is_empty() || left.is_zero() {
+                return Ok(Watched::of(news));
+            }
+            std::thread::sleep(left.min(TURNS_EVERY));
+        }
+    }
+
     /// The vaults the peer may know of, named as its items name them, each with what it may do there. A vault that is another
     /// machine's is left out, unless it is passed on. One that cannot be asked is listed as unavailable.
     fn vaults(&self, asked: &Asked<'_>) -> Vaulted {
@@ -956,9 +1099,9 @@ impl Peers {
                             .items
                             .into_iter()
                             .filter(|item| {
-                                asked.may.see(instance, &item.id)
+                                asked.may.lets(instance, item, SEE)
                                     && (!may_be_session(&item.kind)
-                                        || asked.may.sessions(instance, &item.id))
+                                        || asked.may.lets(instance, item, SESSION_USE))
                             })
                             .filter_map(|item| without_username(&listing, item))
                             .map(|item| shown(instance, item)),
@@ -1049,7 +1192,7 @@ impl Serving for Peers {
         };
         let answer = SshAgent::new(&self.library(peer), offered, self.caller(&name))
             .without_relaying()
-            .only(|entry, key| may.sign(entry, &key.instance, &key.item))
+            .only(|entry, key| may.sign(entry, &key.instance, Spot::new(&key.item, &key.places)))
             .confirming_every_use(settings.confirm)
             .answer(&format!("{} {name:?}, {peer}", self.who.called()), request);
         if self.stands(peer, &name, &settings) {
@@ -1074,13 +1217,12 @@ impl Serving for Peers {
             through: through.iter().map(ToString::to_string).collect(),
         };
         let answer = match asking {
+            asking if !asking.is_one() => {
+                record(&asked, "unknown", "", &Outcome::Refused, None);
+                Looked::not(Outcome::Refused, NOT_ANSWERED).to_value_in(Alloc::wiping())
+            }
             Asking {
                 list: Some(listing),
-                look: None,
-                read: None,
-                write: None,
-                remove: None,
-                vaults: None,
                 ..
             } => {
                 let mut listed = self.list(&asked, listing);
@@ -1092,11 +1234,6 @@ impl Serving for Peers {
             }
             Asking {
                 look: Some(looking),
-                list: None,
-                read: None,
-                write: None,
-                remove: None,
-                vaults: None,
                 ..
             } => {
                 let mut looked = self.look(&asked, &looking);
@@ -1109,11 +1246,6 @@ impl Serving for Peers {
             }
             Asking {
                 write: Some(writing),
-                list: None,
-                look: None,
-                read: None,
-                remove: None,
-                vaults: None,
                 ..
             } => {
                 let item = writing.item.clone().unwrap_or_default();
@@ -1124,11 +1256,6 @@ impl Serving for Peers {
             }
             Asking {
                 remove: Some(removing),
-                list: None,
-                look: None,
-                read: None,
-                write: None,
-                vaults: None,
                 ..
             } => {
                 let item = removing.item.clone();
@@ -1139,11 +1266,6 @@ impl Serving for Peers {
             }
             Asking {
                 read: Some(reading),
-                list: None,
-                look: None,
-                write: None,
-                remove: None,
-                vaults: None,
                 ..
             } => {
                 let item = reading.item.clone();
@@ -1155,13 +1277,7 @@ impl Serving for Peers {
                 read.to_value_in(Alloc::wiping())
             }
             Asking {
-                vaults: Some(_),
-                list: None,
-                look: None,
-                read: None,
-                write: None,
-                remove: None,
-                ..
+                vaults: Some(_), ..
             } => {
                 let mut told = self.vaults(&asked);
                 if !self.stands(peer, &name, &settings) {
@@ -1170,14 +1286,39 @@ impl Serving for Peers {
                 record(&asked, "vaults", "", &told.outcome, told.why.as_deref());
                 told.to_value_in(Alloc::wiping())
             }
-            _ => {
-                record(&asked, "unknown", "", &Outcome::Refused, None);
-                Looked::not(
-                    Outcome::Refused,
-                    "that is not something this machine answers",
-                )
-                .to_value_in(Alloc::wiping())
+            Asking {
+                hold: Some(holding),
+                ..
+            } => {
+                let item = holding.item.clone();
+                let mut held = self.hold(&asked, holding).unwrap_or_else(|not| {
+                    let mut held = Held::not(not.outcome, not.why);
+                    held.needs_person = not.needs_person;
+                    held
+                });
+                if !self.stands(peer, &name, &settings) {
+                    held = Held::not(Outcome::Refused, CHANGED);
+                }
+                record(&asked, "hold", &item, &held.outcome, held.why.as_deref());
+                held.to_value_in(Alloc::wiping())
             }
+            Asking {
+                watch: Some(watching),
+                ..
+            } => {
+                let mut watched = self.watch(&asked, watching).unwrap_or_else(|not| {
+                    let mut watched = Watched::not(not.outcome, not.why);
+                    watched.needs_person = not.needs_person;
+                    watched
+                });
+                if !self.stands(peer, &name, &settings) {
+                    watched = Watched::not(Outcome::Refused, CHANGED);
+                }
+                let why = watched.why.as_deref();
+                record(&asked, "watch", "", &watched.outcome, why);
+                watched.to_value_in(Alloc::wiping())
+            }
+            _ => Looked::not(Outcome::Refused, NOT_ANSWERED).to_value_in(Alloc::wiping()),
         };
         answer.ok()
     }

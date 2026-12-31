@@ -4,7 +4,8 @@ use core::time::Duration;
 
 use guacara_api::guatiao::FromValue;
 use guacara_api::{
-    Listed, Listing, Looked, Looking, Read, Reading, Removing, Vaulted, Vaulting, Writing, Written,
+    Held, Holding, Listed, Listing, Looked, Looking, Read, Reading, Removing, Vaulted, Vaulting,
+    Watched, Watching, Writing, Written,
 };
 use zeroize::Zeroizing;
 
@@ -79,6 +80,25 @@ pub trait Asks {
     /// As [`Asks::request`].
     fn remove(&self, removing: Removing, within: Option<Duration>) -> Result<Written, Error> {
         ask(self, &Asking::remove(removing), within)
+    }
+
+    /// Takes, extends, gives back or tells the holds on an item. When no answer came, it may have been done.
+    ///
+    /// # Errors
+    ///
+    /// As [`Asks::request`].
+    fn hold(&self, holding: Holding, within: Option<Duration>) -> Result<Held, Error> {
+        ask(self, &Asking::hold(holding), within)
+    }
+
+    /// Waits for a change of the items named, at most [`WATCHED_AT_ONCE`](crate::WATCHED_AT_ONCE) whatever `wait_ms` says; done
+    /// with no news when none came. `within` is to be longer than the wait.
+    ///
+    /// # Errors
+    ///
+    /// As [`Asks::request`].
+    fn watch(&self, watching: Watching, within: Option<Duration>) -> Result<Watched, Error> {
+        ask(self, &Asking::watch(watching), within)
     }
 }
 

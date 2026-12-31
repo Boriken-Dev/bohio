@@ -1,4 +1,4 @@
-# guacara/crates/guacara at 2ad3a36d6a865d81857713521663714bddb6ef11, with what it inherits written out.
+# guacara/crates/guacara at 8b09efe1980d34fe1f0de6980b99a9c1ae38b99e, with what it inherits written out.
 test = [{ name = "cache_file", required-features = ["cache-file", "config-file"] }, { name = "mcp_caller", required-features = ["mcp"] }, { name = "inject", required-features = ["inject"] }, { name = "sign", required-features = ["sign"] }, { name = "ssh_agent", required-features = ["ssh-agent"] }, { name = "peers", required-features = ["peers"] }, { name = "onward", required-features = ["peers"] }, { name = "routes", required-features = ["routes"] }, { name = "serve", required-features = ["serve"] }, { name = "rest", required-features = ["rest"] }, { name = "share", required-features = ["peers"] }, { name = "config", required-features = ["config-file"] }]
 [package]
 name = "guacara"
@@ -37,7 +37,7 @@ config-file = ["dep:anycfg", "dep:guatiao-serde"]
 path = "crates/guacara-api"
 [dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
+rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552"
 features = ["provider", "registry"]
 [dependencies.tracing]
 version = "0.1"
@@ -55,11 +55,11 @@ path = "crates/guacara-link"
 optional = true
 [dependencies.batey]
 git = "https://github.com/Boriken-Dev/batey"
-rev = "d060884115d06e280c4df55866a60c4a00842f4f"
+rev = "23d06d2efc4dfa5041d4d367763d0f15b9286084"
 optional = true
 [dependencies.batey-net]
 git = "https://github.com/Boriken-Dev/batey"
-rev = "d060884115d06e280c4df55866a60c4a00842f4f"
+rev = "23d06d2efc4dfa5041d4d367763d0f15b9286084"
 features = ["routes"]
 optional = true
 [dependencies.axum]
@@ -74,7 +74,7 @@ features = ["net", "rt-multi-thread", "sync", "time"]
 optional = true
 [dependencies.coqui-access-kit]
 git = "https://github.com/Boriken-Dev/coqui-access"
-rev = "7fd0eeb90aba927061b65bcd54edf3fc0be79f80"
+rev = "ff0f8f358da0566ab9e99a4d926ab29ab0615e19"
 optional = true
 [dependencies.sysinfo]
 version = "0.38"
@@ -101,7 +101,7 @@ features = ["edit"]
 optional = true
 [dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
+rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552"
 features = ["anycfg", "toml", "json"]
 optional = true
 [dependencies.getrandom]
@@ -156,7 +156,7 @@ optional = true
 [target."cfg(not(target_family = \"wasm\"))".dependencies]
 [target."cfg(not(target_family = \"wasm\"))".dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
+rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552"
 features = ["provider", "load"]
 [target."cfg(not(target_family = \"wasm\"))".dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
@@ -192,7 +192,7 @@ default-features = false
 features = ["alloc"]
 [dev-dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
+rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552"
 features = ["toml", "json"]
 [dev-dependencies.ssh-key]
 version = "0.7"

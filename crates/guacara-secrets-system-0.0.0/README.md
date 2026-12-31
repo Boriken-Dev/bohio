@@ -60,13 +60,16 @@ guacara list keys
 | field | default | what |
 | --- | --- | --- |
 | `service` | `guacara` | the name every entry of the instance lives under, so another program's entries and these never meet, and two installations never share an entry; at most 64 characters once escaped |
+| `others` | `false` | whether what other programs keep in the system's store is listed too, as `other:<name>`; it can be read and removed, never changed. The system may ask before it shows one |
 
 An unknown key is refused.
 
 ## Behaviour worth knowing
 
 - **Locked, and the system's own window.** `can_lock` is true: the system locks its store, and `unlock` asks the system
-  to open it; `lock` is unsupported. `unlock` takes no secret (one is `refused`, and quoted nowhere). Unattended, it
+  to open it; `lock` is unsupported. `unlock` takes no secret (one is `refused`, and quoted nowhere),
+  except on Linux where GNOME Keyring runs: there the password opens the keyring, or makes
+  the first one, with nobody at the screen, and `state` says `takes_secret: true`. Unattended, it
   answers `locked` with `needs_person` and shows nothing. Attended, it asks the system for its window and answers
   `waiting` at once (the host watches `state`; a second `unlock` makes no second window); a window closed without
   opening the store is `refused` once, and the next `unlock` asks again. `state` answers `locked` with
