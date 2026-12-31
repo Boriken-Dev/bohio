@@ -16,6 +16,9 @@ build/
 **/flutter/ephemeral/
 **/*.rs.bk
 __pycache__/
+# What commands give a web build: the WebAssembly module and the engine's fallback fonts.
+/ui/web/guatiao_intake.wasm
+/ui/web/assets/
 
 # Editors and systems
 .idea/

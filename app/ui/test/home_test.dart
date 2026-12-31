@@ -6,6 +6,7 @@ import 'dart:ui' show Display;
 import 'package:bohio_app/main.dart';
 import 'package:bohio_app/src/collection/shelf.dart';
 import 'package:bohio_app/src/core/core.dart';
+import 'package:bohio_app/src/core/native_core.dart';
 import 'package:bohio_app/src/core/protocols.g.dart';
 import 'package:bohio_app/src/look.dart';
 import 'package:bohio_app/src/screens/collection_tree.dart';
@@ -19,6 +20,7 @@ import 'package:bohio_app/src/sessions/reaches.dart';
 import 'package:bohio_app/src/sessions/search.dart' show leadsTo;
 import 'package:bohio_app/src/sessions/session.dart';
 import 'package:bohio_app/src/sessions/own_terminal.dart';
+import 'package:bohio_app/src/sessions/system_terminal.dart';
 import 'package:bohio_app/src/sessions/sessions.dart';
 import 'package:bohio_app/src/start.dart';
 import 'package:caney/caney.dart';
@@ -38,6 +40,12 @@ import 'played_vaults.dart';
 
 /// A core the test plays: it keeps what it was asked, and tells what the test says happened.
 class PlayedCore implements Core {
+  @override
+  bool serves = true;
+
+  @override
+  bool readsFiles = true;
+
   final opened = <Open>[];
   final asked = <String>[];
 
@@ -121,8 +129,12 @@ class PlayedCore implements Core {
     options: {'show': request.surface.toDart()},
   );
 
+  /// What the collection is held back by, where the test says.
+  Future<void>? reads;
+
   @override
   Future<Collection> collection() async {
+    if (reads case final held?) await held;
     if (nothingKept case final words?) throw BadValue(1, words);
     return kept;
   }
@@ -590,7 +602,8 @@ void main() {
     core = PlayedCore()..kept.filling = real;
     first?.call(core);
     sessions = Sessions(core, ownTerminal: ownTerminal);
-    await sessions.shelf.ready;
+    // One that is held back is drawn while it is being read.
+    if (core.reads == null) await sessions.shelf.ready;
     if (opens != null) sessions.open(opens);
     await tester.pumpWidget(
       WindowsHost.wrap(
@@ -1276,6 +1289,65 @@ void main() {
     // A notice still counts its time.
     await tester.pumpWidget(const SizedBox());
     notices.dispose();
+  });
+
+  testWidgets('moves that wait are one, and presses and keys are not', (
+    tester,
+  ) async {
+    await start(tester);
+    await openTo(tester, 'there', 'Screen');
+    core.isOpen();
+    await tester.pump();
+    final session = sessions.shown! as DesktopSession;
+    core
+      ..asked.clear()
+      ..lag = () => const Duration(milliseconds: 50);
+    session
+      ..pointer(1, 1, 0)
+      ..pointer(2, 2, 0)
+      ..pointer(3, 3, 0)
+      ..pointer(3, 3, 1)
+      ..pointer(4, 4, 1)
+      ..pointer(5, 5, 1)
+      ..key(0x61, 1, true)
+      ..pointer(6, 6, 1)
+      ..pointer(6, 6, 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(core.asked, [
+      '1 pointer 3,3 0',
+      '1 pointer 3,3 1',
+      '1 pointer 5,5 1',
+      '1 key 61 true',
+      '1 pointer 6,6 1',
+      '1 pointer 6,6 0',
+    ]);
+    core.lag = null;
+  });
+
+  testWidgets('a page says that it reads, and offers only what it has', (
+    tester,
+  ) async {
+    final read = Completer<void>();
+    await start(
+      tester,
+      size: wide,
+      first: (core) => core
+        ..serves = false
+        ..readsFiles = false
+        ..reads = read.future,
+    );
+    expect(find.text('Reading what is kept…'), findsOne);
+    expect(find.text('Sharing'), findsNothing);
+    read.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Reading what is kept…'), findsNothing);
+    expect(find.text('Nothing kept yet'), findsOne);
+    expect(find.text('Open a machine and keep it.'), findsOne);
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Export all that is kept'), findsOne);
+    expect(find.text('Import connections'), findsNothing);
   });
 
   testWidgets('a screen is drawn, and has the keyboard and the pointer', (
@@ -2762,7 +2834,11 @@ void main() {
     await start(
       tester,
       size: wide,
-      ownTerminal: OwnTerminal(system: 'linux', environment: {}, beside: '/no'),
+      ownTerminal: SystemTerminal(
+        system: 'linux',
+        environment: {},
+        beside: '/no',
+      ),
       first: (core) => core.kept
         ..put(
           const Connection(

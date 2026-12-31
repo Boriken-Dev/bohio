@@ -128,10 +128,18 @@ class _HomeState extends State<Home> {
   late BoundShortcuts _bound = _bind();
 
   /// Follows the keys the person gave the shortcuts.
+  /// Whether nothing can be kept, which some of the frame hangs on.
+  bool _refused = false;
+
   void _takeShortcuts() {
     final table = shortcutsWith(_sessions.shelf.choices.shortcuts);
-    if (mapEquals(table.overrides, _shortcuts.overrides)) return;
+    final refused = _sessions.shelf.why != null;
+    if (refused == _refused &&
+        mapEquals(table.overrides, _shortcuts.overrides)) {
+      return;
+    }
     setState(() {
+      _refused = refused;
       _shortcuts = table;
       _bound = _bind();
     });
@@ -468,7 +476,7 @@ class _HomeState extends State<Home> {
           ),
       ],
       onOpened: () => _frame.frame?.select('sessions'),
-      onLeads: _sessions.shelf.why != null
+      onLeads: !_sessions.shelf.keeps
           ? null
           : (machine, leads) => unawaited(
               actions.edit(
@@ -480,11 +488,11 @@ class _HomeState extends State<Home> {
                 ),
               ),
             ),
-      onKeep: _sessions.shelf.why == null
+      onKeep: _sessions.shelf.keeps
           ? (machine, way) =>
                 unawaited(_keepFound(context, machine, way, source))
           : null,
-      onMoved: _sessions.shelf.why == null
+      onMoved: _sessions.shelf.keeps
           ? (kept, way) => unawaited(_moveTo(context, kept, way))
           : null,
       onChoose: _choose,
@@ -582,8 +590,7 @@ class _HomeState extends State<Home> {
 
   /// Closes the tab of [session], and offers to keep what was opened once and worked.
   void _part(Session session) {
-    final offers =
-        !session.isKept && session.wasOpen && _sessions.shelf.why == null;
+    final offers = !session.isKept && session.wasOpen && _sessions.shelf.keeps;
     final title = session.title;
     _sessions.close(session);
     if (!offers) return;
@@ -772,15 +779,16 @@ class _HomeState extends State<Home> {
                 onOpen: () => _frame.frame?.select('sessions'),
               ),
             ),
-            AppSection(
-              id: 'sharing',
-              label: 'Sharing',
-              icon: Icons.share_outlined,
-              keep: false,
-              badge: _sessions.sharing.waiting,
-              main: (_) =>
-                  SharingPage(sessions: _sessions, livesOn: _window != null),
-            ),
+            if (_sessions.core.serves)
+              AppSection(
+                id: 'sharing',
+                label: 'Sharing',
+                icon: Icons.share_outlined,
+                keep: false,
+                badge: _sessions.sharing.waiting,
+                main: (_) =>
+                    SharingPage(sessions: _sessions, livesOn: _window != null),
+              ),
             AppSection(
               id: 'settings',
               label: 'Settings',
@@ -845,12 +853,13 @@ class _HomeState extends State<Home> {
                     key: ValueKey(('connect', _linked)),
                     address: _linked,
                     core: _sessions.core,
-                    isFirst: _sessions.shelf.all.isEmpty,
+                    isFirst:
+                        !_sessions.shelf.reading && _sessions.shelf.all.isEmpty,
                     onOpen: _sessions.open,
-                    onKeep: _sessions.shelf.why == null
+                    onKeep: _sessions.shelf.keeps
                         ? (request) => unawaited(_keep(context, request))
                         : null,
-                    onSettings: _sessions.shelf.why == null
+                    onSettings: _sessions.shelf.keeps
                         ? (request) => unawaited(_openOnce(context, request))
                         : null,
                   ),
@@ -1173,7 +1182,7 @@ class _HomeState extends State<Home> {
           onPressed: session.refresh,
         ),
       ],
-      if (!session.isKept && session.wasOpen && _sessions.shelf.why == null)
+      if (!session.isKept && session.wasOpen && _sessions.shelf.keeps)
         Builder(
           builder: (context) => ToolButton(
             icon: Icons.bookmark_add_outlined,

@@ -155,20 +155,23 @@ class SettingsPage extends StatelessWidget {
                   title: 'What is kept',
                   children: [
                     SettingsRow(
-                      title: _counted(shelf),
+                      title: shelf.reading
+                          ? 'Reading what is kept…'
+                          : _counted(shelf),
                       content: SelectableText(
                         shelf.location ?? shelf.why ?? '',
                       ),
                     ),
-                    SettingsRow(
-                      title: 'Import connections',
-                      description: 'From PuTTY, mRemoteNG, Remmina, a Remote Desktop file or another Bohío app. You choose what is kept.',
-                      control: OutlinedButton(
-                        onPressed: () =>
-                            unawaited(importInto(context, shelf, null)),
-                        child: const Text('Import'),
+                    if (sessions.core.readsFiles)
+                      SettingsRow(
+                        title: 'Import connections',
+                        description: 'From PuTTY, mRemoteNG, Remmina, a Remote Desktop file or another Bohío app. You choose what is kept.',
+                        control: OutlinedButton(
+                          onPressed: () =>
+                              unawaited(importInto(context, shelf, null)),
+                          child: const Text('Import'),
+                        ),
                       ),
-                    ),
                     SettingsRow(
                       title: 'Export all that is kept',
                       description: 'To a file that Bohío imports on another computer. Passwords are not in it, but where they are kept is.',

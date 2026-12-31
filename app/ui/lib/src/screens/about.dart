@@ -1,11 +1,10 @@
-import 'dart:ffi' show Abi;
-import 'dart:io' show Platform;
-
 import 'package:caney/caney.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../look.dart';
+import '../system_native.dart'
+    if (dart.library.js_interop) '../system_web.dart';
 
 /// Which version of the app this is and what it runs on, for a report of a fault: nothing of it names the machine or the person.
 String aboutText() {
@@ -19,8 +18,8 @@ String aboutText() {
       : 'debug';
   return [
     [brand.name, if (name != '') name, if (number != '') '($number)'].join(' '),
-    '${Platform.operatingSystem}: ${Platform.operatingSystemVersion}',
-    '${Abi.current()}, $mode build',
+    systemName(),
+    '${builtFor()}, $mode build',
   ].join('\n');
 }
 

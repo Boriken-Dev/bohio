@@ -72,7 +72,7 @@ class SessionView extends StatelessWidget {
         final session = this.session;
         final choices = shelf.choices;
         // With nowhere to keep it, nothing is offered to be chosen.
-        final keeps = shelf.why == null;
+        final keeps = shelf.keeps;
         if (session.question case final question?) {
           return QuestionView(
             session: session,

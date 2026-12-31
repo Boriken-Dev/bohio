@@ -32,7 +32,7 @@ class SeekersPane extends StatelessWidget {
     listenable: shelf,
     builder: (context, _) => SidePane(
       title: 'Find machines',
-      trailing: shelf.why != null
+      trailing: !shelf.keeps
           ? null
           : ToolButton(
               icon: Icons.add,

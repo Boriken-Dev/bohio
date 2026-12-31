@@ -34,6 +34,7 @@ dependencies:
       ref: 0f8ef9acf2ef1baa42c2e353cda02d13a5797597
   material_ui: ^1.11.1
   path_provider: ^2.1.5
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_lints: ^6.0.0

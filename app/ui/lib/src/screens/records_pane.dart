@@ -34,9 +34,13 @@ class RecordsPane extends StatelessWidget {
     trailing: ToolButton(
       icon: Icons.add,
       tooltip: 'Add',
-      onPressed: () => actions.edit(make()),
+      onPressed: actions.sessions.shelf.reading
+          ? null
+          : () => actions.edit(make()),
     ),
-    body: records.isEmpty
+    body: actions.sessions.shelf.reading
+        ? const EmptyState(title: 'Reading what is kept…')
+        : records.isEmpty
         ? EmptyState(title: 'None yet', body: empty)
         : ListView(
             children: [

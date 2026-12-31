@@ -97,13 +97,7 @@ class RecordPage extends StatelessWidget {
   /// What a connection opens with, each with whose it is.
   Widget _opens(Connection connection) {
     final resolved = _shelf.resolvedOf(connection.id);
-    if (resolved == null) {
-      return SettingsGroup(
-        children: [
-          _Fact('It cannot be read', _shelf.refusalOf(connection.id) ?? ''),
-        ],
-      );
-    }
+    if (resolved == null) return const SizedBox.shrink();
     String from(String kind, String id) {
       if (id == connection.id) return 'its own';
       final name = _shelf[id]?.name;

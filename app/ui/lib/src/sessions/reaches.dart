@@ -121,7 +121,7 @@ class Reaches extends ChangeNotifier {
   /// Where [connection] leads, to be compared.
   String _placeOf(Connection connection) {
     final resolved = shelf.resolvedOf(connection.id);
-    if (resolved == null) return shelf.refusalOf(connection.id) ?? '';
+    if (resolved == null) return '';
     return [
       resolved.scheme,
       resolved.options['carrier']?.value,

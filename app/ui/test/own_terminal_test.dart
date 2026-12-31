@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:bohio_app/src/sessions/own_terminal.dart';
+import 'package:bohio_app/src/sessions/system_terminal.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -12,12 +12,12 @@ void main() {
   });
   tearDown(() => folder.deleteSync(recursive: true));
 
-  OwnTerminal terminal(
+  SystemTerminal terminal(
     String system, {
     Set<String> installed = const {},
     Map<String, String> environment = const {},
     String? config,
-  }) => OwnTerminal(
+  }) => SystemTerminal(
     system: system,
     environment: environment,
     beside: folder.path,

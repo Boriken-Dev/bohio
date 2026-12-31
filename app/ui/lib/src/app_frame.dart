@@ -9,6 +9,7 @@ class AppFrame extends StatelessWidget {
     super.key,
     required this.appearance,
     this.television = false,
+    this.above,
     required this.home,
   });
 
@@ -17,6 +18,9 @@ class AppFrame extends StatelessWidget {
   /// Seen from across a room and steered with a remote.
   final bool television;
   final Widget home;
+
+  /// What stands over the pages, whichever is shown.
+  final Widget? above;
 
   @override
   Widget build(BuildContext context) => AppearanceBuilder(
@@ -32,12 +36,22 @@ class AppFrame extends StatelessWidget {
       locale: look.locale,
       supportedLocales: look.supportedLocales,
       localizationsDelegates: look.localizationsDelegates,
-      builder: (context, child) => television
-          ? ShellReachScope(
-              reach: const ShellReach.television(),
-              child: look.builder(context, child),
-            )
-          : look.builder(context, child),
+      builder: (context, child) {
+        final pages = above == null
+            ? child
+            : Column(
+                children: [
+                  above!,
+                  Expanded(child: child!),
+                ],
+              );
+        return television
+            ? ShellReachScope(
+                reach: const ShellReach.television(),
+                child: look.builder(context, pages),
+              )
+            : look.builder(context, pages);
+      },
       home: home,
     ),
   );

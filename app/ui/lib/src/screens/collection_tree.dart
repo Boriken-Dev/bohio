@@ -70,7 +70,7 @@ class _CollectionTreeState extends State<CollectionTree> {
       _tags.retainAll(tags);
       return SidePane(
         title: 'Connections',
-        trailing: _shelf.why == null
+        trailing: _shelf.keeps
             ? Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -137,11 +137,15 @@ class _CollectionTreeState extends State<CollectionTree> {
                 title: 'Nothing can be kept',
                 body: _shelf.why,
               )
+            : _shelf.reading
+            ? const EmptyState(title: 'Reading what is kept…')
             : roots.isEmpty
-            ? const EmptyState(
+            ? EmptyState(
                 icon: Icons.bookmark_border,
                 title: 'Nothing kept yet',
-                body: 'Open a machine and keep it, or import what another tool has: see the settings.',
+                body: widget.sessions.core.readsFiles
+                    ? 'Open a machine and keep it, or import what another tool has: see the settings.'
+                    : 'Open a machine and keep it.',
               )
             : FirstFocus(
                 child: ItemTree<Record>(

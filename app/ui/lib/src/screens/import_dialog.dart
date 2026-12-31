@@ -118,7 +118,7 @@ class ImportDialogState extends State<ImportDialog> {
 
   /// The protocols that open here; null when it cannot be told.
   Iterable<String>? _schemes() =>
-      widget.shelf.why == null ? widget.shelf.forms().settings.keys : null;
+      widget.shelf.keeps ? widget.shelf.forms().settings.keys : null;
 
   // Kept once, however often the button is pressed before the answer.
   bool _keeping = false;

@@ -1,0 +1,185 @@
+/* The splash of a page built with caney: shown from the first byte until the app's first frame (caney_splash.js removes it).
+   Set the --caney-splash-* properties in the page's own style sheet to take the app's colours. */
+:root {
+  --caney-ground: var(--caney-look-light);
+  --caney-splash-bg: #f6f8f8;
+  --caney-splash-fg: #3a4650;
+  --caney-splash-mark: #2f5d8a;
+  --caney-splash-track: #d5dde1;
+  --caney-splash-bar: #2f5d8a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --caney-ground: var(--caney-look-dark);
+    --caney-splash-bg: #101820;
+    --caney-splash-fg: #b8c4cc;
+    --caney-splash-mark: #8fb4d9;
+    --caney-splash-track: #2b3a46;
+    --caney-splash-bar: #8fb4d9;
+  }
+}
+
+/* The mode chosen in the app, over the system's (caney_mode.js). Colours of the app's own take the same two selectors. */
+:root[data-caney-mode="light"] {
+  --caney-ground: var(--caney-look-light);
+  --caney-splash-bg: #f6f8f8;
+  --caney-splash-fg: #3a4650;
+  --caney-splash-mark: #2f5d8a;
+  --caney-splash-track: #d5dde1;
+  --caney-splash-bar: #2f5d8a;
+}
+
+:root[data-caney-mode="dark"] {
+  --caney-ground: var(--caney-look-dark);
+  --caney-splash-bg: #101820;
+  --caney-splash-fg: #b8c4cc;
+  --caney-splash-mark: #8fb4d9;
+  --caney-splash-track: #2b3a46;
+  --caney-splash-bar: #8fb4d9;
+}
+
+/* --caney-ground is the chosen look's own, where the page lists its looks (caney_mode.js): without, the splash's. */
+html,
+body {
+  margin: 0;
+  background: var(--caney-ground, var(--caney-splash-bg));
+}
+
+#caney-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: var(--caney-ground, var(--caney-splash-bg));
+  color: var(--caney-splash-fg);
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  transition: opacity 0.15s ease-out;
+}
+
+#caney-splash.caney-done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The app's mark, an <img> or an inline <svg> that fills the slot. */
+#caney-splash .caney-splash-mark {
+  width: 72px;
+  height: 72px;
+  color: var(--caney-splash-mark);
+  fill: var(--caney-splash-mark);
+  animation: caney-splash-breathe 1.6s ease-in-out infinite;
+}
+
+#caney-splash .caney-splash-mark > * {
+  width: 100%;
+  height: 100%;
+}
+
+#caney-splash .caney-splash-bar {
+  width: 160px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--caney-splash-track);
+}
+
+#caney-splash .caney-splash-bar > span {
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--caney-splash-bar);
+  animation: caney-splash-slide 1.2s ease-in-out infinite;
+}
+
+/* Once the loader reports a stage, the bar is a width, not a sweep. */
+#caney-splash[data-stage] .caney-splash-bar > span {
+  animation: none;
+  transition: width 0.3s ease-out;
+}
+
+#caney-splash[data-stage="1"] .caney-splash-bar > span {
+  width: 40%;
+}
+
+#caney-splash[data-stage="2"] .caney-splash-bar > span {
+  width: 70%;
+}
+
+#caney-splash[data-stage="3"] .caney-splash-bar > span {
+  width: 90%;
+}
+
+#caney-splash .caney-splash-text {
+  margin: 0;
+  letter-spacing: 0.02em;
+}
+
+@keyframes caney-splash-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes caney-splash-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #caney-splash,
+  #caney-splash[data-stage] .caney-splash-bar > span {
+    transition: none;
+  }
+
+  #caney-splash .caney-splash-mark {
+    animation: none;
+  }
+
+  /* No sweep: the bar waits as a part of the track. */
+  #caney-splash .caney-splash-bar > span {
+    width: 30%;
+    animation: none;
+  }
+}
+
+/* The start is slow or failed: the words say so, and a button loads the page again. */
+#caney-splash .caney-splash-reload {
+  font: inherit;
+  color: var(--caney-splash-bg);
+  background: var(--caney-splash-fg);
+  border: 0;
+  border-radius: 4px;
+  padding: 8px 20px;
+  cursor: pointer;
+}
+
+#caney-splash .caney-splash-reload[hidden] {
+  display: none;
+}
+
+#caney-splash .caney-splash-reload:focus-visible {
+  outline: 2px solid var(--caney-splash-bar);
+  outline-offset: 2px;
+}
+
+/* A failed start has nothing left to load. */
+#caney-splash[data-state="failed"] .caney-splash-bar {
+  display: none;
+}
+
+#caney-splash[data-state="failed"] .caney-splash-mark {
+  animation: none;
+}

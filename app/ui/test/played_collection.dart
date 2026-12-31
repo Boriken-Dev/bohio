@@ -1,3 +1,4 @@
+import 'package:bohio_app/src/core/contents.g.dart';
 import 'package:bohio_app/src/core/core.dart';
 import 'package:guatiao/guatiao.dart' show BadValue;
 
@@ -26,7 +27,22 @@ class PlayedCollection implements Collection {
   }
 
   @override
-  Future<List<ContentsRecordsItem>> contents() async => records.values.toList();
+  Future<Contents> contents() async => Contents(
+    changes: _changes,
+    records: [
+      for (final each in records.values)
+        ContentsRecordsItem(
+          revision: each.revision,
+          record: each.record,
+          resolved: switch (each.record) {
+            final Connection connection => ContentsRecordsItemResolved.fromDart(
+              (await resolve(connection)).toDart(),
+            ),
+            _ => null,
+          },
+        ),
+    ],
+  );
 
   @override
   Future<int> changes() async => _changes;

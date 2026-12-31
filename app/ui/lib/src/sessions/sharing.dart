@@ -83,7 +83,10 @@ class Sharing extends ChangeNotifier {
 
   /// Follows what the person chose, here or in another program.
   void _follow() {
-    final at = shelf.choices.shareAt ?? const [];
+    // What is chosen for the app that serves is left alone by one that cannot.
+    final at = core.serves
+        ? shelf.choices.shareAt ?? const <String>[]
+        : const <String>[];
     final announce = shelf.choices.announce ?? true;
     if (!listEquals(at, _at) || announce != _announce) {
       _at = at;

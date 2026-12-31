@@ -44,6 +44,9 @@ class _ConnectFormState extends State<ConnectForm> {
   /// What the person chose, if they did.
   OpenSurface? _chosen;
 
+  /// Keeps what is typed, and its focus, as [ConnectForm.isFirst] changes.
+  final _form = GlobalKey();
+
   OpenSurface get _surface =>
       _chosen ?? widget.core.spoken.usualOf(_address.text);
 
@@ -78,6 +81,7 @@ class _ConnectFormState extends State<ConnectForm> {
     final look = LookTokens.of(context);
     final words = Theme.of(context).textTheme;
     final form = Center(
+      key: _form,
       child: SingleChildScrollView(
         padding: EdgeInsets.all(look.gap),
         child: ConstrainedBox(

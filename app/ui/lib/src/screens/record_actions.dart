@@ -56,12 +56,13 @@ class RecordActions {
         icon: Icons.dns_outlined,
         onPressed: () => _fill(Host(id: newId(), name: '', parent: parent?.id)),
       ),
-      ShellMenuItem(
-        label: 'Import connections',
-        icon: Icons.move_to_inbox_outlined,
-        onPressed: () =>
-            unawaited(importInto(context, _shelf, parent as Folder?)),
-      ),
+      if (sessions.core.readsFiles)
+        ShellMenuItem(
+          label: 'Import connections',
+          icon: Icons.move_to_inbox_outlined,
+          onPressed: () =>
+              unawaited(importInto(context, _shelf, parent as Folder?)),
+        ),
     ],
   ];
 
@@ -128,7 +129,7 @@ class RecordActions {
         icon: Icons.key_off_outlined,
         onPressed: () => unawaited(letGo(record, name)),
       ),
-    if (record is! Profile && record is! Source)
+    if (sessions.core.serves && record is! Profile && record is! Source)
       for (final guest in _shelf.shared().guests)
         ShellMenuItem(
           label: 'Share with ${guest.name}',

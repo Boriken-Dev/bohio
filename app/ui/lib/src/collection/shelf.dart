@@ -21,15 +21,21 @@ class Shelf extends ChangeNotifier {
   var _kept = <String, ContentsRecordsItem>{};
   var _inside = <String?, List<Record>>{};
   var _resolved = <String, Resolved>{};
-  var _refused = <String, String>{};
   var _history = const <HistoryOpeningsItem>[];
   var _trusted = const <TrustedMachinesMachinesItem>[];
   var _shared = const Shared(guests: [], shares: []);
   String? _location;
   Forms? _forms;
 
+  /// Whether it is still being read for the first time, or again from the start.
+  bool get reading => _reading;
+  bool _reading = true;
+
   /// Why nothing is kept; null while something can be.
   String? get why => _why;
+
+  /// Whether something can be kept: it has been read, and was not refused.
+  bool get keeps => _why == null && !_reading;
 
   Iterable<Record> get all => _kept.values.map((each) => each.record);
 
@@ -74,24 +80,34 @@ class Shelf extends ChangeNotifier {
 
   Future<void> _open() async {
     try {
-      final collection = await _core.collection();
-      _forms = await collection.forms();
-      _location = await collection.location();
-      _collection = collection;
+      _collection = await _core.collection();
       await _read();
     } on GuatiaoException catch (refusal) {
       _collection = null;
       _why = refusal.message;
+      _reading = false;
       notifyListeners();
     }
   }
+
+  /// Reads it from the start, as of a core that is new.
+  Future<void> reopen() => _turn(() {
+    _why = null;
+    _forms = null;
+    _location = null;
+    _reading = true;
+    notifyListeners();
+    return _open();
+  });
 
   /// Reads it again if another program changed it.
   Future<void> look() => _turn(() async {
     final collection = _collection;
     if (collection == null) return;
-    if (await collection.changes() != _changes ||
-        await collection.choices() != _choices) {
+    final changes = collection.changes();
+    final choices = collection.choices();
+    await Future.wait<Object?>([changes, choices]);
+    if (await changes != _changes || await choices != _choices) {
       await _read();
     } else {
       await _readBeside(collection);
@@ -110,36 +126,31 @@ class Shelf extends ChangeNotifier {
 
   Future<void> _read() async {
     final collection = _collection!;
-    // First, so that a change made meanwhile is one still to be read.
-    final changes = await collection.changes();
-    final choices = await collection.choices();
-    final contents = await collection.contents();
-    final resolved = <String, Resolved>{};
-    final refused = <String, String>{};
-    Future<void> resolve(Connection connection) async {
-      try {
-        resolved[connection.id] = await collection.resolve(connection);
-      } on GuatiaoException catch (refusal) {
-        refused[connection.id] = refusal.message;
-      }
-    }
-
-    await Future.wait([
-      for (final each in contents)
-        if (each.record case final Connection connection) resolve(connection),
-    ]);
-    final history = await collection.history();
-    final trusted = await collection.trusted();
-    final shared = await collection.shared();
+    // All of them go out together, for a core that is a link away.
+    final forms = _forms == null ? collection.forms() : Future.value(_forms!);
+    final location = _location == null
+        ? collection.location()
+        : Future.value(_location!);
+    final contents = collection.contents();
+    final choices = collection.choices();
+    final beside = _beside(collection);
+    await Future.wait<Object?>([forms, location, contents, choices, beside]);
+    final read = await contents;
     // All at once, so that nothing is drawn of one reading beside another.
-    _changes = changes;
-    _choices = choices;
-    _resolved = resolved;
-    _refused = refused;
+    _forms = await forms;
+    _location = await location;
+    _changes = read.changes;
+    _choices = await choices;
+    final (history, trusted, shared) = await beside;
     _history = history;
     _trusted = trusted;
     _shared = shared;
-    _kept = {for (final each in contents) each.record.id: each};
+    _resolved = {
+      for (final each in read.records)
+        if (each.resolved case final resolved?)
+          each.record.id: Resolved.fromDart(resolved.toDart()),
+    };
+    _kept = {for (final each in read.records) each.record.id: each};
     _inside = {};
     for (final record in all) {
       if (record is Profile || record is Source) continue;
@@ -149,13 +160,22 @@ class Shelf extends ChangeNotifier {
     for (final list in _inside.values) {
       list.sort(_before);
     }
+    _reading = false;
     notifyListeners();
   }
 
+  /// What changes with no record changing.
+  Future<(List<HistoryOpeningsItem>, List<TrustedMachinesMachinesItem>, Shared)>
+  _beside(Collection collection) async {
+    final history = collection.history();
+    final trusted = collection.trusted();
+    final shared = collection.shared();
+    await Future.wait<Object?>([history, trusted, shared]);
+    return (await history, await trusted, await shared);
+  }
+
   Future<void> _readBeside(Collection collection) async {
-    final history = await collection.history();
-    final trusted = await collection.trusted();
-    final shared = await collection.shared();
+    final (history, trusted, shared) = await _beside(collection);
     String drawn() => [
       for (final each in _history) each.toDart(),
       for (final each in _trusted) each.toDart(),
@@ -228,10 +248,8 @@ class Shelf extends ChangeNotifier {
     return _there.resolve(connection);
   }
 
-  /// What the kept connection [id] opens with, as it was read; null where that was refused, and [refusalOf] says why.
+  /// What the kept connection [id] opens with, as it was read; null for what is not one.
   Resolved? resolvedOf(String id) => _resolved[id];
-
-  String? refusalOf(String id) => _refused[id];
 
   /// The connections that open with a value of the profile or the source [record].
   List<Connection> using(Record record) => [
