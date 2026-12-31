@@ -104,10 +104,14 @@ Offers `status`, `off` (`shutdown.exe /s /f /t 0`), `soft_off` (`/s /t 0`, which
 `GONE` with the reason: a machine that is off cannot be told from one that is away. An action answers `on` with `done` false once
 `shutdown.exe` took it, `unknown` when the connection was lost while it ran, `REFUSED` when the account may not.
 
+The account needs the right "Force shutdown from a remote system" (`SeRemoteShutdownPrivilege`), which only administrators have
+at first; membership of Remote Management Users is not enough. After a `reset` the machine still answers for some seconds.
+
 ## Tests
 
 `cargo test -p bohio-nt`: the settings, the shares' top, power against a fake, and `tests/sign_in.rs` against servers on 127.0.0.1
 (a refused password is not sent by another part; an attended source asks once). `tests/real_server.rs` is ignored: from one source it
 runs `bohio_api::contract`'s exec, terminal and files suites and opens the desktop until a picture comes, on the machine named by
 `BOHIO_NT_ADDRESS`, `_USER`, `_DOMAIN`, `_PASSWORD` and `_SHARE`
-(`cargo test -p bohio-nt --test real_server -- --ignored`). It runs no power action.
+(`cargo test -p bohio-nt --test real_server one_source -- --ignored`). Its other test restarts the machine, and only with
+`BOHIO_NT_RESTART=yes`.
