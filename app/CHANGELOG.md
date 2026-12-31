@@ -59,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   ssh machine. The relay only carries the bytes, what is asked about it goes under its own name, and nothing is ever tried
   directly instead. It serves nodes (`tcp`, `ws`), ssh, telnet and the serial lines of its kind, VNC and RDP.
 - `bohio-app-cli protocols` and `schema SCHEME`: what it opens by itself, and the settings of each as a JSON Schema.
+- `bohio-app-cli find [SOURCE]`: what announces itself, or what a kept source finds, as text or JSON.
 - `bohio-app-cli add`, `rename`, `move` and `remove` change what is kept.
 - `bohio-app-cli profiles`: the kept profiles with what each applies to and gives, and which give a connection something.
 - `bohio-app-cli connect` to a machine that shows a screen starts the app with it; `--gui` and `--terminal` force either.

@@ -69,6 +69,14 @@ pub enum Command {
         #[arg(long)]
         yes: bool,
     },
+    /// Look once for machines: what announces itself, or what a kept source finds
+    Find {
+        /// A kept source's name or id
+        source: Option<String>,
+        /// How it is written
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
     /// The kept profiles, the highest priority first
     Profiles {
         /// Only those that give something to this connection, and what

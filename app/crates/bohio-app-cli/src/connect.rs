@@ -194,10 +194,7 @@ fn find(places: &Places, args: &ConnectArgs, world: &mut World<'_>) -> Result<Ta
         let words = format!("no connection is named {}", quoted(&address));
         return Err(Failure::usage(words));
     }
-    let screen = matches!(
-        bohio_app::usual_surface(&address),
-        Surface::Desktop { .. }
-    );
+    let screen = matches!(bohio_app::usual_surface(&address), Surface::Desktop { .. });
     if args.gui || (screen && !args.terminal) {
         // What does not read may hold a secret, which goes on no command line.
         if let Err(why) = Typed::read(&address) {
@@ -277,7 +274,7 @@ fn sized(mut surface: Surface, size: Option<(u16, u16)>) -> Surface {
 }
 
 /// Where the keys go while the person is asked something in the middle of a session.
-type Aside = Arc<Mutex<Option<Sender<Vec<u8>>>>>;
+pub(crate) type Aside = Arc<Mutex<Option<Sender<Vec<u8>>>>>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -389,12 +386,12 @@ struct Ended {
 }
 
 #[derive(Default)]
-struct Went {
+pub(crate) struct Went {
     opened: bool,
     /// The person gave up at a question.
-    gave_up: bool,
+    pub(crate) gave_up: bool,
     /// What was asked with nobody to ask.
-    unasked: Vec<String>,
+    pub(crate) unasked: Vec<String>,
 }
 
 impl Run<'_> {
@@ -552,7 +549,7 @@ impl Run<'_> {
 }
 
 /// Puts `question` where there is somebody to put it to, and answers the reply; `None` when the person gave up.
-fn answer(
+pub(crate) fn answer(
     world: &mut World<'_>,
     midway: Option<&Aside>,
     question: &Question,
@@ -689,7 +686,6 @@ fn suspend(raw: &mut Option<Raw>) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-#[expect(clippy::unnecessary_wraps, reason = "it fails where there is one")]
 fn suspend(_: &mut Option<Raw>) -> io::Result<()> {
     Ok(())
 }

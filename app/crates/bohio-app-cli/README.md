@@ -8,6 +8,7 @@ on a computer with no screen too. It uses the same core and the same files as th
 ```
 bohio-app-cli list [--tag T]... [--folder NAME-OR-ID] [--resolve] [--format text|json]
 bohio-app-cli connect NAME-OR-ADDRESS [--id ID] [--escape ctrl-X|none] [--terminal | --gui]
+bohio-app-cli find [SOURCE] [--format text|json]
 bohio-app-cli add ADDRESS [--name N] [--in FOLDER-OR-HOST]
 bohio-app-cli rename NAME NEW
 bohio-app-cli move NAME [--in FOLDER-OR-HOST]
@@ -26,6 +27,8 @@ bohio-app-cli licences
 
 - `list` shows the kept connections: name, folder, tags, address, and whether a password is kept. `--resolve` adds what
   each will really use and which record says so. A password is never read or shown.
+- `find` looks once for what announces itself on the local network, or with the kept source named. What it has to ask is
+  asked as `connect` asks.
 - `add` keeps a connection to an address; one with a password in it is not taken. `rename`, `move` and `remove` take a
   name or an id. `move` without `--in` moves to the top. `remove` asks at the terminal, and needs `--yes` where there is
   none; what is in a folder moves out of it, and a host's connections are removed with it.

@@ -24,7 +24,10 @@ fn main() -> ExitCode {
     };
     let stop = Arc::new(AtomicBool::new(false));
     // Anything else ends at once on a signal, with nothing to put in order.
-    if matches!(cli.command, Command::Connect(_) | Command::Serve(_)) {
+    if matches!(
+        cli.command,
+        Command::Connect(_) | Command::Serve(_) | Command::Find { .. }
+    ) {
         let stopped = Arc::clone(&stop);
         if let Err(error) = ctrlc::set_handler(move || stopped.store(true, Ordering::SeqCst)) {
             eprintln!("bohio-app-cli: the signals cannot be taken: {error}");
@@ -38,7 +41,7 @@ fn main() -> ExitCode {
     };
     log::start(std::env::var("BOHIO_APP_LOG").ok().as_deref(), usual);
     let mut device = match cli.command {
-        Command::Connect(_) | Command::Remove { .. } => Device::open(),
+        Command::Connect(_) | Command::Remove { .. } | Command::Find { .. } => Device::open(),
         _ => None,
     };
     let beside = std::env::current_exe().ok();
