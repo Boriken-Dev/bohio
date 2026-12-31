@@ -22,16 +22,17 @@ A C, C++ or Dart consumer reads a whole tree through
 | --- | --- | --- |
 | `derive` | `#[derive(ToValue, FromValue, Schema)]` | off |
 | `provider` | `#[guatiao::kind]`, `#[derive(Provider)]`, `guatiao::providers!` (implies `derive`; turns on `syn/full` in the derive crate) | off |
-| `load` | `Registry` and the scans (`load_file`, `scan_dir*`, `scan_path*`, `probe`): everything a host does; `loader` and `static-dlopen` | off |
-| `loader` | `load` without the foreign loader: the platform's own loader alone | off |
+| `registry` | `Registry` for linked libraries on native targets and WebAssembly | off |
+| `loader` | Native file loading and scans, sources and refresh, verified loading and the C registry exports (implies `registry`) | off |
+| `load` | `loader` and `static-dlopen` | off |
 | `static-dlopen` | `library::foreign`: a statically linked Linux host (x86_64, aarch64) loads through the system's `ld.so` (implies `loader`; nothing on other targets) | off |
 | `regex` | enforcing a schema's `pattern` in `validate_*` (carried and read either way) | off |
 | `c-header` | regenerating the committed `include/guatiao.h` | off |
 
 MSRV 1.89. No required dependencies; `derive` pulls `guatiao-derive`,
 `loader` pulls `libloading`, `object` and `sha2` (and `winapi-util` on
-Windows), and `regex` pulls `regex`. `static-dlopen` pulls nothing and
-needs no C compiler or linker.
+Windows), and `regex` pulls `regex`. `registry` adds no dependencies,
+and `static-dlopen` needs no C compiler or linker.
 
 ## A statically linked host (`static-dlopen`)
 
@@ -1651,11 +1652,21 @@ owned container would make a second owner of one buffer on every read.
 plain pointer (`guatiao_map_ptr` in the header); `unsafe fn get()` is the
 read, and `is_null()` needs no contract.
 
-Host side:
+### The host registry
+
+Enable `registry` to register linked libraries with `register_local` or
+`register_entry`, use scoped hosts and peers, rank and list providers,
+and retire libraries. A registry with only linked libraries has nothing
+to collect, and `unload` returns `UnloadError::Linked` for a registered key.
+The registry's host offers file reads with `loader`.
+
+On native targets, `loader` adds `load_file`, scans, sources and
+`refresh`, digests and verified loading, import search, and the C
+registry exports.
 
 ```rust
 let mut reg = Registry::new("my-host", "1.0");
-reg.load_file(&path)?;                     // Result<Loading, LoadError>
+reg.load_file(&path)?;                     // loader: Result<Loading, LoadError>
 reg.register_local("engine", crate::library)?;   // a library the host LINKS: the same absorb, keys,
                                                  // dedup and `Loaded` record, from `<engine>` instead
                                                  // of a file; `library` is what `local_providers!`
@@ -2463,17 +2474,20 @@ impl ShelfWrapper for Lent {
   and there is no second type and no `TryFrom`. The host reads the
   schema (`offer.config_schema()`), fills it in, and calls
   `offer.instantiate(&config) -> Result<Instance<dyn K>, InstantiateError>`,
-  which checks it against that schema first;
-  the `Instance` derefs to the trait, its address is the `ctx` every call
-  on it takes (what `&self` is in the impl), and dropping it runs the
-  provider's `destroy`. Many instances per provider, each its own
-  configuration. **An `Instance<dyn K>` is also a `K`**: store one as
+  which checks it against that schema first. The `Instance` derefs to the
+  trait, and each call passes the built instance's address as `ctx`.
+  `Provider::instantiate` and `ProviderInfo::instantiate`
+  also return an `Instance<dyn K>`.
+  `instance.sibling::<dyn O>() -> Result<Instance<dyn O>, KindMismatch>`
+  checks the provider's table for `O` and calls it over the same built
+  instance. A missing table returns `KindMismatch::NoTable`.
+  An `Instance<dyn K>` also implements `K`, so you can store it as
   `let shared: Arc<dyn K> = Arc::new(instance);` or `Box<dyn K>::from(instance)`,
   beside `offer.shared()` / `offer.boxed()` for a provider that is its
-  one instance, and `destroy` runs when the last owner goes.
-  `instance.remote()` is `&Remote<K>`, borrowed from the instance; never
-  clone it into an `Arc` (`K::shared(instance.remote().clone())`), which
-  outlives the instance. With `config` and no `new`/`new_with_host` there is no
+  one instance. `instance.remote()` borrows `&Remote<K>`, and cloning it
+  shares ownership of the instance. The provider's `destroy` runs once,
+  after the last owner drops and before the library lease is released.
+  With `config` and no `new`/`new_with_host` there is no
   default instance (`ctx` null) and `available` is refused. A provider
   without `config` is its one instance and `instantiate` answers
   `GUATIAO_ERR_NULL`; `offer.builds_instances()` says which. A panic in an

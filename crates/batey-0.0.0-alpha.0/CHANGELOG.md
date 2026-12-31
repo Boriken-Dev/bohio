@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `place` (feature `place`): where a program shares with the others of its user on the same computer: a place chosen, else one an
   environment variable names, else the usual one.
 - `rests`: whether a person may be asked about somebody now, with a longer rest after each no.
+- `batey-net`, a crate of its own: requests, the kinds `egress`, `reach_exchange`, `network_route` and `route_lease`, a `Network` over
+  the system's proxy and certificates, and the routes system, direct, manual and PAC.
 - `rows`: a list told once and then change by change, bounded in rows and bytes on both sides.
 
 ### Removed

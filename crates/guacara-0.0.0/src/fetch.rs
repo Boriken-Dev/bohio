@@ -162,7 +162,10 @@ fn fault(error: ureq::Error) -> ProviderError {
         ureq::Error::Io(ref io) if refused_certificate(io).is_some() => {
             unreachable(refused_certificate(io).unwrap_or_default())
         }
-        ureq::Error::ConnectionFailed | ureq::Error::Io(_) | ureq::Error::ConnectProxyFailed(_) => {
+        ureq::Error::ConnectProxyFailed(_) | ureq::Error::InvalidProxyUrl => {
+            unreachable("the proxy refused, or could not be reached")
+        }
+        ureq::Error::ConnectionFailed | ureq::Error::Io(_) => {
             unreachable("the server could not be reached")
         }
         ureq::Error::Tls(_) | ureq::Error::TlsRequired => {

@@ -25,6 +25,11 @@ The app that was called Batey is Bohío's now: [Boriken-Dev/bohio](https://githu
   user to find each other: a place chosen, else one an environment variable names, as SSH agents do, else the usual one.
 - **A list that changes** (`rows`): told once and then change by change, bounded in rows and bytes on both sides.
 
+## Also here
+
+- [`batey-net`](crates/batey-net): the way to the network a program lends its providers (requests, routes, the system's proxy and
+  certificates). It needs nothing of `batey`, nor `batey` of it.
+
 ## Installation
 
 Nothing is published yet:

@@ -45,8 +45,9 @@ wiped memory.
 #[guatiao::kind(object, name = "guacara_host")]
 pub trait Host: Send + Sync {
     #[sensitive] fn run(&self, run: Run) -> Result<Value, ProviderError>; // a Ran as a Value; required
-    #[guatiao(since = 1)]
     #[sensitive] fn fetch(&self, fetch: Fetch) -> Result<Value, ProviderError>; // a Fetched; default: unsupported ("no network")
+    #[sensitive] fn carry(&self, carry: Carry) -> Result<Value, ProviderError>; // a Carried; default: unsupported
+    #[sensitive] fn file(&self, filing: Filing) -> Result<Value, ProviderError>; // a Filed; default: unsupported
 }
 
 #[guatiao::kind(name = "guacara_secrets")]
@@ -229,6 +230,15 @@ pub struct Fetch { pub method: String, pub url: String, pub headers: Vec<Header>
 Fetch::new(method, url) -> Fetch
 pub struct Fetched { pub status: u16 /* required */, pub headers: Vec<Header>, pub body: Secret<Buffer> }
 Fetched::new(status, body: &[u8]) -> Fetched;  Fetched::header(&self, name) -> Option<&str>   // name without regard to case
+pub struct Carry { pub address: String, pub peer: String /* sha256:... */, pub certificate: Option<String>, pub protocol: String,
+                   pub message: Secret<Buffer>, pub timeout_ms: Option<u64> }  // Default
+Carry::new(address, peer, protocol, message: &[u8]) -> Carry
+pub struct Carried { pub outcome: Outcome /* required */, pub message: Secret<Buffer>, pub why: Option<String> }
+Carried::back(message: &[u8]) -> Carried;  Carried::not(outcome, why) -> Carried
+pub struct Filing { pub name: String, pub content: Option<Secret<Buffer>> /* none: read it */ }  // Default
+Filing::read(name) -> Filing;  Filing::write(name, content: &[u8]) -> Filing
+pub struct Filed { pub content: Option<Secret<Buffer>> /* none: not there, or it was a write */ }  // Default
+Filed::holding(content: Option<&[u8]>) -> Filed
 ```
 
 The words of an item's `kind`: `login`, `token`, `key`, `note`, `file`, and `session`: the logon of the process that
@@ -278,6 +288,12 @@ read only when asked for by name), `key`, `file`. `encoding` is `base64` for byt
   time limit and the size limit are faults of their own (`error::unreachable`, `timed_out`, `too_large`), never a
   short answer. No `why` of any answer quotes what a server sent.
 
+- `Filing`: one use of a file the host keeps, for a provider that has no files where it runs, as in a browser. A write is whole:
+  after a fault the file is as it was.
+- `Carry`: one message to another machine, for a provider that cannot connect by itself, as in a browser. The host connects by a
+  key of its own, sends only once the other end proved the key `peer` names, and sends once. `refused` when that machine takes
+  nothing of the protocol from this one or proved another key; not there and too late are the faults of `Fetch`.
+
 ## Answers (`guacara_api::answer`)
 
 ```rust
@@ -285,7 +301,7 @@ pub trait Answer: ToValue + FromValue + Sized {
     fn to_answer(&self) -> Result<Value, ProviderError>;              // built in Alloc::wiping()
     fn from_answer(answer: &Value) -> Result<Self, ProviderError>;    // bad value, quoting nothing, when it is not Self
 }
-// implemented for Read, Unlocked, Written, Acted, Ran, Fetched
+// implemented for Read, Unlocked, Written, Acted, Ran, Fetched, Carried, Filed
 ```
 
 A provider returns `model.to_answer()` from a sensitive slot; a host reads the `Value` with `from_answer`. A request

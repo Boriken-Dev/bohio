@@ -3,11 +3,11 @@
 
 extern crate alloc;
 
+use alloc::sync::Arc;
 use core::fmt;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -19,10 +19,12 @@ use guacara_api::{
     Placed, Placing, ProviderInfo, Read, Reading, Removing, SecretProvider, Stating, Unlocked,
     Unlocking, VaultInfo, Vaulted, Vaulting, Writing, Written,
 };
-use guacara_sealed::{DEFAULT_LOCK_TIMEOUT, Error as SealedError, Sealed};
+use guacara_sealed::{DEFAULT_LOCK_TIMEOUT, Error as SealedError, Place, Sealed};
+use web_time::Instant;
 use zeroize::Zeroizing;
 
 mod book;
+mod kept;
 mod own;
 mod settings;
 
@@ -30,6 +32,7 @@ pub use own::{ADD_PASSWORD, CHANGE_PASSWORD, PASSPHRASE, REMOVE_PASSWORD, SET_UP
 pub use settings::FileSettings;
 
 use book::{Book, Changed};
+use kept::Lent;
 
 /// How many times a write reads the file again after another writer changed it, before it gives up.
 const RETRIES: usize = 32;
@@ -49,6 +52,8 @@ const RETRIES: usize = 32;
 )]
 pub struct FileStore {
     path: PathBuf,
+    /// The file while a call lasts, where the host keeps it instead of a disk.
+    lent: Option<Arc<Lent>>,
     create: bool,
     locks_after: Option<Duration>,
     key: Option<Zeroizing<[u8; 32]>>,
@@ -125,6 +130,8 @@ impl TryFrom<FileSettings> for FileStore {
             .map(|key| decode_key(key.expose()))
             .transpose()?;
         Ok(Self {
+            // A browser has no disk.
+            lent: cfg!(target_family = "wasm").then(Arc::default),
             path: settings.path,
             create: settings.create,
             locks_after: settings.locks_after_secs.map(Duration::from_secs),
@@ -186,14 +193,63 @@ fn seconds_until(end: Instant) -> u64 {
 }
 
 impl FileStore {
+    /// An instance whose file the host of each call keeps ([`Host::file`]), under the name `path` gives, and not a disk. In a
+    /// browser every instance is one.
+    ///
+    /// # Errors
+    ///
+    /// As from settings alone.
+    pub fn at_the_host(settings: FileSettings) -> Result<Self, ProviderError> {
+        let mut store = Self::try_from(settings)?;
+        store.lent = Some(Arc::default());
+        Ok(store)
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Runs `job` with what the instance holds, over the file `host` keeps where that is where it is. What `job` wrote counts
+    /// only once the host has it.
+    fn with<T>(
+        &self,
+        host: &dyn Host,
+        job: impl FnOnce(&mut State) -> Result<T, ProviderError>,
+    ) -> Result<T, ProviderError> {
+        let mut state = self.state();
+        let Some(lent) = &self.lent else {
+            return job(&mut state);
+        };
+        let name = self.path.to_string_lossy();
+        lent.take(&name, host)?;
+        let answer = job(&mut state);
+        lent.give(&name, host).inspect_err(|_| state.open = None)?;
+        answer
+    }
+
+    /// Where the sealed file is.
+    fn place(&self) -> Place {
+        match &self.lent {
+            Some(lent) => Place::Kept(lent.clone()),
+            None => Place::from(&self.path),
+        }
+    }
+
     /// Why the file is not open, when it is not there to open.
     fn absent(&self) -> Option<Closed> {
-        if self.path.exists() {
+        let there = match &self.lent {
+            Some(lent) => lent.is_there(),
+            None => self.path.exists(),
+        };
+        if there {
             return None;
+        }
+        if self.lent.is_some() {
+            return Some(if self.create {
+                Closed::NotMade
+            } else {
+                Closed::NoFile
+            });
         }
         let directory = match self.path.parent() {
             Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
@@ -235,7 +291,7 @@ impl FileStore {
             let Some(key) = self.key.as_ref().filter(|_| !state.locked_by_hand) else {
                 return Ok(Err(Closed::Locked));
             };
-            match guacara_sealed::open(&self.path).and_then(|locked| locked.unlock_key(key)) {
+            match guacara_sealed::open(self.place()).and_then(|locked| locked.unlock_key(key)) {
                 Ok(sealed) => state.open = Some(self.opening(sealed)),
                 Err(SealedError::Refused) => return Ok(Err(Closed::Locked)),
                 Err(error) => return Err(fault(&error)),
@@ -335,129 +391,136 @@ impl SecretProvider for FileStore {
         Ok(info)
     }
 
-    fn read(&self, request: Reading, _host: &dyn Host) -> Result<Value, ProviderError> {
-        let mut state = self.state();
-        match self.load(&mut state)? {
-            Ok(book) => book.read(&request),
-            Err(closed) => Read::not(closed.outcome(), closed.why()),
-        }
-        .to_answer()
+    fn read(&self, request: Reading, host: &dyn Host) -> Result<Value, ProviderError> {
+        self.with(host, |state| {
+            match self.load(state)? {
+                Ok(book) => book.read(&request),
+                Err(closed) => Read::not(closed.outcome(), closed.why()),
+            }
+            .to_answer()
+        })
     }
 
-    fn state(&self, _request: Stating, _host: &dyn Host) -> Result<Lock, ProviderError> {
-        self.standing(&mut self.state())
+    fn state(&self, _request: Stating, host: &dyn Host) -> Result<Lock, ProviderError> {
+        self.with(host, |state| self.standing(state))
     }
 
     /// One vault. Which one it is, and which content, is told only while it is open: both are inside the sealed part.
-    fn vaults(&self, _request: Vaulting, _host: &dyn Host) -> Result<Vaulted, ProviderError> {
-        let mut state = self.state();
-        let lock = self.standing(&mut state)?;
-        let vault = VaultInfo::new("", lock.state).allowing([
-            VaultInfo::READ,
-            VaultInfo::USE,
-            VaultInfo::ADD,
-            VaultInfo::CHANGE,
-            VaultInfo::REMOVE,
-        ]);
-        let vault = match self.load(&mut state)? {
-            Ok(book) => book.told(vault),
-            Err(_) => vault,
-        };
-        Ok(Vaulted::of(vec![vault]))
+    fn vaults(&self, _request: Vaulting, host: &dyn Host) -> Result<Vaulted, ProviderError> {
+        self.with(host, |state| {
+            let lock = self.standing(state)?;
+            let vault = VaultInfo::new("", lock.state).allowing([
+                VaultInfo::READ,
+                VaultInfo::USE,
+                VaultInfo::ADD,
+                VaultInfo::CHANGE,
+                VaultInfo::REMOVE,
+            ]);
+            let vault = match self.load(state)? {
+                Ok(book) => book.told(vault),
+                Err(_) => vault,
+            };
+            Ok(Vaulted::of(vec![vault]))
+        })
     }
 
-    fn unlock(&self, request: Unlocking, _host: &dyn Host) -> Result<Value, ProviderError> {
-        let mut state = self.state();
-        if let Some(closed) = self.absent() {
-            return Unlocked::not(closed.outcome(), closed.why()).to_answer();
-        }
-        let Some(password) = request.secret.as_ref() else {
-            return Unlocked::not(Outcome::Refused, "a password opens it").to_answer();
-        };
-        let opened = guacara_sealed::open(&self.path)
-            .and_then(|locked| locked.unlock_password(password.expose().as_bytes()));
-        match opened {
-            Ok(sealed) => {
-                state.open = Some(self.opening(sealed));
-                state.locked_by_hand = false;
-                Unlocked::done(self.standing(&mut state)?).to_answer()
+    fn unlock(&self, request: Unlocking, host: &dyn Host) -> Result<Value, ProviderError> {
+        self.with(host, |state| {
+            if let Some(closed) = self.absent() {
+                return Unlocked::not(closed.outcome(), closed.why()).to_answer();
             }
-            Err(SealedError::Refused) => {
-                Unlocked::not(Outcome::Refused, "the password does not open the file").to_answer()
+            let Some(password) = request.secret.as_ref() else {
+                return Unlocked::not(Outcome::Refused, "a password opens it").to_answer();
+            };
+            let opened = guacara_sealed::open(self.place())
+                .and_then(|locked| locked.unlock_password(password.expose().as_bytes()));
+            match opened {
+                Ok(sealed) => {
+                    state.open = Some(self.opening(sealed));
+                    state.locked_by_hand = false;
+                    Unlocked::done(self.standing(state)?).to_answer()
+                }
+                Err(SealedError::Refused) => {
+                    Unlocked::not(Outcome::Refused, "the password does not open the file")
+                        .to_answer()
+                }
+                Err(error) => Err(fault(&error)),
             }
-            Err(error) => Err(fault(&error)),
-        }
-    }
-
-    fn lock(&self, _request: Locking, _host: &dyn Host) -> Result<Lock, ProviderError> {
-        let mut state = self.state();
-        state.open = None;
-        state.locked_by_hand = true;
-        self.standing(&mut state)
-    }
-
-    fn list(&self, request: Listing, _host: &dyn Host) -> Result<Listed, ProviderError> {
-        let mut state = self.state();
-        Ok(match self.load(&mut state)? {
-            Ok(book) => book.list(&request),
-            Err(closed) => Listed::not(closed.outcome(), closed.why()),
         })
     }
 
-    fn look(&self, request: Looking, _host: &dyn Host) -> Result<Looked, ProviderError> {
-        let mut state = self.state();
-        Ok(match self.load(&mut state)? {
-            Ok(book) => book.look(&request.item),
-            Err(closed) => Looked::not(closed.outcome(), closed.why()),
+    fn lock(&self, _request: Locking, host: &dyn Host) -> Result<Lock, ProviderError> {
+        self.with(host, |state| {
+            state.open = None;
+            state.locked_by_hand = true;
+            self.standing(state)
         })
     }
 
-    fn places(&self, request: Placing, _host: &dyn Host) -> Result<Placed, ProviderError> {
-        let mut state = self.state();
-        Ok(match self.load(&mut state)? {
-            Ok(book) => book.places(&request),
-            Err(closed) => Placed::not(closed.outcome(), closed.why()),
+    fn list(&self, request: Listing, host: &dyn Host) -> Result<Listed, ProviderError> {
+        self.with(host, |state| {
+            Ok(match self.load(state)? {
+                Ok(book) => book.list(&request),
+                Err(closed) => Listed::not(closed.outcome(), closed.why()),
+            })
         })
     }
 
-    fn write(&self, request: Writing, _host: &dyn Host) -> Result<Value, ProviderError> {
-        let mut state = self.state();
-        match self.change(&mut state, &request.caller, |book| book.write(&request))? {
-            Ok(written) => written,
-            Err(closed) => Written::not(closed.outcome(), closed.why(), None),
-        }
-        .to_answer()
+    fn look(&self, request: Looking, host: &dyn Host) -> Result<Looked, ProviderError> {
+        self.with(host, |state| {
+            Ok(match self.load(state)? {
+                Ok(book) => book.look(&request.item),
+                Err(closed) => Looked::not(closed.outcome(), closed.why()),
+            })
+        })
     }
 
-    fn remove(&self, request: Removing, _host: &dyn Host) -> Result<Written, ProviderError> {
-        let mut state = self.state();
-        Ok(
-            match self.change(
-                &mut state,
-                &request.caller,
-                |book| Ok(book.remove(&request)),
-            )? {
+    fn places(&self, request: Placing, host: &dyn Host) -> Result<Placed, ProviderError> {
+        self.with(host, |state| {
+            Ok(match self.load(state)? {
+                Ok(book) => book.places(&request),
+                Err(closed) => Placed::not(closed.outcome(), closed.why()),
+            })
+        })
+    }
+
+    fn write(&self, request: Writing, host: &dyn Host) -> Result<Value, ProviderError> {
+        self.with(host, |state| {
+            match self.change(state, &request.caller, |book| book.write(&request))? {
                 Ok(written) => written,
                 Err(closed) => Written::not(closed.outcome(), closed.why(), None),
-            },
-        )
+            }
+            .to_answer()
+        })
     }
 
-    fn act(&self, request: Acting, _host: &dyn Host) -> Result<Value, ProviderError> {
-        let mut state = self.state();
-        let acted = match (request.item.as_ref(), self.opened(&mut state)?) {
-            (None, Err(Closed::NotMade)) if request.action == SET_UP => {
-                self.set_up(&mut state, &request)?
-            }
-            (None, Err(Closed::Locked)) if request.action == SET_UP => {
-                Acted::not(Outcome::Conflict, "the file is already there", None)
-            }
-            (_, Err(closed)) => Acted::not(closed.outcome(), closed.why(), None),
-            (Some(_), Ok(_)) => {
-                return Err(bad_value("the items of this provider have no actions"));
-            }
-            (None, Ok(opened)) => own::act(&self.path, opened, &request)?,
-        };
-        acted.to_answer()
+    fn remove(&self, request: Removing, host: &dyn Host) -> Result<Written, ProviderError> {
+        self.with(host, |state| {
+            Ok(
+                match self.change(state, &request.caller, |book| Ok(book.remove(&request)))? {
+                    Ok(written) => written,
+                    Err(closed) => Written::not(closed.outcome(), closed.why(), None),
+                },
+            )
+        })
+    }
+
+    fn act(&self, request: Acting, host: &dyn Host) -> Result<Value, ProviderError> {
+        self.with(host, |state| {
+            let acted = match (request.item.as_ref(), self.opened(state)?) {
+                (None, Err(Closed::NotMade)) if request.action == SET_UP => {
+                    self.set_up(state, &request)?
+                }
+                (None, Err(Closed::Locked)) if request.action == SET_UP => {
+                    Acted::not(Outcome::Conflict, "the file is already there", None)
+                }
+                (_, Err(closed)) => Acted::not(closed.outcome(), closed.why(), None),
+                (Some(_), Ok(_)) => {
+                    return Err(bad_value("the items of this provider have no actions"));
+                }
+                (None, Ok(opened)) => own::act(self.place(), opened, &request)?,
+            };
+            acted.to_answer()
+        })
     }
 }

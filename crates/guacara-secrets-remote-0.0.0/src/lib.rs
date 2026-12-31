@@ -12,7 +12,9 @@ use guacara_api::{
     Answer as _, Caller, Host, Listed, Listing, LockState, Looked, Looking, Outcome, ProviderInfo,
     Read, Reading, Removing, SecretProvider, SettingUse, Vaulted, Vaulting, Writing, Written,
 };
-use guacara_link::{Dialer, Error, PeerId, Route, door};
+use guacara_link::{Asks, Error, PeerId};
+#[cfg(not(target_family = "wasm"))]
+use guacara_link::{Dialer, Route, door};
 
 /// Who to ask. Unknown keys are refused.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Default)]
@@ -21,6 +23,10 @@ pub struct RemoteSettings {
     /// Where it listens: `tcp://HOST:PORT`, `ws://`, `wss://` or `webtransport://` with a host, `serial://` with a port of this
     /// computer, or on this computer `pipe://NAME` or `pipe:///PATH`. Left out, where vaults are shared on this computer: what the
     /// variable `GUACARA_SOCK` names, or else the usual place.
+    #[cfg_attr(
+        target_family = "wasm",
+        schema(description = "Where it listens, as ws://HOST:PORT or wss://HOST/PATH.")
+    )]
     #[schema(
         title = "Address",
         annotate("x-guacara-use", SettingUse::MACHINE_ADDRESS)
@@ -58,7 +64,10 @@ pub struct RemoteSettings {
     crate = ::guacara_api::guatiao
 )]
 pub struct Remote {
+    #[cfg(not(target_family = "wasm"))]
     far: Dialer,
+    #[cfg(target_family = "wasm")]
+    far: Carried,
     /// Where a lock of theirs is, in words.
     there: &'static str,
 }
@@ -69,6 +78,43 @@ impl fmt::Debug for Remote {
     }
 }
 
+/// The machine the host is asked to take each message to.
+#[cfg(target_family = "wasm")]
+struct Carried {
+    address: String,
+    peer: PeerId,
+    certificate: Option<String>,
+}
+
+#[cfg(target_family = "wasm")]
+impl Remote {
+    fn carrier<'a>(&'a self, host: &'a dyn Host) -> guacara_link::Carrier<'a> {
+        guacara_link::Carrier {
+            host,
+            address: &self.far.address,
+            peer: self.far.peer,
+            certificate: self.far.certificate.as_deref(),
+        }
+    }
+
+    fn ask<T>(
+        &self,
+        host: &dyn Host,
+        ask: impl Fn(&dyn Asks) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        ask(&self.carrier(host))
+    }
+
+    fn ask_once<T>(
+        &self,
+        host: &dyn Host,
+        ask: impl FnOnce(&dyn Asks) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        ask(&self.carrier(host))
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
 impl Remote {
     /// Asks the machine `far` connects to.
     #[must_use]
@@ -88,6 +134,24 @@ impl Remote {
         }
     }
 
+    fn ask<T>(
+        &self,
+        _host: &dyn Host,
+        ask: impl Fn(&dyn Asks) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.far.ask(|link| ask(link))
+    }
+
+    fn ask_once<T>(
+        &self,
+        _host: &dyn Host,
+        ask: impl FnOnce(&dyn Asks) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.far.ask_once(|link| ask(link))
+    }
+}
+
+impl Remote {
     /// A lock at the other end is not one this side can open, so it is not answered as this instance's own.
     fn there(&self, outcome: &mut Outcome, why: &mut Option<String>) {
         if *outcome == Outcome::Locked {
@@ -114,22 +178,56 @@ impl Remote {
 }
 
 /// Whether `address` is a door of this computer: a machine's has a name or a number before its first colon, never these words.
+#[cfg(not(target_family = "wasm"))]
 fn is_door(address: &str) -> bool {
     address.is_empty() || address.starts_with("pipe:") || address.starts_with("unix:")
 }
 
+/// The id a setting holds, or none.
+fn read_id(peer: &str) -> Result<Option<PeerId>, ProviderError> {
+    match peer {
+        "" => Ok(None),
+        peer => peer
+            .parse()
+            .map(Some)
+            .map_err(|_| bad_value("peer: it is not an id (sha256:...)")),
+    }
+}
+
+fn no_id() -> ProviderError {
+    bad_value("peer: the id of another machine is required (sha256:...)")
+}
+
+/// A browser reaches a machine over a WebSocket and nothing else, and does not say which certificate it found.
+#[cfg(target_family = "wasm")]
+impl TryFrom<RemoteSettings> for Remote {
+    type Error = ProviderError;
+
+    fn try_from(settings: RemoteSettings) -> Result<Self, ProviderError> {
+        let address = settings.address.trim();
+        if !(address.starts_with("wss://") || address.starts_with("ws://")) {
+            return Err(bad_value(
+                "address: a browser reaches a machine at ws:// or wss:// only",
+            ));
+        }
+        Ok(Self {
+            far: Carried {
+                address: address.to_owned(),
+                peer: read_id(settings.peer.trim())?.ok_or_else(no_id)?,
+                certificate: settings.certificate,
+            },
+            there: "locked at the other machine",
+        })
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
 impl TryFrom<RemoteSettings> for Remote {
     type Error = ProviderError;
 
     fn try_from(settings: RemoteSettings) -> Result<Self, ProviderError> {
         let (address, peer) = (settings.address.trim(), settings.peer.trim());
-        let peer: Option<PeerId> = match peer {
-            "" => None,
-            peer => Some(
-                peer.parse()
-                    .map_err(|_| bad_value("peer: it is not an id (sha256:...)"))?,
-            ),
-        };
+        let peer = read_id(peer)?;
         if is_door(address) {
             let chosen = (!address.is_empty()).then(|| address.to_owned());
             if let Some(chosen) = &chosen {
@@ -138,8 +236,7 @@ impl TryFrom<RemoteSettings> for Remote {
             let far = Dialer::at_door(chosen, peer, settings.identity);
             return Ok(Self::over_door(far));
         }
-        let peer = peer
-            .ok_or_else(|| bad_value("peer: the id of another machine is required (sha256:...)"))?;
+        let peer = peer.ok_or_else(no_id)?;
         let route = Route::new(address).certificate(settings.certificate);
         route
             .check()
@@ -179,11 +276,10 @@ impl SecretProvider for Remote {
         Ok(info)
     }
 
-    fn read(&self, request: Reading, _host: &dyn Host) -> Result<Value, ProviderError> {
+    fn read(&self, request: Reading, host: &dyn Host) -> Result<Value, ProviderError> {
         let within = within(&request.caller);
         let mut read = self
-            .far
-            .ask(|link| link.read(request.clone(), within))
+            .ask(host, |link| link.read(request.clone(), within))
             .unwrap_or_else(|error| {
                 let (outcome, why) = unanswered(&error);
                 Read::not(outcome, why)
@@ -192,11 +288,10 @@ impl SecretProvider for Remote {
         read.to_answer()
     }
 
-    fn list(&self, request: Listing, _host: &dyn Host) -> Result<Listed, ProviderError> {
+    fn list(&self, request: Listing, host: &dyn Host) -> Result<Listed, ProviderError> {
         let within = within(&request.caller);
         let mut listed = self
-            .far
-            .ask(|link| link.list(request.clone(), within))
+            .ask(host, |link| link.list(request.clone(), within))
             .unwrap_or_else(|error| {
                 let (outcome, why) = unanswered(&error);
                 Listed::not(outcome, why)
@@ -205,11 +300,10 @@ impl SecretProvider for Remote {
         Ok(listed)
     }
 
-    fn look(&self, request: Looking, _host: &dyn Host) -> Result<Looked, ProviderError> {
+    fn look(&self, request: Looking, host: &dyn Host) -> Result<Looked, ProviderError> {
         let within = within(&request.caller);
         let mut looked = self
-            .far
-            .ask(|link| link.look(request.clone(), within))
+            .ask(host, |link| link.look(request.clone(), within))
             .unwrap_or_else(|error| {
                 let (outcome, why) = unanswered(&error);
                 Looked::not(outcome, why)
@@ -220,11 +314,10 @@ impl SecretProvider for Remote {
 
     /// The other side's vaults, by the names its items begin with, each with what this machine may do there. A lock there is
     /// told as unavailable, since it is not one this side can open.
-    fn vaults(&self, request: Vaulting, _host: &dyn Host) -> Result<Vaulted, ProviderError> {
+    fn vaults(&self, request: Vaulting, host: &dyn Host) -> Result<Vaulted, ProviderError> {
         let within = within(&request.caller);
         let mut told = self
-            .far
-            .ask(|link| link.vaults(request.clone(), within))
+            .ask(host, |link| link.vaults(request.clone(), within))
             .unwrap_or_else(|error| {
                 let (outcome, why) = unanswered(&error);
                 Vaulted::not(outcome, why)
@@ -237,14 +330,14 @@ impl SecretProvider for Remote {
         Ok(told)
     }
 
-    fn write(&self, request: Writing, _host: &dyn Host) -> Result<Value, ProviderError> {
+    fn write(&self, request: Writing, host: &dyn Host) -> Result<Value, ProviderError> {
         let within = within(&request.caller);
-        self.changed(self.far.ask_once(|link| link.write(request, within)))
+        self.changed(self.ask_once(host, |link| link.write(request, within)))
             .to_answer()
     }
 
-    fn remove(&self, request: Removing, _host: &dyn Host) -> Result<Written, ProviderError> {
+    fn remove(&self, request: Removing, host: &dyn Host) -> Result<Written, ProviderError> {
         let within = within(&request.caller);
-        Ok(self.changed(self.far.ask_once(|link| link.remove(request, within))))
+        Ok(self.changed(self.ask_once(host, |link| link.remove(request, within))))
     }
 }

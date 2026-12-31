@@ -361,7 +361,7 @@ impl Guacara {
     pub fn state(&self, instance: &str, caller: &Caller) -> Result<Lock, Error> {
         let provider = self.provider(instance, caller, &mut Vec::new())?;
         provider
-            .state(Stating::new(caller.clone()), &*self.host)
+            .state(Stating::new(caller.clone()), &self.lent(instance, caller))
             .map_err(|error| Error::fault(instance, &error))
     }
 
@@ -379,7 +379,7 @@ impl Guacara {
         // Somebody unlocks it: what `unlock_with` gives may be tried again.
         *self.instances[instance].refused() = None;
         let answer = provider
-            .unlock(unlocking, &*self.host)
+            .unlock(unlocking, &self.lent(instance, &caller))
             .map_err(|error| Error::fault(instance, &error))?;
         let unlocked =
             Unlocked::from_answer(&answer).map_err(|error| Error::fault(instance, &error))?;
@@ -399,7 +399,7 @@ impl Guacara {
     /// The errors of building the instance, and a provider's fault (`unsupported` for one that cannot be locked).
     pub fn lock(&self, instance: &str, caller: &Caller) -> Result<Lock, Error> {
         let provider = self.provider(instance, caller, &mut Vec::new())?;
-        let result = provider.lock(Locking::new(caller.clone()), &*self.host);
+        let result = provider.lock(Locking::new(caller.clone()), &self.lent(instance, caller));
         self.cache.forget_instance(instance, self.now());
         result.map_err(|error| Error::fault(instance, &error))
     }
@@ -432,7 +432,8 @@ impl Guacara {
         shared: impl FnOnce() -> Option<T>,
     ) -> Result<T, Error> {
         let provider = self.provider(instance, caller, stack)?;
-        let run = || call(&*provider, &*self.host).map_err(|error| Error::fault(instance, &error));
+        let host = self.lent(instance, caller);
+        let run = || call(&*provider, &host).map_err(|error| Error::fault(instance, &error));
         let mut answer = run()?;
         if *answer.outcome() != Outcome::Locked {
             return Ok(answer);

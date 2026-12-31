@@ -137,6 +137,9 @@ pub struct Listening {
     /// The file that one is kept in, with its key, so that its hash is the same after a restart; absent, it is another at every start.
     /// It is replaced when half its time is over, some days.
     pub made: Option<PathBuf>,
+    /// The web pages and browser extensions that may connect over `ws`, `wss` and `webtransport`, each `scheme://host[:port]`, or `*`
+    /// for any: none. Each proves a key as any other peer does; this keeps pages a person visits from trying at all.
+    pub origins: Vec<String>,
     /// The most links of proven peers at once: [`MAX_LINKS`].
     pub links: usize,
     /// The most of those of one peer: [`MAX_LINKS_OF_A_PEER`].
@@ -148,6 +151,7 @@ impl Default for Listening {
         Self {
             certificate: None,
             made: None,
+            origins: Vec::new(),
             links: MAX_LINKS,
             links_of_a_peer: MAX_LINKS_OF_A_PEER,
         }
@@ -197,7 +201,7 @@ impl Arrived {
 }
 
 impl Listener {
-    /// Listens on `address`, read as a [`Route`]'s. A port of 0 is one the system picks. No page of a browser is let in. A serial
+    /// Listens on `address`, read as a [`Route`]'s. A port of 0 is one the system picks. A serial
     /// line has one other end, which is answered for as long as this stands.
     ///
     /// # Errors
@@ -216,6 +220,10 @@ impl Listener {
             })?;
             how.made.keep = Some((alloc::sync::Arc::new(folder), name));
         }
+        how.origins = match &listening.origins {
+            origins if origins.iter().any(|origin| origin == "*") => address::Origins::Any,
+            origins => address::Origins::These(origins.clone()),
+        };
         how.told = Told::new(|event| match event {
             ListenEvent::CertificateRenewed(hash) => {
                 tracing::warn!(

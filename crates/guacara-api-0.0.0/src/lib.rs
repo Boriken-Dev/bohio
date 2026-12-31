@@ -25,10 +25,10 @@ pub use guatiao;
 pub use answer::Answer;
 pub use kinds::{Host, SecretProvider};
 pub use model::{
-    Acted, Acting, ActionInfo, Caller, EnvVar, Fetch, Fetched, Field, FieldInfo, Header, ItemInfo,
-    Listed, Listing, Lock, LockState, Locking, Looked, Looking, Outcome, Place, PlaceInfo, Placed,
-    Placing, ProviderInfo, Ran, Read, Reading, Removing, Run, Signed, Signing, Stating, Unlocked,
-    Unlocking, VaultInfo, Vaulted, Vaulting, Writing, Written,
+    Acted, Acting, ActionInfo, Caller, Carried, Carry, EnvVar, Fetch, Fetched, Field, FieldInfo,
+    Filed, Filing, Header, ItemInfo, Listed, Listing, Lock, LockState, Locking, Looked, Looking,
+    Outcome, Place, PlaceInfo, Placed, Placing, ProviderInfo, Ran, Read, Reading, Removing, Run,
+    Signed, Signing, Stating, Unlocked, Unlocking, VaultInfo, Vaulted, Vaulting, Writing, Written,
 };
 pub use reference::{Reference, ReferenceError};
 pub use setting::SettingUse;

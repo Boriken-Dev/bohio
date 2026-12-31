@@ -2,11 +2,11 @@
 //! letting the system show its own window.
 
 use core::time::Duration;
-use std::time::Instant;
 
 use guacara_api::guatiao::{Alloc, FromValue, Schema, Secret, Value};
 use guacara_api::question::{MAX_TEXT, plain};
 use guacara_api::{Answer, Caller, Lock, LockState, Outcome, SecretProvider, Stating, Unlocking};
+use web_time::Instant;
 
 use crate::ask::{Ask, Asked};
 use crate::error::Error;
@@ -51,7 +51,7 @@ impl Guacara {
         stack: &mut Vec<String>,
     ) -> Result<Opened, Error> {
         let lock = provider
-            .state(Stating::new(caller.clone()), &*self.host)
+            .state(Stating::new(caller.clone()), &self.lent(instance, caller))
             .map_err(|error| Error::fault(instance, &error))?;
         if lock.state.is_unlocked() {
             return Ok(Opened::Yes);
@@ -148,7 +148,7 @@ impl Guacara {
         let mut unlocking = Unlocking::default();
         unlocking.caller = caller.clone();
         let answer = provider
-            .unlock(unlocking, &*self.host)
+            .unlock(unlocking, &self.lent(instance, caller))
             .map_err(|error| Error::fault(instance, &error))?;
         let unlocked = guacara_api::Unlocked::from_answer(&answer)
             .map_err(|error| Error::fault(instance, &error))?;
@@ -178,7 +178,7 @@ impl Guacara {
         let began = Instant::now();
         loop {
             let lock = provider
-                .state(Stating::new(caller.clone()), &*self.host)
+                .state(Stating::new(caller.clone()), &self.lent(instance, caller))
                 .map_err(|error| Error::fault(instance, &error))?;
             let left = window.most.saturating_sub(began.elapsed());
             if lock.state != LockState::Locked || left.is_zero() {
@@ -233,8 +233,9 @@ impl Guacara {
         provider: &dyn SecretProvider,
         unlocking: Unlocking,
     ) -> Result<Opened, Error> {
+        let caller = unlocking.caller.clone();
         let answer = provider
-            .unlock(unlocking, &*self.host)
+            .unlock(unlocking, &self.lent(instance, &caller))
             .map_err(|error| Error::fault(instance, &error))?;
         let unlocked = guacara_api::Unlocked::from_answer(&answer)
             .map_err(|error| Error::fault(instance, &error))?;

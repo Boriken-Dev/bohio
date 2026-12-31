@@ -4,7 +4,7 @@
 use alloc::collections::BTreeMap;
 use core::convert::Infallible;
 use core::ops::Bound;
-use std::time::{SystemTime, UNIX_EPOCH};
+use web_time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;

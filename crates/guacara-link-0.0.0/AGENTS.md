@@ -5,7 +5,7 @@ the crate can be used without reading its source. It ships inside the package an
 documentation lives with the source at <https://github.com/Boriken-Dev/guacara>.
 
 Cargo features, none by default: `web` (`ws`, `wss`, `webtransport`), `serial` (a serial line). TCP, pipes and sockets are always there.
-MSRV 1.89, edition 2024. Depends on `guacara-api`, `batey` (feature `place`), `cabuya` (features `sealed`, `places`, `tcp`, `pipe`), `coqui-transport`,
+For `wasm32-unknown-unknown` there are `Asks`, `Asking`, `Carrier`, `Error`, `PeerId`, `Protocol` and the limits alone. MSRV 1.89, edition 2024. Depends on `guacara-api`, `batey` (feature `place`), `cabuya` (features `sealed`, `places`, `tcp`, `pipe`), `coqui-transport`,
 `coqui-transport-pipe`, `coqui-peer`, `anycfg`, `tracing` and `zeroize`. The crate forbids `unsafe`; its one public module is `door`. Every call
 blocks its thread.
 
@@ -28,6 +28,7 @@ Route::certificate(self, hash: Option<String>) -> Route               // sha256:
 Route::address(&self) -> &str
 Route::check(&self) -> Result<(), Error>                              // Address: not one this build can use; opens nothing
 pub struct Listening { pub certificate: Option<(PathBuf, PathBuf)> /* PEM: chain, key */, pub made: Option<PathBuf> /* the one webtransport made */,
+                       pub origins: Vec<String> /* browser origins let in over ws, wss, webtransport; "*" any; default none */,
                        pub links: usize /* MAX_LINKS */, pub links_of_a_peer: usize /* MAX_LINKS_OF_A_PEER */ }   // Default
 pub struct Listener;                                                  // Display as at(); listens until dropped
 Listener::bind(address: &str, &Listening) -> Result<Listener, Error>  // Address, Listen; port 0: one the system picks
@@ -53,9 +54,13 @@ Link::knock(&door::PipeName, &Identity, peer: impl Into<Option<PeerId>>) -> Resu
 Link::peer(&self) -> PeerId                                           // the key the other end proved
 Link::over(Wire, &Identity, peer: PeerId) -> Result<Link, Error>
 Link::is_up(&self) -> bool
-Link::request(&self, Protocol, &[u8], within: Option<Duration>) -> Result<Zeroizing<Vec<u8>>, Error>
-Link::{list(Listing), look(Looking), read(Reading)}(&self, .., within: Option<Duration>) -> Result<Listed | Looked | Read, Error>
-Link::{write(Writing), remove(Removing)}(&self, .., within: Option<Duration>) -> Result<Written, Error>   // may be done though the link ended
+pub trait Asks {                                                      // Link and Carrier are; object safe
+    fn request(&self, Protocol, &[u8], within: Option<Duration>) -> Result<Zeroizing<Vec<u8>>, Error>;
+    fn list(Listing), look(Looking), read(Reading), vaults(Vaulting)  // (&self, .., within: Option<Duration>) -> Result<Listed | Looked | Read | Vaulted, Error>
+    fn write(Writing), remove(Removing)                               // -> Result<Written, Error>; may be done though the link ended
+}
+pub struct Carrier<'a> { pub host: &'a dyn Host, pub address: &'a str, pub peer: PeerId, pub certificate: Option<&'a str> }
+                                                                      // Asks through Host::carry, where nothing here can connect
 pub struct Dialer;                                                    // Debug; one link, made at the first question and again when it ended
 Dialer::new(dial: impl Fn() -> Result<Link, Error> + Send + Sync + 'static) -> Dialer
 Dialer::to(impl Into<Route>, peer: PeerId, identity: Option<PathBuf>) -> Dialer
@@ -78,6 +83,7 @@ pub fn serve_link(Wire, source: Option<SocketAddr>, &Identity, &Arc<dyn Serving>
 pub type Wire = Box<dyn coqui_transport::Channel>;
 pub fn pipe() -> Result<(Wire, Wire), Error>
 
+pub const EXTENSION_ORIGIN: &str;                                     // Guácara's extension in Chrome, Edge and Chromium
 pub const MAX_REQUEST = 256 KiB; MAX_ANSWER = 1 MiB; MAX_STREAMS = 8; MAX_LINKS = 32; MAX_LINKS_OF_A_PEER = 4; MOST_THROUGH = 3; ANSWER_WITHIN = 150 s;
 pub const MAX_UNPROVEN = 16; MAX_UNPROVEN_OF_A_SOURCE = 4; MAX_PINS = 3;
 pub const MAX_LINKS_OF_A_PROGRAM = 16; MAX_STRANGERS = 8; MAX_STRANGERS_OF_A_PROCESS = 2; IDLE_AT_A_DOOR = 60 s;   // at a door
@@ -88,7 +94,7 @@ pub const MAX_LINKS_OF_A_PROGRAM = 16; MAX_STRANGERS = 8; MAX_STRANGERS_OF_A_PRO
 - **Addresses**: `HOST:PORT` or `tcp://HOST:PORT`; `pipe://NAME`, `pipe:///PATH` and `unix:PATH` on this computer; with `web`,
   `ws://HOST/PATH`, `wss://HOST/PATH` and `webtransport://HOST:PORT`; with `serial`, `serial://PORT?baud=115200`, a line with one other
   end: `Listener` opens it, answers one link at a time and opens it again. `wss` listens with a certificate given in `Listening`; `webtransport` makes one without it and keeps it in `Listening::made`, or makes another at every start, whose
-  hash `Listener::certificate` tells. No page of a browser is let in. Whatever carries a link, both keys are proven inside it: a
+  hash `Listener::certificate` tells. A page or an extension of a browser is let in only from an origin in `Listening::origins`. Whatever carries a link, both keys are proven inside it: a
   carrier's certificate says nothing of who the peer is.
 - **On the wire**: over TCP and pipes, messages under a `u32` big-endian length; over the others, the carrier's own messages. Then a Noise handshake that proves both keys, then named
   streams. Each request is a stream of its own opened under the protocol's name: one message, one answer. An answer of

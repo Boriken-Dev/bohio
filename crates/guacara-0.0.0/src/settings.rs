@@ -16,6 +16,8 @@ use crate::agents::AgentSettings;
 pub struct Settings {
     /// Each instance by name. A name is what a reference's `<instance>` part says.
     pub instances: BTreeMap<String, InstanceSettings>,
+    /// Ways to the network, by the name an instance's `route` says. Needs the feature `routes`.
+    pub routes: BTreeMap<String, RouteSettings>,
     /// The cache in memory; off unless it says otherwise.
     pub cache: CacheSettings,
     /// What agents may do through a tool server (`guacara mcp`): nothing, unless it says otherwise.
@@ -47,6 +49,9 @@ pub struct InstanceSettings {
     /// The secret of another instance that unlocks this one, asked for whenever this one answers locked.
     #[map(as_text)]
     pub unlock_with: Option<Reference>,
+    /// The route the requests of its provider take: a name of `routes`, or a kind of route that needs no settings (`direct`,
+    /// `system`). Absent, the host's own way, which is the system's.
+    pub route: Option<String>,
     /// Of an instance whose items are another machine's or program's: whether those paired with this one, and the programs let
     /// in here, may reach them through it, by what is granted to them of it. Off, they are told of nothing in it. The other side is told
     /// who asked first, and answers what it lets this machine use.
@@ -65,9 +70,30 @@ impl fmt::Debug for InstanceSettings {
         f.debug_struct("InstanceSettings")
             .field("provider", &self.provider)
             .field("unlock_with", &self.unlock_with)
+            .field("route", &self.route)
             .field("passes_on", &self.passes_on)
             .field("passes_on_keys", &self.passes_on_keys)
             .field("signs_sha1", &self.signs_sha1)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One route: one configuration of a provider of routes.
+#[derive(ToValue, FromValue, Schema, Clone, PartialEq, Default)]
+#[map(default, deny_unknown_fields, crate = ::guacara_api::guatiao)]
+pub struct RouteSettings {
+    /// The kind of route: `system`, `direct`, `manual` (a proxy that is named), `pac` (a script chooses), or one of a library's.
+    pub provider: String,
+    /// The settings of that kind. A password is not among them: the setting for one names it, as an environment variable or as a
+    /// reference to where it is kept (`secret:<instance>/<item>#<field>`).
+    pub settings: Map,
+}
+
+impl fmt::Debug for RouteSettings {
+    // An address may hold a password: the settings are never printed.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RouteSettings")
+            .field("provider", &self.provider)
             .finish_non_exhaustive()
     }
 }
@@ -267,6 +293,10 @@ pub struct ServeSettings {
     pub certificate: Option<PathBuf>,
     /// The PEM file with that certificate's key. Absent, it is in the same file.
     pub certificate_key: Option<PathBuf>,
+    /// The browser extensions and web pages that may connect over `ws`, `wss` and `webtransport`, as `chrome-extension://ID`; `*` for
+    /// any. Absent, Guácara's own extension in Chrome, Edge and Chromium; the settings of the one in Firefox show its address. A browser
+    /// is paired like any other machine, whatever this says.
+    pub browser_origins: Option<Vec<String>>,
     /// Whether the local network is told that this machine shares vaults, by its name and its port, while it listens for
     /// others. Everybody there can read that; who may connect stays the same.
     pub announce: bool,
@@ -319,6 +349,10 @@ impl ServeSettings {
                 .clone()
                 .or_else(|| guacara_link::Identity::default_path().ok())
                 .map(|identity| identity.with_file_name("webtransport.pem")),
+            origins: self
+                .browser_origins
+                .clone()
+                .unwrap_or_else(|| vec![guacara_link::EXTENSION_ORIGIN.to_owned()]),
             links: most(self.most_links, usual.links),
             links_of_a_peer: most(self.most_links_of_one, usual.links_of_a_peer),
         }

@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao at 59714ff29dde2e8a1213852ddb50d562cb200518, with what it inherits written out.
+# guatiao/crates/guatiao at 0f8ef9acf2ef1baa42c2e353cda02d13a5797597, with what it inherits written out.
 test = [{ name = "import_search", harness = false, required-features = ["load"] }]
 [package]
 name = "guatiao"
@@ -25,8 +25,9 @@ default = []
 derive = ["dep:guatiao-derive"]
 provider = ["derive", "guatiao-derive/provider"]
 c-header = ["dep:cbindgen"]
+registry = []
 load = ["loader", "static-dlopen"]
-loader = ["dep:libloading", "dep:object", "dep:sha2", "dep:winapi-util"]
+loader = ["registry", "dep:libloading", "dep:object", "dep:sha2", "dep:winapi-util"]
 static-dlopen = ["loader"]
 regex = ["dep:regex"]
 [dependencies]

@@ -2712,6 +2712,140 @@
       "status"
     ]
   },
+  "Carry": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "address": {
+        "type": "string",
+        "description": "Where the machine listens, such as `wss://HOST/PATH`. An address the host has no way to is a wrong value.",
+        "default": ""
+      },
+      "peer": {
+        "type": "string",
+        "description": "The id of its key, `sha256:...`.",
+        "default": ""
+      },
+      "certificate": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The hash of the certificate it has there, `sha256:...`; absent, the authorities the host trusts say."
+      },
+      "protocol": {
+        "type": "string",
+        "description": "The protocol the message is of, by the name both ends know it.",
+        "default": ""
+      },
+      "message": {
+        "type": "bytes",
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The message.",
+        "default": "data:;base64,"
+      },
+      "timeout_ms": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The longest the answer may take, in milliseconds; absent leaves it to the host."
+      }
+    },
+    "additionalProperties": false
+  },
+  "Carried": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "examples": [
+          "done",
+          "missing",
+          "locked",
+          "unavailable",
+          "unreachable",
+          "waiting",
+          "refused",
+          "conflict",
+          "needs_input",
+          "ambiguous"
+        ],
+        "x-enum-labels": {
+          "done": "It was done: the fields were read, the item was kept, the action took effect.",
+          "missing": "No such item.",
+          "locked": "The provider holds it and will answer once it is unlocked.",
+          "unavailable": "The provider is not on this system and unlocking would not change that: no store is there, a program it needs is missing.",
+          "unreachable": "The provider cannot be reached just now (a server that does not answer, nobody logged in): worth another try later.",
+          "waiting": "It was asked and somebody else must act first (an approval, a check out by another): ask again later.",
+          "refused": "The provider's own rules say no to this caller, or a secret it was given is not the right one.",
+          "conflict": "The item changed since the revision the caller named, or it is there and the caller said it must not be.",
+          "needs_input": "The action needs more from the caller first: its answer holds a form and a token to go on with.",
+          "ambiguous": "Several items answer the name given: the ids are in `matches`."
+        },
+        "description": "`done` with the answer; `refused` when the machine takes nothing of that protocol from this one, or proved another key."
+      },
+      "message": {
+        "type": "bytes",
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The answer.",
+        "default": "data:;base64,"
+      },
+      "why": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why there is none, in words for a person."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "outcome"
+    ]
+  },
+  "Filing": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The file's name, as the provider's settings give it.",
+        "default": ""
+      },
+      "content": {
+        "type": [
+          "bytes",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "What to put in its place, making it when it is not there. Absent, it is read."
+      }
+    },
+    "additionalProperties": false
+  },
+  "Filed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "content": {
+        "type": [
+          "bytes",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The file that was read. Absent when it is not there, and after a replacement."
+      }
+    },
+    "additionalProperties": false
+  },
   "Place": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

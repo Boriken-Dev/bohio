@@ -1,4 +1,4 @@
-//! The file on disk: read within bounds, written whole through a temporary file and a rename, and one writer at a
+//! Where the file is. On disk: read within bounds, written whole through a temporary file and a rename, and one writer at a
 //! time through a lock file beside it.
 //!
 //! A symbolic link at the path is followed: the file it leads to is replaced, or made when it is not there yet, and
@@ -7,6 +7,8 @@
 //! On Unix every file this crate makes is readable by its owner only (0600). On Windows a file takes the default
 //! access list of its directory, which in a user's own profile is that user's.
 
+use alloc::sync::Arc;
+use core::fmt;
 use core::time::Duration;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -18,6 +20,82 @@ use std::time::Instant;
 use crate::crypto::{Fill, random};
 use crate::error::Error;
 use crate::format::MAX_FILE;
+
+/// A place for a sealed file other than a disk, such as the storage of a browser's extension: the file's bytes, whole.
+///
+/// It has one writer at a time: there is no lock, and a change still finds the file as it was read or answers
+/// [`Error::Changed`].
+pub trait Kept: fmt::Debug + Send + Sync {
+    /// The file's bytes, or none when it is not made yet.
+    ///
+    /// # Errors
+    ///
+    /// When the place cannot be read.
+    fn read(&self) -> io::Result<Option<Vec<u8>>>;
+
+    /// Puts `bytes` in the place of what is there: all of them, or on an error none.
+    ///
+    /// # Errors
+    ///
+    /// When they cannot be kept.
+    fn replace(&self, bytes: &[u8]) -> io::Result<()>;
+}
+
+/// Where a sealed file is.
+#[derive(Debug, Clone)]
+pub enum Place {
+    /// A file on disk.
+    Disk(PathBuf),
+    /// Whatever keeps its bytes.
+    Kept(Arc<dyn Kept>),
+}
+
+impl<P: AsRef<Path>> From<P> for Place {
+    fn from(path: P) -> Self {
+        Self::Disk(path.as_ref().to_owned())
+    }
+}
+
+impl Place {
+    pub(crate) fn read(&self) -> Result<Vec<u8>, Error> {
+        match self {
+            Self::Disk(path) => read(path),
+            Self::Kept(kept) => {
+                let bytes = kept
+                    .read()?
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+                if bytes.len() > MAX_FILE {
+                    return Err(Error::Malformed {
+                        what: "file length",
+                    });
+                }
+                Ok(bytes)
+            }
+        }
+    }
+
+    /// The lock of the file, where more than one may write it.
+    pub(crate) fn lock(&self, limit: Duration) -> Result<Option<Lock>, Error> {
+        match self {
+            Self::Disk(path) => Lock::acquire(path, limit).map(Some),
+            Self::Kept(_) => Ok(None),
+        }
+    }
+
+    pub(crate) fn is_taken(&self) -> Result<bool, Error> {
+        match self {
+            Self::Disk(path) => Ok(path.symlink_metadata().is_ok()),
+            Self::Kept(kept) => Ok(kept.read()?.is_some()),
+        }
+    }
+
+    pub(crate) fn replace(&self, bytes: &[u8], fill: Fill) -> Result<(), Error> {
+        match self {
+            Self::Disk(path) => replace(path, bytes, fill),
+            Self::Kept(kept) => Ok(kept.replace(bytes)?),
+        }
+    }
+}
 
 /// The whole file at `path`, refused past [`MAX_FILE`] before it is read whole.
 ///
@@ -189,10 +267,11 @@ pub fn replace(path: &Path, bytes: &[u8], fill: Fill) -> Result<(), Error> {
     suffix.push_str(".tmp");
     let temporary = beside(path, &suffix);
     let written = (|| -> io::Result<()> {
-        let mut file = options().write(true).create_new(true).open(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
+        {
+            let mut file = options().write(true).create_new(true).open(&temporary)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+        }
         unless_held(|| fs::rename(&temporary, path))?;
         sync_directory(path)
     })();

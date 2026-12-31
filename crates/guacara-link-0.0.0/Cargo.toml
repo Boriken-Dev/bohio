@@ -1,4 +1,4 @@
-# guacara/crates/guacara-link at f354cd53f63bf9cbd29f7fd6661f0783383b38fb, with what it inherits written out.
+# guacara/crates/guacara-link at 2ad3a36d6a865d81857713521663714bddb6ef11, with what it inherits written out.
 [package]
 name = "guacara-link"
 description = "The paired link between two Guácaras: who may connect, and the SSH agent protocol and questions about secrets over it"
@@ -17,38 +17,41 @@ serial = ["cabuya/serial"]
 [dependencies]
 [dependencies.guacara-api]
 path = "crates/guacara-api"
-[dependencies.batey]
-git = "https://github.com/Boriken-Dev/batey"
-rev = "32ed533bd012bdcb18b1014ba15533fda77eff1c"
-features = ["place"]
-[dependencies.cabuya]
-git = "https://github.com/Boriken-Dev/cabuya"
-rev = "3a14c251fb7bb125a6e805ab30acce9545238caf"
-default-features = false
-features = ["sealed", "places", "tcp", "pipe"]
-[dependencies.coqui-transport]
-git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "294c3784e8f802c70fc050b250d6da5024b13b16"
-default-features = false
-[dependencies.coqui-transport-pipe]
-git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
-rev = "73dd923ff72140a09eac79bb6a684701579797e7"
-features = ["channel"]
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
 rev = "02f191f389a6f92e4cd000c18f2393216843b556"
 features = ["folder"]
-[dependencies.anycfg]
-git = "https://github.com/jose-pr/anycfg-rs"
-rev = "840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1"
-[dependencies.tracing]
-version = "0.1"
-default-features = false
-features = ["std"]
 [dependencies.zeroize]
 version = "1"
 default-features = false
 features = ["alloc"]
+[target]
+[target."cfg(not(target_family = \"wasm\"))"]
+[target."cfg(not(target_family = \"wasm\"))".dependencies]
+[target."cfg(not(target_family = \"wasm\"))".dependencies.batey]
+git = "https://github.com/Boriken-Dev/batey"
+rev = "d060884115d06e280c4df55866a60c4a00842f4f"
+features = ["place"]
+[target."cfg(not(target_family = \"wasm\"))".dependencies.cabuya]
+git = "https://github.com/Boriken-Dev/cabuya"
+rev = "3a14c251fb7bb125a6e805ab30acce9545238caf"
+default-features = false
+features = ["sealed", "places", "tcp", "pipe"]
+[target."cfg(not(target_family = \"wasm\"))".dependencies.coqui-transport]
+git = "https://github.com/Boriken-Dev/coqui-transport"
+rev = "294c3784e8f802c70fc050b250d6da5024b13b16"
+default-features = false
+[target."cfg(not(target_family = \"wasm\"))".dependencies.coqui-transport-pipe]
+git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
+rev = "73dd923ff72140a09eac79bb6a684701579797e7"
+features = ["channel"]
+[target."cfg(not(target_family = \"wasm\"))".dependencies.anycfg]
+git = "https://github.com/jose-pr/anycfg-rs"
+rev = "840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1"
+[target."cfg(not(target_family = \"wasm\"))".dependencies.tracing]
+version = "0.1"
+default-features = false
+features = ["std"]
 [lints]
 [lints.rust]
 unsafe_code = "forbid"

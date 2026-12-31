@@ -1,14 +1,14 @@
 //! The answers that cross a sensitive slot as a [`Value`]: written by the provider, read back by the host.
 //!
 //! A request is its model, passed as it is. An answer that may hold a secret ([`Read`], [`Written`], [`Acted`],
-//! [`Unlocked`], [`Ran`], [`Fetched`]) is a [`Value`] built in memory that is wiped, so the model and its text are one
+//! [`Unlocked`], [`Ran`], [`Fetched`], [`Carried`], [`Filed`]) is a [`Value`] built in memory that is wiped, so the model and its text are one
 //! call each way.
 
 use guatiao::library::ProviderError;
 use guatiao::{Alloc, FromValue, ToValue, Value};
 
 use crate::error::bad_value;
-use crate::model::{Acted, Fetched, Ran, Read, Unlocked, Written};
+use crate::model::{Acted, Carried, Fetched, Filed, Ran, Read, Unlocked, Written};
 
 /// A model that crosses a slot as a [`Value`].
 pub trait Answer: ToValue + FromValue + Sized {
@@ -38,6 +38,8 @@ impl Answer for Written {}
 impl Answer for Acted {}
 impl Answer for Ran {}
 impl Answer for Fetched {}
+impl Answer for Carried {}
+impl Answer for Filed {}
 
 #[cfg(test)]
 mod tests {

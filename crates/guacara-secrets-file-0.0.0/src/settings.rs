@@ -29,7 +29,8 @@ pub struct FileSettings {
     #[schema(
         title = "Lock after",
         description = "How many seconds after it was opened this vault locks itself. Leave empty to keep it open.",
-        format = "seconds"
+        format = "seconds",
+        advanced
     )]
     pub locks_after_secs: Option<u64>,
     /// A 32-byte key in base64 that opens a key slot of the file, a secret, typically a reference to another

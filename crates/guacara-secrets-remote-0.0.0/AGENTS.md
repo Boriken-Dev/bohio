@@ -33,3 +33,5 @@ pub struct RemoteSettings { pub address: String, pub peer: String /* sha256:... 
 - `Refused`: not granted, not confirmed, or the machine at `address` is not `peer`. `Unreachable`: not there, the link
   ended, or no answer within 150 seconds (or the caller's `deadline_ms`).
 - One link is held and made again when it ended. The connection is made directly, not through the host.
+- Built for `wasm32-unknown-unknown` it is the same provider over `Host::carry`: `address` is `ws://` or `wss://` and never empty, `peer` is
+  required, and the key it asks as is the host's own.

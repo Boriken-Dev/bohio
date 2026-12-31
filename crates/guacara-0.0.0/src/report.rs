@@ -1,6 +1,8 @@
 //! What loading providers did, and what the registry offers.
 
-use guacara_api::guatiao::library::{LoadReport, Skipped};
+#[cfg(not(target_family = "wasm"))]
+use guacara_api::guatiao::library::LoadReport;
+use guacara_api::guatiao::library::Skipped;
 
 /// One line of a [`Report`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +31,7 @@ impl Report {
         self.failed.is_empty()
     }
 
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn absorb(&mut self, scan: LoadReport) {
         for (path, key) in scan.loaded {
             self.loaded.push(Line {
@@ -57,6 +60,7 @@ impl Report {
     }
 
     /// Adds what `other` tells.
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn join(&mut self, other: Self) {
         self.loaded.extend(other.loaded);
         self.skipped.extend(other.skipped);

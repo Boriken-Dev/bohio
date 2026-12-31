@@ -14,10 +14,10 @@
 use core::time::Duration;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
 
 use guacara_api::guatiao::Secret;
 use guacara_api::{Caller, Field, Outcome, Read};
+use web_time::Instant;
 
 use crate::error::Error;
 use crate::guacara::Guacara;

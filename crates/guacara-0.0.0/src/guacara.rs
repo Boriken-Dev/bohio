@@ -4,24 +4,32 @@ use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::time::Duration;
-use std::path::{Path, PathBuf};
+#[cfg(not(target_family = "wasm"))]
+use std::path::Path;
+#[cfg(any(
+    feature = "installation",
+    feature = "share",
+    not(target_family = "wasm")
+))]
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
 
 use guacara_api::guatiao::library::kind::{KindMismatch, LibraryParts};
-use guacara_api::guatiao::library::{
-    Host as LibraryHost, LoadReport, Offer, Order, Registry, ScanRules, SearchPath, scan_path,
-};
+use guacara_api::guatiao::library::{Host as LibraryHost, Offer, Registry};
+#[cfg(not(target_family = "wasm"))]
+use guacara_api::guatiao::library::{LoadReport, Order, ScanRules, SearchPath, scan_path};
 use guacara_api::guatiao::schema::{SchemaRef, inline_refs, redact, validate_map};
 use guacara_api::guatiao::{Alloc, Map, Secret, Text, TryAsMut, TryAsRef, Value};
 use guacara_api::{
     Caller, Host, Outcome, ProviderInfo, Reference, SecretProvider, Stating, VaultInfo, Vaulted,
     Vaulting,
 };
+use web_time::Instant;
 
 use crate::ask::Asker;
 use crate::cache::Cache;
 use crate::error::Error;
+#[cfg(not(target_family = "wasm"))]
 use crate::host::ProcessHost;
 use crate::report::{InstanceInfo, ProviderEntry, Report};
 use crate::settings::{CacheSettings, InstanceSettings, Settings};
@@ -92,6 +100,7 @@ pub struct Guacara {
     linked: Arc<[String]>,
     pub(crate) instances: BTreeMap<String, Arc<Slot>>,
     pub(crate) host: Arc<dyn Host>,
+    pub(crate) routes: Arc<crate::route::Routes>,
     pub(crate) asker: Option<Arc<dyn Asker>>,
     /// How long a window of the system's is waited for, and who is told.
     pub(crate) window: Option<Arc<Window>>,
@@ -237,6 +246,12 @@ impl Guacara {
         self.known_keys.forget_instance(name);
     }
 
+    /// The registries in the order a provider is looked for.
+    #[cfg(feature = "routes")]
+    pub(crate) fn lent_registries(&self) -> &[Arc<Registry>] {
+        &self.lent
+    }
+
     pub(crate) fn registry(&self) -> MutexGuard<'_, Registry> {
         self.registry.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -314,7 +329,9 @@ impl Guacara {
                 match self.provider(name, &caller, &mut Vec::new()) {
                     Ok(provider) => {
                         info.title = provider.describe().ok().map(|d| d.title);
-                        match provider.state(Stating::new(caller.clone()), &*self.host) {
+                        match provider
+                            .state(Stating::new(caller.clone()), &self.lent(name, &caller))
+                        {
                             Ok(lock) => {
                                 info.state = Some(lock.state);
                                 info.why = lock.why;
@@ -608,14 +625,11 @@ impl Guacara {
         let provider = self.provider(instance, &caller, &mut Vec::new())?;
         let fault = |error| Error::fault(instance, &error);
         let info = provider.describe().map_err(fault)?;
+        let host = self.lent(instance, &caller);
         if info.can_tell_vaults {
-            return provider
-                .vaults(Vaulting::new(caller), &*self.host)
-                .map_err(fault);
+            return provider.vaults(Vaulting::new(caller), &host).map_err(fault);
         }
-        let lock = provider
-            .state(Stating::new(caller), &*self.host)
-            .map_err(fault)?;
+        let lock = provider.state(Stating::new(caller), &host).map_err(fault)?;
         let writes = [VaultInfo::ADD, VaultInfo::CHANGE, VaultInfo::REMOVE];
         let writes = writes.into_iter().filter(|_| info.can_write);
         let acts = [VaultInfo::READ, VaultInfo::USE].into_iter().chain(writes);
@@ -674,7 +688,11 @@ impl Guacara {
             ));
         }
         let offer = self.offer(name, &settings.provider)?;
-        let Some(schema) = offer.config_schema() else {
+        let schema = offer.config_schema();
+        if let Some(route) = &settings.route {
+            self.check_way(name, route, schema)?;
+        }
+        let Some(schema) = schema else {
             return Ok(());
         };
         let mut value = settings
@@ -740,6 +758,7 @@ impl Guacara {
     ///
     /// [`Error::Loop`] when the configured instances need each other in a circle through what was loaded, which is then
     /// not offered.
+    #[cfg(not(target_family = "wasm"))]
     pub fn load_libraries(&mut self, place: &Path) -> Result<Report, Error> {
         let found = scan(&mut self.registry(), &[place.to_owned()]);
         let keys: Vec<String> = found.loaded.iter().map(|(_, key)| key.clone()).collect();
@@ -900,6 +919,7 @@ impl Builder {
             .iter()
             .filter_map(|(name, library)| register(&mut registry, &mut report, name, *library))
             .collect();
+        #[cfg(not(target_family = "wasm"))]
         if !self.settings.libraries.is_empty() {
             report.absorb(scan(&mut registry, &self.settings.libraries));
         }
@@ -914,7 +934,8 @@ impl Builder {
             lent: self.lent.into(),
             linked,
             instances,
-            host: self.host.unwrap_or_else(|| Arc::new(ProcessHost)),
+            host: self.host.unwrap_or_else(default_host),
+            routes: Arc::new(crate::route::Routes::new(self.settings.routes)),
             asker: self.asker,
             window: self.window,
             unlocks: true,
@@ -943,18 +964,51 @@ impl Builder {
     }
 }
 
-/// Loads the libraries at `places`, each a folder or a file, that declare the kind of a provider of secrets.
+/// The host of a program that lends none of its own.
+#[cfg(not(target_family = "wasm"))]
+fn default_host() -> Arc<dyn Host> {
+    Arc::new(ProcessHost)
+}
+
+/// Where there is no system to run a program on, a program that lends no host has one that offers nothing.
+#[cfg(target_family = "wasm")]
+fn default_host() -> Arc<dyn Host> {
+    struct Nothing;
+    impl Host for Nothing {
+        fn run(
+            &self,
+            _: guacara_api::Run,
+        ) -> Result<Value, guacara_api::guatiao::library::ProviderError> {
+            Err(guacara_api::error::unsupported("no program runs here"))
+        }
+    }
+    Arc::new(Nothing)
+}
+
+/// Loads the libraries at `places`, each a folder or a file, that declare the kind of a provider of secrets, or of a route.
+#[cfg(not(target_family = "wasm"))]
 fn scan(registry: &mut Registry, places: &[PathBuf]) -> LoadReport {
     let mut path = SearchPath::new();
     for place in places {
         path.push(place.clone());
     }
-    let rules = ScanRules::parse(&[format!(
-        "kind={}",
-        <dyn SecretProvider as guacara_api::guatiao::library::Kind>::NAME
-    )])
-    .unwrap_or_default();
-    scan_path(registry, &path, Order::Ascending, &rules)
+    let secrets = <dyn SecretProvider as guacara_api::guatiao::library::Kind>::NAME;
+    let mut scan = |rules: &[String]| {
+        let rules = ScanRules::parse(rules).unwrap_or_default();
+        scan_path(registry, &path, Order::Ascending, &rules)
+    };
+    #[allow(unused_mut)]
+    let mut report = scan(&[format!("kind={secrets}")]);
+    #[cfg(feature = "routes")]
+    {
+        let route = crate::route::KIND;
+        let routes = scan(&[format!("kind={route}"), format!("!kind={secrets}")]);
+        let loaded = |file: &Path| routes.loaded.iter().any(|(each, _)| each == file);
+        report.skipped.retain(|(file, _)| !loaded(file));
+        report.loaded.extend(routes.loaded);
+        report.failed.extend(routes.failed);
+    }
+    report
 }
 
 /// Registers a linked library and answers its id, or says in the report that it was skipped or failed.
@@ -978,12 +1032,15 @@ fn register(
 
 impl Guacara {
     /// The instances each instance needs, and an error when they close a circle.
-    fn refuse_circles(&self) -> Result<(), Error> {
+    pub(crate) fn refuse_circles(&self) -> Result<(), Error> {
         let mut needs: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for (name, slot) in &self.instances {
             let mut wanted = Vec::new();
             if let Some(reference) = &slot.settings.unlock_with {
                 wanted.push(reference.instance().to_owned());
+            }
+            if let Some(route) = &slot.settings.route {
+                wanted.extend(self.needs_of_route(route));
             }
             if let Ok(offer) = self.offer(name, &slot.settings.provider)
                 && let Some(schema) = offer.config_schema()

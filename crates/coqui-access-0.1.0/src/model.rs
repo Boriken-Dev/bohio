@@ -446,7 +446,8 @@ pub struct AccountPut {
     /// Whose the account is, in the host's own text that is never given to somebody else and
     /// holds no NUL. A provider that keeps no owner refuses one as unsupported.
     pub owner: Option<String>,
-    /// Enrols in place of every credential the owner holds, in one write. A provider that
+    /// Replaces every credential the owner holds in one write. If no owner is given, it
+    /// replaces every credential of the named unowned account in one write. A provider that
     /// keeps no owner refuses it as unsupported. Absent is false.
     #[map(default, skip_serializing_if = is_false)]
     pub only: bool,
@@ -524,6 +525,8 @@ pub struct Waiting {
     /// What it showed, as it is given to [`AccountPut::secret`] to accept it: a
     /// certificate fingerprint.
     pub shown: String,
+    /// What a person reads and compares. `None` when [`shown`](Self::shown) already does that.
+    pub label: Option<String>,
     /// The address it came from.
     pub peer: Option<String>,
     /// When it last did, in seconds since the Unix epoch.

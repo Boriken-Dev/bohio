@@ -8,6 +8,7 @@ Development documentation lives with the source at <https://github.com/Boriken-D
 | --- | --- | --- |
 | `cache-file` | the cache's offline copy (`cache.file`; `guacara-sealed`) | off |
 | `http` | `ProcessHost::fetch` (`ureq` through `coqui-syshttp`: system proxy, OS certificate verifier) | off |
+| `routes` | `Settings::routes`: an instance's requests by a route of its own, such as a proxy (`batey-net`); implies `http` | off |
 | `installation` | `Builder::installation`: the id a server knows this installation by, kept in a file (`getrandom`) | off |
 | `config-file` | `Settings::{default_path, from_file, from_slice}` (TOML, JSON; `anycfg`, `guatiao-serde`) | off |
 | `inject` | `guacara::inject`: run a program with secrets handed to it and its output masked, and generate a value (`getrandom`) | off |
@@ -51,7 +52,7 @@ Builder::build(self) -> Result<Guacara, Error>   // Error::Loop only
 
 The crate depends on no provider and names none. `build` registers the libraries `Builder::library` gave, in that order,
 which `Guacara::providers` keeps, then scans `Settings::libraries`
-(only libraries that declare the kind `guacara_secrets`), then checks that no instance needs itself. A library that
+(only libraries that declare the kind `guacara_secrets`, or `network_route` with the feature `routes`), then checks that no instance needs itself. A library that
 fails to load never fails the build: see `Guacara::report`. `Guacara` is `Send + Sync`; instances are built the first
 time they are used, since building one may need a secret from another.
 
@@ -146,6 +147,27 @@ Guacara::remove_instance(&mut self, name: &str) -> Result<InstanceSettings, Erro
   secret; a file written by hand still may.
 - `set_instance` checks, adds or replaces the instance (built again at its next use) and refuses a circle of
   references (`Error::Loop`) leaving the old one in place. Neither writes a file: see `Settings::write_file`.
+
+## Routes to the network (feature `routes`)
+
+```rust
+Guacara::route_kinds(&self) -> Vec<RouteKind>
+Guacara::routes(&self) -> &BTreeMap<String, RouteSettings>
+Guacara::check_route(&self, name: &str, &RouteSettings) -> Result<(), Error>          // sends nothing, reads no secret
+Guacara::set_routes(&mut self, BTreeMap<String, RouteSettings>) -> Result<(), Error>  // all of them; changes nothing on an error
+pub struct RouteKind { pub id, pub title: String, pub description: Option<String>, pub settings: Option<Value> /* schema */,
+                       pub references: Vec<String> /* settings that take a reference */, pub ready: bool /* needs no settings */ }   // non_exhaustive
+```
+
+- `InstanceSettings::route` names one of `Settings::routes`, or a kind that is `ready` (`direct`, `system`). Every `Host::fetch` of
+  that instance's provider then goes by it; `run`, `carry` and `file` are the host's as before. Absent, the host's own `fetch`.
+- A route that is unknown, cannot be opened or whose proxy does not answer is an `unreachable` fault: **no other way is tried**.
+- A route is opened at its first request and shared by the instances that name it. A password is not a setting: `password_env` names an
+  environment variable, `password_secret` a reference (`secret:<instance>/<item>#<field>`), read for whoever asks first. A route
+  whose password is behind itself is a circle (`Error::Loop`).
+- A provider that connects by itself (`SettingUse::MachineAddress`) is refused a route by `check_instance` and `set_instance`.
+- Without the feature a `route` is refused by `check_instance`, and an instance that names one reaches nothing.
+- Libraries in `Settings::libraries` that declare the kind `network_route` (`batey-net`) add kinds.
 
 ## Using a secret without reading it (feature `inject`: `guacara::inject`)
 
@@ -269,7 +291,8 @@ not hold back a shell, an interpreter or a program that starts others (`git -c a
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Default)]   // unknown keys refused
 pub struct Settings { pub instances: BTreeMap<String, InstanceSettings>, pub cache: CacheSettings, pub agents: AgentSettings,
                       pub ssh_agent: SshAgentSettings, pub peers: BTreeMap<String, PeerSettings>,
-                      pub serve: ServeSettings, pub programs: BTreeMap<String, ProgramSettings>, pub libraries: Vec<PathBuf> }
+                      pub serve: ServeSettings, pub programs: BTreeMap<String, ProgramSettings>, pub libraries: Vec<PathBuf>,
+                      pub routes: BTreeMap<String, RouteSettings> }
 pub enum Access { None /* default */, Read, Modify, Full }              // Ord: each gives what the one before gives
 pub struct PeerSettings { pub id: String, pub address: Option<String>, pub certificate: Option<String>, pub access: Access, pub keys: Vec<String> /* [] */,
                           pub secrets: Vec<String> /* [] */, pub write: Vec<String> /* [] */, pub rules: Vec<Rule> /* [] */,
@@ -279,7 +302,7 @@ pub struct Rule { pub on: String, pub allow: Vec<String> /* [] */, pub deny: Vec
 pub struct ProgramSettings { pub id: String, pub by_key: bool /* false: over the link */, pub runs_programs: bool /* false */, pub path: Option<String>, pub access: Access, pub secrets: Vec<String> /* [] */,
                              pub write: Vec<String> /* [] */, pub rules: Vec<Rule> /* [] */,
                              pub confirm: bool /* true */ }   // as_peer(&self) -> PeerSettings
-pub struct ServeSettings { pub listen: Option<String> /* none */, pub certificate: Option<PathBuf>, pub certificate_key: Option<PathBuf> /* the same file */, pub announce: bool /* false */, pub http: Option<String> /* none */, pub http_in_app: bool /* false */, pub http_hosts: Vec<String> /* [] */, pub http_origins: Vec<String> /* [] */, pub identity: Option<PathBuf>,
+pub struct ServeSettings { pub listen: Option<String> /* none */, pub certificate: Option<PathBuf>, pub certificate_key: Option<PathBuf> /* the same file */, pub browser_origins: Option<Vec<String>> /* guacara_link::EXTENSION_ORIGIN; "*" any */, pub announce: bool /* false */, pub http: Option<String> /* none */, pub http_in_app: bool /* false */, pub http_hosts: Vec<String> /* [] */, pub http_origins: Vec<String> /* [] */, pub identity: Option<PathBuf>,
                            pub most_links: usize /* 32 */, pub most_links_of_one: usize /* 4 */,
                            pub in_app: bool /* false */,
                            pub programs_in_app: bool /* false */, pub door: Option<String>,
@@ -287,7 +310,8 @@ pub struct ServeSettings { pub listen: Option<String> /* none */, pub certificat
 pub struct SshAgentSettings { pub keys: Vec<String> /* [] */, pub confirm: Vec<String> /* [] */,
                               pub endpoint: Option<PathBuf>, pub in_app: bool /* false */ }
 pub struct InstanceSettings { pub provider: String, pub settings: Map, pub unlock_with: Option<Reference>,
-                              pub passes_on: bool /* false */, pub passes_on_keys: bool /* false */, pub signs_sha1: bool /* false */ }
+                              pub route: Option<String> /* the host's own way */, pub passes_on: bool /* false */, pub passes_on_keys: bool /* false */, pub signs_sha1: bool /* false */ }
+pub struct RouteSettings { pub provider: String /* system, direct, manual, pac, or a library's */, pub settings: Map }
 pub struct CacheSettings { pub enabled: bool /* false */, pub ceiling: u64 /* 300 s */,
                            pub serve_when_unreachable: bool /* false */, pub max_entries: u32 /* 1024 */,
                            pub file: Option<CacheFileSettings>, pub file_allowed: bool /* true */,
@@ -648,6 +672,7 @@ pub struct Line { pub source: String, pub what: String }
 | `UnknownProvider { instance, provider }` | the registry does not offer the provider |
 | `ProviderUnavailable { instance, provider, why }` | offered, but not available here or its table does not fit the kind |
 | `Settings { instance, why }` | the settings fail the provider's schema or the provider refuses them; `why` names a key |
+| `Route { route, why }` | the route is not there, or its settings are refused; `why` names a setting |
 | `NotGiven { instance, why }` | a setting's reference could not be read (locked, missing, ...) |
 | `NoField { instance, item, field }` | the answer is done and has no such field (`None`: no main field to give) |
 | `Fault { instance, unsupported, message }` | a provider's fault |

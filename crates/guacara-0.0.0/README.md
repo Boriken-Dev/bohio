@@ -52,6 +52,7 @@ cargo add guacara --git https://github.com/Boriken-Dev/guacara
 | --- | --- | --- | --- |
 | `cache-file` | the cache's offline copy in a sealed file (`cache.file`) | cache entries across restarts | off |
 | `http` | `ProcessHost::fetch`: HTTP exchanges for providers, through the system's proxy and certificate verifier (`ureq` with `coqui-syshttp`), and `fetch_through` an agent of your own | a host whose providers talk to servers | off |
+| `routes` | a route to the network of its own for an instance (`Settings::routes`): a proxy that is named, a script that chooses one, or none (`batey-net`); implies `http` | a host whose vaults are behind different proxies | off |
 | `installation` | `Builder::installation`: one id for this installation, kept in a file and given to the providers whose server knows its clients by one | a host whose providers sign in to servers | off |
 | `config-file` | `Settings::from_file`, `from_slice`, `default_path` (`guacara.cfg`: TOML, or JSON where its first line says `#!json`; through anycfg) | reading a configuration file | off |
 | `sign` | `Guacara::sign` with the SSH key an item holds, and `Guacara::public_keys` | a host that signs | off |
@@ -101,6 +102,13 @@ provider = "guacara_secrets_memory"
 unlock_with = "secret:keys/master#password"   # the secret of another instance opens this one
 [instances.vault.settings]
 password = "secret:keys/master#password"      # a sensitive setting written as a reference
+
+[routes.office]                      # feature `routes`: an instance takes it with `route = "office"`; `route = "direct"` takes no proxy
+provider = "manual"                  # or "pac", with the script's `url`
+[routes.office.settings]
+https_proxy = "proxy.example:8080"
+user = "ana"
+password_secret = "secret:keys/proxy#password"   # where the proxy's password is kept; never the password
 ```
 
 ## API overview
@@ -108,7 +116,7 @@ password = "secret:keys/master#password"      # a sensitive setting written as a
 | Item | Purpose |
 | --- | --- |
 | `Guacara`, `Builder` | the instances and every operation; `Guacara::builder()` |
-| `Settings`, `InstanceSettings`, `CacheSettings`, `CacheFileSettings` | what it is built from, described by Guatiao |
+| `Settings`, `InstanceSettings`, `RouteSettings`, `CacheSettings`, `CacheFileSettings` | what it is built from, described by Guatiao |
 | `CacheState` | where the cache's offline copy stands: `cache_state`, `cache_unlock`, `cache_lock`, `cache_clear` |
 | `Asker`, `Ask`, `Asked` | the host's callback for a person |
 | `ProcessHost` | the default host: runs programs, a time or output limit ending the whole process tree; with `http`, makes HTTP exchanges through the system's proxy and certificate verifier |

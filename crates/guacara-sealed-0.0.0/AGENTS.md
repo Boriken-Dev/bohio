@@ -15,9 +15,14 @@ key under a password or a 32-byte key. Every call blocks and does its own file I
 ## Making and opening
 
 ```rust
-pub fn create(path: impl AsRef<Path>, first: NewSlot<'_>) -> Result<Sealed, Error>
-pub fn create_within(path: impl AsRef<Path>, first: NewSlot<'_>, limit: Duration) -> Result<Sealed, Error>
-pub fn open(path: impl AsRef<Path>) -> Result<Locked, Error>
+pub fn create(place: impl Into<Place>, first: NewSlot<'_>) -> Result<Sealed, Error>
+pub fn create_within(place: impl Into<Place>, first: NewSlot<'_>, limit: Duration) -> Result<Sealed, Error>
+pub fn open(place: impl Into<Place>) -> Result<Locked, Error>
+pub enum Place { Disk(PathBuf), Kept(Arc<dyn Kept>) }   // Debug, Clone; From<any AsRef<Path>>
+pub trait Kept: Debug + Send + Sync {                    // the bytes somewhere other than a disk: one writer, no lock
+    fn read(&self) -> io::Result<Option<Vec<u8>>>;       // none: not made yet
+    fn replace(&self, bytes: &[u8]) -> io::Result<()>;   // whole, or not at all
+}
 
 pub struct NewSlot<'a> { /* private */ }        // Clone, Copy; Debug shows label and kind only
 NewSlot::password(label: &'a str, password: &'a [u8]) -> NewSlot<'a>
@@ -39,7 +44,7 @@ NewSlot::key(label: &'a str, key: &'a [u8; 32]) -> NewSlot<'a>
 ```rust
 Locked::slots(&self) -> Vec<SlotInfo>
 Locked::counter(&self) -> u64                    // as read, not yet verified
-Locked::path(&self) -> &Path
+Locked::place(&self) -> &Place
 Locked::unlock_password(&self, password: &[u8]) -> Result<Sealed, Error>
 Locked::unlock_password_slot(&self, id: u16, password: &[u8]) -> Result<Sealed, Error>
 Locked::unlock_key(&self, key: &[u8; 32]) -> Result<Sealed, Error>
@@ -58,7 +63,7 @@ per password slot, at most `MAX_UNLOCK_WORK` in all.
 ```rust
 Sealed::slots(&self) -> Vec<SlotInfo>
 Sealed::counter(&self) -> u64                    // verified; one more on every write
-Sealed::path(&self) -> &Path
+Sealed::place(&self) -> &Place
 Sealed::set_lock_timeout(&mut self, limit: Duration)   // default DEFAULT_LOCK_TIMEOUT
 Sealed::opened_by(&self) -> Option<u16>          // the slot that opened it; None once removed or re-keyed
 Sealed::read(&mut self) -> Result<Plaintext, Error>

@@ -1,12 +1,10 @@
 //! The instance's own actions: making the file, and adding, changing and removing its passwords.
 
-use std::path::Path;
-
 use guacara_api::error::bad_value;
 use guacara_api::guatiao::library::ProviderError;
 use guacara_api::guatiao::{FromValue, Schema, Secret};
 use guacara_api::{Acted, Acting, ActionInfo, Outcome};
-use guacara_sealed::{Error as SealedError, NewSlot, Sealed, SlotKind, create_within};
+use guacara_sealed::{Error as SealedError, NewSlot, Place, Sealed, SlotKind, create_within};
 
 use crate::book::Book;
 use crate::{FileStore, Opened, RETRIES, State, fault, lock_limit};
@@ -27,7 +25,11 @@ pub const PASSPHRASE: &str = "passphrase";
 #[map(crate = ::guacara_api::guatiao)]
 pub(crate) struct SetUp {
     /// The password that opens the file.
-    #[schema(title = "Password", format = "new-password")]
+    #[schema(
+        title = "Password",
+        description = "It opens this vault, and nothing else does: if it is lost, so is what is in the vault.",
+        format = "new-password"
+    )]
     password: Secret<String>,
 }
 
@@ -91,7 +93,7 @@ pub(crate) fn open_actions() -> Vec<ActionInfo> {
 
 /// The actions offered while the file is not made.
 pub(crate) fn closed_actions() -> Vec<ActionInfo> {
-    vec![action(SET_UP, "Make the file", SetUp::schema().ok())]
+    vec![action(SET_UP, "Make the vault", SetUp::schema().ok())]
 }
 
 fn input<T: FromValue>(request: &Acting, what: &'static str) -> Result<T, ProviderError> {
@@ -129,7 +131,7 @@ fn retried<T>(
 
 /// Runs the action `request` names on the open file.
 pub(crate) fn act(
-    path: &Path,
+    place: Place,
     opened: &mut Opened,
     request: &Acting,
 ) -> Result<Acted, ProviderError> {
@@ -162,7 +164,7 @@ pub(crate) fn act(
                 "change_password takes the current password and a new one",
             )?;
             let new = password(&input.password)?;
-            let opener = guacara_sealed::open(path)
+            let opener = guacara_sealed::open(place)
                 .and_then(|locked| locked.unlock_password(input.current.expose().as_bytes()));
             let id = match opener {
                 Ok(opener) => opener.opened_by(),
@@ -219,6 +221,9 @@ pub(crate) fn act(
 impl FileStore {
     /// Makes the file's folder where it is missing, its owner's alone where the system has modes.
     fn make_folder(&self) -> Result<(), ProviderError> {
+        if self.lent.is_some() {
+            return Ok(());
+        }
         let Some(folder) = self.path.parent() else {
             return Ok(());
         };
@@ -247,7 +252,7 @@ impl FileStore {
         let new = password(&input.password)?;
         self.make_folder()?;
         match create_within(
-            &self.path,
+            self.place(),
             NewSlot::password(PASSPHRASE, new),
             lock_limit(&request.caller),
         ) {

@@ -11,6 +11,8 @@ crate forbids `unsafe`. The crate root exports everything below; there are no pu
 #[derive(Provider)]   // id "file", name "File", config = FileSettings
 pub struct FileStore { /* private */ }          // SecretProvider; Debug (path and settings, never the key)
 impl TryFrom<FileSettings> for FileStore { type Error = ProviderError; }
+FileStore::at_the_host(settings) -> Result<FileStore, ProviderError>
+    // the host of each call keeps the file (`Host::file`), under the name `path`; in a browser every instance is one
 
 pub struct FileSettings { pub path: PathBuf, pub create: bool, pub locks_after_secs: Option<u64>,
                           pub key: Option<Secret<String>> }

@@ -1,4 +1,4 @@
-# guacara/crates/guacara-providers at f354cd53f63bf9cbd29f7fd6661f0783383b38fb, with what it inherits written out.
+# guacara/crates/guacara-providers at 2ad3a36d6a865d81857713521663714bddb6ef11, with what it inherits written out.
 [package]
 name = "guacara-providers"
 description = "The providers that ship built into Guácara's own programs, one feature each"

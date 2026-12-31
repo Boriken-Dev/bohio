@@ -3,13 +3,11 @@
 
 use core::fmt;
 use core::time::Duration;
-use std::path::{Path, PathBuf};
-
 use zeroize::Zeroizing;
 
 use crate::crypto::{self, Fill, Key};
 use crate::error::Error;
-use crate::file::{self, Lock};
+use crate::file::Place;
 use crate::format::{
     self, Body, Cost, Header, MAC_LEN, MAX_LABEL, MAX_PAYLOAD, MAX_SLOTS, Payload, Slot,
 };
@@ -292,15 +290,15 @@ fn open_payload(master: &Key, file_id: &[u8; 16], payload: &Payload) -> Option<Z
     )
 }
 
-/// Makes a sealed file at `path` with one slot and an empty payload, and answers it open.
+/// Makes a sealed file at `place`, a path or a [`Place`], with one slot and an empty payload, and answers it open.
 ///
 /// # Errors
 ///
-/// [`Error::Exists`] when something is at `path`; [`Error::Argument`] for a label over [`crate::MAX_LABEL`] bytes or
+/// [`Error::Exists`] when something is there; [`Error::Argument`] for a label over [`crate::MAX_LABEL`] bytes or
 /// an empty password; [`Error::Busy`] when another writer holds the file's lock for [`DEFAULT_LOCK_TIMEOUT`];
 /// [`Error::Io`] when the directory is missing or cannot be written; [`Error::Random`].
-pub fn create(path: impl AsRef<Path>, first: NewSlot<'_>) -> Result<Sealed, Error> {
-    create_with(path.as_ref(), first, Env::SYSTEM)
+pub fn create(place: impl Into<Place>, first: NewSlot<'_>) -> Result<Sealed, Error> {
+    create_with(place, first, Env::SYSTEM)
 }
 
 /// As [`create`], waiting up to `limit` for another writer's lock instead of [`DEFAULT_LOCK_TIMEOUT`]; the file
@@ -310,7 +308,7 @@ pub fn create(path: impl AsRef<Path>, first: NewSlot<'_>) -> Result<Sealed, Erro
 ///
 /// As [`create`], and [`Error::Busy`] when the lock is still held after `limit`.
 pub fn create_within(
-    path: impl AsRef<Path>,
+    place: impl Into<Place>,
     first: NewSlot<'_>,
     limit: Duration,
 ) -> Result<Sealed, Error> {
@@ -318,12 +316,17 @@ pub fn create_within(
         lock_timeout: limit,
         ..Env::SYSTEM
     };
-    create_with(path.as_ref(), first, env)
+    create_with(place, first, env)
 }
 
-pub(crate) fn create_with(path: &Path, first: NewSlot<'_>, env: Env) -> Result<Sealed, Error> {
-    let _lock = Lock::acquire(path, env.lock_timeout)?;
-    if path.symlink_metadata().is_ok() {
+pub(crate) fn create_with(
+    place: impl Into<Place>,
+    first: NewSlot<'_>,
+    env: Env,
+) -> Result<Sealed, Error> {
+    let place = place.into();
+    let _lock = place.lock(env.lock_timeout)?;
+    if place.is_taken()? {
         return Err(Error::Exists);
     }
     let master = crypto::random_key(env.fill)?;
@@ -337,9 +340,9 @@ pub(crate) fn create_with(path: &Path, first: NewSlot<'_>, env: Env) -> Result<S
         mac: [0; MAC_LEN],
     };
     header.mac = header_code(&master, &header, &payload)?;
-    file::replace(path, &format::encode(&header, &payload)?, env.fill)?;
+    place.replace(&format::encode(&header, &payload)?, env.fill)?;
     Ok(Sealed {
-        path: path.to_owned(),
+        place,
         env,
         master,
         header,
@@ -349,21 +352,22 @@ pub(crate) fn create_with(path: &Path, first: NewSlot<'_>, env: Env) -> Result<S
     })
 }
 
-/// Reads the sealed file at `path` and checks its header's shape; nothing in it is verified until a slot opens.
+/// Reads the sealed file at `place`, a path or a [`Place`], and checks its header's shape; nothing in it is verified until a slot opens.
 ///
 /// # Errors
 ///
 /// [`Error::Io`] when it cannot be read; [`Error::NotSealed`], [`Error::Unsupported`], [`Error::Malformed`] or
 /// [`Error::Cost`] when its header is not one this build opens.
-pub fn open(path: impl AsRef<Path>) -> Result<Locked, Error> {
-    open_with(path.as_ref(), Env::SYSTEM)
+pub fn open(place: impl Into<Place>) -> Result<Locked, Error> {
+    open_with(place, Env::SYSTEM)
 }
 
-pub(crate) fn open_with(path: &Path, env: Env) -> Result<Locked, Error> {
-    let bytes = file::read(path)?;
+pub(crate) fn open_with(place: impl Into<Place>, env: Env) -> Result<Locked, Error> {
+    let place = place.into();
+    let bytes = place.read()?;
     let (header, payload) = format::parse(&bytes, env.floor, env.ceiling)?;
     Ok(Locked {
-        path: path.to_owned(),
+        place,
         env,
         header,
         payload,
@@ -372,7 +376,7 @@ pub(crate) fn open_with(path: &Path, env: Env) -> Result<Locked, Error> {
 
 /// A sealed file as read, before a slot has opened: its slots can be seen and tried.
 pub struct Locked {
-    path: PathBuf,
+    place: Place,
     env: Env,
     header: Header,
     payload: Payload,
@@ -381,7 +385,7 @@ pub struct Locked {
 impl fmt::Debug for Locked {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Locked")
-            .field("path", &self.path)
+            .field("place", &self.place)
             .field("counter", &self.header.counter)
             .field("slots", &self.header.slots.len())
             .finish_non_exhaustive()
@@ -401,10 +405,10 @@ impl Locked {
         self.header.counter
     }
 
-    /// The path it was read from.
+    /// Where it was read from.
     #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn place(&self) -> &Place {
+        &self.place
     }
 
     /// Sets how long what this opens waits for another writer's lock (default [`DEFAULT_LOCK_TIMEOUT`]).
@@ -468,7 +472,7 @@ impl Locked {
         let plain =
             open_payload(&master, &self.header.file_id, &self.payload).ok_or(Error::Damaged)?;
         Ok(Sealed {
-            path: self.path.clone(),
+            place: self.place.clone(),
             env: self.env,
             master,
             header: self.header.clone(),
@@ -517,7 +521,7 @@ impl fmt::Debug for Plaintext {
 /// Every write takes the file's lock, checks that the file is still the one last read or written here (same counter
 /// and same header code; [`Error::Changed`] otherwise), and replaces it whole.
 pub struct Sealed {
-    path: PathBuf,
+    place: Place,
     env: Env,
     master: Key,
     header: Header,
@@ -530,7 +534,7 @@ pub struct Sealed {
 impl fmt::Debug for Sealed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Sealed")
-            .field("path", &self.path)
+            .field("place", &self.place)
             .field("counter", &self.header.counter)
             .field("slots", &self.header.slots.len())
             .finish_non_exhaustive()
@@ -551,10 +555,10 @@ impl Sealed {
         self.header.counter
     }
 
-    /// The path it was opened at.
+    /// Where it was opened.
     #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn place(&self) -> &Place {
+        &self.place
     }
 
     /// Sets how long every later change waits for another writer's lock (default [`DEFAULT_LOCK_TIMEOUT`]); a
@@ -582,7 +586,7 @@ impl Sealed {
     /// be read. A file opened for the first time cannot tell an older copy from the newest: only a caller that
     /// keeps [`Sealed::counter`] elsewhere can.
     pub fn read(&mut self) -> Result<Plaintext, Error> {
-        let bytes = file::read(&self.path)?;
+        let bytes = self.place.read()?;
         let (header, payload) = format::parse(&bytes, self.env.floor, self.env.ceiling)?;
         if header.file_id != self.header.file_id {
             return Err(Error::Replaced);
@@ -746,8 +750,8 @@ impl Sealed {
         &mut self,
         change: impl FnOnce(&Env, &mut Key, &mut Header, &mut Payload) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let _lock = Lock::acquire(&self.path, self.env.lock_timeout)?;
-        let bytes = file::read(&self.path)?;
+        let _lock = self.place.lock(self.env.lock_timeout)?;
+        let bytes = self.place.read()?;
         let (disk, disk_payload) = format::parse(&bytes, self.env.floor, self.env.ceiling)?;
         if disk.file_id != self.header.file_id {
             return Err(Error::Replaced);
@@ -772,11 +776,8 @@ impl Sealed {
             what: "write counter",
         })?;
         header.mac = header_code(&master, &header, &payload)?;
-        file::replace(
-            &self.path,
-            &format::encode(&header, &payload)?,
-            self.env.fill,
-        )?;
+        self.place
+            .replace(&format::encode(&header, &payload)?, self.env.fill)?;
         self.master = master;
         self.header = header;
         self.payload = payload;

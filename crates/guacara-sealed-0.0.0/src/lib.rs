@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+extern crate alloc;
+
 mod crypto;
 mod error;
 mod file;
@@ -12,6 +14,7 @@ mod sealed;
 mod tests;
 
 pub use error::Error;
+pub use file::{Kept, Place};
 pub use format::{Cost, MAX_LABEL, MAX_PAYLOAD, MAX_SLOTS, MAX_UNLOCK_WORK};
 pub use sealed::{
     CEILING, DEFAULT_COST, DEFAULT_LOCK_TIMEOUT, FLOOR, Locked, NewSlot, Plaintext, Sealed,

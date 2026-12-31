@@ -3,26 +3,46 @@
 
 extern crate alloc;
 
+#[cfg(not(target_family = "wasm"))]
 mod address;
+mod asks;
+mod carrier;
+#[cfg(not(target_family = "wasm"))]
 mod client;
+#[cfg(not(target_family = "wasm"))]
 mod dialer;
+#[cfg(not(target_family = "wasm"))]
 pub mod door;
 mod error;
+#[cfg(not(target_family = "wasm"))]
 mod identity;
 mod message;
+#[cfg(not(target_family = "wasm"))]
 mod pair;
+#[cfg(not(target_family = "wasm"))]
 mod server;
+#[cfg(not(target_family = "wasm"))]
 mod standing;
+#[cfg(not(target_family = "wasm"))]
 mod wire;
 
+#[cfg(not(target_family = "wasm"))]
 pub use address::{Listener, Listening, Route};
+pub use asks::Asks;
+pub use carrier::Carrier;
+#[cfg(not(target_family = "wasm"))]
 pub use client::Link;
+#[cfg(not(target_family = "wasm"))]
 pub use dialer::Dialer;
 pub use error::Error;
+#[cfg(not(target_family = "wasm"))]
 pub use identity::Identity;
 pub use message::Asking;
+#[cfg(not(target_family = "wasm"))]
 pub use pair::{Shown, pair_answer, pair_join};
+#[cfg(not(target_family = "wasm"))]
 pub use server::{Serving, serve, serve_door, serve_link};
+#[cfg(not(target_family = "wasm"))]
 pub use wire::{Wire, pipe};
 
 pub use coqui_peer::PeerId;
@@ -30,6 +50,8 @@ pub use coqui_peer::PeerId;
 use core::fmt;
 use core::time::Duration;
 
+/// The origin of Guácara's own extension in Chrome, Edge and Chromium. Firefox gives it another in each profile.
+pub const EXTENSION_ORIGIN: &str = "chrome-extension://mhjneijkbnmjkkjafgcfcmpahbioaopl";
 /// The longest request taken, of either protocol; an SSH agent's own limit.
 pub const MAX_REQUEST: usize = 256 * 1024;
 /// The longest answer given.

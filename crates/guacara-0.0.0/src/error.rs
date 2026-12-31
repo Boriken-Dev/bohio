@@ -42,6 +42,13 @@ pub enum Error {
         /// What was refused: a key or a rule, never a value.
         why: String,
     },
+    /// The way to the network an instance names is not there, or its settings are refused.
+    Route {
+        /// The route.
+        route: String,
+        /// What was refused: a setting or a rule, never a value.
+        why: String,
+    },
     /// A secret the instance needs from another instance was not given: it is locked, missing or refused.
     NotGiven {
         /// The instance that needs it.
@@ -123,6 +130,7 @@ impl fmt::Display for Error {
                     "the settings of instance {instance:?} are refused: {why}"
                 )
             }
+            Self::Route { route, why } => write!(f, "route {route:?}: {why}"),
             Self::NotGiven { instance, why } => write!(
                 f,
                 "instance {instance:?} needs a secret that was not given: {why}"

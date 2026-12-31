@@ -11,7 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use guacara_api::{Caller, Listed, Listing, Looked, Looking, Read, Reading};
-use guacara_link::{Identity, Link, PeerId, door};
+use guacara_link::{Asks as _, Identity, Link, PeerId, door};
 
 use crate::settings::ServeSettings;
 
