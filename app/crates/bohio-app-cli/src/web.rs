@@ -89,7 +89,11 @@ impl Web {
 
 /// A server of one new core; none where no core can be made.
 fn server(settings: &Settings, key: &str) -> Option<Server> {
-    let core = CoreProvider::from(BohioApp::new(settings).ok()?);
+    // A page plays no sound, and this computer is not to play it in its place.
+    let app = BohioApp::new(settings)
+        .ok()?
+        .speakers(|_, _| Err("a page plays no sound".to_owned()));
+    let core = CoreProvider::from(app);
     let mut registry = Registry::new(LIBRARY, env!("CARGO_PKG_VERSION"));
     registry
         .register_local(LIBRARY, |_| Some(library(core)))
