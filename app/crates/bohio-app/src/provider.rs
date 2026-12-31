@@ -273,7 +273,8 @@ struct Keeper(Arc<Collection>);
 
 impl kinds::Collection for Keeper {
     fn contents(&self) -> Result<Contents, ProviderError> {
-        self.0.contents().map_err(|error| refusal(&error))
+        let contents = self.0.contents().map_err(|error| refusal(&error))?;
+        Ok(contents.resolved())
     }
 
     fn changes(&self) -> Result<i64, ProviderError> {
@@ -293,7 +294,8 @@ impl kinds::Collection for Keeper {
     }
 
     fn resolve(&self, connection: Connection) -> Result<Resolved, ProviderError> {
-        Ok(Shelf::from(self.contents()?).resolve(&connection))
+        let contents = self.0.contents().map_err(|error| refusal(&error))?;
+        Ok(Shelf::from(contents).resolve(&connection))
     }
 
     fn typed(&self, text: &str) -> Result<Typed, ProviderError> {

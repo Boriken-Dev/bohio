@@ -15,6 +15,7 @@ use crate::record::{
     Choices, Connection, Folder, Guest, Host, Kind, Opening, Profile, Record, Share, Source,
     Trusted,
 };
+use crate::resolve::Resolved;
 
 /// How many openings are remembered.
 const REMEMBERED: u64 = 100;
@@ -53,6 +54,8 @@ pub struct Kept {
     pub revision: i64,
     /// The record.
     pub record: Record,
+    /// What a connection opens with, and whose each value is, once [`Contents::resolved`] has said it.
+    pub resolved: Option<Resolved>,
 }
 
 /// Every record, as of one moment.
@@ -63,6 +66,20 @@ pub struct Contents {
     pub changes: i64,
     /// The records, by name within each kind.
     pub records: Vec<Kept>,
+}
+
+impl Contents {
+    /// This, with what each connection opens with.
+    #[must_use]
+    pub fn resolved(mut self) -> Self {
+        let shelf = Shelf::from(self.clone());
+        for kept in &mut self.records {
+            if let Record::Connection(row) = &kept.record {
+                kept.resolved = Some(shelf.resolve(row));
+            }
+        }
+        self
+    }
 }
 
 /// Every record by its id, to be looked things up in.
@@ -851,6 +868,7 @@ fn read<T: FromWalk>(
     into.extend(stored.into_iter().map(|stored| Kept {
         revision: stored.revision,
         record: record(stored.row),
+        resolved: None,
     }));
     Ok(())
 }

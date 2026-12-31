@@ -38,7 +38,15 @@ fn two_instances_with_the_same_settings_are_one_core() {
     let revision = first.save(record.clone(), None).unwrap();
     // The other instance keeps the same, and a change made twice from one reading is told.
     let second = pump.collection().unwrap();
-    assert_eq!(second.contents().unwrap().records[0].record, record);
+    let kept = second.contents().unwrap().records.remove(0);
+    assert_eq!(kept.record, record);
+    let Record::Connection(connection) = &record else {
+        unreachable!("it is one")
+    };
+    assert_eq!(
+        kept.resolved,
+        Some(second.resolve(connection.clone()).unwrap())
+    );
     second.save(record.clone(), Some(revision)).unwrap();
     let late = first.save(record, Some(revision)).unwrap_err();
     assert!(late.is_busy(), "{late}");

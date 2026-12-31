@@ -40,7 +40,7 @@ final class Contents {
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'changes': changes,
-    'records': [for (final x44 in records) x44.toDart()],
+    'records': [for (final x53 in records) x53.toDart()],
   };
 
   /// This as a value.
@@ -70,6 +70,7 @@ final class ContentsRecordsItem {
   const ContentsRecordsItem({
     required this.revision,
     required this.record,
+    this.resolved,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -88,6 +89,12 @@ final class ContentsRecordsItem {
         path,
         ContentsRecordsItemRecord.fromDart,
       ),
+      resolved: g.optional<ContentsRecordsItemResolved?>(
+        map,
+        'resolved',
+        path,
+        g.nullable(ContentsRecordsItemResolved.fromDart),
+      ),
     );
   }
 
@@ -97,10 +104,14 @@ final class ContentsRecordsItem {
   /// The record.
   final ContentsRecordsItemRecord record;
 
+  /// What a connection opens with, and whose each value is, once [`Contents::resolved`] has said it.
+  final ContentsRecordsItemResolved? resolved;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'revision': revision,
     'record': record.toDart(),
+    if (resolved case final v?) 'resolved': v.toDart(),
   };
 
   /// This as a value.
@@ -111,19 +122,22 @@ final class ContentsRecordsItem {
       identical(this, other) ||
       other is ContentsRecordsItem &&
           g.equal(revision, other.revision) &&
-          g.equal(record, other.record);
+          g.equal(record, other.record) &&
+          g.equal(resolved, other.resolved);
 
   @override
   int get hashCode => g.hashAll([
     ContentsRecordsItem,
     revision,
     record,
+    resolved,
   ]);
 
   @override
   String toString() =>
       'ContentsRecordsItem(revision: $revision, '
-      'record: $record)';
+      'record: $record, '
+      'resolved: $resolved)';
 }
 
 /// The record.
@@ -1034,6 +1048,1387 @@ enum ContentsRecordsItemRecordProfileMatchesKind {
 
   /// Reads [plain], what `Ref.toDart()` answers, at [path].
   static ContentsRecordsItemRecordProfileMatchesKind fromDart(Object? plain, [String path = r'$']) =>
+      g.choiceOf(values, (choice) => choice.wire)(plain, path);
+
+  /// This choice as a value.
+  guatiao.Value toValue() => guatiao.Value.string(wire);
+}
+
+/// What a connection opens with, and whose each value is, once [`Contents::resolved`] has said it.
+final class ContentsRecordsItemResolved {
+  const ContentsRecordsItemResolved({
+    required this.scheme,
+    this.address,
+    this.port,
+    this.path,
+    this.username,
+    this.via,
+    this.driver,
+    required this.secrets,
+    required this.options,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolved.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolved.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolved.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolved(
+      scheme: g.required(map, 'scheme', path, g.readString),
+      address: g.optional<ContentsRecordsItemResolvedAddress?>(
+        map,
+        'address',
+        path,
+        g.nullable(ContentsRecordsItemResolvedAddress.fromDart),
+      ),
+      port: g.optional<ContentsRecordsItemResolvedPort?>(
+        map,
+        'port',
+        path,
+        g.nullable(ContentsRecordsItemResolvedPort.fromDart),
+      ),
+      path: g.optional<ContentsRecordsItemResolvedPath?>(
+        map,
+        'path',
+        path,
+        g.nullable(ContentsRecordsItemResolvedPath.fromDart),
+      ),
+      username: g.optional<ContentsRecordsItemResolvedUsername?>(
+        map,
+        'username',
+        path,
+        g.nullable(ContentsRecordsItemResolvedUsername.fromDart),
+      ),
+      via: g.optional<ContentsRecordsItemResolvedVia?>(
+        map,
+        'via',
+        path,
+        g.nullable(ContentsRecordsItemResolvedVia.fromDart),
+      ),
+      driver: g.optional<ContentsRecordsItemResolvedDriver?>(
+        map,
+        'driver',
+        path,
+        g.nullable(ContentsRecordsItemResolvedDriver.fromDart),
+      ),
+      secrets: g.required(
+        map,
+        'secrets',
+        path,
+        g.mapOf(ContentsRecordsItemResolvedSecretsValue.fromDart),
+      ),
+      options: g.required(
+        map,
+        'options',
+        path,
+        g.mapOf(ContentsRecordsItemResolvedOptionsValue.fromDart),
+      ),
+    );
+  }
+
+  /// The protocol, or a source's provider; empty for a host.
+  final String scheme;
+
+  /// The address.
+  final ContentsRecordsItemResolvedAddress? address;
+
+  /// The port; the protocol's own when absent.
+  final ContentsRecordsItemResolvedPort? port;
+
+  /// What follows the address.
+  final ContentsRecordsItemResolvedPath? path;
+
+  /// The user name. Empty when somebody states that there is none.
+  final ContentsRecordsItemResolvedUsername? username;
+
+  /// The relay to go through. Empty when somebody states that there is none.
+  final ContentsRecordsItemResolvedVia? via;
+
+  /// The provider that opens it, when not the usual one.
+  final ContentsRecordsItemResolvedDriver? driver;
+
+  /// References to secrets, by what each is for.
+  final Map<String, ContentsRecordsItemResolvedSecretsValue> secrets;
+
+  /// The settings of the provider that opens it. One that provider does not know is a mistake when the record itself states it, and passed over when it is inherited.
+  final Map<String, ContentsRecordsItemResolvedOptionsValue> options;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'scheme': scheme,
+    if (address case final v?) 'address': v.toDart(),
+    if (port case final v?) 'port': v.toDart(),
+    if (path case final v?) 'path': v.toDart(),
+    if (username case final v?) 'username': v.toDart(),
+    if (via case final v?) 'via': v.toDart(),
+    if (driver case final v?) 'driver': v.toDart(),
+    'secrets': {for (final e50 in secrets.entries) e50.key: e50.value.toDart()},
+    'options': {for (final e51 in options.entries) e51.key: e51.value.toDart()},
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolved &&
+          g.equal(scheme, other.scheme) &&
+          g.equal(address, other.address) &&
+          g.equal(port, other.port) &&
+          g.equal(path, other.path) &&
+          g.equal(username, other.username) &&
+          g.equal(via, other.via) &&
+          g.equal(driver, other.driver) &&
+          g.equal(secrets, other.secrets) &&
+          g.equal(options, other.options);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolved,
+    scheme,
+    address,
+    port,
+    path,
+    username,
+    via,
+    driver,
+    secrets,
+    options,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolved(scheme: $scheme, '
+      'address: $address, '
+      'port: $port, '
+      'path: $path, '
+      'username: $username, '
+      'via: $via, '
+      'driver: $driver, '
+      'secrets: $secrets, '
+      'options: $options)';
+}
+
+/// The address.
+final class ContentsRecordsItemResolvedAddress {
+  const ContentsRecordsItemResolvedAddress({
+    required this.value,
+    required this.by,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedAddress.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedAddress.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedAddress.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedAddress(
+      value: g.required(map, 'value', path, g.readString),
+      by: g.required(
+        map,
+        'by',
+        path,
+        ContentsRecordsItemResolvedAddressBy.fromDart,
+      ),
+    );
+  }
+
+  /// The value.
+  final String value;
+
+  /// Who states it.
+  final ContentsRecordsItemResolvedAddressBy by;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'value': value,
+    'by': by.toDart(),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedAddress &&
+          g.equal(value, other.value) &&
+          g.equal(by, other.by);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedAddress,
+    value,
+    by,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedAddress(value: $value, '
+      'by: $by)';
+}
+
+/// Who states it.
+final class ContentsRecordsItemResolvedAddressBy {
+  const ContentsRecordsItemResolvedAddressBy({
+    required this.kind,
+    required this.id,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedAddressBy.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedAddressBy.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedAddressBy.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedAddressBy(
+      kind: g.required(
+        map,
+        'kind',
+        path,
+        ContentsRecordsItemResolvedAddressByKind.fromDart,
+      ),
+      id: g.required(map, 'id', path, g.readString),
+    );
+  }
+
+  /// Its kind.
+  final ContentsRecordsItemResolvedAddressByKind kind;
+
+  /// Its id.
+  final String id;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'kind': kind.wire,
+    'id': id,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedAddressBy &&
+          g.equal(kind, other.kind) &&
+          g.equal(id, other.id);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedAddressBy,
+    kind,
+    id,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedAddressBy(kind: $kind, '
+      'id: $id)';
+}
+
+/// Its kind.
+enum ContentsRecordsItemResolvedAddressByKind {
+  /// Folders
+  folder('folder'),
+  /// Hosts
+  host('host'),
+  /// Connections
+  connection('connection'),
+  /// Profiles
+  profile('profile'),
+  /// Sources
+  source('source');
+
+  const ContentsRecordsItemResolvedAddressByKind(this.wire);
+
+  /// The text this choice is written as.
+  final String wire;
+
+  /// Reads [value], a node of a value: refused when it is not one of
+  /// the choices.
+  static ContentsRecordsItemResolvedAddressByKind fromValue(guatiao.Ref value) =>
+      fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  static ContentsRecordsItemResolvedAddressByKind fromDart(Object? plain, [String path = r'$']) =>
+      g.choiceOf(values, (choice) => choice.wire)(plain, path);
+
+  /// This choice as a value.
+  guatiao.Value toValue() => guatiao.Value.string(wire);
+}
+
+/// The port; the protocol's own when absent.
+final class ContentsRecordsItemResolvedPort {
+  const ContentsRecordsItemResolvedPort({
+    required this.value,
+    required this.by,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedPort.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedPort.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedPort.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedPort(
+      value: g.required(map, 'value', path, g.readInt),
+      by: g.required(
+        map,
+        'by',
+        path,
+        ContentsRecordsItemResolvedPortBy.fromDart,
+      ),
+    );
+  }
+
+  /// The value.
+  final int value;
+
+  /// Who states it.
+  final ContentsRecordsItemResolvedPortBy by;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'value': value,
+    'by': by.toDart(),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedPort &&
+          g.equal(value, other.value) &&
+          g.equal(by, other.by);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedPort,
+    value,
+    by,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedPort(value: $value, '
+      'by: $by)';
+}
+
+/// Who states it.
+final class ContentsRecordsItemResolvedPortBy {
+  const ContentsRecordsItemResolvedPortBy({
+    required this.kind,
+    required this.id,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedPortBy.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedPortBy.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedPortBy.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedPortBy(
+      kind: g.required(
+        map,
+        'kind',
+        path,
+        ContentsRecordsItemResolvedPortByKind.fromDart,
+      ),
+      id: g.required(map, 'id', path, g.readString),
+    );
+  }
+
+  /// Its kind.
+  final ContentsRecordsItemResolvedPortByKind kind;
+
+  /// Its id.
+  final String id;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'kind': kind.wire,
+    'id': id,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedPortBy &&
+          g.equal(kind, other.kind) &&
+          g.equal(id, other.id);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedPortBy,
+    kind,
+    id,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedPortBy(kind: $kind, '
+      'id: $id)';
+}
+
+/// Its kind.
+enum ContentsRecordsItemResolvedPortByKind {
+  /// Folders
+  folder('folder'),
+  /// Hosts
+  host('host'),
+  /// Connections
+  connection('connection'),
+  /// Profiles
+  profile('profile'),
+  /// Sources
+  source('source');
+
+  const ContentsRecordsItemResolvedPortByKind(this.wire);
+
+  /// The text this choice is written as.
+  final String wire;
+
+  /// Reads [value], a node of a value: refused when it is not one of
+  /// the choices.
+  static ContentsRecordsItemResolvedPortByKind fromValue(guatiao.Ref value) =>
+      fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  static ContentsRecordsItemResolvedPortByKind fromDart(Object? plain, [String path = r'$']) =>
+      g.choiceOf(values, (choice) => choice.wire)(plain, path);
+
+  /// This choice as a value.
+  guatiao.Value toValue() => guatiao.Value.string(wire);
+}
+
+/// What follows the address.
+final class ContentsRecordsItemResolvedPath {
+  const ContentsRecordsItemResolvedPath({
+    required this.value,
+    required this.by,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedPath.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedPath.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedPath.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedPath(
+      value: g.required(map, 'value', path, g.readString),
+      by: g.required(
+        map,
+        'by',
+        path,
+        ContentsRecordsItemResolvedPathBy.fromDart,
+      ),
+    );
+  }
+
+  /// The value.
+  final String value;
+
+  /// Who states it.
+  final ContentsRecordsItemResolvedPathBy by;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'value': value,
+    'by': by.toDart(),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedPath &&
+          g.equal(value, other.value) &&
+          g.equal(by, other.by);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedPath,
+    value,
+    by,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedPath(value: $value, '
+      'by: $by)';
+}
+
+/// Who states it.
+final class ContentsRecordsItemResolvedPathBy {
+  const ContentsRecordsItemResolvedPathBy({
+    required this.kind,
+    required this.id,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedPathBy.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedPathBy.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedPathBy.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedPathBy(
+      kind: g.required(
+        map,
+        'kind',
+        path,
+        ContentsRecordsItemResolvedPathByKind.fromDart,
+      ),
+      id: g.required(map, 'id', path, g.readString),
+    );
+  }
+
+  /// Its kind.
+  final ContentsRecordsItemResolvedPathByKind kind;
+
+  /// Its id.
+  final String id;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'kind': kind.wire,
+    'id': id,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedPathBy &&
+          g.equal(kind, other.kind) &&
+          g.equal(id, other.id);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedPathBy,
+    kind,
+    id,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedPathBy(kind: $kind, '
+      'id: $id)';
+}
+
+/// Its kind.
+enum ContentsRecordsItemResolvedPathByKind {
+  /// Folders
+  folder('folder'),
+  /// Hosts
+  host('host'),
+  /// Connections
+  connection('connection'),
+  /// Profiles
+  profile('profile'),
+  /// Sources
+  source('source');
+
+  const ContentsRecordsItemResolvedPathByKind(this.wire);
+
+  /// The text this choice is written as.
+  final String wire;
+
+  /// Reads [value], a node of a value: refused when it is not one of
+  /// the choices.
+  static ContentsRecordsItemResolvedPathByKind fromValue(guatiao.Ref value) =>
+      fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  static ContentsRecordsItemResolvedPathByKind fromDart(Object? plain, [String path = r'$']) =>
+      g.choiceOf(values, (choice) => choice.wire)(plain, path);
+
+  /// This choice as a value.
+  guatiao.Value toValue() => guatiao.Value.string(wire);
+}
+
+/// The user name. Empty when somebody states that there is none.
+final class ContentsRecordsItemResolvedUsername {
+  const ContentsRecordsItemResolvedUsername({
+    required this.value,
+    required this.by,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedUsername.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedUsername.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedUsername.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedUsername(
+      value: g.required(map, 'value', path, g.readString),
+      by: g.required(
+        map,
+        'by',
+        path,
+        ContentsRecordsItemResolvedUsernameBy.fromDart,
+      ),
+    );
+  }
+
+  /// The value.
+  final String value;
+
+  /// Who states it.
+  final ContentsRecordsItemResolvedUsernameBy by;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'value': value,
+    'by': by.toDart(),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedUsername &&
+          g.equal(value, other.value) &&
+          g.equal(by, other.by);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedUsername,
+    value,
+    by,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedUsername(value: $value, '
+      'by: $by)';
+}
+
+/// Who states it.
+final class ContentsRecordsItemResolvedUsernameBy {
+  const ContentsRecordsItemResolvedUsernameBy({
+    required this.kind,
+    required this.id,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedUsernameBy.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedUsernameBy.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedUsernameBy.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedUsernameBy(
+      kind: g.required(
+        map,
+        'kind',
+        path,
+        ContentsRecordsItemResolvedUsernameByKind.fromDart,
+      ),
+      id: g.required(map, 'id', path, g.readString),
+    );
+  }
+
+  /// Its kind.
+  final ContentsRecordsItemResolvedUsernameByKind kind;
+
+  /// Its id.
+  final String id;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'kind': kind.wire,
+    'id': id,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedUsernameBy &&
+          g.equal(kind, other.kind) &&
+          g.equal(id, other.id);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedUsernameBy,
+    kind,
+    id,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedUsernameBy(kind: $kind, '
+      'id: $id)';
+}
+
+/// Its kind.
+enum ContentsRecordsItemResolvedUsernameByKind {
+  /// Folders
+  folder('folder'),
+  /// Hosts
+  host('host'),
+  /// Connections
+  connection('connection'),
+  /// Profiles
+  profile('profile'),
+  /// Sources
+  source('source');
+
+  const ContentsRecordsItemResolvedUsernameByKind(this.wire);
+
+  /// The text this choice is written as.
+  final String wire;
+
+  /// Reads [value], a node of a value: refused when it is not one of
+  /// the choices.
+  static ContentsRecordsItemResolvedUsernameByKind fromValue(guatiao.Ref value) =>
+      fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  static ContentsRecordsItemResolvedUsernameByKind fromDart(Object? plain, [String path = r'$']) =>
+      g.choiceOf(values, (choice) => choice.wire)(plain, path);
+
+  /// This choice as a value.
+  guatiao.Value toValue() => guatiao.Value.string(wire);
+}
+
+/// The relay to go through. Empty when somebody states that there is none.
+final class ContentsRecordsItemResolvedVia {
+  const ContentsRecordsItemResolvedVia({
+    required this.value,
+    required this.by,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedVia.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedVia.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedVia.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedVia(
+      value: g.required(map, 'value', path, g.readString),
+      by: g.required(
+        map,
+        'by',
+        path,
+        ContentsRecordsItemResolvedViaBy.fromDart,
+      ),
+    );
+  }
+
+  /// The value.
+  final String value;
+
+  /// Who states it.
+  final ContentsRecordsItemResolvedViaBy by;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'value': value,
+    'by': by.toDart(),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedVia &&
+          g.equal(value, other.value) &&
+          g.equal(by, other.by);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedVia,
+    value,
+    by,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedVia(value: $value, '
+      'by: $by)';
+}
+
+/// Who states it.
+final class ContentsRecordsItemResolvedViaBy {
+  const ContentsRecordsItemResolvedViaBy({
+    required this.kind,
+    required this.id,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedViaBy.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedViaBy.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedViaBy.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedViaBy(
+      kind: g.required(
+        map,
+        'kind',
+        path,
+        ContentsRecordsItemResolvedViaByKind.fromDart,
+      ),
+      id: g.required(map, 'id', path, g.readString),
+    );
+  }
+
+  /// Its kind.
+  final ContentsRecordsItemResolvedViaByKind kind;
+
+  /// Its id.
+  final String id;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'kind': kind.wire,
+    'id': id,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedViaBy &&
+          g.equal(kind, other.kind) &&
+          g.equal(id, other.id);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedViaBy,
+    kind,
+    id,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedViaBy(kind: $kind, '
+      'id: $id)';
+}
+
+/// Its kind.
+enum ContentsRecordsItemResolvedViaByKind {
+  /// Folders
+  folder('folder'),
+  /// Hosts
+  host('host'),
+  /// Connections
+  connection('connection'),
+  /// Profiles
+  profile('profile'),
+  /// Sources
+  source('source');
+
+  const ContentsRecordsItemResolvedViaByKind(this.wire);
+
+  /// The text this choice is written as.
+  final String wire;
+
+  /// Reads [value], a node of a value: refused when it is not one of
+  /// the choices.
+  static ContentsRecordsItemResolvedViaByKind fromValue(guatiao.Ref value) =>
+      fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  static ContentsRecordsItemResolvedViaByKind fromDart(Object? plain, [String path = r'$']) =>
+      g.choiceOf(values, (choice) => choice.wire)(plain, path);
+
+  /// This choice as a value.
+  guatiao.Value toValue() => guatiao.Value.string(wire);
+}
+
+/// The provider that opens it, when not the usual one.
+final class ContentsRecordsItemResolvedDriver {
+  const ContentsRecordsItemResolvedDriver({
+    required this.value,
+    required this.by,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedDriver.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedDriver.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedDriver.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedDriver(
+      value: g.required(map, 'value', path, g.readString),
+      by: g.required(
+        map,
+        'by',
+        path,
+        ContentsRecordsItemResolvedDriverBy.fromDart,
+      ),
+    );
+  }
+
+  /// The value.
+  final String value;
+
+  /// Who states it.
+  final ContentsRecordsItemResolvedDriverBy by;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'value': value,
+    'by': by.toDart(),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedDriver &&
+          g.equal(value, other.value) &&
+          g.equal(by, other.by);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedDriver,
+    value,
+    by,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedDriver(value: $value, '
+      'by: $by)';
+}
+
+/// Who states it.
+final class ContentsRecordsItemResolvedDriverBy {
+  const ContentsRecordsItemResolvedDriverBy({
+    required this.kind,
+    required this.id,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedDriverBy.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedDriverBy.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedDriverBy.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedDriverBy(
+      kind: g.required(
+        map,
+        'kind',
+        path,
+        ContentsRecordsItemResolvedDriverByKind.fromDart,
+      ),
+      id: g.required(map, 'id', path, g.readString),
+    );
+  }
+
+  /// Its kind.
+  final ContentsRecordsItemResolvedDriverByKind kind;
+
+  /// Its id.
+  final String id;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'kind': kind.wire,
+    'id': id,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedDriverBy &&
+          g.equal(kind, other.kind) &&
+          g.equal(id, other.id);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedDriverBy,
+    kind,
+    id,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedDriverBy(kind: $kind, '
+      'id: $id)';
+}
+
+/// Its kind.
+enum ContentsRecordsItemResolvedDriverByKind {
+  /// Folders
+  folder('folder'),
+  /// Hosts
+  host('host'),
+  /// Connections
+  connection('connection'),
+  /// Profiles
+  profile('profile'),
+  /// Sources
+  source('source');
+
+  const ContentsRecordsItemResolvedDriverByKind(this.wire);
+
+  /// The text this choice is written as.
+  final String wire;
+
+  /// Reads [value], a node of a value: refused when it is not one of
+  /// the choices.
+  static ContentsRecordsItemResolvedDriverByKind fromValue(guatiao.Ref value) =>
+      fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  static ContentsRecordsItemResolvedDriverByKind fromDart(Object? plain, [String path = r'$']) =>
+      g.choiceOf(values, (choice) => choice.wire)(plain, path);
+
+  /// This choice as a value.
+  guatiao.Value toValue() => guatiao.Value.string(wire);
+}
+
+final class ContentsRecordsItemResolvedSecretsValue {
+  const ContentsRecordsItemResolvedSecretsValue({
+    required this.value,
+    required this.by,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedSecretsValue.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedSecretsValue.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedSecretsValue.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedSecretsValue(
+      value: g.required(map, 'value', path, g.readString),
+      by: g.required(
+        map,
+        'by',
+        path,
+        ContentsRecordsItemResolvedSecretsValueBy.fromDart,
+      ),
+    );
+  }
+
+  /// The value.
+  final String value;
+
+  /// Who states it.
+  final ContentsRecordsItemResolvedSecretsValueBy by;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'value': value,
+    'by': by.toDart(),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedSecretsValue &&
+          g.equal(value, other.value) &&
+          g.equal(by, other.by);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedSecretsValue,
+    value,
+    by,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedSecretsValue(value: $value, '
+      'by: $by)';
+}
+
+/// Who states it.
+final class ContentsRecordsItemResolvedSecretsValueBy {
+  const ContentsRecordsItemResolvedSecretsValueBy({
+    required this.kind,
+    required this.id,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedSecretsValueBy.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedSecretsValueBy.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedSecretsValueBy.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedSecretsValueBy(
+      kind: g.required(
+        map,
+        'kind',
+        path,
+        ContentsRecordsItemResolvedSecretsValueByKind.fromDart,
+      ),
+      id: g.required(map, 'id', path, g.readString),
+    );
+  }
+
+  /// Its kind.
+  final ContentsRecordsItemResolvedSecretsValueByKind kind;
+
+  /// Its id.
+  final String id;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'kind': kind.wire,
+    'id': id,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedSecretsValueBy &&
+          g.equal(kind, other.kind) &&
+          g.equal(id, other.id);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedSecretsValueBy,
+    kind,
+    id,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedSecretsValueBy(kind: $kind, '
+      'id: $id)';
+}
+
+/// Its kind.
+enum ContentsRecordsItemResolvedSecretsValueByKind {
+  /// Folders
+  folder('folder'),
+  /// Hosts
+  host('host'),
+  /// Connections
+  connection('connection'),
+  /// Profiles
+  profile('profile'),
+  /// Sources
+  source('source');
+
+  const ContentsRecordsItemResolvedSecretsValueByKind(this.wire);
+
+  /// The text this choice is written as.
+  final String wire;
+
+  /// Reads [value], a node of a value: refused when it is not one of
+  /// the choices.
+  static ContentsRecordsItemResolvedSecretsValueByKind fromValue(guatiao.Ref value) =>
+      fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  static ContentsRecordsItemResolvedSecretsValueByKind fromDart(Object? plain, [String path = r'$']) =>
+      g.choiceOf(values, (choice) => choice.wire)(plain, path);
+
+  /// This choice as a value.
+  guatiao.Value toValue() => guatiao.Value.string(wire);
+}
+
+final class ContentsRecordsItemResolvedOptionsValue {
+  const ContentsRecordsItemResolvedOptionsValue({
+    required this.value,
+    required this.by,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedOptionsValue.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedOptionsValue.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedOptionsValue.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedOptionsValue(
+      value: g.required(map, 'value', path, g.readAny),
+      by: g.required(
+        map,
+        'by',
+        path,
+        ContentsRecordsItemResolvedOptionsValueBy.fromDart,
+      ),
+    );
+  }
+
+  /// The value.
+  final Object? value;
+
+  /// Who states it.
+  final ContentsRecordsItemResolvedOptionsValueBy by;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'value': value,
+    'by': by.toDart(),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedOptionsValue &&
+          g.equal(value, other.value) &&
+          g.equal(by, other.by);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedOptionsValue,
+    value,
+    by,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedOptionsValue(value: [any value], '
+      'by: $by)';
+}
+
+/// Who states it.
+final class ContentsRecordsItemResolvedOptionsValueBy {
+  const ContentsRecordsItemResolvedOptionsValueBy({
+    required this.kind,
+    required this.id,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory ContentsRecordsItemResolvedOptionsValueBy.fromValue(guatiao.Ref value) =>
+      ContentsRecordsItemResolvedOptionsValueBy.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory ContentsRecordsItemResolvedOptionsValueBy.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return ContentsRecordsItemResolvedOptionsValueBy(
+      kind: g.required(
+        map,
+        'kind',
+        path,
+        ContentsRecordsItemResolvedOptionsValueByKind.fromDart,
+      ),
+      id: g.required(map, 'id', path, g.readString),
+    );
+  }
+
+  /// Its kind.
+  final ContentsRecordsItemResolvedOptionsValueByKind kind;
+
+  /// Its id.
+  final String id;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'kind': kind.wire,
+    'id': id,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContentsRecordsItemResolvedOptionsValueBy &&
+          g.equal(kind, other.kind) &&
+          g.equal(id, other.id);
+
+  @override
+  int get hashCode => g.hashAll([
+    ContentsRecordsItemResolvedOptionsValueBy,
+    kind,
+    id,
+  ]);
+
+  @override
+  String toString() =>
+      'ContentsRecordsItemResolvedOptionsValueBy(kind: $kind, '
+      'id: $id)';
+}
+
+/// Its kind.
+enum ContentsRecordsItemResolvedOptionsValueByKind {
+  /// Folders
+  folder('folder'),
+  /// Hosts
+  host('host'),
+  /// Connections
+  connection('connection'),
+  /// Profiles
+  profile('profile'),
+  /// Sources
+  source('source');
+
+  const ContentsRecordsItemResolvedOptionsValueByKind(this.wire);
+
+  /// The text this choice is written as.
+  final String wire;
+
+  /// Reads [value], a node of a value: refused when it is not one of
+  /// the choices.
+  static ContentsRecordsItemResolvedOptionsValueByKind fromValue(guatiao.Ref value) =>
+      fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  static ContentsRecordsItemResolvedOptionsValueByKind fromDart(Object? plain, [String path = r'$']) =>
       g.choiceOf(values, (choice) => choice.wire)(plain, path);
 
   /// This choice as a value.

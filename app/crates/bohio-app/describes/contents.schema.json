@@ -594,6 +594,434 @@
               }
             ],
             "description": "The record."
+          },
+          "resolved": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "scheme": {
+                "type": "string",
+                "description": "The protocol, or a source's provider; empty for a host."
+              },
+              "address": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "description": "The value."
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "folder",
+                          "host",
+                          "connection",
+                          "profile",
+                          "source"
+                        ],
+                        "x-enum-labels": {
+                          "folder": "Folders",
+                          "host": "Hosts",
+                          "connection": "Connections",
+                          "profile": "Profiles",
+                          "source": "Sources"
+                        },
+                        "description": "Its kind."
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "Its id."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "description": "Who states it."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "value",
+                  "by"
+                ],
+                "description": "The address."
+              },
+              "port": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535,
+                    "description": "The value."
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "folder",
+                          "host",
+                          "connection",
+                          "profile",
+                          "source"
+                        ],
+                        "x-enum-labels": {
+                          "folder": "Folders",
+                          "host": "Hosts",
+                          "connection": "Connections",
+                          "profile": "Profiles",
+                          "source": "Sources"
+                        },
+                        "description": "Its kind."
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "Its id."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "description": "Who states it."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "value",
+                  "by"
+                ],
+                "description": "The port; the protocol's own when absent."
+              },
+              "path": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "description": "The value."
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "folder",
+                          "host",
+                          "connection",
+                          "profile",
+                          "source"
+                        ],
+                        "x-enum-labels": {
+                          "folder": "Folders",
+                          "host": "Hosts",
+                          "connection": "Connections",
+                          "profile": "Profiles",
+                          "source": "Sources"
+                        },
+                        "description": "Its kind."
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "Its id."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "description": "Who states it."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "value",
+                  "by"
+                ],
+                "description": "What follows the address."
+              },
+              "username": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "description": "The value."
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "folder",
+                          "host",
+                          "connection",
+                          "profile",
+                          "source"
+                        ],
+                        "x-enum-labels": {
+                          "folder": "Folders",
+                          "host": "Hosts",
+                          "connection": "Connections",
+                          "profile": "Profiles",
+                          "source": "Sources"
+                        },
+                        "description": "Its kind."
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "Its id."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "description": "Who states it."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "value",
+                  "by"
+                ],
+                "description": "The user name. Empty when somebody states that there is none."
+              },
+              "via": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "description": "The value."
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "folder",
+                          "host",
+                          "connection",
+                          "profile",
+                          "source"
+                        ],
+                        "x-enum-labels": {
+                          "folder": "Folders",
+                          "host": "Hosts",
+                          "connection": "Connections",
+                          "profile": "Profiles",
+                          "source": "Sources"
+                        },
+                        "description": "Its kind."
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "Its id."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "description": "Who states it."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "value",
+                  "by"
+                ],
+                "description": "The relay to go through. Empty when somebody states that there is none."
+              },
+              "driver": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "description": "The value."
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "folder",
+                          "host",
+                          "connection",
+                          "profile",
+                          "source"
+                        ],
+                        "x-enum-labels": {
+                          "folder": "Folders",
+                          "host": "Hosts",
+                          "connection": "Connections",
+                          "profile": "Profiles",
+                          "source": "Sources"
+                        },
+                        "description": "Its kind."
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "Its id."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "description": "Who states it."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "value",
+                  "by"
+                ],
+                "description": "The provider that opens it, when not the usual one."
+              },
+              "secrets": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "description": "The value."
+                    },
+                    "by": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "folder",
+                            "host",
+                            "connection",
+                            "profile",
+                            "source"
+                          ],
+                          "x-enum-labels": {
+                            "folder": "Folders",
+                            "host": "Hosts",
+                            "connection": "Connections",
+                            "profile": "Profiles",
+                            "source": "Sources"
+                          },
+                          "description": "Its kind."
+                        },
+                        "id": {
+                          "type": "string",
+                          "description": "Its id."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "id"
+                      ],
+                      "description": "Who states it."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "value",
+                    "by"
+                  ]
+                },
+                "description": "References to secrets, by what each is for."
+              },
+              "options": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "description": "The value."
+                    },
+                    "by": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "folder",
+                            "host",
+                            "connection",
+                            "profile",
+                            "source"
+                          ],
+                          "x-enum-labels": {
+                            "folder": "Folders",
+                            "host": "Hosts",
+                            "connection": "Connections",
+                            "profile": "Profiles",
+                            "source": "Sources"
+                          },
+                          "description": "Its kind."
+                        },
+                        "id": {
+                          "type": "string",
+                          "description": "Its id."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "id"
+                      ],
+                      "description": "Who states it."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "value",
+                    "by"
+                  ]
+                },
+                "description": "The settings of the provider that opens it. One that provider does not know is a mistake when the record itself states it, and passed over when it is inherited."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "scheme",
+              "secrets",
+              "options"
+            ],
+            "description": "What a connection opens with, and whose each value is, once [`Contents::resolved`] has said it."
           }
         },
         "additionalProperties": false,

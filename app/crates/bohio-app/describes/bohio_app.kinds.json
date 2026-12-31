@@ -300,7 +300,7 @@
           "answer": {
             "type": "value"
           },
-          "doc": "Every record."
+          "doc": "Every record, and what each connection opens with."
         },
         {
           "name": "changes",

@@ -161,7 +161,7 @@ pub trait Session: Send + Sync {
 /// What the person keeps: connections, hosts, folders, profiles and sources, and what was opened.
 #[guatiao::kind(object, name = "bohio_app_collection")]
 pub trait Collection: Send + Sync {
-    /// Every record.
+    /// Every record, and what each connection opens with.
     fn contents(&self) -> Result<Contents, ProviderError>;
 
     /// A number that grows with every change to a record, by any program.
