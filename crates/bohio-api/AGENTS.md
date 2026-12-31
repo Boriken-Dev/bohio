@@ -13,7 +13,7 @@ MSRV Rust 1.89. Depends on `guatiao` (a git revision, feature `provider`), re-ex
 `#![forbid(unsafe_code)]`: guatiao's macros generate the C shims safely. Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds the seven source traits (`TerminalSource`, `DesktopSource`, `PowerSource`, `MediaSource`, `ExecSource`,
-`FilesSource`, `DiscoverySource`), the object kinds (`Terminal`, `Search`, `DesktopSession`, `SoundSession`, `VideoSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `unavailable(msg)` (the
+`FilesSource`, `DiscoverySource`), the object kinds (`Terminal`, `Search`, `DesktopSession`, `SoundSession`, `VideoSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `wait_for(future)` (a future's end from a plain call, on any thread), `unavailable(msg)` (the
 `ProviderError` a provider answers when its source cannot be used now; `ProviderError::unsupported`, `::not_found` and the rest are guatiao's), and `Interval(pub Duration)`, the type of a provider setting that is a length of time: a number of
 seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `clipboard`, `sound`, `video`, `power`, `media`, `exec`, `files`, `discovery`, `interval`, `model`, `pixels`, `vocab`, `contract`,
 `sign_in` and `testing` (features).

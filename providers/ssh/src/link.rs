@@ -54,9 +54,11 @@ impl Rt {
             .unwrap_or_else(|| unreachable!("a runtime is taken only when it is dropped"))
     }
 
-    /// Runs `future` to its end on the calling thread, which must not be one of the runtime's.
+    /// Runs `future` to its end on the calling thread, which may be one of a host's own runtime but not of this one.
     pub(crate) fn block_on<F: Future>(&self, future: F) -> F::Output {
-        self.handle().block_on(future)
+        let handle = self.handle();
+        let _entered = handle.enter();
+        bohio_api::wait_for(tokio::task::unconstrained(future))
     }
 }
 

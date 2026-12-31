@@ -52,9 +52,10 @@ impl Link {
         &self.handle
     }
 
-    /// Waits for `future` on the source's runtime. Not to be called from a task of it.
+    /// Runs `future` to its end on the calling thread, which may be one of a host's own runtime but not of this one.
     pub(crate) fn block_on<F: Future>(&self, future: F) -> F::Output {
-        self.handle.block_on(future)
+        let _entered = self.handle.enter();
+        bohio_api::wait_for(tokio::task::unconstrained(future))
     }
 }
 

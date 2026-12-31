@@ -114,6 +114,31 @@ fn a_program_has_its_output_apart_and_its_exit_status() {
 }
 
 #[test]
+fn a_host_calls_it_from_a_task_of_its_own_runtime() {
+    need_shell!();
+    let server = FakeSsh::start();
+    let source = ssh(server.settings());
+    let host = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .build()
+        .unwrap();
+    // More output than one turn of a task there would read.
+    let words = [
+        "sh",
+        "-c",
+        "i=0; while [ $i -lt 400 ]; do echo $i; i=$((i+1)); done",
+    ];
+    let done = host
+        .block_on(host.spawn(async move { run(&source, &words) }))
+        .unwrap();
+    assert_eq!(done.exit.code, Some(0));
+    assert_eq!(
+        done.stdout.iter().filter(|byte| **byte == b'\n').count(),
+        400
+    );
+}
+
+#[test]
 fn standard_input_reaches_the_program_and_ends_it() {
     need_shell!();
     let server = FakeSsh::start();

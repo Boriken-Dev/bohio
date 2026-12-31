@@ -320,6 +320,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The `ssh`, `smb`, `winrm` and `redfish` providers may be called from any thread. On a thread of a host's own tokio runtime they panicked. `bohio_api::wait_for` waits for a future so, for a provider of your own.
 - `bohio remote HOST shell` without `--kind` opens the host's own default shell. It went by the system of the client, so from Windows a Linux host was asked for `cmd`. `shell --detach` starts a detached session, as documented; its options were taken and ignored.
 - `bohio remote` and `bohio join` say why a host was not reached: its name was not found, nothing answers there, or no answer came in time, for each address that was tried. Before, that and a host that does not trust this side's key were one message.
 - A node starts when `[access]` names a source whose settings hold a secret reference (`password = "file:..."`). It was refused as a source that does not serve the capability, because it is built only once the node can read secrets. A program that embeds a node and gives it no `with_secrets` starts as well; the source then keeps its place and is not available.

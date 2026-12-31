@@ -91,9 +91,10 @@ impl Link {
         }
     }
 
-    /// Runs `future` to its end on the calling thread, which must not be one of the runtime's.
+    /// Runs `future` to its end on the calling thread, which may be one of a host's own runtime but not of this one.
     pub(crate) fn block_on<F: Future>(&self, future: F) -> F::Output {
-        self.handle().block_on(future)
+        let _entered = self.handle().enter();
+        bohio_api::wait_for(tokio::task::unconstrained(future))
     }
 
     /// The connection, made when there is none.

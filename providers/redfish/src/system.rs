@@ -170,13 +170,22 @@ pub(crate) async fn reach(settings: &Arc<Settings>) -> Result<Reached, Missing> 
     Ok(Reached { bmc, link, system })
 }
 
-/// Runs what a source is called for on a runtime of its own.
-pub(crate) fn run<T>(
+/// Runs what a source is called for on a runtime and a thread of its own: whoever calls may be inside a runtime already.
+pub(crate) fn run<T: Send>(
     settings: &Arc<Settings>,
-    work: impl AsyncFnOnce() -> Result<T, Missing>,
+    work: impl AsyncFnOnce() -> Result<T, Missing> + Send,
 ) -> Result<T, ProviderError> {
-    let runtime = runtime().map_err(|why| unavailable(&why))?;
-    runtime
-        .block_on(work())
-        .map_err(|why| why.error(&settings.machine()))
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("redfish".to_owned())
+            .spawn_scoped(scope, || {
+                runtime()
+                    .map_err(|why| unavailable(&why))?
+                    .block_on(work())
+                    .map_err(|why| why.error(&settings.machine()))
+            })
+            .map_err(|why| unavailable(&why.to_string()))?
+            .join()
+            .map_err(|_| unavailable("the request broke off"))?
+    })
 }
