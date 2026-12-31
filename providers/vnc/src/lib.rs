@@ -15,9 +15,11 @@ mod plain;
 mod screen;
 mod session;
 mod sound;
+mod web;
 
 pub use idrac::{Idrac, IdracConfig};
 pub use over::open_over;
+pub use web::Bytestream;
 
 use bohio_api::ask::Nobody;
 use bohio_api::guatiao::library::{Object, ProviderError};
@@ -41,6 +43,10 @@ pub struct VncConfig {
     /// called, and its key or certificate checked, by `host` and `port`. Default none.
     #[schema(title = "Connect to", advanced)]
     pub connect_to: Option<String>,
+    /// The path of the WebSocket that carries the screen, such as `/websockify`, where a web server or a gateway offers it that
+    /// way. It is encrypted unless `tls` is `off`. Default none.
+    #[schema(title = "Path of its WebSocket", advanced)]
+    pub web_path: Option<String>,
     /// The account, for a server that has accounts. It is asked for when it is needed and not here.
     #[schema(title = "User name")]
     pub user: Option<String>,
@@ -196,6 +202,9 @@ impl TryFrom<VncConfig> for Vnc {
         }
         if let Some(text) = &config.connect_to {
             bohio_api::connect_to(text)?;
+        }
+        if let Some(path) = &config.web_path {
+            web::request(&session::machine_at(&config.host, config.port), path)?;
         }
         let tls = match (config.tls.as_str(), own) {
             (_, Some(own)) => Tls::Against(own),

@@ -14,7 +14,7 @@ and `library` (written by `guatiao::local_providers!`: `registry.register_local(
 them built in: it loads `bohio-vnc-plugin`.
 
 ```rust
-pub struct VncConfig { pub host: String, pub port: u16, pub connect_to: Option<String>, pub user: Option<String>,
+pub struct VncConfig { pub host: String, pub port: u16, pub connect_to: Option<String>, pub web_path: Option<String>, pub user: Option<String>,
                        pub password: Option<Secret<String>>, pub tls: String, pub ca_file: Option<String>, pub fingerprint: Option<String>, pub shared: bool, pub sign_in: String, pub exposed_login: bool, pub quality: Option<u8>, pub connect_timeout: Interval }
 pub struct IdracConfig { pub host: String, pub port: u16, pub user: Option<String>, pub password: Option<Secret<String>>,
                          pub tls: String, pub ca_file: Option<String>, pub fingerprint: Option<String>, pub connect_timeout: Interval }
@@ -41,6 +41,7 @@ signing in have `limit` together, and the first picture `limit` again. It asks n
 | `host` | required | a name or an address |
 | `port` | `5900` | its TCP port; not zero |
 | `connect_to` | none | `HOST:PORT` to connect to in place of `host` and `port` (a forwarded port, a relay); the machine's key or certificate is still asked about and checked as `host` and `port` |
+| `web_path` | none | the path of a WebSocket that carries the screen (`/websockify?token=...`), as gateways for browser viewers have it, at `host` and `port`: `tls = "off"` is `ws`, everything else `wss`, whose certificate is what is asked about and what `fingerprint` names |
 | `user` | asked for | the account, where the server wants one |
 | `password` | asked for | sensitive; not used where the server wants an account and `user` is not set |
 | `tls` | `"auto"` | `auto` (the system's authorities; a server with no certificate is used without), `system` (the same authorities, and no other way where the server offers this encryption), `ca` (`ca_file`), `insecure` or `off` |

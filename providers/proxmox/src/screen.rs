@@ -5,10 +5,11 @@ use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::guatiao::{FromValue, Provider, Schema, Secret, ToValue};
 use bohio_api::model::{DesktopOpen, SourceInfo};
 use bohio_api::{Asker, DesktopSession, DesktopSource, unavailable, vocab};
-use bohio_vnc::open_over;
+use bohio_vnc::{Bytestream, open_over};
+use coqui_syshttp::stream::TlsStream;
 
 use crate::api::{Access, Api, Kind, ProxyAnswer, Right, sign_in};
-use crate::socket::{self, Bytestream};
+use crate::socket;
 use crate::{Cluster, Reach, checked_machine, not_configured, run};
 
 /// The most one message of a screen holds.
@@ -120,7 +121,7 @@ async fn connect(
     access: Access,
     node: String,
     vmid: u32,
-) -> Result<(Bytestream, Secret<String>), ProviderError> {
+) -> Result<(Bytestream<TlsStream>, Secret<String>), ProviderError> {
     let api = Api::new(&access)?;
     let number = vmid.to_string();
     let mut answer: ProxyAnswer = api

@@ -10,7 +10,6 @@ use coqui_vnc::{
     Client, Clipboard, ClipboardItem, Event, Feature, ResizeAnswer, Session as Desktop, Sound,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
 use tokio::sync::Notify;
 
 use crate::screen::Screen;
@@ -49,9 +48,11 @@ pub(crate) type Wire = Box<dyn Duplex>;
 
 /// The far end of a connection.
 pub(crate) enum Far {
-    Vnc(Client<TcpStream>),
-    /// VNC on a stream that the caller of [`open_over`](crate::open_over) made, encrypted by whoever made it.
-    Over(Client<Wire>),
+    Vnc {
+        client: Client<Wire>,
+        /// The stream it crosses is encrypted already.
+        sealed: bool,
+    },
     /// The console of a server, which has no clipboard and one size, and is taken until it hears a goodbye.
     Idrac(Box<IdracConsole>),
 }
@@ -68,8 +69,7 @@ impl Far {
     /// Waits for the next thing it tells, and sends meanwhile what there is to send.
     async fn next(&mut self) -> Result<Told, String> {
         match self {
-            Self::Vnc(client) => desktop(client.next_event().await),
-            Self::Over(client) => desktop(client.next_event().await),
+            Self::Vnc { client, .. } => desktop(client.next_event().await),
             Self::Idrac(console) => match console.next_event().await {
                 Ok(Some(ConsoleEvent::Desktop(event))) => Ok(Told::Desktop(event)),
                 Ok(event) => Ok(event.map_or(Told::Closed, Told::Console)),
@@ -80,23 +80,21 @@ impl Far {
 
     pub(crate) fn hand(&self) -> Hand {
         match self {
-            Self::Vnc(client) => Hand::Vnc(client.controls()),
-            Self::Over(client) => Hand::Vnc(client.controls()),
+            Self::Vnc { client, .. } => Hand::Vnc(client.controls()),
             Self::Idrac(console) => Hand::Idrac(console.controls()),
         }
     }
 
     pub(crate) fn is_encrypted(&self) -> bool {
         match self {
-            Self::Vnc(client) => client.is_encrypted(),
-            Self::Over(_) | Self::Idrac(_) => true,
+            Self::Vnc { client, sealed } => *sealed || client.is_encrypted(),
+            Self::Idrac(_) => true,
         }
     }
 
     pub(crate) async fn close(self) {
         match self {
-            Self::Vnc(client) => drop(client.close().await),
-            Self::Over(client) => drop(client.close().await),
+            Self::Vnc { client, .. } => drop(client.close().await),
             Self::Idrac(console) => drop(console.close().await),
         }
     }

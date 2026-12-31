@@ -68,7 +68,10 @@ impl Over {
         let mut who = Credentials::new("", password.expose().as_str());
         let options = Options::new().sound(sound::format());
         match Client::connect(stream, login, options, &mut who).await {
-            Ok(client) => Ok(Far::Over(client)),
+            Ok(client) => Ok(Far::Vnc {
+                client,
+                sealed: true,
+            }),
             Err(why @ Error::LoginFailed(_)) => {
                 Err(ProviderError::refused(&format!("{}: {why}", self.machine)))
             }

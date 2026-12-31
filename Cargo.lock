@@ -931,10 +931,13 @@ dependencies = [
  "coqui-idrac-console",
  "coqui-syshttp",
  "coqui-vnc",
+ "futures-util",
  "rcgen",
  "rustls",
  "sha2 0.11.1",
  "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
  "tungstenite",
 ]
 

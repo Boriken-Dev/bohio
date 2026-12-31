@@ -909,8 +909,11 @@ dependencies = [
  "coqui-idrac-console",
  "coqui-syshttp",
  "coqui-vnc",
+ "futures-util",
  "sha2 0.11.3",
  "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
 ]
 
 [[package]]

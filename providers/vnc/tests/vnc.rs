@@ -18,6 +18,8 @@ use bohio_api::model::{DesktopNews, DesktopOpen, InputModel};
 use bohio_api::testing::{FakeAnswer, FakeAsker};
 use bohio_api::{Asker, DesktopSession, DesktopSource, Interval, SoundWanted};
 use bohio_vnc::{Vnc, VncConfig};
+use tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tungstenite::http::StatusCode;
 
 const WAIT: Duration = Duration::from_secs(10);
 const WIDTH: u16 = 8;
@@ -99,8 +101,8 @@ fn vencrypt(stream: &mut TcpStream, offered: u32) -> std::io::Result<()> {
     stream.write_all(&[1])
 }
 
-/// A server with a certificate of its own that lets everybody in, the fingerprint of that, and how many clients came.
-fn certified() -> (u16, String, Arc<AtomicUsize>) {
+/// The settings of a server with a certificate of its own, and the fingerprint of that.
+fn own_certificate() -> (Arc<rustls::ServerConfig>, String) {
     let own = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
     let certificate = own.cert.der().clone();
     let mut fingerprint = String::from("sha256:");
@@ -116,7 +118,12 @@ fn certified() -> (u16, String, Arc<AtomicUsize>) {
         .with_no_client_auth()
         .with_single_cert(vec![certificate], key)
         .unwrap();
-    let config = Arc::new(config);
+    (Arc::new(config), fingerprint)
+}
+
+/// A server with a certificate of its own that lets everybody in, the fingerprint of that, and how many clients came.
+fn certified() -> (u16, String, Arc<AtomicUsize>) {
+    let (config, fingerprint) = own_certificate();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let came = Arc::new(AtomicUsize::new(0));
@@ -271,6 +278,7 @@ fn config(port: u16) -> VncConfig {
         host: "127.0.0.1".to_owned(),
         port,
         connect_to: None,
+        web_path: None,
         user: None,
         password: None,
         tls: "off".to_owned(),
@@ -657,6 +665,119 @@ fn a_certificate_nobody_vouches_for_is_asked_about() {
         session.news(0).unwrap().notices.is_empty(),
         "it is encrypted"
     );
+}
+
+/// A web server with a certificate of its own, or none, whose WebSocket at `/screen?of=1` is a VNC server that lets everybody in.
+fn on_the_web(certificate: bool) -> (u16, String) {
+    fn serve<S: Read + Write>(stream: S) {
+        type Shown = Result<Response, ErrorResponse>;
+        let look = |request: &Request, mut answer: Response| -> Shown {
+            if request.uri() != "/screen?of=1" {
+                let mut none = ErrorResponse::new(None);
+                *none.status_mut() = StatusCode::NOT_FOUND;
+                return Err(none);
+            }
+            let kind = request.headers()["sec-websocket-protocol"].clone();
+            assert_eq!(kind, "binary");
+            answer.headers_mut().insert("sec-websocket-protocol", kind);
+            Ok(answer)
+        };
+        let Ok(socket) = tungstenite::accept_hdr(stream, look) else {
+            return;
+        };
+        let mut inside = Inside(socket, Vec::new());
+        let greeted = (|| {
+            inside.write_all(b"RFB 003.008\n")?;
+            inside.read_exact(&mut [0; 12])?;
+            inside.write_all(&[1, 1])?;
+            inside.read_exact(&mut [0])?;
+            shown_inside(&mut inside)
+        })();
+        drop(greeted);
+    }
+    let (config, fingerprint) = own_certificate();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            if certificate {
+                let link = rustls::ServerConnection::new(Arc::clone(&config)).unwrap();
+                serve(rustls::StreamOwned::new(link, stream));
+            } else {
+                serve(stream);
+            }
+        }
+    });
+    (port, fingerprint)
+}
+
+/// The bytes in a WebSocket's messages.
+struct Inside<S>(tungstenite::WebSocket<S>, Vec<u8>);
+
+impl<S: Read + Write> Read for Inside<S> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        while self.1.is_empty() {
+            let message = self.0.read().map_err(std::io::Error::other)?;
+            self.1 = message.into_data().to_vec();
+        }
+        let count = buffer.len().min(self.1.len());
+        buffer[..count].copy_from_slice(&self.1[..count]);
+        self.1.drain(..count);
+        Ok(count)
+    }
+}
+
+impl<S: Read + Write> Write for Inside<S> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let message = tungstenite::Message::binary(data.to_vec());
+        self.0.send(message).map_err(std::io::Error::other)?;
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn through_the_web(port: u16, tls: &str, path: &str) -> Vnc {
+    Vnc::try_from(VncConfig {
+        tls: tls.to_owned(),
+        web_path: Some(path.to_owned()),
+        ..config(port)
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_screen_comes_through_a_websocket_whose_certificate_is_asked_about() {
+    let (port, fingerprint) = on_the_web(true);
+    let (asker, questions) = FakeAsker::answering("ana", |_| FakeAnswer::Trusts);
+    let session = through_the_web(port, "auto", "/screen?of=1")
+        .open_with(DesktopOpen::default(), asker)
+        .unwrap();
+    let asked = questions.asked();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].identity.as_ref().unwrap().fingerprint, fingerprint);
+    let mut pixels = [9; WIDTH as usize * HEIGHT as usize * 3];
+    session.capture("main", None, &mut pixels).unwrap();
+    assert_eq!(pixels[..3], [3, 2, 1]);
+    assert!(session.news(0).unwrap().notices.is_empty(), "encrypted");
+    drop(session);
+
+    let (status, words) = error(through_the_web(port, "auto", "/screen?of=1").open());
+    assert_eq!(status, Status::GUATIAO_ERR_REFUSED);
+    assert!(words.contains(&fingerprint), "{words}");
+}
+
+#[test]
+fn a_websocket_without_encryption_says_so_and_a_wrong_path_is_told() {
+    let (port, _) = on_the_web(false);
+    let session = through_the_web(port, "off", "/screen?of=1").open().unwrap();
+    assert_eq!(session.news(0).unwrap().notices[0].code, "not_encrypted");
+    drop(session);
+    let (_, words) = error(through_the_web(port, "off", "/other?ticket=abc").open());
+    assert!(words.contains("404") && !words.contains("abc"), "{words}");
 }
 
 #[test]

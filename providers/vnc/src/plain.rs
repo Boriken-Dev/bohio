@@ -10,9 +10,9 @@ use coqui_vnc::{Answer, Client, Error, Host, LoginOptions, Options, Question, Si
 use tokio::net::TcpStream;
 
 use crate::asking::Asking;
-use crate::far::Far;
+use crate::far::{Far, Wire};
 use crate::session::{LOGINS, Session, Way, machine_at, within};
-use crate::{Tls, VncConfig, refuse, sound};
+use crate::{Tls, VncConfig, refuse, sound, web};
 
 /// What a person signs in with, as the settings say it.
 pub(crate) fn sign_in(word: &str) -> Result<SignIn, ProviderError> {
@@ -30,6 +30,8 @@ pub(crate) struct Plan {
     /// Where it connects: `connect_to`, or `host` and the port.
     dialled: (String, u16),
     machine: String,
+    /// Where it is inside a WebSocket: the path of that.
+    web: Option<String>,
     tls: Tls,
     shared: bool,
     quality: Option<u8>,
@@ -56,6 +58,7 @@ impl Plan {
             host: config.host.clone(),
             dialled,
             machine: machine.clone(),
+            web: config.web_path.clone(),
             tls: tls.clone(),
             shared: request.shared.unwrap_or(config.shared),
             quality: config.quality,
@@ -74,17 +77,21 @@ impl Plan {
     }
 
     /// Connects, again with another answer when the login was refused.
-    async fn client(&self) -> Result<Client<TcpStream>, ProviderError> {
+    async fn client(&self) -> Result<Client<Wire>, ProviderError> {
         let start = Instant::now();
         let mut logins = 0;
-        let mut certificates = !matches!(self.tls, Tls::Off);
+        // A WebSocket has its encryption around it.
+        let mut certificates = self.web.is_none() && !matches!(self.tls, Tls::Off);
         // Why there is no encryption with a certificate, where that was tried.
         let mut without = None;
         loop {
             self.asking.begin();
             let stream = match within(&self.asking, self.limit, start, self.reach()).await {
                 Some(Ok(stream)) => stream,
-                Some(Err(why)) => return Err(unavailable(&format!("{}: {why}", self.machine))),
+                Some(Err(why)) => {
+                    let refused = self.asking.refused();
+                    return Err(refused.map_or(why, |words| ProviderError::refused(&words)));
+                }
                 None => {
                     let words = format!("{} did not answer in time", self.machine);
                     return Err(unavailable(&words));
@@ -133,19 +140,49 @@ impl Plan {
         }
     }
 
-    async fn reach(&self) -> std::io::Result<TcpStream> {
+    async fn dial(&self) -> Result<TcpStream, ProviderError> {
         let (host, port) = &self.dialled;
-        let stream = TcpStream::connect((host.as_str(), *port)).await?;
-        stream.set_nodelay(true)?;
-        Ok(stream)
+        let stream = async {
+            let stream = TcpStream::connect((host.as_str(), *port)).await?;
+            stream.set_nodelay(true)?;
+            std::io::Result::Ok(stream)
+        };
+        stream
+            .await
+            .map_err(|why| unavailable(&format!("{}: {why}", self.machine)))
+    }
+
+    /// The stream the server speaks on.
+    async fn reach(&self) -> Result<Wire, ProviderError> {
+        let Some(path) = &self.web else {
+            return Ok(Box::new(self.dial().await?));
+        };
+        let request = web::request(&self.machine, path)?;
+        let trust = match &self.tls {
+            Tls::Off => {
+                let stream = self.dial().await?;
+                return Ok(Box::new(web::open(&self.machine, request, stream).await?));
+            }
+            Tls::Auto => Trust::System,
+            Tls::Against(trust) => trust.clone(),
+        };
+        loop {
+            let stream = self.dial().await?;
+            let secured =
+                web::secured(&self.asking, &self.machine, &self.host, &trust, stream).await?;
+            if let Some(stream) = secured {
+                return Ok(Box::new(web::open(&self.machine, request, stream).await?));
+            }
+        }
+    }
+
+    /// Whether the stream is encrypted, and to the server that is meant, before VNC begins.
+    fn sealed(&self) -> bool {
+        self.web.is_some() && !matches!(self.tls, Tls::Off)
     }
 
     /// Logs in on `stream`, encrypted with a certificate where the server offers that and `certificates` allows it.
-    async fn once(
-        &self,
-        stream: TcpStream,
-        certificates: bool,
-    ) -> Result<Client<TcpStream>, Error> {
+    async fn once(&self, stream: Wire, certificates: bool) -> Result<Client<Wire>, Error> {
         let tls = if certificates {
             coqui_vnc::Tls::Preferred(match &self.tls {
                 Tls::Against(trust) => trust.clone(),
@@ -162,6 +199,7 @@ impl Plan {
             .timeout(self.limit);
         let mut person = Person {
             asking: &self.asking,
+            sealed: self.sealed(),
         };
         let options = Options::new().sound(sound::format()).quality(self.quality);
         Client::connect(stream, login, options, &mut person).await
@@ -171,6 +209,7 @@ impl Plan {
 /// Whoever opens, as the login asks them.
 struct Person<'a> {
     asking: &'a Asking,
+    sealed: bool,
 }
 
 impl Host for Person<'_> {
@@ -183,6 +222,8 @@ impl Host for Person<'_> {
                 self.asking
                     .trusts_certificate(certificate, problem.as_deref())
             }),
+            // What the machine is known by was the web server's certificate.
+            Question::ServerKey { .. } if self.sealed => true,
             Question::ServerKey { key, fingerprint } => self.asking.trusts_key(key, fingerprint),
             Question::Credentials { username, .. } => {
                 return self
@@ -206,7 +247,11 @@ impl Host for Person<'_> {
 
 impl Way for Plan {
     async fn connect(&self) -> Result<Far, ProviderError> {
-        self.client().await.map(Far::Vnc)
+        let client = self.client().await?;
+        Ok(Far::Vnc {
+            client,
+            sealed: self.sealed(),
+        })
     }
 
     fn patience(&self) -> Duration {

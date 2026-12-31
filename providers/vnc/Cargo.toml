@@ -21,8 +21,12 @@ coqui-idrac-console.workspace = true
 # Who vouches for a certificate.
 coqui-syshttp.workspace = true
 coqui-vnc.workspace = true
+# The WebSocket that a web server carries a screen in, and its encryption.
+futures-util = { workspace = true, features = ["sink", "std"] }
 sha2.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite.workspace = true
 
 [dev-dependencies]
 bohio-api = { workspace = true, features = ["testing"] }
