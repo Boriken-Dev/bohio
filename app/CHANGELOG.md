@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   it with another `bohio-app.cfg`.
 - Passwords in the person's own vaults, the `[vault.NAME]` tables of `bohio-app.cfg`: a connection holds only the reference, and lets
   go of it when the person says so.
+- A kept connection opens in the terminal program of the computer too, where `bohio-app-cli` is installed beside the app or on
+  the search path. `TERMINAL` names the one to use on Linux.
 - What makes typing on another screen go wrong is shown beside it: Caps Lock or Scroll Lock on there, Num Lock off there and on here.
 - Vaults in the settings: how each stands, opening and locking them, what their providers offer (such as making their file),
   adding, changing, renaming and removing them. A new vault is offered a file in the app's own folder that goes by its name;

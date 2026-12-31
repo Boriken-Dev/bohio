@@ -22,6 +22,12 @@ class Spoken {
     final protocol => _shows(protocol) && (protocol.terminal ?? false),
   };
 
+  /// Whether a machine at [address] gives a terminal: all but one that shows only a screen.
+  bool hasTerminal(String address) => switch (_of(address)) {
+    null => true,
+    final protocol => !_shows(protocol) || (protocol.terminal ?? false),
+  };
+
   static bool _shows(ProtocolsProtocolsItem protocol) =>
       protocol.screen ?? false;
 

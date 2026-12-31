@@ -5,6 +5,7 @@ import 'package:guatiao/guatiao.dart' show GuatiaoException;
 
 import '../collection/shelf.dart';
 import '../core/core.dart';
+import 'own_terminal.dart';
 import 'reaches.dart';
 import 'search.dart';
 import 'secret_address.dart';
@@ -13,7 +14,7 @@ import 'sharing.dart';
 
 /// The tabs, in the order they are drawn, and the one shown.
 class Sessions extends ChangeNotifier {
-  Sessions(this.core) {
+  Sessions(this.core, {this.ownTerminal}) {
     _heard = core.news.listen(
       (event) {
         final id = event.session;
@@ -51,6 +52,9 @@ class Sessions extends ChangeNotifier {
   }
 
   final Core core;
+
+  /// The terminal program of this computer; null where there is none, as on a phone.
+  final OwnTerminal? ownTerminal;
 
   /// Counts how often every vault was locked at once.
   final vaultLocks = ValueNotifier(0);

@@ -18,6 +18,7 @@ import 'package:bohio_app/src/screens/record_page.dart';
 import 'package:bohio_app/src/sessions/reaches.dart';
 import 'package:bohio_app/src/sessions/search.dart' show leadsTo;
 import 'package:bohio_app/src/sessions/session.dart';
+import 'package:bohio_app/src/sessions/own_terminal.dart';
 import 'package:bohio_app/src/sessions/sessions.dart';
 import 'package:bohio_app/src/start.dart';
 import 'package:caney/caney.dart';
@@ -564,6 +565,7 @@ void main() {
     SystemLinks? links,
     bool television = false,
     bool windows = false,
+    OwnTerminal? ownTerminal,
   }) async {
     if (size != null) {
       tester.view
@@ -573,7 +575,7 @@ void main() {
     }
     core = PlayedCore();
     first?.call(core);
-    sessions = Sessions(core);
+    sessions = Sessions(core, ownTerminal: ownTerminal);
     if (opens != null) sessions.open(opens);
     await tester.pumpWidget(
       WindowsHost.wrap(
@@ -2631,6 +2633,43 @@ void main() {
     expect(clipboard, [
       {'text': 'ssh://root@shed:2222/srv?compression=yes'},
     ]);
+  });
+
+  testWidgets('a connection with a terminal opens in that of this computer', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      size: wide,
+      ownTerminal: OwnTerminal(system: 'linux', environment: {}, beside: '/no'),
+      first: (core) => core.kept
+        ..put(
+          const Connection(
+            id: 'c',
+            name: 'Attic',
+            scheme: 'ssh',
+            address: 'attic',
+          ),
+        )
+        ..put(
+          const Connection(
+            id: 'v',
+            name: 'Barn',
+            scheme: 'vnc',
+            address: 'barn',
+          ),
+        ),
+    );
+    await tester.tap(tree('Barn'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Open in the terminal of this computer'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.tap(tree('Attic'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open in the terminal of this computer'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('there is no bohio-app-cli in /no'), findsOne);
   });
 
   testWidgets('a connection lets go of its kept password', (tester) async {

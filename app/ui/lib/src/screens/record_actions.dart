@@ -28,6 +28,12 @@ class RecordActions {
 
   void open(Connection connection) => _try(() => sessions.openKept(connection));
 
+  Future<void> openInOwnTerminal(Connection connection) async {
+    final notices = ShellNotices.maybeOf(context);
+    final why = await sessions.ownTerminal!.open(connection.id);
+    if (why != null) notices?.show(why, kind: NoticeKind.error);
+  }
+
   /// What can be made in [parent], or at the top.
   List<ShellMenuItem> toAdd(Record? parent) => [
     ShellMenuItem(
@@ -64,6 +70,14 @@ class RecordActions {
         label: 'Open',
         icon: Icons.play_arrow,
         onPressed: () => open(connection),
+      ),
+    if (record case final Connection connection
+        when sessions.ownTerminal != null &&
+            sessions.core.spoken.hasTerminal('${connection.scheme}://'))
+      ShellMenuItem(
+        label: 'Open in the terminal of this computer',
+        icon: Icons.terminal,
+        onPressed: () => unawaited(openInOwnTerminal(connection)),
       ),
     if (record is Folder || record is Host) ...toAdd(record),
     if (record is Folder || record is Host) const ShellMenuItem.divider(),

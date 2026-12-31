@@ -11,6 +11,7 @@ import 'src/core/core.dart';
 import 'src/look.dart';
 import 'src/screens/home.dart';
 import 'src/screens/record_actions.dart';
+import 'src/sessions/own_terminal.dart';
 import 'src/sessions/sessions.dart';
 import 'src/start.dart';
 
@@ -30,9 +31,12 @@ Future<void> main(List<String> arguments) async {
     config: config,
     vaults: true,
   );
-  final sessions = Sessions(core);
-  if (requestOf(arguments) case final request?) sessions.open(request);
   final phone = Platform.isAndroid || Platform.isIOS;
+  final sessions = Sessions(
+    core,
+    ownTerminal: phone ? null : OwnTerminal(config: config),
+  );
+  if (requestOf(arguments) case final request?) sessions.open(request);
   final links = phone ? SystemLinks() : null;
   final notifier = phone ? null : AppNotifier(appName: brand.name);
   WindowsHost.run(
