@@ -15,12 +15,12 @@ impl Environment { pub fn default_data_dir(&self) -> Result<PathBuf, NoDataDir>;
 pub struct Config { pub service: ServiceConfig, pub profile: ProfileConfig /*`[profile]`: name, default "default"*/, pub listen: Vec<ListenConfig>, pub link: LinkConfig, pub filesystem: FilesystemConfig,
                     pub hash: HashConfig, pub walk: WalkConfig, pub search: SearchConfig, pub delta: DeltaConfig, pub compression: CompressionConfig, pub execution: ExecutionConfig, pub shell: ShellConfig,
                     pub sessions: SessionsConfig, pub forward: ForwardConfig, pub gui: GuiConfig, pub pairing: PairingConfig, pub waiting: WaitingConfig, pub client: ClientConfig, pub mcp: McpConfig, pub control: ControlConfig,
-                    pub power: PowerConfig, pub media: MediaConfig, pub secrets: SecretsConfig, pub providers: ProvidersConfig, pub source: SourceTables, pub access: AccessConfig,
+                    pub power: PowerConfig, pub media: MediaConfig, pub vscode: VscodeConfig, pub gateway: GatewayConfig, pub secrets: SecretsConfig, pub providers: ProvidersConfig, pub source: SourceTables, pub access: AccessConfig,
                     pub peer: Peers, pub remote: Hosts, pub machine: Machines }     // Default; unknown keys refused; `peer` is `[peer.<id>]`, `remote` is `[remote.<name>]`, `machine` is `[machine.<id>]`
 pub struct NodeConfig { pub name: String, pub link: LinkConfig, pub filesystem: FilesystemConfig, pub hash: HashConfig, pub walk: WalkConfig, pub search: SearchConfig, pub delta: DeltaConfig,
                         pub compression: CompressionConfig, pub execution: ExecutionConfig, pub shell: ShellConfig, pub sessions: SessionsConfig, pub forward: ForwardConfig, pub gui: GuiConfig,
-                        pub pairing: PairingConfig, pub power: PowerConfig, pub media: MediaConfig, pub secrets: SecretsConfig, pub providers: ProvidersConfig, pub source: SourceTables,
-                        pub access: AccessConfig }   // Default, Deserialize, unknown keys refused: what a Node runs on, read by an app from any section of its own settings
+                        pub pairing: PairingConfig, pub power: PowerConfig, pub media: MediaConfig, pub vscode: VscodeConfig, pub gateway: GatewayConfig, pub secrets: SecretsConfig, pub providers: ProvidersConfig, pub source: SourceTables,
+                        pub access: AccessConfig, pub made_for: Option<MadeFor> /*set by an application, never by a file*/ }   // Default, Deserialize, unknown keys refused: what a Node runs on, read by an app from any section of its own settings
 impl NodeConfig { pub fn validate(&self, label: &str) -> Result<(), ConfigError>; }   // every range check; `Node::new` calls it
 impl Config {
     pub fn node(&self) -> NodeConfig;                                            // `[service] name` and every `NodeConfig` section

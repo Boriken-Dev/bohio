@@ -29,8 +29,8 @@ connect pins (`--server`). The view `bohio.hosts` (activity bar) lists them.
 ```js
 authority.js  // PREFIX = 'bohio'; validName(name); authorityOf(name) -> 'bohio+NAME'; parseAuthority(authority) -> name (throws); nameFromEndpoint(endpoint) -> a name or ''
 hosts.js      // class HostStore(memento): list(), get(name), put({name, endpoint, server}), forget(name) -> Promise<bool>
-product.js    // serverRequest(product /* the editor's product.json */, {os, arch} /* `bohio remote ... info` */, {flavour, url}) -> {commit, quality, flavour, platform, arch, url}; platformOf, archOf, flavourOf, expand
-bohio.js      // run(program, args, {input, timeout}), myId(program), info(program, host), join(program, endpoint, pin) -> {paired, peer, file}; program is {path, env}
+product.js    // serverRequest(product /* the editor's product.json */, {os, arch} /* `bohio remote ... info` */, {flavour, url}) -> {commit, quality, flavour, platform, arch, url}; platformOf, archOf, flavourOf, qualityOf, expand
+bohio.js      // run(program, args, {input, timeout}), myId(program), info(program, host), join(program, endpoint, pin) -> {paired, peer, file}, serverArgs(host) -> the `--server` flags that pin the key a host must prove; program is {path, env}
 sidecar.js    // startSidecar(program, host, request, {acceptLicense, upload, offline, local, timeout, spawn, onExit, log}) -> Promise<{host, port, token, prepared, stop(), child}>; argsOf; kindOf(text)
 extension.js  // activate(context), deactivate(): the only module that names `vscode`
 ```

@@ -51,6 +51,7 @@ impl Shell {
     #[cfg(feature = "ask")] pub fn start_asking(link: &dyn Open, request: &bohio_proto::shell::Request, asker: &dyn bohio_api::Asker, timeout: Option<Duration>) -> Result<Self, Error>;   // the asker answers what the source asks; that time is not `timeout`'s
     pub const fn pid(&self) -> u32;                               // the host's process id of the shell; 0 for a stream that attached
     pub fn session(&self) -> Option<&str>;                        // the id, when the request made a session or the stream attached to one
+    pub fn console_session(link: &dyn Open, source: Option<&str>, wait: Option<Duration>) -> Result<String, Error>;   // the id of a terminal source's console session (the host's default source when `None`), the one `attach` takes; Error::Remote `not_found` when the host serves none, `denied` without `info`
     pub fn attach(link: &dyn Open, session: &str, from: Option<u64>) -> Result<(Self, Attached), Error>;   // `bohio-attach/1`; Error::WrongKind { found } for an exec session; `attach_within(.., timeout)` as Exec's
     pub fn signal(&self, signal: Signal) -> Result<(), Error>;    // the host answers with Event::Signalled
     pub fn next(&self, timeout: Option<Duration>) -> Result<Option<Event>, Error>;          // Ok(None): the host closed in order
@@ -380,6 +381,7 @@ pub fn stream<S: Split>(stream: S, settings: &Settings) -> io::Result<StreamChan
 
 pub struct Relay;                                                 // Debug; Channel and LinkStream: an owned, bounded channel over one stream of a link; `finish` is queued behind what is sent, `finished_by_peer` and `life` follow the stream (a peer that finished leaves this side's direction open), `close_with` closes the stream with a reason once what is queued is delivered
 #[derive(Debug)] pub struct Plain<C>(pub C);                      // a Channel as a LinkStream with no half-close: open until closed, finish is Unsupported, close_with closes
+#[derive(Debug)] pub struct Under<S>(pub S);                      // a stream of one link as the channel of another: a send never waits for room, it answers `Failure::NoProgress` and the link offers the message again
 pub fn relay<'scope, 'env, P: Deref + Clone + Send + 'scope>(scope: &'scope thread::Scope<'scope, 'env>, stream: P, settings: &Settings) -> Arc<Relay>
 pub fn relay_with<'scope, 'env, P: Deref + Clone + Send + 'scope, E: Fn(&P::Target) -> Option<cabuya::mux::StreamEnd> + Send + 'scope>(scope: &'scope thread::Scope<'scope, 'env>, stream: P, settings: &Settings, ended: E) -> Arc<Relay>;   // relay, asking `ended` why the stream ended; Relay::end() -> Option<StreamEnd> gives it
 #[derive(Debug)] pub struct Opened;                                // an Open'ed stream: Channel and LinkStream; end() -> Option<cabuya::mux::StreamEnd> (a refusal or revoke with the peer's text)

@@ -13,9 +13,9 @@ MSRV Rust 1.89. Depends on `guatiao` (a git revision, feature `provider`), re-ex
 `#![forbid(unsafe_code)]`: guatiao's macros generate the C shims safely. Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds the seven source traits (`TerminalSource`, `DesktopSource`, `PowerSource`, `MediaSource`, `ExecSource`,
-`FilesSource`, `DiscoverySource`), the object kinds (`Terminal`, `Search`, `DesktopSession`, `SoundSession`, `VideoSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `wait_for(future)` (a future's end from a plain call, on any thread), `unavailable(msg)` (the
+`FilesSource`, `DiscoverySource`), the object kinds (`Terminal`, `Search`, `DesktopSession`, `SoundSession`, `VideoSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`, `Asker`, `Asked`), the models, `wait_for(future)` (a future's end from a plain call, on any thread), `unavailable(msg)` (the
 `ProviderError` a provider answers when its source cannot be used now; `ProviderError::unsupported`, `::not_found` and the rest are guatiao's), `connect_to(text) -> Result<(String, u16), ProviderError>` (a provider's `connect_to` setting, `HOST:PORT` with an IPv6 address in brackets and a port above 0, else `BAD_VALUE`: where to dial in place of its `host` and `port`, which stay what the machine is called and proven by), and `Interval(pub Duration)`, the type of a provider setting that is a length of time: a number of
-seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `clipboard`, `sound`, `video`, `power`, `media`, `exec`, `files`, `discovery`, `interval`, `model`, `pixels`, `vocab`, `contract`,
+seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `clipboard`, `sound`, `video`, `power`, `media`, `exec`, `files`, `discovery`, `ask`, `interval`, `model`, `pixels`, `vocab`, `contract`,
 `sign_in` and `testing` (features).
 
 ## Kinds
@@ -242,7 +242,7 @@ impl Attempt<'_> { fn password(&self) -> &Secret<String>; fn accept(self); fn re
 
 All derive guatiao's `ToValue`, `FromValue` and `Schema`; an `Option` field is optional on the wire and a model grows by such fields.
 `SourceInfo { provider, offers, lacks, available, reason }` (`SourceInfo::new(provider, offers, lacks)`, `.unavailable(reason)`,
-`.lacks(word)`); `TerminalOpen { program: Option<ProgramSpec>, cwd, clear_env, env: Vec<EnvVar>, path, cols, rows }` (Default 80x24);
+`.lacks(word)`); `TerminalOpen { program: Option<ProgramSpec>, cwd, clear_env, env: Vec<EnvVar>, path, on_host_death, cols, rows }` (Default 80x24);
 `ProgramSpec { kind, argv, listed }`; `TerminalExit { code, signal }` (`signal` is the numbering of the machine the program ran on, or `model::UNNAMED_SIGNAL`, `-1`, when a signal ended it and the source cannot say which); `Delivery { delivered, ended, message }`;
 `StateModel { user, active, locked, displays: Vec<DisplayModel>, name, locks: Option<KeyLocks { caps, num, scroll }>, lacks }`; `DisplayModel`; `RectModel`;
 `#[non_exhaustive] DesktopOpen { display, width, height, shared, view_only }`; `#[non_exhaustive] DesktopNews { changed: Vec<ChangedArea { display, area }>, state, pointer, clipboard, bell, notices: Vec<Notice { severity, code, text }>, ended: Option<Ending { why, text }> }` (`is_empty()`);
@@ -262,7 +262,7 @@ offers `symlink` takes one; a media source answers `eject` of an unknown slot `n
 display, name or slot is the `not_found` status, `read` returns within its wait plus `slack`, and nothing panics on an argument that is wrong but possible.
 `ContractSettings` is `Copy` and every field has a default: `slack` (2 s), `read_wait` (100 ms), `exec_slacks` (5: an exec program's deadline in
 slacks), `listing_reads` (100000) and `listing_page` (16) for `files`, `terminal_input` (`echo bohio\n`), `terminal_output` (`None`: only that a read
-answers), `terminal_output_wait` (10 s) and `power_actions` (empty: the suite takes no power action; a source over a test system lists them, the
+answers), `terminal_output_wait` (10 s), `search_wait` (30 s) and `power_actions` (empty: the suite takes no power action; a source over a test system lists them, the
 in-memory fakes take every one). A desktop run takes real input and sets the clipboard (putting it back), so point it at a desktop a test owns.
 
 ## Testing (`bohio_api::testing`, feature `testing`)

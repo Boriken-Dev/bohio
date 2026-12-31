@@ -66,13 +66,13 @@ pub struct MemoryKeys;                                             // new(), acc
 pub struct MemoryGrants;                                           // new(), set(PeerId, Grant), remove(&PeerId) -> bool; FromIterator<(PeerId, Grant)>; no entry: Grant::none()
 
 pub trait NodeEvents: Send + Sync { fn event(&self, event: &NodeEvent); }   // runs on the link's thread: return quickly
-#[non_exhaustive] pub enum NodeEvent { LinkUp { peer, side }, LinkDown { peer }, Opened { peer, protocol }, Refused { peer, protocol }, Revoked { peer, protocol }, Dialing { peer, endpoint }, DialFailed { peer, endpoint, reason, retry_in }, Power { peer, source, action, outcome }, Media { peer, source, op, slot, outcome }, CertificateRenewed { endpoint, hash }, Kept { peer, direction, spec, state }, Paired { peer }, PairingRefused { source, attempts, reason }, Stranger { peer, source }, Forwarded { peer, kind, target, outcome }, Gui { peer, session, change: GuiChange }, Session { peer, session: String, change: SessionChange } }   // an id, a protocol, an address: never a key, PIN or request; SessionChange { Started, Attached, Detached, Ended { reason } }
+#[non_exhaustive] pub enum NodeEvent { LinkUp { peer, side }, LinkDown { peer }, Opened { peer, protocol }, Refused { peer, protocol }, Revoked { peer, protocol }, Dialing { peer, endpoint }, DialFailed { peer, endpoint, reason, retry_in }, Power { peer, source, action, outcome }, Media { peer, source, op, slot, outcome }, Vscode { peer, op, commit, outcome }, CertificateRenewed { endpoint, hash }, Kept { peer, direction, spec, state }, Paired { peer }, PairingRefused { source, attempts, reason }, Stranger { peer, source }, Forwarded { peer, kind, target, outcome }, Gui { peer, session, change: GuiChange }, Session { peer, session: String, change: SessionChange } }   // an id, a protocol, an address: never a key, PIN or request; SessionChange { Started, Attached, Detached, Ended { reason } }
 pub struct LogEvents;                                              // the default: log lines
 
 pub mod pair;   // Armed { pin(), lifetime(), wait(up_to) -> Option<PairEnd>, withdraw() } (Debug hides the PIN); #[non_exhaustive] PairEnd { Paired(PeerId), Expired, UsedUp, Replaced, Withdrawn, Failed(String) }
 // PairingConfig { timeout, max_attempts, attempt_delay, attempt_delay_max, pin_length, pending, pending_per_source, ipv6_prefix, exchange_timeout } is `[pairing]`; ClientConfig { reply_timeout, transfer_timeout, gui_timeout, input_chunk, read_size, input_queue, probe_timeout, links_wait, parallel_streams, parallel_links, parallel_range, profile: Option<String> } is `[client]` (`transfer()` is `None` for `0`); one PIN at a time, in memory; a connection's first message `cabuya::pairing::MARKER` makes it a pairing (else a proof)
 
-pub const PROTOCOLS: [(&str, &[Permission]); 17];                  // each protocol with the permissions of which a peer needs one to open it: `bohio-connect/1` and `tcp/1` need `forward.connect`, `bohio-listen/1` and `bohio-accept/1` `forward.listen`,
+pub const PROTOCOLS: [(&str, &[Permission]); 20];                  // each protocol with the permissions of which a peer needs one to open it: `bohio-connect/1` and `tcp/1` need `forward.connect`, `bohio-listen/1` and `bohio-accept/1` `forward.listen`,
                                                                    // `bohio-gui/1` `gui.view` or `gui.input`, `bohio-attach/1` `session`, `bohio-power/1` `power`, `bohio-media/1` `media`, `bohio-vscode/1` `vscode`; `bohio/1` opens for `info`, `fs.read`, `fs.write` or `session`
 pub struct NodePeers;                                              // cabuya::peers::PeerStore over `Keys` and `Grants`: NodePeers::new(keys, grants); an accepted key may open each protocol its grant holds a permission for, which is what `link/1` offers it
 pub fn offered(grant: &Grant) -> Vec<&'static str>;                       // the PROTOCOLS tokens `grant` holds a permission for: what a node offers that peer
@@ -203,11 +203,12 @@ pub trait Gateway: Send + Sync {
     fn machines(&self, peer: &PeerId) -> Result<Vec<Machine>, String>;   // at once, from what is known; never one that was not offered
     fn offers(&self, peer: &PeerId, id: &str) -> Result<(), NoWay>;      // at once; asked at the open and every `[link] recheck`
     fn way(&self, peer: &PeerId, id: &str) -> Result<Way, NoWay>;        // may take the time reaching it takes
+    fn stands(&self, peer: &PeerId, id: &str, way: &Way) -> Result<(), NoWay>;   // asked again and again while the link is open; the default is `offers`; `Moved` when `way` leads elsewhere now
     fn changed(&self, seen: u64, limit: Duration) -> u64;                // waits for news past the state `seen`; the default only waits
 }
 #[non_exhaustive] pub enum Way { Far { address: Box<Address>, opening: Option<Box<Opening>>, node: PeerId }, Here(Arc<Node>) }   // `Way::far(address, node)` opens no device and starts no program; `Way::far_by(address, opening, node)` as the opening says
 pub struct Configured;   // a `Gateway` over `config::Machines` (`[machine.<id>]`): `new(&Machines) -> Result<Self, (String, String)>`, `with_files(Vec<PathBuf>)` reads the layers again at every question; an endpoint's name is looked up at each open
-#[non_exhaustive] pub enum NoWay { Unknown, Gone, Withdrawn, Away(String) }
+#[non_exhaustive] pub enum NoWay { Unknown, Gone, Withdrawn, Moved, Away(String) }
 pub struct MadeFor { pub by: PeerId, pub kind: Option<String>, pub os: Option<String>, pub arch: Option<String> }   // NodeConfig::made_for
 pub use bohio_proto::gateway::{Machine, Reach, Why};
 impl Node { pub fn with_gateway(self, gateway: Arc<dyn Gateway>) -> Self; }

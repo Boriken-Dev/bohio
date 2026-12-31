@@ -6,7 +6,7 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 
 No Cargo features. MSRV Rust 1.89. Depends on `serde`, `ciborium` and `thiserror`. Version `0.0.0-alpha.0`, not published.
 
-Imports: the root holds `decode`, `decode_with_depth`, `encode`, `DEFAULT_DEPTH`, `Error`, `ErrorBody`, `ErrorCode` and
+Imports: the root holds `decode`, `decode_with_depth`, `encode`, `DEFAULT_DEPTH`, `Document`, `Error`, `ErrorBody`, `ErrorCode` and
 `PROTOCOL_VERSION`. Public modules: `codec`, `compress`, `control`, `error`, `exec`, `forward`, `fs`, `gateway`, `gui`, `hash`, `info`, `line`, `local`, `media`, `notice`, `power`, `protocol`, `search`, `session`, `shell`, `signal`, `vscode`, `walk`. No `unsafe` code
 (`#![forbid(unsafe_code)]`); no I/O; no process-wide state.
 
@@ -178,7 +178,7 @@ pub struct Watch { seq, display, region, fps, encoding, quality, max_width, max_
 pub struct Unwatch { seq }   pub struct Ack { frame: u64 }   pub struct UpdateRect { x, y, width, height, encoding: RectEncoding, length: u64 }   // `rect()`
 pub struct UpdateHeader { frame, display, width, height, scale: f64, key: bool, rects: Vec<UpdateRect>, cursor: Option<Point>, level: u32, ack_ms: Option<u64> }   pub struct CursorFrame { display, x, y, visible }
 pub struct ClipboardGet { seq }   pub struct ClipboardSet { seq, text }   pub struct ClipboardText { seq, text }   pub struct RequestError { seq, code, message }   // `new(seq, body)`, `body()`
-#[non_exhaustive] pub enum GuiOutput { Ready, Image, Data(Vec<u8>), Update, Cursor, Error, InputDone, Settled, Clipboard, State, RequestError, ClipboardHolds, ClipboardHeader, ClipboardTaken, SoundBegins, SoundOver, SoundPiece, Told, Done, VideoBegins, VideoPacket, VideoOver }   // encode / decode; tags 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08 0x09 0x0a 0x0b 0x0c 0x0d 0x0e 0x20 0x22 0x21 0x0f 0x23 0x24 0x25 0x26
+#[non_exhaustive] pub enum GuiOutput { Ready, Image, Data(Vec<u8>), Update, Cursor, Error, InputDone, Settled, Clipboard, State, RequestError, ClipboardHolds, ClipboardHeader, ClipboardTaken, SoundBegins, SoundOver, SoundPiece, Told, Done, VideoBegins, VideoPacket, VideoOver }   // encode / decode; tags 0x01 0x02 0x03 0x04 0x0a 0x05 0x06 0x07 0x08 0x09 0x0b 0x0c 0x0d 0x0e 0x20 0x22 0x21 0x0f 0x23 0x24 0x25 0x26
 #[non_exhaustive] pub enum GuiInput { Snapshot, Watch, Unwatch, Ack, Input, Settle, ClipboardGet, ClipboardSet, ClipboardAsk, ClipboardFetch, ClipboardPut, SoundOn, SoundOff, Data(Vec<u8>), Resize, Refresh, VideoOn, VideoOff, VideoAck, VideoKey }                                  // tags 0x10 0x11 0x12 0x13 0x14 0x15 0x16 0x17 0x18 0x19 0x1a 0x1c 0x1d 0x1b 0x1e 0x1f 0x30 0x31 0x32 0x33
 pub struct ClipboardAsk { seq }   pub struct ClipboardFetch { seq, formats }   pub struct ClipboardPut { seq, items: Vec<ClipboardPart> }   pub struct ClipboardPart { format, length: u64 }   pub struct ClipboardFormat { format, size: Option<u64> }
 pub struct ClipboardHolds { seq, revision, private, formats: Vec<ClipboardFormat> }   pub struct ClipboardHeader { seq, revision, private, items: Vec<ClipboardPart>, left_out }   pub struct ClipboardTaken { seq, formats }   // MIME types; the parts' bytes follow the header in `Data`
@@ -190,7 +190,7 @@ pub struct Resize { seq, display: Option<DisplayId>, width: u32, height: u32 }  
 pub struct GuiInfo { enabled, available, reason, backend, input, clipboard, lock_detection, clipboard_formats, sound, video, formats, sessions: Vec<GuiSession> }   // `info.gui`
 #[non_exhaustive] pub enum ApproveOutput { Pending { requests: Vec<PendingRequest> }, Decided { id, found } }   #[non_exhaustive] pub enum ApproveInput { Decide { id, allow } }   // `bohio-gui-approve/1` (`local::GUI_APPROVE`)
 pub struct HelperHello { session, user, state }   pub struct HelperPolicy { indicator_notify, input_when_locked, input_when_lock_unknown, max_input_rate, max_snapshot_pixels, max_batch_events, max_text, clipboard_max_bytes, clipboard_max_content: Option<u64>, max_fps }
-pub struct HelperOpen { request: GuiRequest, peer, session, granted: Vec<Want>, policy }   #[non_exhaustive] pub enum HelperMessage { State { state }, Event { peer, change: HelperChange } }   #[non_exhaustive] pub enum HelperChange { Started, Ended, ClipboardRead, ClipboardWritten, Refused }
+pub struct HelperOpen { request: GuiRequest, peer, session, granted: Vec<Want>, policy }   #[non_exhaustive] pub enum HelperMessage { State { state }, Event { peer, change: HelperChange } }   #[non_exhaustive] pub enum HelperChange { Started, Ended, ClipboardRead, ClipboardWritten, SoundStarted, SoundEnded, Refused }
                                                        // `bohio-gui-helper/1` (`local::GUI_HELPER`): the helper's first stream, and the open metadata of the `bohio-gui/1` streams a node opens on it
 ```
 
@@ -236,7 +236,7 @@ impl Machine { pub fn new(id, name) -> Self; pub fn is_named(&self) -> bool; pub
 pub struct Left { pub id: String, pub why: Why }   pub struct Complete { pub untold: u64 }   pub struct Ready { pub node: String, pub made: bool }
 #[non_exhaustive] pub enum News { Machines(Vec<Machine>), Left(Vec<Left>), Complete(Complete), Error(ErrorBody) }   // encode() / decode(&[u8])
 #[non_exhaustive] pub enum Opened { Ready(Ready), Error(ErrorBody) }                                                // encode() / decode(&[u8]); after Ready the stream is a link
-pub fn is_id(text: &str) -> bool;   pub const MAX_ID: usize = 256;  MAX_TEXT = 512;  MAX_ENTRIES = 64;  MAX_ROWS = 64;
+pub fn is_id(text: &str) -> bool;   pub const MAX_ID: usize = 256;  MAX_TEXT = 512;  MAX_ENTRIES = 64;  MAX_ROWS = 64;  MAX_MACHINES = 65_536;  MAX_LIST_BYTES = 16 MiB;
 ```
 
 `info::Info` gains `vouched: Option<Vouched { by: String, kind: Option<String> }>`: set by a node a gateway made.
@@ -327,7 +327,7 @@ What each does on each system, and `info.exec.signals` / `info.shell.signals` (w
 ## Sessions (`bohio_proto::session`)
 
 ```rust
-pub struct SessionRequest { pub name: Option<String>, pub scrollback: Option<u64>, pub on_full: Option<OnFull>, pub linger_ms: Option<u64> }   // Default; `session` of an exec or shell request
+pub struct SessionRequest { pub name: Option<String>, pub scrollback: Option<u64>, pub on_full: Option<OnFull>, pub linger_ms: Option<u64>, pub detach: bool }   // Default; `session` of an exec or shell request
 #[non_exhaustive] pub enum OnFull { DropOldest, Pause }                       // snake_case; the host's default is `Pause` for an exec, `DropOldest` for a shell
 #[non_exhaustive] pub enum Kind { Exec, Shell, Other }
 pub struct Attach { pub session: String, pub from: Option<u64> }             // the open's metadata of `bohio-attach/1`: to_metadata(), from_metadata()

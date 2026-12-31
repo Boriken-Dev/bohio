@@ -6,7 +6,7 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 
 | Feature | Adds | Needed for | Default |
 | --- | --- | --- | --- |
-| `node` | everything but `access::Native`: modules `config`, `control`, `exec`, `forward`, `fs`, `gui`, `info`, `limit`, `link`, `listen`, `local`, `mcp`, `media`, `node`, `ownership`, `pair`, `peer`, `policy`, `power`, `profile`, `secret`, `session`, `shell`, `stats`, the registry (`access::Sources` and the rest of `access`), `Config`, `Grant`, `Peers`; `bohio-client`, `bohio-transfer`, `coqui-*`, `cabuya`, `rustls`, `toml*`, `anycfg`, `globset`, `regex`, `sysinfo`, `x509-parser`; every other feature but `gui-wayland` implies it | a node, and its configuration | on |
+| `node` | everything but `access::Native`: modules `config`, `control`, `exec`, `forward`, `fs`, `gateway`, `gui`, `info`, `limit`, `link`, `listen`, `local`, `mcp`, `media`, `node`, `ownership`, `pair`, `peer`, `policy`, `power`, `profile`, `secret`, `session`, `shell`, `stats`, `vscode`, the registry (`access::Sources` and the rest of `access`), `Config`, `Grant`, `Peers`; `bohio-client`, `bohio-transfer`, `coqui-*`, `cabuya`, `rustls`, `toml*`, `anycfg`, `globset`, `regex`, `sysinfo`, `x509-parser`; every other feature but `gui-wayland` implies it | a node, and its configuration | on |
 | `cli` | module `cli`, the `bohio` binary; `clap`, `tracing-subscriber`, `serde_`, `crossterm`, and `notify` | the command | on |
 | `programs` | `guatiao-source-remote`: provider programs (`[[providers.program]]`) and libraries run in a process of their own (`isolate`, `isolated`); builds libffi (`configure` and `make` outside MSVC); without it `Sources::libraries` reports each as `failed` | provider programs | on with `cli` |
 | `gui` | snapshot encoding (`image`: PNG, JPEG; `image-webp`: lossless WebP), and a watch's tiles and rectangle encodings (`bohio-transfer/screen`); without it a snapshot and a watch are `unsupported` | `bohio-gui/1` | on |
@@ -22,12 +22,12 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 | `guacara` | `cli`, and `secret:NAME/ITEM#FIELD` references read from the vaults of `[secrets.vault.<name>]` (`guacara`, `guacara-providers`: a sealed file, the system's store, a Bitwarden server, another program's or machine's vaults; an HTTP client with them); without it the command refuses such a reference | a source's password kept in a vault | off |
 
 MSRV Rust 1.89 (1.90 with feature `smb`, 1.100 with feature `winrm` or `nt`). Without `node` (`default-features = false`) the library is `access::{Native, NativeSettings, NATIVE_ID, DesktopOf, code_of, gui_error}` and nothing else public; it depends on `bohio-api`, `bohio-proto`, `bohio-x11`, `guatiao`, `cap-std`, `cap-fs-ext`, `rustix` or `win32job`, `serde`, `thiserror` and `tracing` (about 70 crates on Linux; the node build is about 290). `src/knobs.rs` holds the settings types it shares with `config` (`HostDeath`, `Span`, `WindowsCapture`) and `src/hostfs.rs` the confined file calls. With `node`, a library-only build depends on `bohio-proto`, `bohio-client` (the link and its relay),
-`coqui-transport`, `cabuya` (with `sealed`), `coqui-peer`, `coqui-transport-pipe` and `coqui-transport-web` (each a git revision; one copy of each builds), `serde`, `toml`,
+`coqui-transport`, `cabuya` (with `sealed`), `coqui-peer` and `coqui-transport-pipe` (each a git revision; one copy of each builds), `serde`, `toml`,
 `thiserror`, `tracing`, `anycfg` (the layers) and `toml_edit` (in-place edits of a peer table), `cap-std` and `cap-fs-ext` (confined file access), `bohio-transfer` (digests), and `rustix` (Unix) or
 `win32job` (Windows). Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds `Config`, `ConfigError`, `Environment`, `Grant`, `Peers`, `Permission`. Public modules:
-`access`, `config`, `control`, `exec`, `forward`, `fs`, `gateway`, `gui`, `info`, `limit`, `link`, `listen`, `local`, `mcp`, `media`, `node`, `ownership`, `pair`, `peer`, `policy`, `power`, `profile`, `secret`, `session`, `shell`, `stats`, `vscode`, `cli` (feature `cli`). `unsafe_code` is denied crate-wide, forbidden in every module that needs none, and allowed only in the seven files of the table below, whose reasons `tests/unsafe_files.rs` records. The library prints nothing, reads no environment variable and installs no logger; it starts threads only inside
+`access`, `config`, `control`, `exec`, `forward`, `fs`, `gateway`, `gui`, `info`, `limit`, `link`, `listen`, `local`, `mcp`, `media`, `node`, `ownership`, `pair`, `peer`, `policy`, `power`, `profile`, `secret`, `session`, `shell`, `stats`, `vscode`, `cli` (feature `cli`). `unsafe_code` is denied crate-wide, forbidden in every module that needs none, and allowed only in the ten files of the table below, whose reasons `tests/unsafe_files.rs` records. The library prints nothing, reads no environment variable and installs no logger; it starts threads only inside
 `exec::serve`, `shell::serve`, the transfer and control engines, `node::Node` (a thread per connection, per stream and per relay) and
 `pair::Armed` waits and the pairing a node answers.
 
@@ -38,8 +38,11 @@ Imports: the root holds `Config`, `ConfigError`, `Environment`, `Grant`, `Peers`
 | `platform/winacl.rs` | the security API: an access list read for the owner check, and `ReplaceFileW` keeping a replaced file's own list |
 | `platform/winfs.rs` | NT handle-relative filesystem calls (its buffers are built in `platform/winfs_layout.rs`, which forbids `unsafe`) |
 | `platform/gui/windows.rs` | SendInput, session, clipboard |
+| `platform/gui/windows_clipboard.rs` | the Windows clipboard: its formats and the global blocks its content is in |
+| `platform/gui/windows_sound.rs` | what a Windows computer plays, captured from the default output device (WASAPI loopback) |
 | `platform/gui/windows_capture.rs` | DXGI and GDI |
 | `platform/gui/macos.rs` | ScreenCaptureKit and Core Graphics |
+| `platform/gui/macos_sound.rs` | what a Mac plays, captured by ScreenCaptureKit |
 
 ## Module headers
 

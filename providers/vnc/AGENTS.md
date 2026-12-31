@@ -9,8 +9,8 @@ No Cargo features. MSRV Rust 1.89. Depends on `bohio-api` (the kind), `coqui-vnc
 `coqui-syshttp`, `bohio-x11` (key names), `tokio` and `sha2`. `unsafe` code is forbidden.
 Version `0.0.0-alpha.0`, not published.
 
-Imports: the root holds `Vnc`, `Idrac` (the providers, each a `DesktopSource`), `VncConfig`, `IdracConfig` (their settings), `open_over`
-and `library` (written by `guatiao::local_providers!`: `registry.register_local("bohio-vnc", bohio_vnc::library)`). A node does not have
+Imports: the root holds `Vnc`, `Idrac` (the providers, each a `DesktopSource`), `VncConfig`, `IdracConfig` (their settings), `open_over`,
+`Bytestream` (what a WebSocket carries, as bytes: a stream for `open_over`) and `library` (written by `guatiao::local_providers!`: `registry.register_local("bohio-vnc", bohio_vnc::library)`). A node does not have
 them built in: it loads `bohio-vnc-plugin`.
 
 ```rust

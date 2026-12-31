@@ -46,6 +46,7 @@ pub struct EncodeParams { pub quality: u8 /* JPEG, 80 */, pub zstd_level: i32 /*
 pub fn encode_rect(frame: &Pixels, rect: Rect, encoding: RectEncoding, params: &EncodeParams) -> Result<Vec<u8>, ScreenError>;   // zstd_rgb (one zstd frame of the RGB rows; Unsupported without feature zstd), raw_rgb, jpeg, png
 pub fn decode_rect(bytes: &[u8], rect: Rect, encoding: RectEncoding) -> Result<Vec<u8>, ScreenError>;   // exactly width*height*3 bytes or an error; zstd output is bounded to that size, an image's own size is read first
 pub const ZSTD: bool;   pub const fn lossless() -> RectEncoding;                // ZstdRgb, or RawRgb without zstd
+pub const ZSTD_WINDOW_LOG_MAX: u32;                         // 27: the largest zstd window a `zstd_rgb` rectangle may declare
 pub struct Limits { pub max_rect_bytes: u64 /* 32 MiB: a rectangle, and an update's rectangles together */, pub max_frame_pixels: u64 /* 32 Mi */ }   // Default
 pub struct Compositor;                                      // Compositor::new(Limits), set_limits(Limits), frame() -> Option<Pixels>, apply(&UpdateHeader, bytes) -> Result<(), ScreenError>
 pub enum ScreenError { BadPixels, OutsideFrame, TooLarge, Corrupt(&'static str), Inconsistent(&'static str), Unsupported(RectEncoding), Encode }   // Error, non_exhaustive
@@ -62,10 +63,10 @@ pub struct Rolling;                                         // Copy; the rolling
 impl Rolling { pub fn new(window: &[u8]) -> Self; pub fn roll(&mut self, out: u8, incoming: u8); pub const fn value(&self) -> u32; }
 pub fn block_size_for(size: u64, min: u32, max: u32) -> u32;   // clamp(next_power_of_two(isqrt(size)), min, max); min wins over a smaller max
 pub use bohio_proto::fs::ROLLING_RSYNC;
-pub struct SignatureSpec { pub block_size: u32, pub strong: Algorithm, pub strong_len: usize }   // SignatureSpec::new(..) checks; digest_len(&Algorithm); strong_of(&[u8]) -> Vec<u8>
+pub struct SignatureSpec { pub block_size: u32, pub strong: Algorithm, pub strong_len: usize }   // SignatureSpec::new(..) checks; check(&self); digest_len(&Algorithm); strong_of(&[u8]) -> Vec<u8>
 pub struct BlockSig { pub rolling: u32, pub strong: Vec<u8> }
-pub struct SignatureBuilder;                                // new(spec); update(&[u8]) -> Vec<BlockSig> (the blocks the bytes complete); finish() -> Option<BlockSig> (the short last block); holds one block
-pub struct Signature;                                       // new(spec, size); push(&BlockSig); push_batch(&[u32], &[u8]); blocks(), blocks_needed(), is_complete(), wire_len(), last_len(); PartialEq
+pub struct SignatureBuilder;                                // new(spec); spec(); update(&[u8]) -> Vec<BlockSig> (the blocks the bytes complete); finish() -> Option<BlockSig> (the short last block); holds one block
+pub struct Signature;                                       // new(spec, size); spec(), size(); push(&BlockSig); push_batch(&[u32], &[u8]); blocks(), blocks_needed(), is_complete(), wire_len(), last_len(); PartialEq
 pub struct Matcher;                                         // new(Signature, frame) (must be complete); feed(&[u8]) -> Vec<Op>; finish(self) -> Vec<Op>
 pub enum Op { Copy { block: u64, count: u64 }, Literal(Vec<u8>) }    // copies merged; literals at most `frame`; among equal blocks the one that continues the last copy
 pub fn apply(base: &mut (impl Read + Seek), op: &Op, block_size: u32, out: &mut impl Write) -> Result<u64, ApplyError>;   // PastEnd for a copy the base lacks
@@ -81,6 +82,7 @@ Memory is the signature (`4 + strong_len` bytes a block, plus 8 for the matcher'
 ```rust
 pub fn available() -> Vec<Codec>;                          // lz4, deflate and, with the `zstd` feature, zstd
 pub const MULTITHREAD: bool;                               // the `zstdmt` feature: Caps::workers above 0 needs it
+pub const ZSTD_DEFAULT_LEVEL: i32;   pub const DEFLATE_DEFAULT_LEVEL: i32;   // 3 and 6: the level of a request that names none
 pub struct Caps { pub max_level_zstd: i32 /* 19 */, pub max_level_deflate: i32 /* 9 */, pub window_log_max: u32 /* 23 */, pub workers: u32 /* 0 */ }   // Default
 impl Caps { pub fn describe(&self, &Codec) -> Option<CompressionInfo>; pub fn clamp(&self, &Compression) -> Result<Compression, Unsupported>; }   // what a host reports it used
 pub struct Unsupported(pub Codec);                         // none, auto, an unknown name, or zstd without the feature

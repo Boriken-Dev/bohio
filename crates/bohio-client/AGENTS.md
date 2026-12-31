@@ -4,8 +4,7 @@ Header-file-style reference for the `bohio-client` crate: every public item with
 crate can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives
 with the source at <https://github.com/Boriken-Dev/bohio>.
 
-Cargo features: `zstd` (decode zstd), `screen` (the compositor of a watch: `bohio-transfer/screen`), `ask` (`shell::Shell::start_asking`, with `bohio-api`). MSRV Rust 1.89. Depends on `bohio-proto`, `coqui-transport` (with `process`), `cabuya` (with `sealed`), `coqui-peer`, `coqui-transport-pipe` (`channel`), `coqui-transport-web` (`websocket`, `webtransport`), `coqui-peer-tls`, `rustls` and
-`coqui-transport-serial` (each a git revision, one copy), `url`, `socket2`, `serde`, `serde_json`, `tracing` and `thiserror`. Version
+Cargo features: `zstd` (decode zstd), `screen` (the compositor of a watch: `bohio-transfer/screen`), `ask` (`shell::Shell::start_asking`, with `bohio-api`). MSRV Rust 1.89. Depends on `bohio-proto`, `coqui-transport` (with `process`), `cabuya` (with `sealed`), `coqui-peer`, `coqui-transport-pipe` (`channel`), `coqui-transport-web` (`websocket`, `webtransport`), `serde`, `serde_json`, `tracing` and `thiserror`. Version
 `0.0.0-alpha.0`, not published.
 
 Imports: the root holds `Open`, `OpenOptions`, `Sourced` and `Error`. Public modules: `bundle`, `connect`, `control`, `dial`, `exec`, `follow`, `forward`, `fs`, `gateway`, `gui`, `hash`, `keep`, `link`, `media`, `parallel`, `power`, `profile`, `range`, `relay`, `routes`, `search`, `session`, `shell`, `socks`, `sourced`, `sync`, `tools`, `vscode`, `walk`. No `unsafe` code
@@ -22,14 +21,15 @@ pub trait Open: Send + Sync {
     fn open_with(&self, protocol: &str, metadata: &[u8], options: &OpenOptions) -> Result<Box<dyn LinkStream>, Error>;   // provided: `open`, ignoring the options
     fn bulk_window(&self) -> Option<u32>;                          // provided: None; what `Reader::start` asks for, `Some` only when above the link's `window`
     fn is_up(&self) -> bool;                                       // provided: true; whether the link can still open streams (a local listener of a forward ends when it cannot)
+    fn proven_host(&self) -> Option<coqui_peer::PeerId>;           // provided: None; the id the host at the other end proved, when the link knows it
     fn open_cause(&self, protocol: &str, metadata: &[u8]) -> Result<(Box<dyn LinkStream>, connect::Cause), Error>;   // provided: `open` and `Cause::unknown()`; `Opener`, `Connection` and `PeerLink` give the cause that says, once the stream ended, whether the host refused it as over a limit
     fn files_source(&self) -> Option<&str>;                        // provided: None; the files source this link names (`Sourced`): a `Control` opened through it puts it on its calls
     fn relink_wait(&self) -> Option<Duration>;                     // provided: None; Some for a `keep::Relink`: a forward retries a connect whose link was lost before the answer for that long
 }
 #[derive(Default)] #[non_exhaustive] pub struct OpenOptions { pub receive_window: Option<u32> }   // None: the link's window; `OpenOptions::receive_window(bytes)`. A link grants the difference on the new stream, up to its `max_window`
-#[non_exhaustive] pub enum Error { Remote(ErrorBody), Transport(Failure), Protocol(bohio_proto::Error), Link(String), Timeout, Closed,
+#[non_exhaustive] pub enum Error { Remote(ErrorBody), Transport(Failure), Unreached(cabuya::address::OpenError), Protocol(bohio_proto::Error), Link(String), Timeout, Closed,
                                    Compression(String) /* a codec this build lacks */, Local(String) /* a local file; never a path */, Screen(String) /* an unusable update */, Mismatch /* a rebuilt file's digest differs */, OtherKey { known: String, found: String } /* a gateway's machine is not the node it was */,
-                                   WrongKind { found: Kind } /* Exec attached to a shell session or the reverse */, NothingOutstanding /* a collected id nothing waits for */ }   // Clone, Eq, std::error::Error
+                                   WrongKind { found: Kind } /* Exec attached to a shell session or the reverse */, NothingOutstanding /* a collected id nothing waits for */, GatewayItself /* a gateway names its own id as the machine's node */ }   // Clone, Eq, std::error::Error
 pub const DEFAULT_TIMEOUT: Duration;   // 5 min: how long Fs calls, hashes, a bundle step and an attach wait for the host unless the caller gives another bound (`None`: without limit)
 ```
 
