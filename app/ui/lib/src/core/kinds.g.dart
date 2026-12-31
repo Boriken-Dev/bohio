@@ -1385,7 +1385,7 @@ abstract interface class BohioAppCollection {
   /// The kind: what a provider lists and a host binds with.
   static final BohioAppCollectionKind kind = BohioAppCollectionKind._();
 
-  /// Every record.
+  /// Every record, and what each connection opens with.
   Object? contents();
 
   /// A number that grows with every change to a record, by any program.
@@ -1468,7 +1468,7 @@ final class BohioAppCollectionRemote extends KindRemote
     super.owned,
   });
 
-  /// Every record.
+  /// Every record, and what each connection opens with.
   @override
   Value contents() {
     final c = CallScope();

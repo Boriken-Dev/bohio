@@ -152,7 +152,7 @@ final class BohioAppCollectionClient extends ObjectClient {
   BohioAppCollectionClient(RemoteObject object)
     : super(object, 'bohio_app_collection');
 
-  /// Every record.
+  /// Every record, and what each connection opens with.
   Future<Object?> contents() async {
     final result = await invoke('contents', []);
     return result;
