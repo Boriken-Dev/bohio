@@ -217,7 +217,7 @@ dependencies = [
  "objc2-foundation",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "x11rb",
 ]
 
@@ -668,6 +668,7 @@ dependencies = [
  "guacara-sealed",
  "guatiao",
  "guatiao-serde",
+ "guatiao-source-remote",
  "rand 0.10.5",
  "russh",
  "russh-sftp",
@@ -675,6 +676,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -1411,6 +1413,9 @@ dependencies = [
 name = "coqui-net-acl"
 version = "0.0.0-alpha.0"
 source = "git+https://github.com/Boriken-Dev/coqui-net-acl?rev=c8e7f7c1c566ba050df36277711c369c40f64514#c8e7f7c1c566ba050df36277711c369c40f64514"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "coqui-peer"
@@ -1445,6 +1450,19 @@ dependencies = [
  "sha2 0.11.3",
  "windows-sys 0.61.2",
  "x25519-dalek 2.0.1",
+ "zeroize",
+]
+
+[[package]]
+name = "coqui-peer-psk"
+version = "0.0.0-alpha.0"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-psk?rev=4d2dbefd2e5b3593e4e529c2c76ccabafa703b57#4d2dbefd2e5b3593e4e529c2c76ccabafa703b57"
+dependencies = [
+ "coqui-peer",
+ "getrandom 0.4.4",
+ "hmac 0.13.0",
+ "sha2 0.11.3",
+ "subtle",
  "zeroize",
 ]
 
@@ -2355,7 +2373,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2866,6 +2884,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "guatiao-bridge"
+version = "0.0.0-alpha.1"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=0f8ef9acf2ef1baa42c2e353cda02d13a5797597#0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
+dependencies = [
+ "anycfg",
+ "guatiao",
+ "guatiao-serde",
+]
+
+[[package]]
 name = "guatiao-derive"
 version = "0.0.0-alpha.1"
 source = "git+https://github.com/Boriken-Dev/guatiao?rev=0f8ef9acf2ef1baa42c2e353cda02d13a5797597#0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
@@ -2895,6 +2923,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "guatiao-libffi"
+version = "0.0.0-alpha.1"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=0f8ef9acf2ef1baa42c2e353cda02d13a5797597#0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
+dependencies = [
+ "guatiao",
+ "libffi",
+]
+
+[[package]]
 name = "guatiao-serde"
 version = "0.0.0-alpha.1"
 source = "git+https://github.com/Boriken-Dev/guatiao?rev=0f8ef9acf2ef1baa42c2e353cda02d13a5797597#0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
@@ -2905,6 +2942,28 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "guatiao-source-remote"
+version = "0.0.0-alpha.1"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=0f8ef9acf2ef1baa42c2e353cda02d13a5797597#0f8ef9acf2ef1baa42c2e353cda02d13a5797597"
+dependencies = [
+ "anycfg",
+ "cabuya",
+ "coqui-builder",
+ "coqui-net-acl",
+ "coqui-peer",
+ "coqui-peer-psk",
+ "coqui-transport-web",
+ "getrandom 0.3.4",
+ "guatiao",
+ "guatiao-bridge",
+ "guatiao-libffi",
+ "guatiao-serde",
+ "sha2 0.10.9",
+ "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4031,6 +4090,25 @@ name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+
+[[package]]
+name = "libffi"
+version = "5.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35c640a983039b35eb10c3123f10c3747f644118421102bb7eedf7366e941034"
+dependencies = [
+ "libc",
+ "libffi-sys",
+]
+
+[[package]]
+name = "libffi-sys"
+version = "4.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "319a4103987f73e2c7416271ccd709713b59725e32e4c5fef6acdfa3a4bc733c"
+dependencies = [
+ "cc",
+]
 
 [[package]]
 name = "libloading"
@@ -5366,7 +5444,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5903,7 +5981,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6062,7 +6140,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -6651,7 +6729,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7281,7 +7359,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

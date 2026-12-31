@@ -50,6 +50,15 @@ impl TryFrom<Settings> for CoreProvider {
     }
 }
 
+/// A core of its own, which no settings share.
+impl From<BohioApp> for CoreProvider {
+    fn from(core: BohioApp) -> Self {
+        Self {
+            core: Arc::new(core),
+        }
+    }
+}
+
 impl From<Error> for ProviderError {
     fn from(error: Error) -> Self {
         let words = error.to_string();

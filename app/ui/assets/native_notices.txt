@@ -467,6 +467,7 @@ coqui-idrac-console
 coqui-net-acl
 coqui-peer
 coqui-peer-noise
+coqui-peer-psk
 coqui-peer-tls
 coqui-peer-webcrypto
 coqui-rfc2217
@@ -489,9 +490,12 @@ guacara-secrets-remote
 guacara-secrets-system
 guamo
 guatiao
+guatiao-bridge
 guatiao-guamo
 guatiao-intake
+guatiao-libffi
 guatiao-serde
+guatiao-source-remote
 
 Mozilla Public License Version 2.0
 ==================================
@@ -4181,6 +4185,8 @@ ironrdp-rdpei
 ironrdp-rdpsec
 ironrdp-str
 jni
+libffi
+libffi-sys
 ndk
 ndk-context
 ndk-sys
@@ -4218,6 +4224,8 @@ ironrdp-rdpei 0.4.0 comes without a licence file. Its Cargo.toml says: licence M
 ironrdp-rdpsec 0.1.0 comes without a licence file. Its Cargo.toml says: licence MIT OR Apache-2.0; authors Devolutions Inc. <infos@devolutions.net>, Teleport <goteleport.com>; repository https://github.com/Devolutions/IronRDP
 ironrdp-str 0.2.2 comes without a licence file. Its Cargo.toml says: licence MIT OR Apache-2.0; authors Devolutions Inc. <infos@devolutions.net>, Teleport <goteleport.com>; repository https://github.com/Devolutions/IronRDP
 jni 0.22.5 comes without a licence file. Its Cargo.toml says: licence MIT OR Apache-2.0; authors jni team; repository https://github.com/jni-rs/jni-rs
+libffi 5.3.0 comes without a licence file. Its Cargo.toml says: licence MIT OR Apache-2.0; authors Jesse A. Tov <jesse.tov@gmail.com>; repository https://github.com/libffi-rs/libffi-rs
+libffi-sys 4.2.5 comes without a licence file. Its Cargo.toml says: licence MIT OR Apache-2.0; authors Jesse A. Tov <jesse.tov@gmail.com>; repository https://github.com/libffi-rs/libffi-rs
 ndk 0.9.0 comes without a licence file. Its Cargo.toml says: licence MIT OR Apache-2.0; authors The Rust Mobile contributors; repository https://github.com/rust-mobile/ndk
 ndk-context 0.1.1 comes without a licence file. Its Cargo.toml says: licence MIT OR Apache-2.0; authors The Rust Windowing contributors; repository https://github.com/rust-windowing/android-ndk-rs
 ndk-sys 0.6.0+11769913 comes without a licence file. Its Cargo.toml says: licence MIT OR Apache-2.0; authors The Rust Windowing contributors; repository https://github.com/rust-mobile/ndk

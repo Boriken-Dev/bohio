@@ -20,6 +20,7 @@ pub struct TestNode {
     thread: Option<JoinHandle<()>>,
     pub address: String,
     pub id: String,
+    node: Arc<Node>,
     keys: Arc<MemoryKeys>,
     grants: Arc<MemoryGrants>,
 }
@@ -33,6 +34,7 @@ impl TestNode {
         let node = Node::new(config.clone(), identity, keys.clone(), grants.clone())
             .expect("the node is built")
             .with_path(std::env::var_os("PATH").unwrap_or_default());
+        let node = Arc::new(node);
         let entry = ListenConfig {
             endpoint: "tcp://127.0.0.1:0".to_owned(),
             ..ListenConfig::default()
@@ -48,9 +50,9 @@ impl TestNode {
             .expect("a port");
         let stop = Arc::new(AtomicBool::new(false));
         let thread = thread::spawn({
-            let stop = Arc::clone(&stop);
+            let (node, stop) = (Arc::clone(&node), Arc::clone(&stop));
             move || {
-                let _ = Arc::new(node).serve_listening(&listening, &stop);
+                let _ = node.serve_listening(&listening, &stop);
             }
         });
         Self {
@@ -58,9 +60,15 @@ impl TestNode {
             thread: Some(thread),
             address: format!("127.0.0.1:{port}"),
             id,
+            node,
             keys,
             grants,
         }
+    }
+
+    /// How many links the node serves now.
+    pub fn links(&self) -> usize {
+        self.node.links().len()
     }
 
     /// Lets the command line over `home` open a shell, its key made as the command line makes it.

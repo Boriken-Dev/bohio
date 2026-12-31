@@ -25,6 +25,7 @@ mod records;
 mod serve;
 mod text;
 mod trusted;
+mod web;
 
 use std::io::{Read, Write};
 use std::sync::Arc;
@@ -36,6 +37,7 @@ pub use cli::{
     Cli, Command, ConnectArgs, Escape, Format, GuestsCommand, ListArgs, ServeArgs, TrustedCommand,
 };
 pub use places::Places;
+pub use web::Web;
 
 /// Where a terminal session's input comes from.
 pub enum Input {
