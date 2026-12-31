@@ -148,8 +148,14 @@ class SettingsPage extends StatelessWidget {
                   ],
                 ),
                 SettingsGroup(
-                  title: 'Import and export',
+                  title: 'What is kept',
                   children: [
+                    SettingsRow(
+                      title: _counted(shelf),
+                      content: SelectableText(
+                        shelf.location ?? shelf.why ?? '',
+                      ),
+                    ),
                     SettingsRow(
                       title: 'Import connections',
                       description: 'From PuTTY, mRemoteNG, Remmina, a Remote Desktop file or another Bohío app. You choose what is kept.',
@@ -216,6 +222,18 @@ class SettingsPage extends StatelessWidget {
     if (sure && context.mounted) {
       tryIt(context, () => sessions.shelf.forget(trusted.machine));
     }
+  }
+
+  /// How many of each there are.
+  static String _counted(Shelf shelf) {
+    String some(int count, String one, String more) =>
+        count == 1 ? 'One $one' : '$count $more';
+    final all = shelf.all.toList();
+    return [
+      some(all.whereType<Connection>().length, 'connection', 'connections'),
+      some(all.whereType<Host>().length, 'host', 'hosts'),
+      some(shelf.profiles.length, 'profile', 'profiles'),
+    ].join(', ');
   }
 
   Future<void> _export(BuildContext context) async {

@@ -10,6 +10,7 @@ import '../core/core.dart';
 import '../sessions/secret_address.dart';
 import '../sessions/sessions.dart';
 import 'import_dialog.dart';
+import 'keep_password.dart';
 import 'question_view.dart';
 import 'record_form.dart';
 import 'sharing_page.dart';
@@ -99,6 +100,13 @@ class RecordActions {
         icon: Icons.key_outlined,
         onPressed: () => unawaited(copyWithPassword(connection)),
       ),
+    ShellMenuItem(
+      label: _secrets(record).containsKey('password')
+          ? 'Change its kept password'
+          : 'Keep a password for it',
+      icon: Icons.password,
+      onPressed: () => unawaited(keep(record)),
+    ),
     for (final name in _secrets(record).keys)
       ShellMenuItem(
         label: 'Stop using its kept ${labelOf(name).toLowerCase()}',
@@ -158,6 +166,27 @@ class RecordActions {
         final Map<Object?, Object?> secrets => secrets.cast(),
         _ => const {},
       };
+
+  /// Keeps a password for [record] in a vault. One that another record uses too is left as it is.
+  Future<void> keep(Record record) async {
+    final held = _secrets(record)['password'] as String?;
+    final shared = _shelf.all.any(
+      (each) => each.id != record.id && _secrets(each).values.contains(held),
+    );
+    final kept = await keepPassword(
+      context,
+      sessions.core.vaults,
+      name: record.name,
+      account: record.toDart()['username'] as String?,
+      replaces: shared ? null : held,
+    );
+    if (kept == null || kept == held) return;
+    // It may have been changed while the vault was asked.
+    final now = _shelf[record.id] ?? record;
+    _save(now, {
+      'secrets': {..._secrets(now), 'password': kept},
+    });
+  }
 
   /// Takes the reference to the secret [name] out of [record]. The vault keeps the secret.
   Future<void> letGo(Record record, String name) async {
@@ -269,29 +298,71 @@ class RecordActions {
         CommandItem(
           label: 'At the top',
           icon: Icons.vertical_align_top,
-          run: () => _save(record, {'parent': null}),
+          run: () => _put(record, null),
+        ),
+        CommandItem(
+          label: 'In a new folder',
+          icon: Icons.create_new_folder_outlined,
+          run: () => unawaited(_moveToNew(record)),
         ),
         for (final place in places)
           CommandItem(
             id: place.id,
             label: _shelf.pathOf(place),
             icon: place is Host ? Icons.dns_outlined : Icons.folder_outlined,
-            run: () => _save(record, {'parent': place.id}),
+            run: () => _put(record, place.id),
           ),
       ],
     );
+  }
+
+  Future<void> _moveToNew(Record record) async {
+    final name = await askName(context, title: 'New folder', action: 'Make it');
+    if (name == null) return;
+    final folder = Folder(id: newId(), name: name);
+    if (_try(() => _shelf.save(folder))) _put(record, folder.id);
+  }
+
+  /// Puts [record] in [parent], and says when another machine is opened there: an address may be that of its host.
+  void _put(Record record, String? parent) {
+    final before = _opens(record);
+    final notices = ShellNotices.maybeOf(context);
+    if (!_try(() => _shelf.save(record.changed({'parent': parent})))) return;
+    final after = _opens(_shelf[record.id]);
+    if (before == after) return;
+    notices?.show(
+      after == null
+          ? '${record.name} has no address there'
+          : '${record.name} opens $after now',
+      kind: NoticeKind.warning,
+    );
+  }
+
+  /// The address a connection opens; null for one without, and for any other record.
+  String? _opens(Record? record) {
+    if (record is! Connection) return null;
+    try {
+      return _shelf.uri(record);
+    } on GuatiaoException {
+      return null;
+    }
   }
 
   /// Removes [record] once the person has read what goes with it.
   Future<void> remove(Record record) async {
     final inside = _shelf.inside(record.id);
     final names = inside.map((each) => each.name).join(', ');
+    final using = record is Profile || record is Source
+        ? _shelf.using(record)
+        : const <Connection>[];
     // A connection inside a host is a way into it, and means nothing without it.
     final goes = record is Host;
     final sure = await confirmRemoval(
       context,
       title: 'Remove ${record.name}?',
-      body: inside.isEmpty
+      body: using.isNotEmpty
+          ? 'What they take from it is gone from: ${_some(using)}.'
+          : inside.isEmpty
           ? 'It is not kept any more. An open session stays open.'
           : goes
           ? 'What is in it is removed too: $names.'
@@ -301,6 +372,13 @@ class RecordActions {
     if (sure) {
       _try(() => _shelf.remove(record, withContents: goes));
     }
+  }
+
+  /// The names of the first of [records], and how many more there are.
+  static String _some(List<Record> records) {
+    final names = records.take(5).map((each) => each.name).join(', ');
+    final more = records.length - 5;
+    return more > 0 ? '$names and $more more' : names;
   }
 
   void _save(Record record, Map<String, Object?> fields) =>

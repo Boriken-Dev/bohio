@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The app, for Windows and Linux: terminals and screens of other machines in tabs, panes and windows, and the connections kept
   for them in folders, with hosts and profiles they take settings from.
 - Shells and programs of this computer, `shell:///FOLDER`.
+- The vaults are locked when the computer is locked or goes to sleep; this can be turned off.
+- Over RDP a shortcut goes by the key's place, so Ctrl+C works from a keyboard with other letters.
+- Ctrl+Shift+F looks for a kept connection, by its account too.
+- A terminal opened with the system's `ssh` (setting "ssh client") runs it in a terminal of its own: it can ask for a password or whether
+  to trust a host, and follows the window's size.
+- Moving a kept record can make a folder for it, and says when the connection opens another machine there; removing a profile or a source
+  names the connections that take something from it; an empty history says when nothing is remembered.
+- A password can be kept from the menu of a connection, a host, a folder, a profile or a source, and a copy that keeps another one gets an
+  item of its own in the vault.
+- Ctrl, Alt, Shift or the Windows key can be held for the next key sent to a screen.
+- The settings say how much is kept, and in which file.
 - View only: nothing that is typed or clicked is sent, from the start for a connection that says so, or switched in the session.
   A connection may play its sound from the start too, and a serial line is sent a Break.
 - A terminal says why it is over: its program ended, the link was lost, or the other side closed it.

@@ -52,6 +52,31 @@ class Sessions extends ChangeNotifier {
 
   final Core core;
 
+  /// Counts how often every vault was locked at once.
+  final vaultLocks = ValueNotifier(0);
+
+  /// Locks every vault, as the computer is locked or goes to sleep, unless the person chose otherwise.
+  Future<void> lockVaults() async {
+    if (!(shelf.choices.lockWithSystem ?? true)) return;
+    final vaults = core.vaults;
+    Future<void> lock(String name) async {
+      try {
+        await vaults.lock(name);
+      } on VaultRefusal catch (why) {
+        // One that nothing locks, such as the system's own.
+        debugPrint('the vault $name was not locked: ${why.words}');
+      }
+    }
+
+    try {
+      final all = await vaults.outline();
+      await Future.wait([for (final vault in all.vaults) lock(vault.name)]);
+      vaultLocks.value++;
+    } on VaultRefusal catch (why) {
+      debugPrint('the vaults were not locked: ${why.words}');
+    }
+  }
+
   /// What the person keeps.
   late final shelf = Shelf(core);
 

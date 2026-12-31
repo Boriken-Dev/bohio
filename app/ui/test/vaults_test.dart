@@ -179,6 +179,34 @@ void main() {
     expect(inRow('home', 'Locked. A password opens it'), findsOne);
   });
 
+  testWidgets('the vaults are locked with the computer, unless that is off', (
+    tester,
+  ) async {
+    final person = TestPersonHere();
+    addTearDown(person.dispose);
+    await start(tester, first: two);
+    vaults.table['home']!.state = VaultState.unlocked;
+    person.tell(PersonEvent.locked);
+    await tester.pumpAndSettle();
+    expect(vaults.asked, contains('lock home'));
+    expect(inRow('home', 'Locked. A password opens it'), findsOne);
+
+    person.tell(PersonEvent.unlocked);
+    await tap(tester, find.text('Lock them with the computer'));
+    expect(core.kept.choices().lockWithSystem, isFalse);
+    vaults.asked.clear();
+    person.tell(PersonEvent.locked);
+    await tester.pumpAndSettle();
+    expect(vaults.asked, isNot(contains('lock home')));
+  });
+
+  testWidgets('a system that tells of no lock is said to', (tester) async {
+    final person = TestPersonHere(reach: PersonHereReach.nothing);
+    addTearDown(person.dispose);
+    await start(tester, first: two);
+    expect(find.textContaining('nothing locks them here'), findsOne);
+  });
+
   testWidgets('a vault is opened with its password, and locked', (
     tester,
   ) async {
@@ -202,6 +230,44 @@ void main() {
     expect(vaults.asked, contains('lock home'));
     expect(inRow('home', 'Locked. A password opens it'), findsOne);
   });
+
+  testWidgets(
+    'a password is kept from the menu, in a vault that is opened for it',
+    (tester) async {
+      await start(
+        tester,
+        settings: false,
+        first: (core) {
+          two(core);
+          core.vaults.table.remove('work');
+          core.kept.put(
+            const Connection(
+              id: 'b',
+              name: 'Barn',
+              scheme: 'ssh',
+              username: 'ana',
+            ),
+          );
+        },
+      );
+      await tap(tester, find.byTooltip('More for Barn'));
+      await tap(tester, find.text('Keep a password for it'));
+      await tester.enterText(password, 'one');
+      await tester.pumpAndSettle();
+      await tap(tester, button('Keep it'));
+      // Its vault asks for its own over it.
+      await tester.enterText(password.last, vaults.password);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(vaults.asked, contains('keep Barn ana one'));
+      expect(dialog, findsNothing);
+      final barn = core.kept.records['b']!.record as Connection;
+      expect(barn.secrets?['password'], startsWith('secret:home/'));
+
+      await tap(tester, find.byTooltip('More for Barn'));
+      expect(find.text('Change its kept password'), findsOne);
+    },
+  );
 
   testWidgets('a second step is asked in the same dialog', (tester) async {
     await start(

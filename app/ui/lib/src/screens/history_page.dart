@@ -26,9 +26,12 @@ class HistoryPage extends StatelessWidget {
         rows: shelf.history(),
         rowId: (row) => row.id,
         rowName: _nameOf,
-        empty: const EmptyState(
+        empty: EmptyState(
           icon: Icons.history,
           title: 'Nothing was opened yet',
+          body: shelf.choices.keepHistory ?? true
+              ? null
+              : 'What is opened is not remembered: the settings say so.',
         ),
         columns: [
           ItemColumn(

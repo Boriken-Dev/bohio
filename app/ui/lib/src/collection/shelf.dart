@@ -141,6 +141,26 @@ class Shelf extends ChangeNotifier {
   /// What [connection] opens with, and whose each value is.
   Resolved resolve(Connection connection) => _there.resolve(connection);
 
+  /// The connections that open with a value of the profile or the source [record].
+  List<Connection> using(Record record) => [
+    for (final each in all.whereType<Connection>())
+      if (_takesFrom(each, record.id)) each,
+  ]..sort(_before);
+
+  bool _takesFrom(Connection connection, String id) {
+    bool isBy(Object? value) =>
+        value is Map &&
+        switch (value['by']) {
+          {'id': final by} => by == id,
+          _ => value.values.any(isBy),
+        };
+    try {
+      return connection.source == id || isBy(resolve(connection).toDart());
+    } on GuatiaoException {
+      return false;
+    }
+  }
+
   /// A whole address a person typed, taken apart.
   Typed typed(String text) => _there.typed(text);
 
@@ -210,6 +230,9 @@ class Shelf extends ChangeNotifier {
     _choices = chosen;
     notifyListeners();
   }
+
+  /// Where all of it is kept; null while nothing can be.
+  String? get location => _collection?.location();
 
   /// All that is kept as the text of a file that [found] reads.
   String exported() => _there.export();

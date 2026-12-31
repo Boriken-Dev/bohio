@@ -19,7 +19,7 @@
         "boolean",
         "null"
       ],
-      "description": "Whether it locks when the system does."
+      "description": "Whether the vaults are locked when the system is locked or goes to sleep; absent, they are."
     },
     "terminal_size": {
       "type": [

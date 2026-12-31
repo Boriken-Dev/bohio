@@ -11,6 +11,8 @@ final class NodeOptions {
     this.show,
     this.carrier,
     this.node,
+    this.viewOnly,
+    this.playSound,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -35,6 +37,18 @@ final class NodeOptions {
         g.nullable(NodeOptionsCarrier.fromDart),
       ),
       node: g.optional<String?>(map, 'node', path, g.nullable(g.readString)),
+      viewOnly: g.optional<bool?>(
+        map,
+        'view_only',
+        path,
+        g.nullable(g.readBool),
+      ),
+      playSound: g.optional<bool?>(
+        map,
+        'play_sound',
+        path,
+        g.nullable(g.readBool),
+      ),
     );
   }
 
@@ -47,11 +61,19 @@ final class NodeOptions {
   /// The id the node must prove. Without one the person is asked whether to trust the node.
   final String? node;
 
+  /// Nothing that is typed or clicked here is sent, until that is switched off in the session.
+  final bool? viewOnly;
+
+  /// The sound of its screen is played here from the start, where it has any.
+  final bool? playSound;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     if (show case final v?) 'show': v.toDart(),
     if (carrier case final v?) 'carrier': v.wire,
     'node': ?node,
+    'view_only': ?viewOnly,
+    'play_sound': ?playSound,
   };
 
   /// This as a value.
@@ -63,7 +85,9 @@ final class NodeOptions {
       other is NodeOptions &&
           g.equal(show, other.show) &&
           g.equal(carrier, other.carrier) &&
-          g.equal(node, other.node);
+          g.equal(node, other.node) &&
+          g.equal(viewOnly, other.viewOnly) &&
+          g.equal(playSound, other.playSound);
 
   @override
   int get hashCode => g.hashAll([
@@ -71,13 +95,17 @@ final class NodeOptions {
     show,
     carrier,
     node,
+    viewOnly,
+    playSound,
   ]);
 
   @override
   String toString() =>
       'NodeOptions(show: $show, '
       'carrier: $carrier, '
-      'node: $node)';
+      'node: $node, '
+      'viewOnly: $viewOnly, '
+      'playSound: $playSound)';
 }
 
 sealed class NodeOptionsShow {

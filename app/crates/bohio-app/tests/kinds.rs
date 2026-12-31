@@ -6,8 +6,8 @@ use bohio_app::NodeOptions;
 use bohio_app::kinds::KINDS;
 use bohio_app::model::{
     Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, Settings,
-    TrustedMachines, VaultActing, VaultAction, VaultAnswer, VaultForm, VaultList, VaultOutcome,
-    VaultProvider, VaultProviders, VaultRow, VaultSaving, VaultState, VaultUnlocking,
+    TrustedMachines, VaultActing, VaultAction, VaultAnswer, VaultForm, VaultKeeping, VaultList,
+    VaultOutcome, VaultProvider, VaultProviders, VaultRow, VaultSaving, VaultState, VaultUnlocking,
 };
 use bohio_app_collection::{Choices, Contents, Resolved, Shared, Typed};
 use guatiao::library::kind::kind_document;
@@ -91,6 +91,7 @@ fn vaults() -> Value {
         ("VaultForm", schema::<VaultForm>()),
         ("VaultSaving", schema::<VaultSaving>()),
         ("VaultUnlocking", schema::<VaultUnlocking>()),
+        ("VaultKeeping", schema::<VaultKeeping>()),
         ("VaultActing", schema::<VaultActing>()),
         ("VaultOutcome", schema::<VaultOutcome>()),
         ("VaultAnswer", schema::<VaultAnswer>()),

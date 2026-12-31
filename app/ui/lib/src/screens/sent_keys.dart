@@ -3,6 +3,7 @@ import '../sessions/session.dart';
 const _control = 0xffe3;
 const _shift = 0xffe1;
 const _alt = 0xffe9;
+const _super = 0xffeb;
 const _delete = 0xffff;
 const _f1 = 0xffbe;
 
@@ -20,11 +21,19 @@ final List<SentKeys> sentKeys = [
   (name: 'Ctrl+Escape', keysyms: const [_control, 0xff1b]),
   (name: 'Alt+Tab', keysyms: const [_alt, 0xff09]),
   (name: 'Alt+F4', keysyms: const [_alt, _f1 + 3]),
-  (name: 'Windows or Super key', keysyms: const [0xffeb]),
+  (name: 'Windows or Super key', keysyms: const [_super]),
   (name: 'Print Screen', keysyms: const [0xff61]),
   for (var place = 0; place < 6; place++)
     (name: 'Ctrl+Alt+F${place + 1}', keysyms: [_control, _alt, _f1 + place]),
 ];
+
+/// The keys that can be held for the next one.
+const heldKeys = {
+  'Ctrl': _control,
+  'Alt': _alt,
+  'Shift': _shift,
+  'Windows or Super': _super,
+};
 
 /// Presses [keys] there and lets them go, the last one first.
 void sendKeys(DesktopSession session, SentKeys keys) {

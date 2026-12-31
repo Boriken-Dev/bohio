@@ -32,6 +32,9 @@ abstract interface class Vaults {
   /// Does one of the actions a vault's row lists.
   Future<VaultAnswer> act(String name, VaultActing acting);
 
+  /// Keeps a password in the vault [name], which is open. Answers the reference to it.
+  Future<String> keep(String name, VaultKeeping keeping);
+
   Future<VaultRow> lock(String name);
 }
 

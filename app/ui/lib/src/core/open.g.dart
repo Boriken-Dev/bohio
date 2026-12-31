@@ -13,6 +13,8 @@ final class Open {
     this.username,
     this.settings,
     required this.surface,
+    this.viewOnly,
+    this.playSound,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -34,6 +36,8 @@ final class Open {
       ),
       settings: g.optional(map, 'settings', path, g.mapOf(g.readAny)),
       surface: g.required(map, 'surface', path, OpenSurface.fromDart),
+      viewOnly: g.optional(map, 'view_only', path, g.readBool),
+      playSound: g.optional(map, 'play_sound', path, g.readBool),
     );
   }
 
@@ -52,6 +56,12 @@ final class Open {
   /// What to open there.
   final OpenSurface surface;
 
+  /// Nothing that is typed or clicked is sent there, until [`Session::watch`](crate::Session::watch) says otherwise.
+  final bool? viewOnly;
+
+  /// Play the machine's sound here from the start, where it has any.
+  final bool? playSound;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'address': address,
@@ -59,6 +69,8 @@ final class Open {
     'username': ?username,
     'settings': ?settings,
     'surface': surface.toDart(),
+    'view_only': ?viewOnly,
+    'play_sound': ?playSound,
   };
 
   /// This as a value.
@@ -72,7 +84,9 @@ final class Open {
           g.equal(node, other.node) &&
           g.equal(username, other.username) &&
           g.equal(settings, other.settings) &&
-          g.equal(surface, other.surface);
+          g.equal(surface, other.surface) &&
+          g.equal(viewOnly, other.viewOnly) &&
+          g.equal(playSound, other.playSound);
 
   @override
   int get hashCode => g.hashAll([
@@ -82,6 +96,8 @@ final class Open {
     username,
     settings,
     surface,
+    viewOnly,
+    playSound,
   ]);
 
   @override
@@ -90,7 +106,9 @@ final class Open {
       'node: $node, '
       'username: $username, '
       'settings: [any value], '
-      'surface: $surface)';
+      'surface: $surface, '
+      'viewOnly: $viewOnly, '
+      'playSound: $playSound)';
 }
 
 /// What to open there.

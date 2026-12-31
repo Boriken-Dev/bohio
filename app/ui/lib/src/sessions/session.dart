@@ -405,6 +405,7 @@ class DesktopSession extends Session {
 
   @override
   void _opened() {
+    _held.clear();
     ownPointer.forget();
     _locks = null;
     _hasSound = _plays = false;
@@ -437,9 +438,47 @@ class DesktopSession extends Session {
   NewsEventsItemPicture? _waiting;
   bool _reading = false;
 
+  /// The keys like Control that are held for the person until the next other key is let go, by their keysyms.
+  Set<int> get held => _held;
+  final _held = <int>{};
+
+  /// Holds [keysym] down for the next key, or lets it go again.
+  void hold(int keysym) {
+    final holds = !_held.remove(keysym);
+    if (holds) _held.add(keysym);
+    _key(keysym, 0, holds);
+    notifyListeners();
+  }
+
+  void _letHeldGo() {
+    if (_held.isEmpty) return;
+    for (final keysym in _held) {
+      _key(keysym, 0, false);
+    }
+    _held.clear();
+    notifyListeners();
+  }
+
+  /// Whether [keysym] is of a key that does something only with another: Shift, Control, Alt, Super and their like.
+  static bool _isHeld(int keysym) => keysym >= 0xffe1 && keysym <= 0xffee;
+
   /// Presses or lets go a key: its keysym, and a number that is the same for both.
-  void key(int keysym, int code, bool down) =>
+  void key(int keysym, int code, bool down) {
+    // The real key takes over from one that is held.
+    if (down && _held.remove(keysym)) {
+      _key(keysym, 0, false);
+      notifyListeners();
+    }
+    _key(keysym, code, down);
+    if (!down && !_isHeld(keysym)) _letHeldGo();
+  }
+
+  void _key(int keysym, int code, bool down) =>
       act((session) => session.key(keysym, code, down));
+
+  // Both let go of all that was down there.
+  @override
+  void _watched() => _held.clear();
 
   void pointer(int x, int y, int buttons) =>
       act((session) => session.pointer(x, y, buttons));

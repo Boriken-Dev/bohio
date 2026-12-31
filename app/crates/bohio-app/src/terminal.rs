@@ -199,11 +199,19 @@ impl Tty {
                     }
                 };
                 notices();
+                let mut closing = false;
                 while !closed.load(Ordering::Relaxed) {
                     let read = here.terminal.read(&mut buffer, look);
                     notices();
                     match read {
-                        Ok(0) => {}
+                        // A console of Windows stays readable after its program ended: closing it brings the last of what it
+                        // printed, and then its end.
+                        Ok(0) => {
+                            if !closing && matches!(here.terminal.exit(), Ok(Some(_))) {
+                                closing = true;
+                                let _ = here.terminal.kill();
+                            }
+                        }
                         Ok(taken) => match usize::try_from(taken) {
                             Ok(taken) => print(&buffer[..taken.min(CHUNK)]),
                             Err(_) => {

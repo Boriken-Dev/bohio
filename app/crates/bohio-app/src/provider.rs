@@ -15,8 +15,8 @@ use crate::app::{self, BohioApp, Error};
 use crate::kinds::{self, Core, Session};
 use crate::model::{
     Area, Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, Settings,
-    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders, VaultRow,
-    VaultSaving, VaultUnlocking,
+    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultProviders,
+    VaultRow, VaultSaving, VaultUnlocking,
 };
 use crate::saved;
 use crate::vault::{VaultError, Vaults};
@@ -343,6 +343,10 @@ impl kinds::Collection for Keeper {
         self.0.choose(&choices).map_err(|error| refusal(&error))
     }
 
+    fn location(&self) -> Result<String, ProviderError> {
+        Ok(self.0.location().to_owned())
+    }
+
     fn export(&self) -> Result<String, ProviderError> {
         let contents = self.0.contents().map_err(|error| refusal(&error))?;
         others::export(contents).map_err(|words| ProviderError::internal(&words))
@@ -399,6 +403,10 @@ impl kinds::Vaults for Held {
 
     fn act(&self, name: &str, acting: VaultActing) -> Result<VaultAnswer, ProviderError> {
         Ok(self.0.act(name, acting)?)
+    }
+
+    fn keep(&self, name: &str, keeping: VaultKeeping) -> Result<String, ProviderError> {
+        Ok(self.0.keep(name, &keeping)?)
     }
 
     fn lock(&self, name: &str) -> Result<VaultRow, ProviderError> {

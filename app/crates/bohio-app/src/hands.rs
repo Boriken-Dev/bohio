@@ -25,9 +25,11 @@ const WHEEL: [(u16, i32, i32); 4] = [
 /// Something the person did.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Act {
-    /// An X11 keysym. A node takes keys by name, which not every one has.
+    /// An X11 keysym, and the USB usage of the key it was pressed with, 0 for none. A node takes keys by name, which not
+    /// every one has.
     Key {
         keysym: u32,
+        code: u32,
         down: bool,
     },
     Pointer(InputEvent),
@@ -37,7 +39,7 @@ impl Act {
     /// This, as a node takes it; `None` for a key it has no name for.
     pub(crate) fn for_node(self) -> Option<InputEvent> {
         match self {
-            Self::Key { keysym, down } => Some(InputEvent::Key {
+            Self::Key { keysym, down, .. } => Some(InputEvent::Key {
                 key: key_of(keysym)?,
                 action: if down {
                     KeyAction::Press
@@ -52,10 +54,11 @@ impl Act {
     /// This, as a desktop that is opened here takes it.
     pub(crate) fn for_here(self) -> Option<InputModel> {
         match self {
-            Self::Key { keysym, down } => Some(InputModel {
+            Self::Key { keysym, code, down } => Some(InputModel {
                 kind: vocab::input::KEY.to_owned(),
                 key: key_of(keysym),
                 keysym: Some(keysym.into()),
+                scan_code: scan_code(code).map(u64::from),
                 action: Some(if down { "press" } else { "release" }.to_owned()),
                 ..InputModel::default()
             }),
@@ -114,7 +117,7 @@ impl Hands {
             // It went down somewhere else.
             (None, false) => return,
         };
-        acts.push(Act::Key { keysym, down });
+        acts.push(Act::Key { keysym, code, down });
     }
 
     /// Adds what a pointer at `at` with `buttons` down does to `acts`.
@@ -175,8 +178,12 @@ impl Hands {
             .keys
             .drain(..)
             .rev()
-            .map(|(_, keysym)| Act::Key {
+            .map(|(pressed, keysym)| Act::Key {
                 keysym,
+                code: match pressed {
+                    Pressed::Code(code) => code,
+                    Pressed::Sym(_) => 0,
+                },
                 down: false,
             })
             .collect();
@@ -185,6 +192,26 @@ impl Hands {
         }
         acts
     }
+}
+
+/// The PC scan codes (set 1, extended ones with `0xE000`) of the keyboard's USB usages from `0x04`, the A, on.
+const PLACES: [u16; 98] = [
+    0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, 0x31, 0x18, 0x19,
+    0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+    0x08, 0x09, 0x0A, 0x0B, 0x1C, 0x01, 0x0E, 0x0F, 0x39, 0x0C, 0x0D, 0x1A, 0x1B, 0x2B, 0x2B, 0x27,
+    0x28, 0x29, 0x33, 0x34, 0x35, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44,
+    0x57, 0x58, 0xE037, 0x46, 0xE11D, 0xE052, 0xE047, 0xE049, 0xE053, 0xE04F, 0xE051, 0xE04D,
+    0xE04B, 0xE050, 0xE048, 0x45, 0xE035, 0x37, 0x4A, 0x4E, 0xE01C, 0x4F, 0x50, 0x51, 0x4B, 0x4C,
+    0x4D, 0x47, 0x48, 0x49, 0x52, 0x53, 0x56, 0xE05D,
+];
+/// Those of the usages from `0xE0` on: Control, Shift, Alt and the one with a logo, left and right.
+const HELD: [u16; 8] = [0x1D, 0x2A, 0x38, 0xE05B, 0xE01D, 0x36, 0xE038, 0xE05C];
+
+/// Where the key of a USB usage is on a PC's keyboard.
+fn scan_code(usage: u32) -> Option<u16> {
+    let key = usize::try_from(usage.checked_sub(0x0007_0000)?).ok()?;
+    let among = |first: usize, all: &[u16]| all.get(key.checked_sub(first)?).copied();
+    among(0x04, &PLACES).or_else(|| among(0xE0, &HELD))
 }
 
 /// The node's name for the key an X11 keysym stands for: one of its list, or
@@ -240,7 +267,11 @@ mod tests {
     use bohio_proto::gui::{KEY_NAMES, is_key};
 
     fn key(keysym: u32, down: bool) -> Act {
-        Act::Key { keysym, down }
+        with(0, keysym, down)
+    }
+
+    fn with(code: u32, keysym: u32, down: bool) -> Act {
+        Act::Key { keysym, code, down }
     }
 
     fn button(button: Button, action: ButtonAction) -> Act {
@@ -309,10 +340,10 @@ mod tests {
         assert_eq!(
             events,
             [
-                key(0xffe1, true),
-                key(0x41, true),
-                key(0xffe1, false),
-                key(0x41, false),
+                with(50, 0xffe1, true),
+                with(38, 0x41, true),
+                with(50, 0xffe1, false),
+                with(38, 0x41, false),
             ]
         );
     }
@@ -327,6 +358,25 @@ mod tests {
         let model = key(0xff0d, false).for_here().unwrap();
         assert_eq!(model.key.as_deref(), Some("enter"));
         assert_eq!(model.action.as_deref(), Some("release"));
+    }
+
+    #[test]
+    fn a_key_says_where_it_is_on_the_keyboard() {
+        for (usage, place) in [
+            (0x0007_0004, Some(0x1E)),
+            (0x0007_0028, Some(0x1C)),
+            (0x0007_0052, Some(0xE048)),
+            (0x0007_0065, Some(0xE05D)),
+            (0x0007_00e4, Some(0xE01D)),
+            (0x0007_00e7, Some(0xE05C)),
+            (0x0007_0000, None),
+            (0x0007_0066, None),
+            (0x000c_00e9, None),
+            (0, None),
+        ] {
+            let model = with(usage, 0x61, true).for_here().unwrap();
+            assert_eq!(model.scan_code, place, "{usage:#x}");
+        }
     }
 
     #[test]

@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:caney/person_here.dart';
 import 'package:caney/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../sessions/sessions.dart';
+import 'record_actions.dart' show tryIt;
 import 'vault_ask.dart';
 import 'vault_board.dart';
 import 'vault_editor.dart';
@@ -40,6 +42,8 @@ class _VaultSettingsState extends State<VaultSettings> {
   @override
   void initState() {
     super.initState();
+    unawaited(_askReach());
+    widget.sessions.vaultLocks.addListener(_readAgain);
     final read = _board.read();
     // Once the rows are there, it is where it will stay.
     if (widget.wanted) unawaited(read.then((_) => _showNext()));
@@ -56,8 +60,31 @@ class _VaultSettingsState extends State<VaultSettings> {
     super.didChangeDependencies();
     final inSight = TickerMode.valuesOf(context).enabled;
     // A vault may have been opened or locked since it was last looked at.
-    if (inSight && !_inSight) unawaited(_board.read());
+    if (inSight && !_inSight) {
+      unawaited(_board.read());
+      unawaited(_askReach());
+    }
     _inSight = inSight;
+  }
+
+  /// What this system tells of its lock and its sleep; null until it was asked.
+  PersonHereReach? _reach;
+
+  Future<void> _askReach() async {
+    final reach = await personHere.reach();
+    if (mounted) setState(() => _reach = reach);
+  }
+
+  /// When the vaults are locked with the computer, as far as this system says it.
+  String get _whenLocked {
+    const stay = 'Sessions that are open stay.';
+    return switch (_reach) {
+      PersonHereReach(lock: false, sleep: false) => 'This system does not say when its screen is locked or when it sleeps, so nothing locks them here.',
+      PersonHereReach(lock: false) =>
+        'As it goes to sleep: this system does not say when its screen is locked. $stay',
+      PersonHereReach(sleep: false) => 'As its screen is locked. $stay',
+      _ => 'As its screen is locked and as it goes to sleep. $stay',
+    };
   }
 
   /// Brings the section into view once the frame to come is drawn.
@@ -73,8 +100,11 @@ class _VaultSettingsState extends State<VaultSettings> {
     widget.onShown?.call();
   }
 
+  void _readAgain() => unawaited(_board.read());
+
   @override
   void dispose() {
+    widget.sessions.vaultLocks.removeListener(_readAgain);
     _board.dispose();
     _add.dispose();
     super.dispose();
@@ -141,6 +171,15 @@ class _VaultSettingsState extends State<VaultSettings> {
                 onEdit: () => unawaited(_change(row.name)),
                 onRemove: () => unawaited(_remove(row.name)),
               ),
+          SettingsSwitch(
+            title: 'Lock them with the computer',
+            description: _whenLocked,
+            value: widget.sessions.shelf.choices.lockWithSystem ?? true,
+            onChanged: (locks) => tryIt(
+              context,
+              () => widget.sessions.shelf.choose('lock_with_system', locks),
+            ),
+          ),
           SettingsRow(
             title: 'Add a vault',
             description: rows != null && rows.isEmpty

@@ -210,6 +210,16 @@
                 "type": "boolean",
                 "description": "Whether the size of its screen can be asked for.",
                 "default": false
+              },
+              "breaks": {
+                "type": "boolean",
+                "description": "Whether a Break can be sent, as to a serial line.",
+                "default": false
+              },
+              "view_only": {
+                "type": "boolean",
+                "description": "Whether nothing that is typed or clicked here is sent.",
+                "default": false
               }
             },
             "additionalProperties": false,
@@ -768,6 +778,16 @@
                                 }
                               ],
                               "description": "What to open there."
+                            },
+                            "view_only": {
+                              "type": "boolean",
+                              "description": "Nothing that is typed or clicked is sent there, until [`Session::watch`](crate::Session::watch) says otherwise.",
+                              "default": false
+                            },
+                            "play_sound": {
+                              "type": "boolean",
+                              "description": "Play the machine's sound here from the start, where it has any.",
+                              "default": false
                             }
                           },
                           "additionalProperties": false,

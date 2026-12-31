@@ -132,6 +132,16 @@
         }
       ],
       "description": "What to open there."
+    },
+    "view_only": {
+      "type": "boolean",
+      "description": "Nothing that is typed or clicked is sent there, until [`Session::watch`](crate::Session::watch) says otherwise.",
+      "default": false
+    },
+    "play_sound": {
+      "type": "boolean",
+      "description": "Play the machine's sound here from the start, where it has any.",
+      "default": false
     }
   },
   "additionalProperties": false,

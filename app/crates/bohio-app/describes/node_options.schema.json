@@ -148,6 +148,22 @@
       ],
       "title": "Id of the machine",
       "description": "The id the node must prove. Without one the person is asked whether to trust the node."
+    },
+    "view_only": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "title": "View only",
+      "description": "Nothing that is typed or clicked here is sent, until that is switched off in the session."
+    },
+    "play_sound": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "title": "Play its sound",
+      "description": "The sound of its screen is played here from the start, where it has any."
     }
   },
   "additionalProperties": false

@@ -253,6 +253,8 @@ final class NewsEventsItemOpened extends NewsEventsItem {
     required this.controls,
     required this.clipboard,
     this.resizes,
+    this.breaks,
+    this.viewOnly,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -270,6 +272,8 @@ final class NewsEventsItemOpened extends NewsEventsItem {
       controls: g.required(map, 'controls', path, g.readBool),
       clipboard: g.required(map, 'clipboard', path, g.readBool),
       resizes: g.optional(map, 'resizes', path, g.readBool),
+      breaks: g.optional(map, 'breaks', path, g.readBool),
+      viewOnly: g.optional(map, 'view_only', path, g.readBool),
     );
   }
 
@@ -288,6 +292,12 @@ final class NewsEventsItemOpened extends NewsEventsItem {
   /// Whether the size of its screen can be asked for.
   final bool? resizes;
 
+  /// Whether a Break can be sent, as to a serial line.
+  final bool? breaks;
+
+  /// Whether nothing that is typed or clicked here is sent.
+  final bool? viewOnly;
+
   /// This as plain Dart: a map of what is written.
   @override
   Map<String, Object?> toDart() => {
@@ -297,6 +307,8 @@ final class NewsEventsItemOpened extends NewsEventsItem {
     'controls': controls,
     'clipboard': clipboard,
     'resizes': ?resizes,
+    'breaks': ?breaks,
+    'view_only': ?viewOnly,
   };
 
   @override
@@ -307,7 +319,9 @@ final class NewsEventsItemOpened extends NewsEventsItem {
           g.equal(node, other.node) &&
           g.equal(controls, other.controls) &&
           g.equal(clipboard, other.clipboard) &&
-          g.equal(resizes, other.resizes);
+          g.equal(resizes, other.resizes) &&
+          g.equal(breaks, other.breaks) &&
+          g.equal(viewOnly, other.viewOnly);
 
   @override
   int get hashCode => g.hashAll([
@@ -317,6 +331,8 @@ final class NewsEventsItemOpened extends NewsEventsItem {
     controls,
     clipboard,
     resizes,
+    breaks,
+    viewOnly,
   ]);
 
   @override
@@ -325,7 +341,9 @@ final class NewsEventsItemOpened extends NewsEventsItem {
       'node: $node, '
       'controls: $controls, '
       'clipboard: $clipboard, '
-      'resizes: $resizes)';
+      'resizes: $resizes, '
+      'breaks: $breaks, '
+      'viewOnly: $viewOnly)';
 }
 
 /// The terminal printed.
@@ -2018,6 +2036,8 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
     this.username,
     this.settings,
     required this.surface,
+    this.viewOnly,
+    this.playSound,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -2044,6 +2064,8 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
         path,
         NewsEventsItemFoundMachineWaysItemOpenSurface.fromDart,
       ),
+      viewOnly: g.optional(map, 'view_only', path, g.readBool),
+      playSound: g.optional(map, 'play_sound', path, g.readBool),
     );
   }
 
@@ -2062,6 +2084,12 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
   /// What to open there.
   final NewsEventsItemFoundMachineWaysItemOpenSurface surface;
 
+  /// Nothing that is typed or clicked is sent there, until [`Session::watch`](crate::Session::watch) says otherwise.
+  final bool? viewOnly;
+
+  /// Play the machine's sound here from the start, where it has any.
+  final bool? playSound;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'address': address,
@@ -2069,6 +2097,8 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
     'username': ?username,
     'settings': ?settings,
     'surface': surface.toDart(),
+    'view_only': ?viewOnly,
+    'play_sound': ?playSound,
   };
 
   /// This as a value.
@@ -2082,7 +2112,9 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
           g.equal(node, other.node) &&
           g.equal(username, other.username) &&
           g.equal(settings, other.settings) &&
-          g.equal(surface, other.surface);
+          g.equal(surface, other.surface) &&
+          g.equal(viewOnly, other.viewOnly) &&
+          g.equal(playSound, other.playSound);
 
   @override
   int get hashCode => g.hashAll([
@@ -2092,6 +2124,8 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
     username,
     settings,
     surface,
+    viewOnly,
+    playSound,
   ]);
 
   @override
@@ -2100,7 +2134,9 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
       'node: $node, '
       'username: $username, '
       'settings: [any value], '
-      'surface: $surface)';
+      'surface: $surface, '
+      'viewOnly: $viewOnly, '
+      'playSound: $playSound)';
 }
 
 /// What to open there.

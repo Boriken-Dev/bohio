@@ -288,7 +288,7 @@
     },
     {
       "name": "bohio_app_collection",
-      "floor_hash": 2949051494,
+      "floor_hash": 830242191,
       "object": true,
       "doc": "What the person keeps: connections, hosts, folders, profiles and sources, and what was opened.",
       "slots": [
@@ -521,6 +521,16 @@
           "doc": "Keeps what the person chose."
         },
         {
+          "name": "location",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "Where all of it is, for a person: a file, or the address of a server without its password."
+        },
+        {
           "name": "export",
           "required": true,
           "fallible": true,
@@ -566,7 +576,7 @@
     },
     {
       "name": "bohio_app_vaults",
-      "floor_hash": 2636174168,
+      "floor_hash": 145353943,
       "object": true,
       "doc": "The `[vault.NAME]` tables of `bohio-app.cfg` and what they reach. No answer holds a secret. A call may wait for a\nvault that is far away.",
       "slots": [
@@ -707,6 +717,26 @@
           "doc": "Does one of the actions a vault's row lists, such as making its store."
         },
         {
+          "name": "keep",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            },
+            {
+              "name": "keeping",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "Keeps a password in a vault that is open, and answers the reference to it."
+        },
+        {
           "name": "lock",
           "required": true,
           "fallible": true,
@@ -735,7 +765,7 @@
     },
     {
       "name": "bohio_app_session",
-      "floor_hash": 2684542511,
+      "floor_hash": 3317162568,
       "object": true,
       "doc": "One session, open or on its way. No call waits for the node.",
       "slots": [
@@ -783,6 +813,25 @@
             }
           ],
           "doc": "Says how large the terminal is shown."
+        },
+        {
+          "name": "send_break",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Sends a Break, where the session said that one can be sent."
+        },
+        {
+          "name": "watch",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "only",
+              "type": "bool"
+            }
+          ],
+          "doc": "Only watches from now on, or not any more. While it does nothing that is typed or clicked is sent, and no size or\nclipboard; every key and button that is down is let go first."
         },
         {
           "name": "output_read",

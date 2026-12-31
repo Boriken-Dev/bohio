@@ -98,6 +98,9 @@ abstract interface class Collection {
   Choices choices();
   void choose(Choices choices);
 
+  /// Where all of it is, for a person: a file, or the address of a server.
+  String location();
+
   /// Every record as the text of a file that [look] reads. No password is in it, but where one is kept is.
   String export();
 
@@ -177,6 +180,9 @@ class NativeCollection implements Collection {
 
   @override
   void choose(Choices choices) => _remote.choose(choices.toDart());
+
+  @override
+  String location() => _remote.location();
 
   @override
   String export() => _remote.export_();

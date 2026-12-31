@@ -15,8 +15,8 @@ use bohio_app_collection::{
 
 use crate::model::{
     Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, TrustedMachines,
-    VaultActing, VaultAnswer, VaultForm, VaultList, VaultProviders, VaultRow, VaultSaving,
-    VaultUnlocking,
+    VaultActing, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultProviders, VaultRow,
+    VaultSaving, VaultUnlocking,
 };
 
 /// The kinds of this module, for `guatiao::library::kind_document`.
@@ -217,6 +217,9 @@ pub trait Collection: Send + Sync {
     /// Keeps what the person chose.
     fn choose(&self, choices: Choices) -> Result<(), ProviderError>;
 
+    /// Where all of it is, for a person: a file, or the address of a server without its password.
+    fn location(&self) -> Result<String, ProviderError>;
+
     /// Every record as the text of a file that `look` reads. No password is in it, but where one is kept is.
     fn export(&self) -> Result<String, ProviderError>;
 
@@ -261,6 +264,9 @@ pub trait Vaults: Send + Sync {
 
     /// Does one of the actions a vault's row lists, such as making its store.
     fn act(&self, name: &str, acting: VaultActing) -> Result<VaultAnswer, ProviderError>;
+
+    /// Keeps a password in a vault that is open, and answers the reference to it.
+    fn keep(&self, name: &str, keeping: VaultKeeping) -> Result<String, ProviderError>;
 
     /// Locks a vault again.
     fn lock(&self, name: &str) -> Result<VaultRow, ProviderError>;

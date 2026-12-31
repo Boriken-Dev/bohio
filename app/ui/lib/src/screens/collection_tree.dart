@@ -17,9 +17,13 @@ class CollectionTree extends StatefulWidget {
     required this.sessions,
     required this.selected,
     required this.onSelect,
+    this.finds,
   });
 
   final Sessions sessions;
+
+  /// Has the keyboard while something is looked for.
+  final FocusNode? finds;
 
   /// The id of the record that is chosen.
   final String? selected;
@@ -104,6 +108,7 @@ class _CollectionTreeState extends State<CollectionTree> {
               child: SearchField(
                 key: const ValueKey('filter'),
                 controller: _filter,
+                focusNode: widget.finds,
                 hint: 'Find',
                 border: const OutlineInputBorder(),
               ),

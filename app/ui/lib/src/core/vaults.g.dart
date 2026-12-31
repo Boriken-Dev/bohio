@@ -730,6 +730,94 @@ final class VaultUnlocking {
       'input: [sensitive])';
 }
 
+final class VaultKeeping {
+  const VaultKeeping({
+    this.title,
+    this.account,
+    this.secret,
+    this.replaces,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory VaultKeeping.fromValue(guatiao.Ref value) =>
+      VaultKeeping.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory VaultKeeping.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return VaultKeeping(
+      title: g.optional(map, 'title', path, g.readString),
+      account: g.optional<String?>(
+        map,
+        'account',
+        path,
+        g.nullable(g.readString),
+      ),
+      secret: g.optional<String?>(
+        map,
+        'secret',
+        path,
+        g.nullable(g.readString),
+      ),
+      replaces: g.optional<String?>(
+        map,
+        'replaces',
+        path,
+        g.nullable(g.readString),
+      ),
+    );
+  }
+
+  /// What it is called there.
+  final String? title;
+
+  /// The account it is of.
+  final String? account;
+
+  /// The password.
+  final String? secret;
+
+  /// The reference to the one it takes the place of, when that is in the same vault.
+  final String? replaces;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'title': ?title,
+    'account': ?account,
+    'secret': ?secret,
+    'replaces': ?replaces,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultKeeping &&
+          g.equal(title, other.title) &&
+          g.equal(account, other.account) &&
+          g.equal(secret, other.secret) &&
+          g.equal(replaces, other.replaces);
+
+  @override
+  int get hashCode => g.hashAll([
+    VaultKeeping,
+    title,
+    account,
+    secret,
+    replaces,
+  ]);
+
+  @override
+  String toString() =>
+      'VaultKeeping(title: $title, '
+      'account: $account, '
+      'secret: [sensitive], '
+      'replaces: $replaces)';
+}
+
 final class VaultActing {
   const VaultActing({
     this.action,

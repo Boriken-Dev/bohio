@@ -821,6 +821,21 @@ pub struct VaultUnlocking {
     pub input: Option<Value>,
 }
 
+/// A password to keep in a vault.
+#[derive(ToValue, FromValue, Schema, Clone, Default)]
+#[map(default)]
+#[non_exhaustive]
+pub struct VaultKeeping {
+    /// What it is called there.
+    pub title: String,
+    /// The account it is of.
+    pub account: Option<String>,
+    /// The password.
+    pub secret: Option<Secret<String>>,
+    /// The reference to the one it takes the place of, when that is in the same vault.
+    pub replaces: Option<String>,
+}
+
 /// Something to do to a vault.
 #[derive(ToValue, FromValue, Schema, Clone, Default)]
 #[map(default)]

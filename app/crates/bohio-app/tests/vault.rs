@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use bohio_app::kinds::Core;
 use bohio_app::model::{
-    Ending, Open, Question, Reply, VaultActing, VaultOutcome, VaultSaving, VaultState,
-    VaultUnlocking,
+    Ending, Open, Question, Reply, VaultActing, VaultKeeping, VaultOutcome, VaultSaving,
+    VaultState, VaultUnlocking,
 };
 use bohio_app::{CoreProvider, Error, VaultError, Vaults as Managed};
 use bohio_app_collection::{Connection, Profile, Record};
@@ -535,6 +535,30 @@ fn a_vault_is_added_opened_changed_renamed_and_removed() {
         folder.path().join("home.sealed").exists(),
         "the store stays"
     );
+}
+
+#[test]
+fn a_password_is_kept_by_hand_and_another_takes_its_place() {
+    let (app, folder, _file) = managing("");
+    let vaults = app.core.vaults().expect("they are used");
+    let new = saving(vaults, None, "home", sealed(&folder, "home.sealed"));
+    vaults.save(&new).expect("it is kept");
+    set_up(vaults, "home");
+    let mut keeping = VaultKeeping::default();
+    keeping.title = "Attic".to_owned();
+    let nothing = vaults.keep("home", &keeping);
+    assert!(matches!(nothing, Err(VaultError::BadRequest(_))));
+
+    keeping.secret = Some(Secret::new("one".to_owned()));
+    let first = vaults.keep("home", &keeping).expect("it is kept");
+    assert!(first.starts_with("secret:home/"), "{first}");
+    keeping.replaces = Some(first.clone());
+    assert_eq!(vaults.keep("home", &keeping).expect("kept"), first);
+    keeping.replaces = None;
+    assert_ne!(vaults.keep("home", &keeping).expect("kept"), first);
+    vaults.lock("home").expect("it locks");
+    let shut = vaults.keep("home", &keeping);
+    assert!(matches!(shut, Err(VaultError::Refused(_))));
 }
 
 #[test]

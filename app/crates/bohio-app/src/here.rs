@@ -6,15 +6,17 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use bohio_api::model::{DesktopOpen, EnvVar, ProgramSpec, TerminalOpen};
 use bohio_api::{Asker, DesktopSource, Terminal, TerminalSource, vocab};
 use bohio_app_collection::{RecordForm, Typed};
+use bohio_ssh::SshSettings;
 use guatiao::library::registry::Registry;
 use guatiao::library::{Instance, InstantiateError, Object, Offer, ProviderError};
 use guatiao::schema::validate::read_text;
 use guatiao::schema::{FieldRef, SchemaRef};
 use guatiao::value::{TryAsMut, TryAsRef};
-use guatiao::{Alloc, Map, Schema, Status, Value};
+use guatiao::{Alloc, FromValue, Map, Schema, Status, ToValue, Value};
 
 use crate::desktop::Desktop;
 use crate::link::Over;
+use crate::local::LocalConfig;
 use crate::model::{self, Ending, Open, Protocols, Surface};
 
 /// A protocol, and what opens it.
@@ -721,20 +723,54 @@ impl Target {
         ))
     }
 
+    /// The system's ssh in a terminal of this computer, where it can ask, when the settings name that client: what opens it,
+    /// and its settings. `open` then says how that terminal is.
+    fn system_ssh(
+        &self,
+        open: &mut TerminalOpen,
+    ) -> Result<Option<(Offer<dyn TerminalSource>, Value)>, String> {
+        if !opened_by(&self.scheme, "ssh") {
+            return Ok(None);
+        }
+        let settings = SshSettings::from_value(&self.settings).map_err(|why| why.to_string())?;
+        let run = bohio_ssh::system_ssh(&settings, open.clone());
+        let Some((words, env)) = run.map_err(|why| why.message().to_string())? else {
+            return Ok(None);
+        };
+        let local = Protocol::of(LOCAL).ok_or("this program opens no shell of this computer")?;
+        let Source::Terminal(offer) = local.offer(true)? else {
+            return Err("this computer's shell is no terminal".to_owned());
+        };
+        let mut words = words.into_iter();
+        let started = LocalConfig {
+            program: words.next(),
+            arguments: words.collect(),
+            ..LocalConfig::default()
+        };
+        (open.env, open.cwd, open.program) = (env, None, None);
+        let started = started.to_value().map_err(|why| why.to_string())?;
+        Ok(Some((offer, started)))
+    }
+
     /// Opens it. `asker` is asked what only the person knows.
     pub(crate) fn open(&self, asker: Object<dyn Asker>) -> Result<Here, Over> {
         match &self.what {
             What::Terminal(offer, open) => {
-                let source = offer.instantiate(&self.settings).map_err(not_made)?;
+                let mut open = open.clone();
+                let theirs = self.system_ssh(&mut open);
+                let source = match theirs.map_err(|why| Over::new(Ending::Failed, why))? {
+                    Some((offer, settings)) => offer.instantiate(&settings),
+                    None => offer.instantiate(&self.settings),
+                };
+                let source = source.map_err(not_made)?;
                 let terminal = source
-                    .open_asking(open.clone(), asker)
+                    .open_asking(open, asker)
                     .map_err(|why| refusal(&why))?;
                 let offers = source.describe().map(|source| source.offers);
                 Ok(Here::Terminal(HereTerminal {
                     terminal,
-                    breaks: offers.is_ok_and(|all| {
-                        all.iter().any(|one| one == vocab::terminal::BREAK)
-                    }),
+                    breaks: offers
+                        .is_ok_and(|all| all.iter().any(|one| one == vocab::terminal::BREAK)),
                     _source: source,
                 }))
             }
@@ -952,7 +988,26 @@ mod tests {
             .fields()
             .map(|field| field.key().to_owned())
             .collect();
-        assert_eq!(first, ["show", "domain", "rdp", "winrm", "smb"]);
+        let ours = ["view_only", "play_sound"];
+        assert_eq!(first[..5], ["show", "domain", "rdp", "winrm", "smb"]);
+        assert_eq!(first[5..], ours);
+    }
+
+    #[test]
+    fn the_systems_ssh_runs_in_a_terminal_of_this_computer() {
+        let started = |address: &str| {
+            let (target, _) = Target::new("ssh", Open::new(address, usual("ssh"))).unwrap();
+            target.system_ssh(&mut TerminalOpen::default()).unwrap()
+        };
+        assert!(started("ssh://ana@attic").is_none());
+
+        let address = "ssh://ana@attic:2222?client=openssh&ssh_program=my-ssh";
+        let (_, settings) = started(address).unwrap();
+        let started = LocalConfig::from_value(&settings).unwrap();
+        assert_eq!(started.program.as_deref(), Some("my-ssh"));
+        let has = |word: &str| started.arguments.iter().any(|each| each == word);
+        assert!(has("ana") && has("2222") && has("attic"), "{started:?}");
+        assert!(!has("BatchMode=yes"), "{started:?}");
     }
 
     /// A box without a name leaves the person to guess from its explanation.

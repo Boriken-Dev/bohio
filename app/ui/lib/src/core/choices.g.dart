@@ -97,7 +97,7 @@ final class Choices {
   /// When the store of secrets asks to be unlocked.
   final String? unlock;
 
-  /// Whether it locks when the system does.
+  /// Whether the vaults are locked when the system is locked or goes to sleep; absent, they are.
   final bool? lockWithSystem;
 
   /// How large a terminal's letters are, in logical pixels; absent, as large as the app draws them.

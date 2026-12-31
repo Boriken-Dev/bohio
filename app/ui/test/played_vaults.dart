@@ -150,6 +150,15 @@ class PlayedVaults implements Vaults {
   }
 
   @override
+  Future<String> keep(String name, VaultKeeping keeping) async {
+    if (table[name]!.state != VaultState.unlocked) {
+      throw const VaultRefusal('it is locked');
+    }
+    asked.add('keep ${keeping.title} ${keeping.account} ${keeping.secret}');
+    return keeping.replaces ?? 'secret:$name/${++revision}#password';
+  }
+
+  @override
   Future<VaultForm> settings(String name) async {
     final vault = table[name]!;
     return VaultForm(

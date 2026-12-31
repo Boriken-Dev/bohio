@@ -456,80 +456,116 @@ impl Keeper {
 
     /// Keeps `typed` in its vault and its reference in the record.
     fn keep(&self, library: &Guacara, typed: &Typed) -> Result<(), String> {
-        let said = |error: guacara::Error| plain(&error.to_string(), MAX_TEXT);
-        let (mut record, revision) = self.record()?;
+        let (mut record, revision, elsewhere) = self.record()?;
         let secrets = secrets_of(&mut record).ok_or("its record keeps no password")?;
-        // One the record itself names in this vault is replaced: another record may be using what it inherits.
-        let held = secrets.get(typed.purpose).cloned();
-        let held = held
-            .and_then(|held| held.parse::<Reference>().ok())
-            .filter(|held| held.instance() == typed.vault);
-        let field = held
-            .as_ref()
-            .and_then(Reference::field)
-            .unwrap_or("password");
-        let mut writing = Writing::default();
-        writing.caller = self.caller();
-        writing.item = held.as_ref().map(|held| held.item().to_owned());
-        let mut secret = Field::new(field, typed.value.expose().as_str());
-        secret.kind = Some("password".to_owned());
-        writing.fields.push(secret);
-        if held.is_none() {
-            writing.title = Some(self.name.clone());
-            writing.kind = Some("login".to_owned());
-            if let Some(account) = &typed.account {
-                let mut user = Field::new("username", account.as_str());
-                user.public = true;
-                writing.fields.push(user);
-            }
-        }
-        let written = library.write(&typed.vault, writing).map_err(said)?;
-        if !written.outcome.is_done() {
-            return Err(match written.why {
-                Some(why) => plain(&why, MAX_TEXT),
-                None => "the vault did not take it".to_owned(),
-            });
-        }
-        if held.is_some() {
+        // One the record itself names in this vault is replaced, unless another record names it too.
+        let held = secrets.get(typed.purpose);
+        let held = held.filter(|held| !elsewhere.contains(*held)).cloned();
+        let item = Item {
+            title: &self.name,
+            account: typed.account.as_deref(),
+            secret: &typed.value,
+        };
+        let reference = write(library, self.caller(), &typed.vault, held.as_deref(), &item)?;
+        if held.as_ref() == Some(&reference) {
             return Ok(());
         }
-        let item = written.item.ok_or("the vault did not say where it is")?;
-        let reference = Reference::new(typed.vault.as_str(), item)
-            .and_then(|reference| reference.with_field(field))
-            .map_err(|error| error.to_string())?;
-        secrets.insert(typed.purpose.to_owned(), reference.to_string());
+        secrets.insert(typed.purpose.to_owned(), reference.clone());
         let saved = self.collection.save(&record, Some(revision));
         saved.map(drop).map_err(|error| {
             format!("it is in the vault as {reference}, and the connection could not be changed: {error}")
         })
     }
 
-    /// The record as it is kept now, and its revision.
-    fn record(&self) -> Result<(Record, i64), String> {
+    /// The record as it is kept now, its revision, and the references the other records hold.
+    fn record(&self) -> Result<(Record, i64, BTreeSet<String>), String> {
         let contents = self
             .collection
             .contents()
             .map_err(|error| error.to_string())?;
         let (kind, id) = &self.record;
-        let kept = contents
-            .records
-            .into_iter()
-            .find(|kept| match &kept.record {
-                Record::Connection(row) => *kind == Kind::Connection && row.id == *id,
-                Record::Source(row) => *kind == Kind::Source && row.id == *id,
-                _ => false,
-            });
-        let kept = kept.ok_or("its record is gone")?;
-        Ok((kept.record, kept.revision))
+        let (own, mut others): (Vec<_>, Vec<_>) =
+            contents
+                .records
+                .into_iter()
+                .partition(|kept| match &kept.record {
+                    Record::Connection(row) => *kind == Kind::Connection && row.id == *id,
+                    Record::Source(row) => *kind == Kind::Source && row.id == *id,
+                    _ => false,
+                });
+        let kept = own.into_iter().next().ok_or("its record is gone")?;
+        let others = others
+            .iter_mut()
+            .filter_map(|kept| secrets_of(&mut kept.record));
+        let elsewhere = others.flat_map(|secrets| secrets.values().cloned());
+        Ok((kept.record, kept.revision, elsewhere.collect()))
     }
 }
 
 fn secrets_of(record: &mut Record) -> Option<&mut BTreeMap<String, String>> {
     match record {
+        Record::Folder(row) => Some(&mut row.secrets),
+        Record::Host(row) => Some(&mut row.secrets),
         Record::Connection(row) => Some(&mut row.secrets),
+        Record::Profile(row) => Some(&mut row.secrets),
         Record::Source(row) => Some(&mut row.secrets),
         _ => None,
     }
+}
+
+/// A password, and what its item in a vault says of it.
+struct Item<'a> {
+    title: &'a str,
+    account: Option<&'a str>,
+    secret: &'a Secret<String>,
+}
+
+/// Writes `item` to `vault` and answers the reference to it: `held` when that names something there, which it then takes
+/// the place of.
+fn write(
+    library: &Guacara,
+    caller: Caller,
+    vault: &str,
+    held: Option<&str>,
+    item: &Item<'_>,
+) -> Result<String, String> {
+    let held = held
+        .and_then(|held| held.parse::<Reference>().ok())
+        .filter(|held| held.instance() == vault);
+    let field = held.as_ref().and_then(Reference::field);
+    let field = field.unwrap_or("password");
+    let mut writing = Writing::default();
+    writing.caller = caller;
+    writing.item = held.as_ref().map(|held| held.item().to_owned());
+    let mut secret = Field::new(field, item.secret.expose().as_str());
+    secret.kind = Some("password".to_owned());
+    writing.fields.push(secret);
+    if held.is_none() {
+        writing.title = Some(item.title.to_owned());
+        writing.kind = Some("login".to_owned());
+        if let Some(account) = item.account {
+            let mut user = Field::new("username", account);
+            user.public = true;
+            writing.fields.push(user);
+        }
+    }
+    let written = library
+        .write(vault, writing)
+        .map_err(|error| plain(&error.to_string(), MAX_TEXT))?;
+    if !written.outcome.is_done() {
+        return Err(match written.why {
+            Some(why) => plain(&why, MAX_TEXT),
+            None => "the vault did not take it".to_owned(),
+        });
+    }
+    if let Some(held) = &held {
+        return Ok(held.to_string());
+    }
+    let id = written.item.ok_or("the vault did not say where it is")?;
+    Reference::new(vault, id)
+        .and_then(|reference| reference.with_field(field))
+        .map(|reference| reference.to_string())
+        .map_err(|error| error.to_string())
 }
 
 /// Asks the person of a session what a vault needs to open, for so many milliseconds when there is a limit.

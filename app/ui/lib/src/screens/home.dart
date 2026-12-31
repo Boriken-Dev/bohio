@@ -119,8 +119,22 @@ class _HomeState extends State<Home> {
     });
   }
 
+  /// Where a kept connection is looked for.
+  final _finder = FocusNode(debugLabel: 'find a connection');
+
+  void _find() {
+    _frame.frame
+      ?..select('sessions')
+      ..openNavigation();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_finder.context != null) _finder.requestFocus();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
   BoundShortcuts _bind() => _shortcuts.bind({
     'new': _askNew,
+    'find': _find,
     'close': () {
       if (_sessions.shown case final shown?) _part(shown);
     },
@@ -146,6 +160,13 @@ class _HomeState extends State<Home> {
     items: [
       for (final keys in sentKeys)
         CommandItem(label: keys.name, run: () => sendKeys(session, keys)),
+      for (final MapEntry(key: name, value: keysym) in heldKeys.entries)
+        CommandItem(
+          label: session.held.contains(keysym)
+              ? 'Let $name go'
+              : 'Hold $name for the next key',
+          run: () => session.hold(keysym),
+        ),
     ],
   );
 
@@ -178,6 +199,7 @@ class _HomeState extends State<Home> {
     _livesOn?.dispose();
     unawaited(_starts?.cancel());
     _link.dispose();
+    _finder.dispose();
     _sessions
       ..removeListener(_giveKeyboard)
       ..removeListener(_nameWindow);
@@ -532,143 +554,150 @@ class _HomeState extends State<Home> {
   Widget build(BuildContext context) => CloseGuard(
     holds: () => _sessions.busy,
     ask: _askToClose,
-    child: CallbackShortcuts(
-      bindings: _bound.bindings,
-      child: ListenableBuilder(
-        listenable: Listenable.merge([
-          _sessions,
-          _sessions.shelf,
-          ?_full,
-          systemKeys,
-        ]),
-        builder: (context, _) {
-          for (final of in [_places, _fits, _keys]) {
-            of.removeWhere(
-              (tab, _) => !_sessions.all.any((each) => each.tab == tab),
-            );
-          }
-          final shown = _sessions.shown;
-          final fills = shown != null && (_full?.value ?? false);
-          return ShellFrame(
-            controller: _frame,
-            layout: widget.layout,
-            notices: widget.notices,
-            // A few sections need no names beside their icons.
-            breakpoints: const ShellBreakpoints(wide: double.infinity),
-            topBar: Builder(
-              builder: (context) {
-                final frame = ShellFrame.of(context);
-                if (!frame.hasNavigation) return const SizedBox.shrink();
-                return Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: ToolButton(
-                    icon: Icons.menu,
-                    tooltip: 'Connections',
-                    onPressed: frame.openNavigation,
-                  ),
+    child: WhenAway(
+      after: null,
+      onAway: (_) => unawaited(_sessions.lockVaults()),
+      child: _bodyOf(context),
+    ),
+  );
+
+  Widget _bodyOf(BuildContext context) => CallbackShortcuts(
+    bindings: _bound.bindings,
+    child: ListenableBuilder(
+      listenable: Listenable.merge([
+        _sessions,
+        _sessions.shelf,
+        ?_full,
+        systemKeys,
+      ]),
+      builder: (context, _) {
+        for (final of in [_places, _fits, _keys]) {
+          of.removeWhere(
+            (tab, _) => !_sessions.all.any((each) => each.tab == tab),
+          );
+        }
+        final shown = _sessions.shown;
+        final fills = shown != null && (_full?.value ?? false);
+        return ShellFrame(
+          controller: _frame,
+          layout: widget.layout,
+          notices: widget.notices,
+          // A few sections need no names beside their icons.
+          breakpoints: const ShellBreakpoints(wide: double.infinity),
+          topBar: Builder(
+            builder: (context) {
+              final frame = ShellFrame.of(context);
+              if (!frame.hasNavigation) return const SizedBox.shrink();
+              return Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ToolButton(
+                  icon: Icons.menu,
+                  tooltip: 'Connections',
+                  onPressed: frame.openNavigation,
+                ),
+              );
+            },
+          ),
+          sections: [
+            AppSection(
+              id: 'sessions',
+              label: 'Sessions',
+              icon: Icons.tab_outlined,
+              sideMin: 200,
+              side: (context) {
+                _drawer = context;
+                return CollectionTree(
+                  sessions: _sessions,
+                  selected: _sessions.shown?.kept?.id ?? _chosen,
+                  onSelect: _choose,
+                  finds: _finder,
                 );
               },
+              main: (_) => ListenableBuilder(
+                listenable: Listenable.merge([
+                  _sessions,
+                  _sessions.shelf,
+                  ?_full,
+                  systemKeys,
+                ]),
+                builder: (context, _) => _tabs(context),
+              ),
             ),
-            sections: [
-              AppSection(
-                id: 'sessions',
-                label: 'Sessions',
-                icon: Icons.tab_outlined,
-                sideMin: 200,
-                side: (context) {
-                  _drawer = context;
-                  return CollectionTree(
-                    sessions: _sessions,
-                    selected: _sessions.shown?.kept?.id ?? _chosen,
-                    onSelect: _choose,
-                  );
-                },
-                main: (_) => ListenableBuilder(
-                  listenable: Listenable.merge([
-                    _sessions,
-                    _sessions.shelf,
-                    ?_full,
-                    systemKeys,
-                  ]),
-                  builder: (context, _) => _tabs(context),
-                ),
+            if (_sessions.shelf.why == null)
+              _others(
+                id: 'profiles',
+                label: 'Profiles',
+                icon: Icons.rule,
+                about: 'A profile gives the same user name, relay or settings to all it applies to.',
+                records: () => _sessions.shelf.profiles,
+                make: () => Profile(id: newId(), name: ''),
               ),
-              if (_sessions.shelf.why == null)
-                _others(
-                  id: 'profiles',
-                  label: 'Profiles',
-                  icon: Icons.rule,
-                  about: 'A profile gives the same user name, relay or settings to all it applies to.',
-                  records: () => _sessions.shelf.profiles,
-                  make: () => Profile(id: newId(), name: ''),
-                ),
-              AppSection(
-                id: 'find',
-                label: 'Find',
-                icon: Icons.travel_explore,
-                sideMin: 200,
-                keep: false,
-                side: (context) {
-                  _drawer = context;
-                  return SeekersPane(
-                    seekers: _sessions.core.seekers,
-                    shelf: _sessions.shelf,
-                    selected: _chosenIn['find'],
-                    onSelect: _seek,
-                    actions: _sourceActions(context),
-                  );
-                },
-                main: (_) => ListenableBuilder(
-                  listenable: _sessions.shelf,
-                  builder: (context, _) => _finds(context),
-                ),
+            AppSection(
+              id: 'find',
+              label: 'Find',
+              icon: Icons.travel_explore,
+              sideMin: 200,
+              keep: false,
+              side: (context) {
+                _drawer = context;
+                return SeekersPane(
+                  seekers: _sessions.core.seekers,
+                  shelf: _sessions.shelf,
+                  selected: _chosenIn['find'],
+                  onSelect: _seek,
+                  actions: _sourceActions(context),
+                );
+              },
+              main: (_) => ListenableBuilder(
+                listenable: _sessions.shelf,
+                builder: (context, _) => _finds(context),
               ),
-              AppSection(
-                id: 'history',
-                label: 'History',
-                icon: Icons.history,
-                keep: false,
-                main: (_) => HistoryPage(
-                  sessions: _sessions,
-                  onOpen: () => _frame.frame?.select('sessions'),
-                ),
+            ),
+            AppSection(
+              id: 'history',
+              label: 'History',
+              icon: Icons.history,
+              keep: false,
+              main: (_) => HistoryPage(
+                sessions: _sessions,
+                onOpen: () => _frame.frame?.select('sessions'),
               ),
-              AppSection(
-                id: 'sharing',
-                label: 'Sharing',
-                icon: Icons.share_outlined,
-                keep: false,
-                badge: _sessions.sharing.waiting,
-                main: (_) =>
-                    SharingPage(sessions: _sessions, livesOn: _window != null),
+            ),
+            AppSection(
+              id: 'sharing',
+              label: 'Sharing',
+              icon: Icons.share_outlined,
+              keep: false,
+              badge: _sessions.sharing.waiting,
+              main: (_) =>
+                  SharingPage(sessions: _sessions, livesOn: _window != null),
+            ),
+            AppSection(
+              id: 'settings',
+              label: 'Settings',
+              icon: Icons.settings_outlined,
+              atFoot: true,
+              keep: false,
+              main: (_) => SettingsPage(
+                sessions: _sessions,
+                appearance: widget.appearance,
+                toVaults: _toVaults,
+                onShownVaults: () => setState(() => _toVaults = false),
               ),
-              AppSection(
-                id: 'settings',
-                label: 'Settings',
-                icon: Icons.settings_outlined,
-                atFoot: true,
-                keep: false,
-                main: (_) => SettingsPage(
-                  sessions: _sessions,
-                  appearance: widget.appearance,
-                  toVaults: _toVaults,
-                  onShownVaults: () => setState(() => _toVaults = false),
-                ),
-              ),
-            ],
-            over: fills
-                ? EdgeBar(
-                    hides: true,
-                    bar: _Bar(title: shown.title, tools: _tools(shown)),
-                    child: ColoredBox(
-                      color: LookTokens.of(context).bg,
-                      child: _view(shown),
-                    ),
-                  )
-                : null,
-          );
-        },
-      ),
+            ),
+          ],
+          over: fills
+              ? EdgeBar(
+                  hides: true,
+                  bar: _Bar(title: shown.title, tools: _tools(shown)),
+                  child: ColoredBox(
+                    color: LookTokens.of(context).bg,
+                    child: _view(shown),
+                  ),
+                )
+              : null,
+        );
+      },
     ),
   );
 
@@ -881,6 +910,13 @@ class _HomeState extends State<Home> {
                   label: keys.name,
                   keys: keys == secureKeys ? _shortcuts.keys('secure') : null,
                   onPressed: () => sendKeys(session, keys),
+                ),
+              const ShellMenuItem.divider(),
+              for (final MapEntry(key: name, value: keysym) in heldKeys.entries)
+                ShellMenuItem(
+                  label: 'Hold $name for the next key',
+                  checked: session.held.contains(keysym),
+                  onPressed: () => session.hold(keysym),
                 ),
             ],
           ),

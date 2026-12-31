@@ -194,6 +194,7 @@ impl Tables {
 /// changed first is refused with [`Error::Changed`].
 #[derive(Debug)]
 pub struct Collection {
+    location: String,
     store: Store,
     tables: Tables,
 }
@@ -206,11 +207,23 @@ impl Collection {
     /// [`Error::File`], and [`Error::Database`] when it cannot be read, is no collection, or was made by a newer Bohío app.
     pub fn open(location: Location) -> Result<Self, Error> {
         crate::setup::make_private(&location)?;
+        // As it may be shown: without the password of a server.
+        let shown = location.to_string();
         let tables = Tables::new();
         let schema = tables.schema()?;
         let database = Database::builder(location).busy_timeout(BUSY).open()?;
         let store = Store::with_database(database, &schema)?;
-        Ok(Self { store, tables })
+        Ok(Self {
+            location: shown,
+            store,
+            tables,
+        })
+    }
+
+    /// Where it is, for a person: a file, or the address of a server without its password.
+    #[must_use]
+    pub fn location(&self) -> &str {
+        &self.location
     }
 
     /// Every record.

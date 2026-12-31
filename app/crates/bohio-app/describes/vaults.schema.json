@@ -317,6 +317,40 @@
       },
       "additionalProperties": false
     },
+    "VaultKeeping": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "What it is called there.",
+          "default": ""
+        },
+        "account": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The account it is of."
+        },
+        "secret": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "writeOnly": true,
+          "x-sensitive": true,
+          "description": "The password."
+        },
+        "replaces": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The reference to the one it takes the place of, when that is in the same vault."
+        }
+      },
+      "additionalProperties": false
+    },
     "VaultActing": {
       "type": "object",
       "properties": {

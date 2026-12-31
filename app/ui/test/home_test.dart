@@ -1416,15 +1416,17 @@ void main() {
     expect(find.byTooltip('Play its sound here'), findsOne);
   });
 
-  testWidgets('a session that is only watched is sent nothing', (
-    tester,
-  ) async {
+  testWidgets('a session that is only watched is sent nothing', (tester) async {
     const only = 'Only watch: send nothing that is typed or clicked';
     final again = find.byTooltip(RegExp('^View only: nothing you type'));
     await start(tester);
     await openTo(tester, 'there', 'Screen');
     core.isOpen(viewOnly: true);
-    core.paints(4, 2, (x: 0, y: 0, width: 4, height: 2));
+    core.paints(
+      4,
+      2,
+      const NewsEventsItemPictureChanged(x: 0, y: 0, width: 4, height: 2),
+    );
     await tester.pumpAndSettle();
     core.asked.clear();
     await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
@@ -1933,6 +1935,44 @@ void main() {
     await letGo();
   });
 
+  testWidgets('a key is held for the next one, until the real one comes', (
+    tester,
+  ) async {
+    await start(tester, size: const Size(1400, 900));
+    await openTo(tester, 'there', 'Screen');
+    core.isOpen();
+    await tester.pumpAndSettle();
+    core.asked.clear();
+    Future<void> hold(String name) async {
+      await tester.tap(find.byTooltip(RegExp('^Send it keys')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hold $name for the next key'));
+      await tester.pumpAndSettle();
+    }
+
+    await hold('Ctrl');
+    expect(core.asked, ['1 key ffe3 true']);
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    expect(core.asked.skip(1), [
+      '1 key ff57 true',
+      '1 key ff57 false',
+      '1 key ffe3 false',
+    ]);
+
+    await hold('Ctrl');
+    core.asked.clear();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(core.asked, [
+      '1 key ffe3 false',
+      '1 key ffe3 true',
+      '1 key ff57 true',
+      '1 key ff57 false',
+      '1 key ffe3 false',
+    ]);
+  });
+
   testWidgets('a shortcut gets the keys that are pressed for it', (
     tester,
   ) async {
@@ -2057,6 +2097,38 @@ void main() {
         ),
       );
   }
+
+  testWidgets('the settings say how much is kept, and where', (tester) async {
+    final kept = MemoryLayoutStore()..kept = await _settingsOpen();
+    await start(
+      tester,
+      size: const Size(1400, 2600),
+      layout: kept,
+      first: fill,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('/home/ana/collection.sqlite3'), findsOne);
+    expect(find.textContaining('One host, 0 profiles'), findsOne);
+  });
+
+  testWidgets('a kept connection is looked for from a session', (tester) async {
+    await start(tester, size: wide, first: fill);
+    sessions.open(const Open(address: 'there', surface: OpenSurfaceTerminal()));
+    await tester.pump();
+    core.isOpen();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    final filter = find.descendant(
+      of: find.byKey(const ValueKey('filter')),
+      matching: find.byType(EditableText),
+    );
+    expect(tester.widget<EditableText>(filter).focusNode.hasFocus, isTrue);
+  });
 
   testWidgets('whether machines answer is shown once it is asked for', (
     tester,
@@ -2346,6 +2418,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(at('lost').name, 'Found');
 
+    await choose('Found', 'Move');
+    await tester.tap(find.text('In a new folder'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('name')), 'Lab');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Make it'));
+    await tester.pumpAndSettle();
+    final lab = core.kept.records.values
+        .map((each) => each.record)
+        .firstWhere((each) => each.name == 'Lab');
+    expect(at('lost').parent, lab.id);
     await choose('Found', 'Move');
     await tester.tap(find.text('Home / Attic'));
     await tester.pumpAndSettle();

@@ -12,10 +12,10 @@ use guacara::{Guacara, InstanceSettings};
 use guatiao::schema::{SchemaRef, UnredactError, inline_refs, redact, unredact};
 use guatiao::{Alloc, FromValue, List, Map, TryAsMut, TryAsRef, Value};
 
-use super::{Built, Vaults, builder, instance, lock};
+use super::{Built, Item, Vaults, builder, instance, lock};
 use crate::model::{
-    VaultActing, VaultAction, VaultAnswer, VaultForm, VaultList, VaultOutcome, VaultProvider,
-    VaultProviders, VaultRow, VaultSaving, VaultState, VaultUnlocking,
+    VaultActing, VaultAction, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultOutcome,
+    VaultProvider, VaultProviders, VaultRow, VaultSaving, VaultState, VaultUnlocking,
 };
 
 /// What stands where a vault's settings may keep a secret.
@@ -628,6 +628,29 @@ impl Vaults {
             }
             Err(error) => one.answer(VaultOutcome::Unavailable, Some(said(&error)), None),
         })
+    }
+
+    /// Keeps a password in the vault `name`, which is open, and answers the reference to it.
+    ///
+    /// # Errors
+    ///
+    /// [`VaultError::NotThere`], [`VaultError::BadRequest`] without a password, and [`VaultError::Refused`] when the vault
+    /// does not take it.
+    pub fn keep(&self, name: &str, keeping: &VaultKeeping) -> Result<String, VaultError> {
+        let given = keeping.secret.as_ref();
+        let secret = given.filter(|secret| !secret.expose().is_empty());
+        let secret =
+            secret.ok_or_else(|| VaultError::BadRequest("there is no password".to_owned()))?;
+        let one = self.one(name)?;
+        one.taken().map_err(VaultError::Refused)?;
+        let item = Item {
+            title: &keeping.title,
+            account: keeping.account.as_deref(),
+            secret,
+        };
+        let held = keeping.replaces.as_deref();
+        super::write(&one.built.library, caller(true), name, held, &item)
+            .map_err(VaultError::Refused)
     }
 
     /// Locks the vault `name` again.

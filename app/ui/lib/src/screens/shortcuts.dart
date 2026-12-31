@@ -11,6 +11,12 @@ ShortcutTable shortcutsWith(Map<String, String>? keys) => ShortcutTable(const [
     reserved: true,
   ),
   ShortcutSpec(
+    id: 'find',
+    what: 'Find a kept connection',
+    keys: 'Mod+Shift+F',
+    reserved: true,
+  ),
+  ShortcutSpec(
     id: 'close',
     what: 'Close the tab',
     keys: 'Mod+Shift+W',

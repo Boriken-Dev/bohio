@@ -133,8 +133,12 @@ List<String> tagsOf(Record record) => switch (record) {
 String searchedIn(Record record) => [
   record.name,
   ...switch (record) {
-    Host(:final address) => [?address],
-    Connection(:final scheme, :final address) => [scheme, ?address],
+    Host(:final address, :final username) => [?address, ?username],
+    Connection(:final scheme, :final address, :final username) => [
+      scheme,
+      ?address,
+      ?username,
+    ],
     _ => const <String>[],
   },
   ...tagsOf(record),

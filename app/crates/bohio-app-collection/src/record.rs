@@ -419,7 +419,7 @@ pub struct Choices {
     pub keep_history: bool,
     /// When the store of secrets asks to be unlocked.
     pub unlock: Option<String>,
-    /// Whether it locks when the system does.
+    /// Whether the vaults are locked when the system is locked or goes to sleep; absent, they are.
     pub lock_with_system: Option<bool>,
     /// How large a terminal's letters are, in logical pixels; absent, as large as the app draws them.
     pub terminal_size: Option<u16>,

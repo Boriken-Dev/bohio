@@ -1441,6 +1441,9 @@ abstract interface class BohioAppCollection {
   /// Keeps what the person chose.
   void choose(Ref choices);
 
+  /// Where all of it is, for a person: a file, or the address of a server without its password.
+  String location();
+
   /// Every record as the text of a file that `look` reads. No password is in it, but where one is kept is.
   String export_();
 
@@ -1826,6 +1829,26 @@ final class BohioAppCollectionRemote extends KindRemote
     }
   }
 
+  /// Where all of it is, for a person: a file, or the address of a server without its password.
+  @override
+  String location() {
+    final c = CallScope();
+    try {
+      final out = c.textOut();
+      final err = c.errorOut();
+      final fn = slot(18)
+          .cast<NativeFunction<_BohioAppCollectionLocationC>>()
+          .asFunction<_BohioAppCollectionLocationD>();
+      gateEnter();
+      final status = fn(ctx, out, err);
+      gateLeave();
+      c.check(status, err, 'location');
+      return c.textAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
+
   /// Every record as the text of a file that `look` reads. No password is in it, but where one is kept is.
   @override
   String export_() {
@@ -1833,7 +1856,7 @@ final class BohioAppCollectionRemote extends KindRemote
     try {
       final out = c.textOut();
       final err = c.errorOut();
-      final fn = slot(18)
+      final fn = slot(19)
           .cast<NativeFunction<_BohioAppCollectionExportC>>()
           .asFunction<_BohioAppCollectionExportD>();
       gateEnter();
@@ -1855,7 +1878,7 @@ final class BohioAppCollectionRemote extends KindRemote
       final file$ = c.borrowValue(file);
       final out = c.valueOut();
       final err = c.errorOut();
-      final fn = slot(19)
+      final fn = slot(20)
           .cast<NativeFunction<_BohioAppCollectionLookC>>()
           .asFunction<_BohioAppCollectionLookD>();
       gateEnter();
@@ -1877,7 +1900,7 @@ final class BohioAppCollectionRemote extends KindRemote
       final records$ = c.borrowValue(records);
       final out = c.arena<Uint64>();
       final err = c.errorOut();
-      final fn = slot(20)
+      final fn = slot(21)
           .cast<NativeFunction<_BohioAppCollectionTakeC>>()
           .asFunction<_BohioAppCollectionTakeD>();
       gateEnter();
@@ -1896,7 +1919,7 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
   BohioAppCollectionKind._()
     : super(
         name: 'bohio_app_collection',
-        floorHash: 2949051494,
+        floorHash: 830242191,
         isObject: true,
         slots: const [
           KindSlot('contents', required: true, fallible: true),
@@ -1917,6 +1940,7 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
           KindSlot('unshare', required: true, fallible: true),
           KindSlot('choices', required: true, fallible: true),
           KindSlot('choose', required: true, fallible: true),
+          KindSlot('location', required: true, fallible: true),
           KindSlot('export', required: true, fallible: true),
           KindSlot('look', required: true, fallible: true),
           KindSlot('take', required: true, fallible: true),
@@ -1962,6 +1986,7 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
     18 => target is BohioAppCollection,
     19 => target is BohioAppCollection,
     20 => target is BohioAppCollection,
+    21 => target is BohioAppCollection,
     _ => false,
   };
 
@@ -1988,6 +2013,7 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
     18 => <T>[] is List<BohioAppCollection>,
     19 => <T>[] is List<BohioAppCollection>,
     20 => <T>[] is List<BohioAppCollection>,
+    21 => <T>[] is List<BohioAppCollection>,
     _ => false,
   };
 
@@ -2011,9 +2037,10 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
     15 => _serve_BohioAppCollectionUnshare.cast(),
     16 => _serve_BohioAppCollectionChoices.cast(),
     17 => _serve_BohioAppCollectionChoose.cast(),
-    18 => _serve_BohioAppCollectionExport.cast(),
-    19 => _serve_BohioAppCollectionLook.cast(),
-    20 => _serve_BohioAppCollectionTake.cast(),
+    18 => _serve_BohioAppCollectionLocation.cast(),
+    19 => _serve_BohioAppCollectionExport.cast(),
+    20 => _serve_BohioAppCollectionLook.cast(),
+    21 => _serve_BohioAppCollectionTake.cast(),
     _ => throw RangeError.index(index, slots),
   };
 
@@ -2038,8 +2065,9 @@ final class BohioAppCollectionKind extends Kind<BohioAppCollectionRemote> {
     16 => 'u(ppp)',
     17 => 'u(ppp)',
     18 => 'u(ppp)',
-    19 => 'u(pppp)',
+    19 => 'u(ppp)',
     20 => 'u(pppp)',
+    21 => 'u(pppp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -2234,6 +2262,16 @@ typedef _BohioAppCollectionChooseC = Uint32 Function(
 typedef _BohioAppCollectionChooseD = int Function(
   Pointer<Void>,
   Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionLocationC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_string>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppCollectionLocationD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_string>,
   Pointer<guatiao_provider_error>,
 );
 typedef _BohioAppCollectionExportC = Uint32 Function(
@@ -2713,6 +2751,30 @@ int _serve_BohioAppCollectionChooseBody(
   return s.close();
 }
 
+final Pointer<NativeFunction<_BohioAppCollectionLocationC>>
+_serve_BohioAppCollectionLocation =
+    Pointer.fromFunction<_BohioAppCollectionLocationC>(
+      _serve_BohioAppCollectionLocationBody,
+      100,
+    );
+
+int _serve_BohioAppCollectionLocationBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_string> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_collection.location', err);
+  try {
+    final target = s.held<BohioAppCollection>(ctx);
+    s.running();
+    final result = target.location();
+    s.textAnswer(out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
 final Pointer<NativeFunction<_BohioAppCollectionExportC>>
 _serve_BohioAppCollectionExport =
     Pointer.fromFunction<_BohioAppCollectionExportC>(
@@ -2823,6 +2885,9 @@ abstract interface class BohioAppVaults {
 
   /// Does one of the actions a vault's row lists, such as making its store.
   Object? act(String name, Ref acting);
+
+  /// Keeps a password in a vault that is open, and answers the reference to it.
+  String keep(String name, Ref keeping);
 
   /// Locks a vault again.
   Object? lock(String name);
@@ -3030,6 +3095,28 @@ final class BohioAppVaultsRemote extends KindRemote implements BohioAppVaults {
     }
   }
 
+  /// Keeps a password in a vault that is open, and answers the reference to it.
+  @override
+  String keep(String name, Object? keeping) {
+    final c = CallScope();
+    try {
+      final name$ = c.str(name);
+      final keeping$ = c.borrowValue(keeping);
+      final out = c.textOut();
+      final err = c.errorOut();
+      final fn = slot(9)
+          .cast<NativeFunction<_BohioAppVaultsKeepC>>()
+          .asFunction<_BohioAppVaultsKeepD>();
+      gateEnter();
+      final status = fn(ctx, name$, keeping$, out, err);
+      gateLeave();
+      c.check(status, err, 'keep');
+      return c.textAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
+
   /// Locks a vault again.
   @override
   Value lock(String name) {
@@ -3038,7 +3125,7 @@ final class BohioAppVaultsRemote extends KindRemote implements BohioAppVaults {
       final name$ = c.str(name);
       final out = c.valueOut();
       final err = c.errorOut();
-      final fn = slot(9)
+      final fn = slot(10)
           .cast<NativeFunction<_BohioAppVaultsLockC>>()
           .asFunction<_BohioAppVaultsLockD>();
       gateEnter();
@@ -3059,7 +3146,7 @@ final class BohioAppVaultsRemote extends KindRemote implements BohioAppVaults {
     try {
       final out = c.valueOut();
       final err = c.errorOut();
-      final fn = slot(10)
+      final fn = slot(11)
           .cast<NativeFunction<_BohioAppVaultsOutlineC>>()
           .asFunction<_BohioAppVaultsOutlineD>();
       gateEnter();
@@ -3078,7 +3165,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
   BohioAppVaultsKind._()
     : super(
         name: 'bohio_app_vaults',
-        floorHash: 2636174168,
+        floorHash: 145353943,
         isObject: true,
         slots: const [
           KindSlot('providers', required: true, fallible: true),
@@ -3090,6 +3177,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
           KindSlot('remove', required: true, fallible: true),
           KindSlot('unlock', required: true, fallible: true),
           KindSlot('act', required: true, fallible: true),
+          KindSlot('keep', required: true, fallible: true),
           KindSlot('lock', required: true, fallible: true),
           KindSlot('outline', required: true, fallible: true),
         ],
@@ -3124,6 +3212,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     8 => target is BohioAppVaults,
     9 => target is BohioAppVaults,
     10 => target is BohioAppVaults,
+    11 => target is BohioAppVaults,
     _ => false,
   };
 
@@ -3140,6 +3229,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     8 => <T>[] is List<BohioAppVaults>,
     9 => <T>[] is List<BohioAppVaults>,
     10 => <T>[] is List<BohioAppVaults>,
+    11 => <T>[] is List<BohioAppVaults>,
     _ => false,
   };
 
@@ -3154,8 +3244,9 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     6 => _serve_BohioAppVaultsRemove.cast(),
     7 => _serve_BohioAppVaultsUnlock.cast(),
     8 => _serve_BohioAppVaultsAct.cast(),
-    9 => _serve_BohioAppVaultsLock.cast(),
-    10 => _serve_BohioAppVaultsOutline.cast(),
+    9 => _serve_BohioAppVaultsKeep.cast(),
+    10 => _serve_BohioAppVaultsLock.cast(),
+    11 => _serve_BohioAppVaultsOutline.cast(),
     _ => throw RangeError.index(index, slots),
   };
 
@@ -3170,8 +3261,9 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     6 => 'u(p{pz}{pz}ap)',
     7 => 'u(p{pz}ppp)',
     8 => 'u(p{pz}ppp)',
-    9 => 'u(p{pz}pp)',
-    10 => 'u(ppp)',
+    9 => 'u(p{pz}ppp)',
+    10 => 'u(p{pz}pp)',
+    11 => 'u(ppp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -3280,6 +3372,20 @@ typedef _BohioAppVaultsActD = int Function(
   guatiao_str,
   Pointer<guatiao_value>,
   Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsKeepC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_string>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsKeepD = int Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_string>,
   Pointer<guatiao_provider_error>,
 );
 typedef _BohioAppVaultsLockC = Uint32 Function(
@@ -3529,6 +3635,33 @@ int _serve_BohioAppVaultsActBody(
   return s.close();
 }
 
+final Pointer<NativeFunction<_BohioAppVaultsKeepC>> _serve_BohioAppVaultsKeep =
+    Pointer.fromFunction<_BohioAppVaultsKeepC>(
+      _serve_BohioAppVaultsKeepBody,
+      100,
+    );
+
+int _serve_BohioAppVaultsKeepBody(
+  Pointer<Void> ctx,
+  guatiao_str name,
+  Pointer<guatiao_value> keeping,
+  Pointer<guatiao_string> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.keep', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    final name$ = s.str(name);
+    final keeping$ = s.borrowedValue(keeping)!;
+    s.running();
+    final result = target.keep(name$, keeping$);
+    s.textAnswer(out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
 final Pointer<NativeFunction<_BohioAppVaultsLockC>> _serve_BohioAppVaultsLock =
     Pointer.fromFunction<_BohioAppVaultsLockC>(
       _serve_BohioAppVaultsLockBody,
@@ -3592,6 +3725,13 @@ abstract interface class BohioAppSession {
 
   /// Says how large the terminal is shown.
   void resize(int columns, int rows);
+
+  /// Sends a Break, where the session said that one can be sent.
+  void sendBreak();
+
+  /// Only watches from now on, or not any more. While it does nothing that is typed or clicked is sent, and no size or
+  /// clipboard; every key and button that is down is let go first.
+  void watch(bool only);
 
   /// Says that `bytes` more of the terminal's output were read. With a megabyte of it unread the machine is not read
   /// from until this is said.
@@ -3704,6 +3844,44 @@ final class BohioAppSessionRemote extends KindRemote
     }
   }
 
+  /// Sends a Break, where the session said that one can be sent.
+  @override
+  void sendBreak() {
+    final c = CallScope();
+    try {
+      final err = c.errorOut();
+      final fn = slot(3)
+          .cast<NativeFunction<_BohioAppSessionSendBreakC>>()
+          .asFunction<_BohioAppSessionSendBreakD>();
+      gateEnter();
+      final status = fn(ctx, err);
+      gateLeave();
+      c.check(status, err, 'send_break');
+    } finally {
+      c.close();
+    }
+  }
+
+  /// Only watches from now on, or not any more. While it does nothing that is typed or clicked is sent, and no size or
+  /// clipboard; every key and button that is down is let go first.
+  @override
+  void watch(bool only) {
+    final c = CallScope();
+    try {
+      final only$ = only;
+      final err = c.errorOut();
+      final fn = slot(4)
+          .cast<NativeFunction<_BohioAppSessionWatchC>>()
+          .asFunction<_BohioAppSessionWatchD>();
+      gateEnter();
+      final status = fn(ctx, only$, err);
+      gateLeave();
+      c.check(status, err, 'watch');
+    } finally {
+      c.close();
+    }
+  }
+
   /// Says that `bytes` more of the terminal's output were read. With a megabyte of it unread the machine is not read
   /// from until this is said.
   @override
@@ -3712,7 +3890,7 @@ final class BohioAppSessionRemote extends KindRemote
     try {
       final bytes$ = bytes;
       final err = c.errorOut();
-      final fn = slot(3)
+      final fn = slot(5)
           .cast<NativeFunction<_BohioAppSessionOutputReadC>>()
           .asFunction<_BohioAppSessionOutputReadD>();
       gateEnter();
@@ -3733,7 +3911,7 @@ final class BohioAppSessionRemote extends KindRemote
       final code$ = code;
       final down$ = down;
       final err = c.errorOut();
-      final fn = slot(4)
+      final fn = slot(6)
           .cast<NativeFunction<_BohioAppSessionKeyC>>()
           .asFunction<_BohioAppSessionKeyD>();
       gateEnter();
@@ -3755,7 +3933,7 @@ final class BohioAppSessionRemote extends KindRemote
       final y$ = y;
       final buttons$ = buttons;
       final err = c.errorOut();
-      final fn = slot(5)
+      final fn = slot(7)
           .cast<NativeFunction<_BohioAppSessionPointerC>>()
           .asFunction<_BohioAppSessionPointerD>();
       gateEnter();
@@ -3774,7 +3952,7 @@ final class BohioAppSessionRemote extends KindRemote
     try {
       final clip$ = c.borrowValue(clip);
       final err = c.errorOut();
-      final fn = slot(6)
+      final fn = slot(8)
           .cast<NativeFunction<_BohioAppSessionSetClipboardC>>()
           .asFunction<_BohioAppSessionSetClipboardD>();
       gateEnter();
@@ -3792,7 +3970,7 @@ final class BohioAppSessionRemote extends KindRemote
     final c = CallScope();
     try {
       final err = c.errorOut();
-      final fn = slot(7)
+      final fn = slot(9)
           .cast<NativeFunction<_BohioAppSessionAskClipboardC>>()
           .asFunction<_BohioAppSessionAskClipboardD>();
       gateEnter();
@@ -3810,7 +3988,7 @@ final class BohioAppSessionRemote extends KindRemote
     final c = CallScope();
     try {
       final err = c.errorOut();
-      final fn = slot(8)
+      final fn = slot(10)
           .cast<NativeFunction<_BohioAppSessionRefreshC>>()
           .asFunction<_BohioAppSessionRefreshD>();
       gateEnter();
@@ -3830,7 +4008,7 @@ final class BohioAppSessionRemote extends KindRemote
       final width$ = width;
       final height$ = height;
       final err = c.errorOut();
-      final fn = slot(9)
+      final fn = slot(11)
           .cast<NativeFunction<_BohioAppSessionResizeScreenC>>()
           .asFunction<_BohioAppSessionResizeScreenD>();
       gateEnter();
@@ -3849,7 +4027,7 @@ final class BohioAppSessionRemote extends KindRemote
     try {
       final on_$ = on_;
       final err = c.errorOut();
-      final fn = slot(10)
+      final fn = slot(12)
           .cast<NativeFunction<_BohioAppSessionPlaySoundC>>()
           .asFunction<_BohioAppSessionPlaySoundD>();
       gateEnter();
@@ -3880,7 +4058,7 @@ final class BohioAppSessionRemote extends KindRemote
       final stride$ = stride;
       final pixels$ = c.bytesMut(pixels);
       final err = c.errorOut();
-      final fn = slot(11)
+      final fn = slot(13)
           .cast<NativeFunction<_BohioAppSessionReadPictureC>>()
           .asFunction<_BohioAppSessionReadPictureD>();
       gateEnter();
@@ -3898,7 +4076,7 @@ final class BohioAppSessionRemote extends KindRemote
     final c = CallScope();
     try {
       final err = c.errorOut();
-      final fn = slot(12)
+      final fn = slot(14)
           .cast<NativeFunction<_BohioAppSessionEndC>>()
           .asFunction<_BohioAppSessionEndD>();
       gateEnter();
@@ -3916,12 +4094,14 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
   BohioAppSessionKind._()
     : super(
         name: 'bohio_app_session',
-        floorHash: 2684542511,
+        floorHash: 3317162568,
         isObject: true,
         slots: const [
           KindSlot('answer', required: true, fallible: true),
           KindSlot('write', required: true, fallible: true),
           KindSlot('resize', required: true, fallible: true),
+          KindSlot('send_break', required: true, fallible: true),
+          KindSlot('watch', required: true, fallible: true),
           KindSlot('output_read', required: true, fallible: true),
           KindSlot('key', required: true, fallible: true),
           KindSlot('pointer', required: true, fallible: true),
@@ -3966,6 +4146,8 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
     10 => target is BohioAppSession,
     11 => target is BohioAppSession,
     12 => target is BohioAppSession,
+    13 => target is BohioAppSession,
+    14 => target is BohioAppSession,
     _ => false,
   };
 
@@ -3984,6 +4166,8 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
     10 => <T>[] is List<BohioAppSession>,
     11 => <T>[] is List<BohioAppSession>,
     12 => <T>[] is List<BohioAppSession>,
+    13 => <T>[] is List<BohioAppSession>,
+    14 => <T>[] is List<BohioAppSession>,
     _ => false,
   };
 
@@ -3992,16 +4176,18 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
     0 => _serve_BohioAppSessionAnswer.cast(),
     1 => _serve_BohioAppSessionWrite.cast(),
     2 => _serve_BohioAppSessionResize.cast(),
-    3 => _serve_BohioAppSessionOutputRead.cast(),
-    4 => _serve_BohioAppSessionKey.cast(),
-    5 => _serve_BohioAppSessionPointer.cast(),
-    6 => _serve_BohioAppSessionSetClipboard.cast(),
-    7 => _serve_BohioAppSessionAskClipboard.cast(),
-    8 => _serve_BohioAppSessionRefresh.cast(),
-    9 => _serve_BohioAppSessionResizeScreen.cast(),
-    10 => _serve_BohioAppSessionPlaySound.cast(),
-    11 => _serve_BohioAppSessionReadPicture.cast(),
-    12 => _serve_BohioAppSessionEnd.cast(),
+    3 => _serve_BohioAppSessionSendBreak.cast(),
+    4 => _serve_BohioAppSessionWatch.cast(),
+    5 => _serve_BohioAppSessionOutputRead.cast(),
+    6 => _serve_BohioAppSessionKey.cast(),
+    7 => _serve_BohioAppSessionPointer.cast(),
+    8 => _serve_BohioAppSessionSetClipboard.cast(),
+    9 => _serve_BohioAppSessionAskClipboard.cast(),
+    10 => _serve_BohioAppSessionRefresh.cast(),
+    11 => _serve_BohioAppSessionResizeScreen.cast(),
+    12 => _serve_BohioAppSessionPlaySound.cast(),
+    13 => _serve_BohioAppSessionReadPicture.cast(),
+    14 => _serve_BohioAppSessionEnd.cast(),
     _ => throw RangeError.index(index, slots),
   };
 
@@ -4010,16 +4196,18 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
     0 => 'u(pgpp)',
     1 => 'u(p{pz}p)',
     2 => 'u(pccp)',
-    3 => 'u(pep)',
-    4 => 'u(peeap)',
-    5 => 'u(p44cp)',
-    6 => 'u(ppp)',
-    7 => 'u(pp)',
-    8 => 'u(pp)',
-    9 => 'u(peep)',
-    10 => 'u(pap)',
-    11 => 'u(peeeee{pz}p)',
-    12 => 'u(pp)',
+    3 => 'u(pp)',
+    4 => 'u(pap)',
+    5 => 'u(pep)',
+    6 => 'u(peeap)',
+    7 => 'u(p44cp)',
+    8 => 'u(ppp)',
+    9 => 'u(pp)',
+    10 => 'u(pp)',
+    11 => 'u(peep)',
+    12 => 'u(pap)',
+    13 => 'u(peeeee{pz}p)',
+    14 => 'u(pp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -4056,6 +4244,24 @@ typedef _BohioAppSessionResizeD = int Function(
   Pointer<Void>,
   int,
   int,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionSendBreakC = Uint32 Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionSendBreakD = int Function(
+  Pointer<Void>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionWatchC = Uint32 Function(
+  Pointer<Void>,
+  Bool,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionWatchD = int Function(
+  Pointer<Void>,
+  bool,
   Pointer<guatiao_provider_error>,
 );
 typedef _BohioAppSessionOutputReadC = Uint32 Function(
@@ -4240,6 +4446,51 @@ int _serve_BohioAppSessionResizeBody(
     final rows$ = rows;
     s.running();
     target.resize(columns$, rows$);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppSessionSendBreakC>>
+_serve_BohioAppSessionSendBreak =
+    Pointer.fromFunction<_BohioAppSessionSendBreakC>(
+      _serve_BohioAppSessionSendBreakBody,
+      100,
+    );
+
+int _serve_BohioAppSessionSendBreakBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_session.send_break', err);
+  try {
+    final target = s.held<BohioAppSession>(ctx);
+    s.running();
+    target.sendBreak();
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppSessionWatchC>>
+_serve_BohioAppSessionWatch = Pointer.fromFunction<_BohioAppSessionWatchC>(
+  _serve_BohioAppSessionWatchBody,
+  100,
+);
+
+int _serve_BohioAppSessionWatchBody(
+  Pointer<Void> ctx,
+  bool only,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_session.watch', err);
+  try {
+    final target = s.held<BohioAppSession>(ctx);
+    final only$ = only;
+    s.running();
+    target.watch(only$);
   } on Object catch (e) {
     s.fail(e);
   }

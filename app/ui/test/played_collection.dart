@@ -86,7 +86,8 @@ class PlayedCollection implements Collection {
   Typed typed(String text) => real!.typed(text);
 
   @override
-  String uri(Connection connection) => real!.uri(connection);
+  String uri(Connection connection) =>
+      real?.uri(connection) ?? '${connection.address}';
 
   @override
   List<HistoryOpeningsItem> history() => List.of(openings);
@@ -129,6 +130,9 @@ class PlayedCollection implements Collection {
     _check();
     chosen = choices;
   }
+
+  @override
+  String location() => '/home/ana/collection.sqlite3';
 
   @override
   String export() {
