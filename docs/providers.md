@@ -83,6 +83,9 @@ Each crate's `AGENTS.md` lists its settings. The `bohio` program builds `serial`
 ([Loading a provider library](#loading-a-provider-library)), and a program links the crate. A node carries no discovery, and it opens
 a desktop with nobody to ask: a desktop's settings must hold all it needs, the password among it (`password = "file:PATH"`).
 
+An iPhone or iPad (screen, files, power, discovery) has a provider in a repository of its own under GPL-3.0-or-later,
+[`bohio-ios`](https://github.com/Boriken-Dev/bohio-ios): a node loads it as a library too. It has not been tried with a phone yet.
+
 ## A share over SMB
 
 `provider = "smb"` serves the files of one share of an SMB 2 or 3 server (Windows, Samba, a NAS) as a **files** source, with nothing of
