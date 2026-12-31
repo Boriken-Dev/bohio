@@ -170,7 +170,7 @@ void main() {
       wire.cut();
       await until(() => session.stage == Stage.over);
       expect(session.end!.ending, NewsEventsItemEndedEnding.lost);
-      expect(session.end!.words, 'The link to Bohío was lost.');
+      expect(session.end!.words, 'Bohío itself can no longer be reached.');
       expect(core.lost.value, isNotNull);
       await expectLater(
         core.open(served.terminal),

@@ -26,7 +26,7 @@ class RemoteCore implements Core {
   static const _waitMs = 250;
 
   /// What a session that was open says when the link to it is gone.
-  static const _lostWords = 'The link to Bohío was lost.';
+  static const _lostWords = 'Bohío itself can no longer be reached.';
 
   /// Why the link is lost, while it is; null while it is up.
   ValueListenable<String?> get lost => _lost;
