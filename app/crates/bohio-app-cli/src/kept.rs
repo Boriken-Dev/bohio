@@ -1,8 +1,8 @@
 //! The collection, opened as the app opens it.
 
-use bohio_app_collection::{Collection, Contents, Folder, Shelf};
+use bohio_app_collection::{Collection, Connection, Contents, Folder, Shelf};
 
-use crate::{Failure, Places};
+use crate::{Failure, Places, text};
 
 /// What a reading command says when nothing is kept yet.
 pub(crate) const NOTHING: &str = "nothing is kept yet";
@@ -44,6 +44,33 @@ pub(crate) fn folders<'a>(shelf: &'a Shelf, said: &str) -> Vec<&'a Folder> {
             .values()
             .filter(|folder| folder.name == said)
             .collect(),
+    }
+}
+
+/// The one connection `said` names, by its id or its name.
+pub(crate) fn connection<'a>(shelf: &'a Shelf, said: &str) -> Result<&'a Connection, Failure> {
+    if let Some(connection) = shelf.connections.get(said) {
+        return Ok(connection);
+    }
+    let named: Vec<&Connection> = shelf
+        .connections
+        .values()
+        .filter(|connection| connection.name == said)
+        .collect();
+    match named.as_slice() {
+        [connection] => Ok(connection),
+        [] => {
+            let words = format!("no connection is named {}", text::clean(said));
+            Err(Failure::usage(words))
+        }
+        several => {
+            let ids: Vec<&str> = several.iter().map(|row| row.id.as_str()).collect();
+            Err(Failure::usage(format!(
+                "several connections are named {}; give one of their ids: {}",
+                text::clean(said),
+                text::clean(&ids.join(", "))
+            )))
+        }
     }
 }
 

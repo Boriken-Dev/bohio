@@ -156,12 +156,47 @@ fn uses(shelf: &Shelf, resolved: &Resolved) -> Uses {
         }
         Err(why) => (None, Some(why.to_string())),
     };
+    let said = |given: Given| Said {
+        name: given.name,
+        value: given.value,
+        from: from(shelf, &given.by),
+    };
+    Uses {
+        protocol: resolved.scheme.clone(),
+        opens: opens.map(str::to_owned),
+        why_not,
+        values: values(resolved).into_iter().map(said).collect(),
+        secrets: secrets(resolved).into_iter().map(said).collect(),
+    }
+}
+
+/// One thing that is stated, as it may be shown, and who states it.
+pub(crate) struct Given {
+    pub(crate) name: String,
+    /// Absent for a secret, and for what may hold one.
+    pub(crate) value: Option<String>,
+    pub(crate) by: Layer,
+}
+
+/// What a secret is kept for, without the secret or where it is.
+pub(crate) fn secrets(resolved: &Resolved) -> Vec<Given> {
+    let secrets = resolved.secrets.iter();
+    let secrets = secrets.map(|(purpose, reference)| Given {
+        name: purpose.clone(),
+        value: None,
+        by: reference.by.clone(),
+    });
+    secrets.collect()
+}
+
+/// What `resolved` states beside its secrets.
+pub(crate) fn values(resolved: &Resolved) -> Vec<Given> {
     // The address as it may be shown, which the parts of it are taken from.
     let shown = Typed::read(&resolved.uri().unwrap_or_default()).ok();
-    let said = |name: &str, value: Option<String>, by: &Layer| Said {
+    let said = |name: &str, value: Option<String>, by: &Layer| Given {
         name: name.to_owned(),
         value,
-        from: from(shelf, by),
+        by: by.clone(),
     };
     let mut values = Vec::new();
     if let Some(address) = &resolved.address {
@@ -187,18 +222,7 @@ fn uses(shelf: &Shelf, resolved: &Resolved) -> Uses {
         let value = may_be_shown(name).then(|| option_text(&option.value));
         values.push(said(name, value.flatten(), &option.by));
     }
-    let secrets = resolved
-        .secrets
-        .iter()
-        .map(|(purpose, reference)| said(purpose, None, &reference.by))
-        .collect();
-    Uses {
-        protocol: resolved.scheme.clone(),
-        opens: opens.map(str::to_owned),
-        why_not,
-        values,
-        secrets,
-    }
+    values
 }
 
 /// `text`, unless it is an address with a password in it.

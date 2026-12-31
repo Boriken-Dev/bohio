@@ -4,7 +4,7 @@ mod support;
 
 use std::collections::BTreeMap;
 
-use bohio_app_collection::{Record, Trusted};
+use bohio_app_collection::{Match, Profile, Record, Trusted};
 use coqui_peer::PeerId;
 use guatiao::{Timestamp, Value};
 
@@ -340,4 +340,64 @@ fn protocols_are_told_and_the_settings_of_one_as_a_schema() {
     assert!(unknown.err.contains("ssh"), "{unknown:?}");
     assert_eq!(unknown.out, "");
     assert!(home.is_empty());
+}
+
+/// A profile for what `matches` says, naming the user `user`.
+fn profile(id: &str, priority: i64, matches: Match, user: Option<&str>) -> Profile {
+    let mut row = Profile::default();
+    row.id = id.to_owned();
+    row.name = id.to_owned();
+    row.priority = priority;
+    row.matches = matches;
+    row.username = user.map(str::to_owned);
+    row
+}
+
+#[test]
+fn profiles_are_told_by_priority_with_what_each_gives() {
+    let home = kept();
+    let mut tagged = Match::default();
+    tagged.tags = vec!["ops".to_owned()];
+    let mut office = profile("office", 200, tagged, Some("root"));
+    office.secrets =
+        BTreeMap::from([("password".to_owned(), "secret:home/office#pw".to_owned())]);
+    home.keep(Record::Profile(office));
+    let mut front = Match::default();
+    front.host = Some("front.*".to_owned());
+    // Outranked by the host, which names a user too.
+    let mut low = profile("low", 1, front, Some("nobody"));
+    low.options.insert("compression".to_owned(), Value::from(true));
+    low.options
+        .insert("api_token".to_owned(), Value::from("t0ken-low"));
+    home.keep(Record::Profile(low));
+    let mut none = Match::default();
+    none.host = Some("nothing.*".to_owned());
+    home.keep(Record::Profile(profile("idle", 0, none, Some("ghost"))));
+
+    let all = home.binary(&["profiles"]);
+    assert_eq!(all.status, 0, "{all:?}");
+    let at = |words: &str| all.out.find(words).unwrap_or_else(|| panic!("{words}: {all:?}"));
+    assert!(at("office  (priority 200)") < at("low  (priority 1)"));
+    assert!(at("low  (priority 1)") < at("idle  (priority 0)  applies to no kept connection"));
+    assert_eq!(all.out.matches("no kept connection").count(), 1, "{all:?}");
+    for words in ["tags ops", "host front.*", "nobody", "ghost", "compression"] {
+        at(words);
+    }
+
+    let one = home.binary(&["profiles", "--for", "shell"]);
+    assert_eq!(one.status, 0, "{one:?}");
+    for words in ["office", "root", "password", "low", "compression"] {
+        assert!(one.out.contains(words), "{words}: {one:?}");
+    }
+    for words in ["nobody", "idle", "ghost"] {
+        assert!(!one.out.contains(words), "{words}: {one:?}");
+    }
+
+    let json = home.binary(&["profiles", "--for", "c-shell", "--format", "json"]);
+    assert!(json.out.contains("\"secrets\""), "{json:?}");
+    for said in [&all, &one, &json] {
+        assert!(!said.out.contains("secret:"), "{said:?}");
+        assert!(!said.out.contains("t0ken-low"), "{said:?}");
+    }
+    assert_eq!(home.binary(&["profiles", "--for", "nope"]).status, 2);
 }

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use guatiao::{FromValue, Schema, ToValue, Value};
 
-use crate::record::{Connection, Folder, Kind, Match, Profile};
+use crate::record::{Connection, Folder, Host, Kind, Match, Profile};
 use crate::store::Shelf;
 
 /// The rank of what the record itself states.
@@ -114,11 +114,7 @@ impl Shelf {
     /// What `row` would open with, kept or not.
     #[must_use]
     pub fn resolve(&self, row: &Connection) -> Resolved {
-        let host = row.parent.as_deref().and_then(|id| self.hosts.get(id));
-        let folders = match host {
-            Some(host) => self.folders_from(host.parent.as_deref()),
-            None => self.folders_from(row.parent.as_deref()),
-        };
+        let (host, folders, address) = self.placed(row);
         let mut said = vec![says!(row, Kind::Connection, OWN)];
         if let Some(source) = row.source.as_deref().and_then(|id| self.sources.get(id)) {
             said.push(account!(source, Kind::Source, SOURCE));
@@ -127,18 +123,7 @@ impl Shelf {
         said.extend(folders.iter().map(|row| says!(row, Kind::Folder, AROUND)));
 
         let own = || layer(Kind::Connection, &row.id);
-        let address = stated(row.address.as_ref(), own).or_else(|| {
-            let host = host?;
-            stated(host.address.as_ref(), || layer(Kind::Host, &host.id))
-        });
-        let target = Target {
-            kind: Kind::Connection,
-            scheme: Some(&row.scheme),
-            host: address.as_ref().map(|address| address.value.as_str()),
-            tags: &row.tags,
-            folder: path_of(&folders),
-        };
-        let ranked = self.rank(said, &target);
+        let ranked = self.rank(said, &target_of(row, address.as_ref(), &folders));
         Resolved {
             scheme: row.scheme.clone(),
             address: address.or(ranked.address),
@@ -146,6 +131,48 @@ impl Shelf {
             path: stated(row.path.as_ref(), own).or(ranked.path),
             ..ranked
         }
+    }
+
+    /// The host and the folders `row` is in, and the address it or its host states.
+    fn placed(&self, row: &Connection) -> (Option<&Host>, Vec<&Folder>, Option<Stated<String>>) {
+        let host = row.parent.as_deref().and_then(|id| self.hosts.get(id));
+        let folders = match host {
+            Some(host) => self.folders_from(host.parent.as_deref()),
+            None => self.folders_from(row.parent.as_deref()),
+        };
+        let own = || layer(Kind::Connection, &row.id);
+        let address = stated(row.address.as_ref(), own).or_else(|| {
+            let host = host?;
+            stated(host.address.as_ref(), || layer(Kind::Host, &host.id))
+        });
+        (host, folders, address)
+    }
+
+    /// Whether `profile` applies to the connection `row`, whether or not it gets to give it anything.
+    #[must_use]
+    pub fn applies_to(&self, profile: &Profile, row: &Connection) -> bool {
+        let (_, folders, address) = self.placed(row);
+        applies(&profile.matches, &target_of(row, address.as_ref(), &folders))
+    }
+
+    /// What the profile `id` states itself, for whatever it applies to.
+    #[must_use]
+    pub fn profile(&self, id: &str) -> Option<Resolved> {
+        let row = self.profiles.get(id)?;
+        let by = || layer(Kind::Profile, &row.id);
+        let mut resolved = Resolved {
+            scheme: row.scheme.clone().unwrap_or_default(),
+            address: stated(row.address.as_ref(), by),
+            port: stated(row.port.as_ref(), by),
+            path: stated(row.path.as_ref(), by),
+            username: stated(row.username.as_ref(), by),
+            via: stated(row.via.as_ref(), by),
+            driver: stated(row.driver.as_ref(), by),
+            ..Resolved::default()
+        };
+        merge(&mut resolved.secrets, &row.secrets, by);
+        merge(&mut resolved.options, &row.options, by);
+        Some(resolved)
     }
 
     /// What the host `id` states and inherits, whatever the protocol.
@@ -240,6 +267,21 @@ impl Shelf {
             merge(&mut resolved.options, says.options, by);
         }
         resolved
+    }
+}
+
+/// What profiles are matched against for a connection at `address` in `folders`.
+fn target_of<'a>(
+    row: &'a Connection,
+    address: Option<&'a Stated<String>>,
+    folders: &[&Folder],
+) -> Target<'a> {
+    Target {
+        kind: Kind::Connection,
+        scheme: Some(&row.scheme),
+        host: address.map(|address| address.value.as_str()),
+        tags: &row.tags,
+        folder: path_of(folders),
     }
 }
 

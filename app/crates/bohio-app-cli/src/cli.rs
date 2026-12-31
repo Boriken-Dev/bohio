@@ -35,6 +35,15 @@ pub enum Command {
     List(ListArgs),
     /// A terminal on a machine, in this console
     Connect(ConnectArgs),
+    /// The kept profiles, the highest priority first
+    Profiles {
+        /// Only those that give something to this connection, and what
+        #[arg(long = "for", value_name = "NAME-OR-ID")]
+        connection: Option<String>,
+        /// How it is written
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
     /// What this program opens by itself
     Protocols {
         /// How it is written
