@@ -18,7 +18,7 @@ enum Question { Certificate { certificates /* DER, its own first */, problem: Op
                 ServerKey { key, fingerprint }, Credentials { username: bool, protected: bool } }
 
 // The login
-LoginOptions::new(server_name).tls(Tls).shared(bool /* true */).exposed_password(bool /* false */).timeout(Duration /* 30 s */)
+LoginOptions::new(server_name).tls(Tls).shared(bool /* true */).sign_in(SignIn /* Any, Password, Account */).exposed_password(bool /* false */).timeout(Duration /* 30 s */)
 enum Tls { Never, Preferred(Trust) /* default: System */, Required(Trust) }
 enum Trust { System, Roots(..), Bundle(PathBuf), Certificate(..), .. }   // coqui-sslcontext's; Trust::roots_from_pem(&[u8])
 

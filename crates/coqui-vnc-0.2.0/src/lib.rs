@@ -52,7 +52,7 @@ pub use error::Error;
 pub use event::{Event, Feature, Lamps, ResizeAnswer, Screen, Video};
 pub use extension::{Exchange, Extension};
 pub use input::{Buttons, Key, Power};
-pub use login::{Credentials, Login, LoginOptions, Question, Tls, Trust};
+pub use login::{Credentials, Login, LoginOptions, Question, SignIn, Tls, Trust};
 pub use options::Options;
 pub use picture::{Picture, Rect};
 pub use pixel::PixelFormat;

@@ -36,6 +36,8 @@ mod security {
     pub(super) const RSA_AES_256: u32 = 129;
     pub(super) const RSA_AES_256_LOGIN_ONLY: u32 = 130;
 
+    /// The one of VeNCrypt that sends a user name and a password as they are.
+    pub(super) const PLAIN: u32 = 256;
     /// Those of VeNCrypt that begin TLS without a certificate, which protects from nobody who can stand in between.
     pub(super) const ANONYMOUS: [u32; 5] = [257, 258, 259, 264, 266];
     pub(super) const X509_NONE: u32 = 260;
@@ -60,6 +62,38 @@ impl Default for Tls {
     }
 }
 
+/// What a person logs in with, where a server takes several.
+///
+/// macOS shows the desktop at its screen to who knows its VNC password, and a user's own to who names an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum SignIn {
+    /// Whatever is best protected.
+    #[default]
+    Any,
+    /// The password of the server, with no user name.
+    Password,
+    /// A user name and a password.
+    Account,
+}
+
+impl SignIn {
+    /// Whether this kind of security asks for that. What RSA-AES asks for is only known later, and no login asks for nothing.
+    fn takes(self, kind: u32) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Password => !matches!(
+                kind,
+                security::DIFFIE_HELLMAN
+                    | security::X509_PLAIN
+                    | security::PLAIN
+                    | security::MS_LOGON_2
+            ),
+            Self::Account => !matches!(kind, security::VNC | security::X509_VNC),
+        }
+    }
+}
+
 /// How to log in.
 #[derive(Debug, Clone)]
 pub struct LoginOptions {
@@ -67,6 +101,7 @@ pub struct LoginOptions {
     tls: Tls,
     shared: bool,
     exposed: bool,
+    sign_in: SignIn,
     limit: Duration,
 }
 
@@ -79,6 +114,7 @@ impl LoginOptions {
             tls: Tls::default(),
             shared: true,
             exposed: false,
+            sign_in: SignIn::Any,
             limit: Duration::from_secs(30),
         }
     }
@@ -97,8 +133,15 @@ impl LoginOptions {
         self
     }
 
-    /// Whether to use MS-Logon II where the server has nothing better. Whoever records that login can read the user name
-    /// and the password from it. By default it is not used.
+    /// What the person logs in with. A server that takes only something else is not logged into.
+    #[must_use]
+    pub fn sign_in(mut self, sign_in: SignIn) -> Self {
+        self.sign_in = sign_in;
+        self
+    }
+
+    /// Whether to use MS-Logon II, or VeNCrypt's login without encryption, where the server has nothing better. Whoever
+    /// records either can read the user name and the password from it. By default neither is used.
     #[must_use]
     pub fn exposed_password(mut self, exposed: bool) -> Self {
         self.exposed = exposed;
@@ -141,11 +184,13 @@ impl LoginOptions {
                 security::NONE,
             ]);
             if self.exposed {
-                order.push(security::MS_LOGON_2);
+                // Within VeNCrypt, which without TLS is of use for nothing else.
+                order.extend([security::MS_LOGON_2, security::PLAIN, security::VENCRYPT]);
             }
         }
         order
             .into_iter()
+            .filter(|kind| self.sign_in.takes(*kind))
             .find(has)
             .ok_or_else(|| Error::NoCommonSecurity {
                 offered: offered.to_vec(),
@@ -510,7 +555,7 @@ impl Login {
             security::NONE if self.version < Version::V3_8 => self.enter()?,
             security::NONE | security::X509_NONE => Stage::Result,
             security::VNC | security::X509_VNC => Stage::Challenge,
-            security::X509_PLAIN => Stage::PlainLogin,
+            security::X509_PLAIN | security::PLAIN => Stage::PlainLogin,
             security::RSA_AES => variant(false, true),
             security::RSA_AES_LOGIN_ONLY => variant(false, false),
             security::RSA_AES_256 => variant(true, true),
@@ -591,7 +636,7 @@ impl Login {
                 offered.retain(|kind| *kind != security::VENCRYPT);
                 let kind = self.options.choose(&offered)?;
                 self.output.extend(kind.to_be_bytes());
-                if kind > 255 {
+                if kind > security::PLAIN {
                     Stage::TlsAccepted(kind)
                 } else {
                     self.begin(kind)?

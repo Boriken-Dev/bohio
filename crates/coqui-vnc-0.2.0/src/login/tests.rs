@@ -135,6 +135,41 @@ fn the_best_security_is_chosen_whatever_the_order() {
 }
 
 #[test]
+fn a_person_may_choose_what_to_log_in_with() {
+    // As macOS offers them.
+    let mac = [30, 33, 36, 35, 2];
+    let with = |sign_in| options().sign_in(sign_in);
+    assert_eq!(with(SignIn::Any).choose(&mac).unwrap(), 30);
+    assert_eq!(with(SignIn::Password).choose(&mac).unwrap(), 2);
+    assert_eq!(with(SignIn::Account).choose(&mac).unwrap(), 30);
+    assert!(with(SignIn::Account).choose(&[2]).is_err());
+    assert!(with(SignIn::Password).choose(&[30]).is_err());
+    assert_eq!(with(SignIn::Account).choose(&[2, 1]).unwrap(), 1);
+}
+
+#[test]
+fn a_login_without_encryption_is_taken_only_by_who_asks_for_it() {
+    let kinds = [&[1][..], &256_u32.to_be_bytes()].concat();
+    let received: [&[u8]; 5] = [V3_8, &[1, 19], &[0, 2], &[0], &kinds];
+    assert!(after(options(), &received).is_err());
+    for tls in [Tls::Never, Tls::default()] {
+        let exposed = options().tls(tls).exposed_password(true);
+        let mut login = after(exposed, &received).unwrap();
+        let asked = Question::Credentials {
+            username: true,
+            protected: false,
+        };
+        assert_eq!(login.question(), Some(&asked));
+        login.take_output();
+        login.log_in(&who()).unwrap();
+        assert_eq!(login.take_output(), b"\0\0\0\x08\0\0\0\x06somebodysecret");
+        login.receive(OK).unwrap();
+        login.receive(&desktop()).unwrap();
+        assert!(login.is_done());
+    }
+}
+
+#[test]
 fn anonymous_tls_is_told_apart() {
     let kinds = [&[1][..], &258_u32.to_be_bytes()].concat();
     let refused = after(options(), &[V3_8, &[2, 19, 2], &[0, 2], &[0], &kinds]);

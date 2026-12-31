@@ -1,4 +1,4 @@
-# coqui-idrac-console/. at 03a2ea41a47e90226bf8e357f352bf09c48e60dd, with what it inherits written out.
+# coqui-idrac-console/. at b35a79d720cd76fa46383bd761e65e3813cf70fe, with what it inherits written out.
 [package]
 name = "coqui-idrac-console"
 description = "The virtual console and virtual media of a Dell iDRAC9"
@@ -21,7 +21,7 @@ features = ["reqwest", "stream"]
 [dependencies.coqui-vnc]
 version = "0.2"
 git = "https://github.com/Boriken-Dev/coqui-vnc.git"
-rev = "3e098ee1c5961e424254b8b0554738d17104147e"
+rev = "14490ad06a3b28030ee0730212928c9c010b8241"
 default-features = false
 [dependencies.futures]
 version = "0.3"

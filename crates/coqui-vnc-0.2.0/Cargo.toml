@@ -1,4 +1,4 @@
-# coqui-vnc/. at 3e098ee1c5961e424254b8b0554738d17104147e, with what it inherits written out.
+# coqui-vnc/. at 14490ad06a3b28030ee0730212928c9c010b8241, with what it inherits written out.
 [package]
 name = "coqui-vnc"
 description = "VNC (RFB) for clients: pictures, input, clipboard, sound and encrypted logins, without I/O of its own"

@@ -258,7 +258,7 @@ dependencies = [
 [[package]]
 name = "coqui-vnc"
 version = "0.2.0"
-source = "git+https://github.com/Boriken-Dev/coqui-vnc.git?rev=3e098ee1c5961e424254b8b0554738d17104147e#3e098ee1c5961e424254b8b0554738d17104147e"
+source = "git+https://github.com/Boriken-Dev/coqui-vnc.git?rev=14490ad06a3b28030ee0730212928c9c010b8241#14490ad06a3b28030ee0730212928c9c010b8241"
 dependencies = [
  "aes",
  "coqui-sslcontext",
