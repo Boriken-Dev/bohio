@@ -33,7 +33,7 @@ pub struct Cli {
 pub enum Command {
     /// What is kept
     List(ListArgs),
-    /// A terminal on a machine, in this console
+    /// A terminal on a machine in this console, or its screen in the app
     Connect(ConnectArgs),
     /// The kept profiles, the highest priority first
     Profiles {
@@ -113,9 +113,12 @@ pub struct ConnectArgs {
     /// The key that begins an escape, `ctrl-X`, or `none`
     #[arg(long, value_name = "KEY", default_value = "ctrl-]")]
     pub escape: Escape,
-    /// Pass bytes through although input or output is not a terminal; a node set to show its screen opens a terminal
+    /// A terminal here, also of a machine set to show its screen; bytes pass through where input or output is no terminal
     #[arg(long)]
     pub terminal: bool,
+    /// Open it in the app, also where it would be a terminal
+    #[arg(long, conflicts_with = "terminal")]
+    pub gui: bool,
 }
 
 /// The key that begins an escape.
@@ -214,5 +217,7 @@ mod tests {
     fn connect_needs_a_name_or_an_id() {
         assert!(Cli::try_parse_from(["bohio-app-cli", "connect"]).is_err());
         assert!(Cli::try_parse_from(["bohio-app-cli", "connect", "--id", "x"]).is_ok());
+        let both = ["bohio-app-cli", "connect", "--gui", "--terminal", "x"];
+        assert!(Cli::try_parse_from(both).is_err());
     }
 }

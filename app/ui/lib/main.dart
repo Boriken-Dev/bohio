@@ -36,7 +36,7 @@ Future<void> main(List<String> arguments) async {
     core,
     ownTerminal: phone ? null : OwnTerminal(config: config),
   );
-  if (requestOf(arguments) case final request?) sessions.open(request);
+  openAsked(sessions, arguments);
   final links = phone ? SystemLinks() : null;
   final notifier = phone ? null : AppNotifier(appName: brand.name);
   WindowsHost.run(

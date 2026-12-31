@@ -351,8 +351,8 @@ class _HomeState extends State<Home> {
   /// Opens what a later start of the app was to open, and comes to the front.
   Future<void> _startAgain(SecondStart start) async {
     if (!await start.take() || !mounted) return;
-    if (requestOf(start.args) case final request?) {
-      _sessions.open(request);
+    final notices = ShellNotices.maybeOf(context);
+    if (openAsked(_sessions, start.args, notices: notices)) {
       _frame.frame?.select('sessions');
     }
     await _window?.raise();

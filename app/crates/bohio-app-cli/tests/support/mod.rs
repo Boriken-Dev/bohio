@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bohio_app_cli::{Ask, Cli, Input, Places, World};
+use bohio_app_cli::{Ask, Cli, Input, Places, Start, World};
 use bohio_app_collection::{Collection, Connection, Folder, Host, Record, Setup};
 use clap::Parser;
 use guatiao::Value;
@@ -104,6 +104,8 @@ pub struct Said {
     pub status: i32,
     pub out: String,
     pub err: String,
+    /// What the app was started with, each time.
+    pub started: Vec<Vec<String>>,
 }
 
 impl From<Output> for Said {
@@ -112,6 +114,7 @@ impl From<Output> for Said {
             status: output.status.code().expect("a status"),
             out: String::from_utf8(output.stdout).expect("text"),
             err: String::from_utf8(output.stderr).expect("text"),
+            started: Vec::new(),
         }
     }
 }
@@ -147,6 +150,18 @@ impl Ask for Person {
             self.hidden.push(prompt.to_owned());
         }
         self.answers.pop_front().map(str::to_owned)
+    }
+}
+
+/// Stands for the app, which no test starts: what it would be started with is kept.
+#[derive(Default)]
+pub struct NoApp(pub Vec<Vec<String>>);
+
+impl Start for NoApp {
+    fn start(&mut self, arguments: &[std::ffi::OsString]) -> Result<(), String> {
+        let text = arguments.iter().map(|each| each.to_string_lossy().into_owned());
+        self.0.push(text.collect());
+        Ok(())
     }
 }
 
@@ -220,6 +235,7 @@ pub fn run_until(
     let cli =
         Cli::try_parse_from(std::iter::once(&"bohio-app-cli").chain(args)).expect("it parses");
     let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut app = NoApp::default();
     let (over, ended) = mpsc::channel::<()>();
     let late = Arc::clone(stop);
     let watch = thread::spawn(move || {
@@ -237,6 +253,7 @@ pub fn run_until(
             out: &mut out,
             err: &mut err,
             ask: person.map(|person| person as &mut dyn Ask),
+            app: &mut app,
             input,
             stop: Arc::clone(stop),
         },
@@ -247,6 +264,7 @@ pub fn run_until(
         status: i32::from(status),
         out: String::from_utf8_lossy(&out).into_owned(),
         err: String::from_utf8_lossy(&err).into_owned(),
+        started: app.0,
     };
     assert!(!late, "it did not end: {said:?}");
     said

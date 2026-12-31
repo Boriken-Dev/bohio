@@ -7,7 +7,7 @@ on a computer with no screen too. It uses the same core and the same files as th
 
 ```
 bohio-app-cli list [--tag T]... [--folder NAME-OR-ID] [--resolve] [--format text|json]
-bohio-app-cli connect NAME-OR-ADDRESS [--id ID] [--escape ctrl-X|none] [--terminal]
+bohio-app-cli connect NAME-OR-ADDRESS [--id ID] [--escape ctrl-X|none] [--terminal | --gui]
 bohio-app-cli profiles [--for NAME-OR-ID] [--format text|json]
 bohio-app-cli protocols [--format text|json]
 bohio-app-cli schema SCHEME
@@ -28,8 +28,10 @@ bohio-app-cli licences
   port, and whether all of it crosses in the clear.
 - `schema` writes the settings of one protocol as a JSON Schema, without the secrets and without what the address says.
 - `connect` takes a kept connection's name first, else an address as the app takes it (`host:7600`,
-  `ssh://ana@host`, `serial://COM3`). Several of one name are listed with their ids; `--id` picks one. What only opens
-  a screen is for the app.
+  `ssh://ana@host`, `serial://COM3`). Several of one name are listed with their ids; `--id` picks one.
+  - A machine that shows a screen opens in the app, which has to be beside this program or on the search path. A kept
+    connection is told to it by its id. `--gui` opens anything there; `--terminal` opens a terminal here, where the
+    machine has one.
   - `Ctrl-]` then `.` ends the session, `Ctrl-]` then `?` helps, `Ctrl-]` twice sends it. `--escape` changes the key.
   - With input or output that is no terminal, `--terminal` is needed; the bytes then pass through untouched, and the
     session ends when the program on the other side does.

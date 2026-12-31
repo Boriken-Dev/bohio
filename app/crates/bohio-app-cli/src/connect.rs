@@ -1,5 +1,6 @@
-//! A terminal on a machine, in this console or through pipes.
+//! A terminal on a machine, in this console or through pipes; a screen is the app's.
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -21,8 +22,15 @@ const PAUSE: Duration = Duration::from_millis(50);
 /// The longest an end that was asked for is waited for.
 const TO_END: Duration = Duration::from_secs(5);
 
-/// What the person named.
+/// Where what the person named is opened.
 enum Target {
+    Here(Here),
+    /// In the app, which is told this.
+    App(Vec<OsString>),
+}
+
+/// What is opened in this console.
+enum Here {
     Saved { id: String, surface: Surface },
     Address(String),
 }
@@ -32,6 +40,10 @@ pub(crate) fn connect(
     args: &ConnectArgs,
     world: &mut World<'_>,
 ) -> Result<u8, Failure> {
+    let target = match find(places, args, world)? {
+        Target::App(told) => return show(places, told, world),
+        Target::Here(target) => target,
+    };
     let console = matches!(world.input, Input::Console);
     if !console && !args.terminal {
         return Err(Failure::usage(
@@ -39,18 +51,17 @@ pub(crate) fn connect(
              --terminal passes the bytes through as they are",
         ));
     }
-    let target = find(places, args, world)?;
     places.prepare()?;
     let core = BohioApp::new(&places.settings()).map_err(Failure::failed)?;
     let size = console.then(console::size).flatten();
     let (id, address) = match target {
-        Target::Saved { id, surface } => {
+        Here::Saved { id, surface } => {
             let id = core
                 .open_saved_showing(&id, sized(surface, size))
                 .map_err(Failure::failed)?;
             (id, None)
         }
-        Target::Address(address) => {
+        Here::Address(address) => {
             let surface = sized(terminal(), size);
             let id = core
                 .open(Open::new(&address, surface))
@@ -72,6 +83,17 @@ pub(crate) fn connect(
         size,
     }
     .follow(address.as_deref(), world)
+}
+
+/// Has the app open what `what` says.
+fn show(places: &Places, what: Vec<OsString>, world: &mut World<'_>) -> Result<u8, Failure> {
+    let mut told = Vec::new();
+    if let Some(config) = &places.config {
+        told.extend(["--config".into(), config.clone().into_os_string()]);
+    }
+    told.extend(what);
+    world.app.start(&told).map_err(Failure::failed)?;
+    Ok(0)
 }
 
 /// The kept connection or the address `args` name.
@@ -104,13 +126,13 @@ fn find(places: &Places, args: &ConnectArgs, world: &mut World<'_>) -> Result<Ta
                 text::clean(&connection.name)
             )));
         }
-        return saved(&shelf, connection, args.terminal);
+        return saved(&shelf, connection, args);
     }
     let found: Vec<&Connection> = shelf.connections.values().filter(named).collect();
     let address = args.target.clone().unwrap_or_default();
     match found.as_slice() {
         [] => {}
-        [connection] => return saved(&shelf, connection, args.terminal),
+        [connection] => return saved(&shelf, connection, args),
         several => {
             let rows: Vec<Vec<String>> = several
                 .iter()
@@ -135,8 +157,8 @@ fn find(places: &Places, args: &ConnectArgs, world: &mut World<'_>) -> Result<Ta
                 "an address with a secret in it is not taken here; leave it out and it is asked for",
             ));
         }
-        // What may hold a password is not said back.
-        Err(_) if address.contains('@') => {
+        // What may hold a password, before an `@` or among its options, is not said back.
+        Err(_) if address.contains(['@', '?', '=']) => {
             return Err(Failure::usage(
                 "no connection has that name, and as an address it does not read",
             ));
@@ -148,30 +170,57 @@ fn find(places: &Places, args: &ConnectArgs, world: &mut World<'_>) -> Result<Ta
         let words = format!("no connection is named {}", quoted(&address));
         return Err(Failure::usage(words));
     }
-    if !bohio_app::has_a_terminal(&address) {
-        return Err(screen(&quoted(&address)));
+    let screen = matches!(
+        bohio_app::usual_surface(&address),
+        Surface::Desktop { .. }
+    );
+    if args.gui || (screen && !args.terminal) {
+        // What does not read may hold a secret, which goes on no command line.
+        if let Err(why) = Typed::read(&address) {
+            return Err(Failure::usage(format!(
+                "no connection is named {}, and as an address it does not open: {why}",
+                quoted(&address)
+            )));
+        }
+        let mut told: Vec<OsString> = Vec::new();
+        if screen {
+            told.push("--screen".into());
+        }
+        told.push(address.into());
+        return Ok(Target::App(told));
     }
-    Ok(Target::Address(address))
+    if screen && !bohio_app::has_a_terminal(&address) {
+        return Err(no_terminal(&quoted(&address)));
+    }
+    Ok(Target::Here(Here::Address(address)))
 }
 
-fn saved(shelf: &Shelf, connection: &Connection, any: bool) -> Result<Target, Failure> {
+fn saved(shelf: &Shelf, connection: &Connection, args: &ConnectArgs) -> Result<Target, Failure> {
     let resolved = shelf.resolve(connection);
     let request = bohio_app::request_of(&resolved).map_err(Failure::failed)?;
+    let screen = matches!(request.surface, Surface::Desktop { .. });
+    if args.gui || (screen && !args.terminal) {
+        // By its id alone: the app reads what is kept for itself.
+        return Ok(Target::App(vec![
+            "--id".into(),
+            connection.id.clone().into(),
+        ]));
+    }
     let surface = match request.surface {
         // A machine that has both has a terminal whatever its connection is set to show.
-        Surface::Desktop { .. } if any && bohio_app::has_a_terminal(&request.address) => terminal(),
-        Surface::Desktop { .. } => return Err(screen(&text::clean(&connection.name))),
+        Surface::Desktop { .. } if bohio_app::has_a_terminal(&request.address) => terminal(),
+        Surface::Desktop { .. } => return Err(no_terminal(&text::clean(&connection.name))),
         surface => surface,
     };
-    Ok(Target::Saved {
+    Ok(Target::Here(Here::Saved {
         id: connection.id.clone(),
         surface,
-    })
+    }))
 }
 
-fn screen(what: &str) -> Failure {
+fn no_terminal(what: &str) -> Failure {
     Failure::failed(format!(
-        "{what} opens a screen, which the command line does not show; use the Bohío app"
+        "{what} shows a screen and has no terminal; without --terminal the Bohío app opens it"
     ))
 }
 

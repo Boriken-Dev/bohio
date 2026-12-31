@@ -282,10 +282,12 @@ fn serve_listens_where_the_app_was_told_and_ends_in_order_when_asked_to() {
     let serving = thread::spawn({
         let (mut out, mut err, stop) = (out.clone(), err.clone(), Arc::clone(&stop));
         move || {
+            let mut app = NoApp::default();
             let world = World {
                 out: &mut out,
                 err: &mut err,
                 ask: None,
+                app: &mut app,
                 input: Input::Console,
                 stop,
             };

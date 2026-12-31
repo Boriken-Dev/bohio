@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod about;
+mod app;
 mod ask;
 mod cli;
 mod connect;
@@ -27,6 +28,7 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+pub use app::{Installed, Start};
 pub use ask::{Ask, Device};
 pub use cli::{
     Cli, Command, ConnectArgs, Escape, Format, GuestsCommand, ListArgs, ServeArgs, TrustedCommand,
@@ -49,6 +51,8 @@ pub struct World<'a> {
     pub err: &'a mut dyn Write,
     /// Who answers what only a person can; `None` where there is nobody to ask.
     pub ask: Option<&'a mut dyn Ask>,
+    /// What shows a screen.
+    pub app: &'a mut dyn Start,
     /// What a terminal session reads.
     pub input: Input,
     /// Set from outside once the run is to end.

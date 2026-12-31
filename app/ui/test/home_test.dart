@@ -3510,5 +3510,7 @@ void main() {
       requestOf(['-psn_0_1', 'there']),
       const Open(address: 'there', surface: OpenSurfaceTerminal()),
     );
+    expect(keptOf(['--config', 'my.cfg', '--id', 'box']), 'box');
+    expect(requestOf(['--id', 'box']), isNull);
   });
 }

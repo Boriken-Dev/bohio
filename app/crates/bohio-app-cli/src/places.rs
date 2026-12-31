@@ -11,7 +11,7 @@ use bohio_app_collection::{Setup, SetupError};
 const COMPANY: &str = "Boriken Dev";
 const PRODUCT: &str = "Bohio";
 const APPLICATION: &str = "dev.boriken.bohio";
-const BINARY: &str = "bohio-app";
+pub(crate) const BINARY: &str = "bohio-app";
 
 /// The folder with the collection and the app's key, and the files in it.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -5,11 +5,12 @@
 mod log;
 
 use std::io::{self, IsTerminal};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bohio_app_cli::{Ask, Cli, Command, Device, Input, Places, World, run};
+use bohio_app_cli::{Ask, Cli, Command, Device, Input, Installed, Places, World, run};
 use clap::Parser;
 
 fn main() -> ExitCode {
@@ -40,6 +41,9 @@ fn main() -> ExitCode {
         Command::Connect(_) => Device::open(),
         _ => None,
     };
+    let beside = std::env::current_exe().ok();
+    let beside = beside.and_then(|program| program.parent().map(Path::to_path_buf));
+    let mut app = Installed::new(beside, std::env::var_os("PATH"));
     let (input, mut out, mut err) = (io::stdin(), io::stdout(), io::stderr());
     let input = if input.is_terminal() && out.is_terminal() {
         Input::Console
@@ -50,6 +54,7 @@ fn main() -> ExitCode {
         out: &mut out,
         err: &mut err,
         ask: device.as_mut().map(|device| device as &mut dyn Ask),
+        app: &mut app,
         input,
         stop,
     };
