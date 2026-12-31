@@ -52,6 +52,14 @@
       },
       "description": "The names of the secrets that were in it. They are in none of the fields.",
       "default": []
+    },
+    "not_taken": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What it says that is not taken over, and why: a sentence each, for a person.",
+      "default": []
     }
   },
   "additionalProperties": false

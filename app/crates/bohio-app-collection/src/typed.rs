@@ -31,6 +31,9 @@ pub struct Typed {
     /// The names of the secrets that were in it. They are in none of the fields.
     #[map(default)]
     pub left_out: Vec<String>,
+    /// What it says that is not taken over, and why: a sentence each, for a person.
+    #[map(default)]
+    pub not_taken: Vec<String>,
 }
 
 /// Every protocol read alike: a host, or a path in place of one, such as a device's.
@@ -119,6 +122,7 @@ impl Typed {
                     _ => "password".to_owned(),
                 })
                 .collect(),
+            not_taken: Vec::new(),
         };
         if typed.scheme.as_deref() == Some("vnc") {
             typed.as_vnc()?;
@@ -210,6 +214,11 @@ fn remote_desktop(text: &str) -> Option<Result<Typed, String>> {
                 username: desktop.username,
                 options: desktop.options,
                 left_out: desktop.secrets,
+                not_taken: desktop
+                    .left
+                    .iter()
+                    .map(|(name, why)| format!("{name}: {why}"))
+                    .collect(),
             }),
     )
 }
@@ -446,6 +455,9 @@ mod tests {
         ];
         let options = options.map(|(name, value): (_, Value)| (name.to_owned(), value));
         assert_eq!(it.options, BTreeMap::from(options));
+        assert!(it.not_taken.is_empty(), "{:?}", it.not_taken);
+        let lost = Typed::read("rdp://full%20address=s:a&use%20multimon=i:1").unwrap();
+        assert_eq!(lost.not_taken, ["use multimon: one screen is shown"]);
 
         let why = Typed::read("rdp://full%20address=s:a&remoteapplicationmode=i:1").unwrap_err();
         assert!(why.contains("program"), "{why}");

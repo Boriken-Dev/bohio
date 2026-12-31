@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - The app, for Windows and Linux: terminals and screens of other machines in tabs, panes and windows, and the connections kept
   for them in folders, with hosts and profiles they take settings from.
+- A VNC screen that a web server carries in a WebSocket opens with the path of that in the connection's settings.
+- A pasted Remote Desktop link says which of its settings are not taken over.
 - `vnc://host:1` is the display 1, and the settings of standard `vnc://` links are read.
 - Shells and programs of this computer, `shell:///FOLDER`.
 - The vaults are locked when the computer is locked or goes to sleep; this can be turned off.
