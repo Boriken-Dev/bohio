@@ -75,7 +75,7 @@ yet. It needs the Rust target `wasm32-unknown-unknown`.
 ```sh
 cd ui
 dart run guatiao_intake:web       # web/guatiao_intake.wasm: values and forms in a browser
-dart run caney:fonts --yes        # the engine's fallback fonts, so the page asks no other host for them
+dart run caney:fonts --yes        # the engine's fallback fonts and a monospace one, so the page asks no other host for them
 flutter build web
 ```
 
