@@ -214,12 +214,16 @@ fn what_shows_a_screen_is_the_apps_and_a_kept_one_is_told_by_its_id() {
     let home = Home::new();
     let mut screen = connection("c-screen", "screen", "vnc", None);
     screen.address = Some("10.0.0.9".to_owned());
-    screen.secrets.insert("password".to_owned(), "secret:home/screen#pw".to_owned());
+    screen
+        .secrets
+        .insert("password".to_owned(), "secret:home/screen#pw".to_owned());
     home.keep(Record::Connection(screen));
     let mut windows = connection("c-win", "windows", "nt", None);
     windows.address = Some("win.example".to_owned());
     windows.username = Some("ana".to_owned());
-    windows.options.insert("show".to_owned(), terminal_surface());
+    windows
+        .options
+        .insert("show".to_owned(), terminal_surface());
     home.keep(Record::Connection(windows));
 
     let told = |args: &[&str]| {
@@ -229,7 +233,10 @@ fn what_shows_a_screen_is_the_apps_and_a_kept_one_is_told_by_its_id() {
         said.started[0].clone()
     };
     assert_eq!(told(&["connect", "screen"]), ["--id", "c-screen"]);
-    assert_eq!(told(&["connect", "--gui", "--id", "c-win"]), ["--id", "c-win"]);
+    assert_eq!(
+        told(&["connect", "--gui", "--id", "c-win"]),
+        ["--id", "c-win"]
+    );
     let vnc = "vnc://10.0.0.9";
     assert_eq!(told(&["connect", vnc]), ["--screen", vnc]);
     let nt = "nt://ana@win.example";

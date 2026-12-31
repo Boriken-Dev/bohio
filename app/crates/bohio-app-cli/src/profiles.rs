@@ -106,9 +106,8 @@ fn write_text(rows: &[Row], world: &mut World<'_>) -> Result<(), Failure> {
             head.push_str("  applies to no kept connection");
         }
         writeln!(world.out, "{}", text::clean(&head))?;
-        let cells = |name: &str, value: String| {
-            vec![String::new(), text::clean(name), text::clean(&value)]
-        };
+        let cells =
+            |name: &str, value: String| vec![String::new(), text::clean(name), text::clean(&value)];
         let mut table = vec![cells("applies to", asked(&row.applies_to))];
         table.extend(row.gives.iter().map(|gives| {
             let value = gives.value.clone();

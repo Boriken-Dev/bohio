@@ -159,7 +159,9 @@ pub struct NoApp(pub Vec<Vec<String>>);
 
 impl Start for NoApp {
     fn start(&mut self, arguments: &[std::ffi::OsString]) -> Result<(), String> {
-        let text = arguments.iter().map(|each| each.to_string_lossy().into_owned());
+        let text = arguments
+            .iter()
+            .map(|each| each.to_string_lossy().into_owned());
         self.0.push(text.collect());
         Ok(())
     }

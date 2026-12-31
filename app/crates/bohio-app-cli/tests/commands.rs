@@ -359,14 +359,14 @@ fn profiles_are_told_by_priority_with_what_each_gives() {
     let mut tagged = Match::default();
     tagged.tags = vec!["ops".to_owned()];
     let mut office = profile("office", 200, tagged, Some("root"));
-    office.secrets =
-        BTreeMap::from([("password".to_owned(), "secret:home/office#pw".to_owned())]);
+    office.secrets = BTreeMap::from([("password".to_owned(), "secret:home/office#pw".to_owned())]);
     home.keep(Record::Profile(office));
     let mut front = Match::default();
     front.host = Some("front.*".to_owned());
     // Outranked by the host, which names a user too.
     let mut low = profile("low", 1, front, Some("nobody"));
-    low.options.insert("compression".to_owned(), Value::from(true));
+    low.options
+        .insert("compression".to_owned(), Value::from(true));
     low.options
         .insert("api_token".to_owned(), Value::from("t0ken-low"));
     home.keep(Record::Profile(low));
@@ -376,7 +376,11 @@ fn profiles_are_told_by_priority_with_what_each_gives() {
 
     let all = home.binary(&["profiles"]);
     assert_eq!(all.status, 0, "{all:?}");
-    let at = |words: &str| all.out.find(words).unwrap_or_else(|| panic!("{words}: {all:?}"));
+    let at = |words: &str| {
+        all.out
+            .find(words)
+            .unwrap_or_else(|| panic!("{words}: {all:?}"))
+    };
     assert!(at("office  (priority 200)") < at("low  (priority 1)"));
     assert!(at("low  (priority 1)") < at("idle  (priority 0)  applies to no kept connection"));
     assert_eq!(all.out.matches("no kept connection").count(), 1, "{all:?}");
@@ -419,7 +423,12 @@ fn a_connection_is_added_renamed_and_moved() {
     assert!(home.is_empty(), "nothing was made");
 
     home.keep(folder("prod", "Prod", None));
-    home.keep(Record::Host(host("front", "front-1", "front.example", None)));
+    home.keep(Record::Host(host(
+        "front",
+        "front-1",
+        "front.example",
+        None,
+    )));
     let done = |args: &[&str]| {
         let said = home.binary(args);
         assert_eq!(said.status, 0, "{args:?}: {said:?}");
@@ -471,7 +480,11 @@ fn remove_asks_and_takes_what_the_app_does() {
     let mut no = Person::answering(["no"]);
     let said = run(&home, &["remove", "Web"], Some(&mut no), typed(""));
     assert_eq!(said.status, 1, "{said:?}");
-    assert!(no.heard.contains("moves out of it: front-1."), "{}", no.heard);
+    assert!(
+        no.heard.contains("moves out of it: front-1."),
+        "{}",
+        no.heard
+    );
     let mut gave_up = Person::default();
     let said = run(&home, &["remove", "Web"], Some(&mut gave_up), typed(""));
     assert_eq!(said.status, 130, "{said:?}");

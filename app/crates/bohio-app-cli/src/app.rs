@@ -43,7 +43,8 @@ impl Installed {
             .find(|app| app.is_file());
         found.ok_or_else(|| {
             let beside = self.beside.as_ref();
-            let beside = beside.map(|folder| format!("beside this program in {}, or ", folder.display()));
+            let beside =
+                beside.map(|folder| format!("beside this program in {}, or ", folder.display()));
             format!(
                 "the Bohío app is not installed: there is no {file} {}on the search path (PATH)",
                 beside.unwrap_or_default()
@@ -84,7 +85,10 @@ mod tests {
         let search = env::join_paths([other.path()]).unwrap();
         let app = Installed::new(Some(beside.path().to_owned()), Some(search));
         let words = app.find().unwrap_err();
-        assert!(words.contains(&beside.path().display().to_string()), "{words}");
+        assert!(
+            words.contains(&beside.path().display().to_string()),
+            "{words}"
+        );
         assert!(words.contains("PATH"), "{words}");
         fs::write(other.path().join(&file), "").unwrap();
         assert_eq!(app.find(), Ok(other.path().join(&file)));
