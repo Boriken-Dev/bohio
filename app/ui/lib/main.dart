@@ -15,7 +15,14 @@ import 'src/start.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
-  final (folder, config) = await _places();
+  final (folder, config) = await _places(configOf(arguments));
+  // One window for one folder and settings. Where the first cannot be reached, this one opens beside it and does without what only one may have.
+  final claim = await OneApp.claim(
+    app: 'dev.boriken.bohio',
+    key: [folder, ?config].join('\n'),
+    args: arguments,
+  );
+  if (claim is OneAppHandedOver) exit(0);
   final core = await NativeCore.start(
     '$folder/client.key',
     collection: '$folder/collection.sqlite3',
@@ -25,15 +32,23 @@ Future<void> main(List<String> arguments) async {
   final sessions = Sessions(core);
   if (requestOf(arguments) case final request?) sessions.open(request);
   final phone = Platform.isAndroid || Platform.isIOS;
+  final notifier = phone ? null : AppNotifier(appName: brand.name);
   WindowsHost.run(
     BohioUi(
       sessions: sessions,
       layout: fileLayoutStore('$folder/layout.json'),
       television: arguments.contains('--television'),
+      notifier: notifier,
+      starts: claim is OneAppFirst ? claim.starts : null,
     ),
     mainWindow: phone
         ? null
-        : MainWindow(size: const Size(1200, 800), title: brand.name),
+        : MainWindow(
+            size: const Size(1200, 800),
+            title: brand.name,
+            // A notice that is left would open nothing.
+            lastWork: () async => notifier?.dispose(),
+          ),
     places: phone ? null : WindowPlaces(fileLayoutStore('$folder/window.json')),
   );
 }
@@ -41,8 +56,9 @@ Future<void> main(List<String> arguments) async {
 /// The folder the app keeps what is its own in, and the `bohio-app.cfg` it reads in place of the system's and the
 /// user's.
 ///
-/// `BOHIO_APP_HOME` names the folder, and then nothing outside of it is read. `BOHIO_APP_CONFIG` names the `bohio-app.cfg`.
-Future<(String, String?)> _places() async {
+/// `BOHIO_APP_HOME` names the folder, and then nothing outside of it is read. `--config`, else `BOHIO_APP_CONFIG`, names the
+/// `bohio-app.cfg`.
+Future<(String, String?)> _places(String? named) async {
   String? said(String name) => switch (Platform.environment[name]) {
     null || '' => null,
     final text => text,
@@ -53,7 +69,9 @@ Future<(String, String?)> _places() async {
               ? await getApplicationSupportDirectory()
               : Directory(home))
           .create(recursive: true);
-  var config = said('BOHIO_APP_CONFIG');
+  var config = named == null
+      ? said('BOHIO_APP_CONFIG')
+      : File(named).absolute.path;
   if (config == null && home != null) {
     final own = File('${folder.path}/bohio-app.cfg');
     if (!own.existsSync()) {
@@ -70,6 +88,8 @@ class BohioUi extends StatefulWidget {
     required this.sessions,
     this.layout,
     this.television = false,
+    this.notifier,
+    this.starts,
   });
 
   final Sessions sessions;
@@ -80,6 +100,12 @@ class BohioUi extends StatefulWidget {
   /// Seen from across a room and steered with a remote. It is dark there until the person says otherwise: a television
   /// says that it is light whatever its person likes.
   final bool television;
+
+  /// What tells the person of something while they do not look at the window.
+  final AppNotifier? notifier;
+
+  /// The later starts of the app.
+  final Stream<SecondStart>? starts;
 
   @override
   State<BohioUi> createState() => _BohioUiState();
@@ -158,6 +184,8 @@ class _BohioUiState extends State<BohioUi> {
         layout: _layout,
         appearance: _appearance,
         notices: _notices,
+        notifier: widget.notifier,
+        starts: widget.starts,
       ),
     ),
   );

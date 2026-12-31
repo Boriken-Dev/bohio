@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Search on the local network, in Proxmox VE, behind a Redfish controller, among phones and behind other nodes.
 - The app as a gateway: another app or Bohío node may be let in, and reaches what this one reaches. While other computers are let in it
   is announced on the local network, without the computer's name, and another app finds it there; this can be turned off.
+- While other apps are let in, closing the window leaves the app running with its icon in the tray, which says how many wait for the
+  person; a notice of the system says so too while the window is not looked at. Quit ends it.
+- One running app for one folder and settings: a second start opens its address in the window that is there. `--config FILE` starts
+  it with another `bohio-app.cfg`.
 - Passwords in the person's own vaults, the `[vault.NAME]` tables of `bohio-app.cfg`: a connection holds only the reference.
 - Vaults in the settings: how each stands, opening and locking them, what their providers offer (such as making their file),
   adding, changing, renaming and removing them. A new vault is offered a file in the app's own folder that goes by its name;

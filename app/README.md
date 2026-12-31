@@ -72,7 +72,7 @@ flutter build linux        # or windows
 After a change of `Cargo.lock`, `python ui/tool/notices.py` gathers the licence texts that the app shows; with `--check` it
 tells whether they are old.
 
-`bohio-app [--screen] [--node ID] ADDRESS` starts it with a session.
+`bohio-app [--config FILE] [--screen] [--node ID] ADDRESS` starts it with a session.
 
 ## Where things are kept
 
@@ -80,7 +80,7 @@ The app's folder is the system's place for an app's files, or `BOHIO_APP_HOME`. 
 `collection.sqlite3` and `layout.json`.
 
 `bohio-app/bohio-app.cfg` in the system's or the user's folder for settings may name another file for the collection; a relative one
-is beside `bohio-app.cfg`. `BOHIO_APP_CONFIG` names another `bohio-app.cfg`; with `BOHIO_APP_HOME`
+is beside `bohio-app.cfg`. `--config FILE` or `BOHIO_APP_CONFIG` names another `bohio-app.cfg`; with `BOHIO_APP_HOME`
 the one in that folder is read and no other.
 
 ```toml
@@ -129,6 +129,8 @@ each opens like a node of its own.
 - A machine with Bohío proves itself to the other app through this one, which sees none of what they say, and decides itself what
   the other may do. The person must have opened it once, so that its id is known here. For any other machine this app stands in,
   and says so.
+- Closing the window leaves the app running meanwhile: its icon in the tray opens it again and has Quit, as the Sharing page does.
+  On a desktop without a tray the window is minimised.
 - Taking a share back, turning an app away, editing the connection or forgetting the machine's key ends what is open.
 
 ## Machines of another app

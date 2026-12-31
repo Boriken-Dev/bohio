@@ -480,6 +480,17 @@ class PlayedWindow extends Fake implements MainWindowHandle {
 
   @override
   void setTitle(String title) => this.title = title;
+
+  @override
+  MainClosing closing = MainClosing.quits;
+
+  int raised = 0;
+
+  @override
+  Future<bool> raise({String? token}) async {
+    raised++;
+    return true;
+  }
 }
 
 /// The layout of a window that was left at the settings.
@@ -2868,6 +2879,71 @@ void main() {
       expect(core.kept.chosen.shareAt, isNull);
     });
 
+    testWidgets('the app lives on in the tray while it lets others in', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = wide
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final tray = TestTray();
+      addTearDown(tray.dispose);
+      final one = TestOneApp();
+      addTearDown(one.dispose);
+      final first = await OneApp.claim(app: 'test') as OneAppFirst;
+      core = PlayedCore();
+      sessions = Sessions(core);
+      final window = PlayedWindow();
+      final layout = ShellLayout(store: MemoryLayoutStore());
+      await tester.pumpWidget(
+        WindowsHost.wrap(
+          MaterialApp(
+            theme: looks.first.theme(Brightness.light),
+            home: Home(
+              sessions: sessions,
+              layout: layout,
+              appearance: appearance(),
+              notices: ShellNotices(),
+              window: (_) => window,
+              starts: first.starts,
+            ),
+          ),
+          windows: InlineWindows(),
+        ),
+      );
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        sessions.dispose();
+        layout.dispose();
+      });
+      await tester.pumpAndSettle();
+      expect(tray.there, isFalse);
+
+      sessions.sharing.turn(on: true);
+      await tester.pumpAndSettle();
+      expect(window.closing, MainClosing.hides);
+      expect(tray.openMenu().lines, ['Open Bohío', '-', 'Quit']);
+      await toSharing(tester);
+      expect(find.text('Closing the window leaves Bohío running'), findsOne);
+
+      core.knocks('sha256:bb');
+      await tester.pumpAndSettle();
+      expect(tray.look?.tooltip, 'Bohío, 1 waiting for you');
+      tray.openMenu().choose('Open Bohío (1 waiting)');
+      expect(window.raised, 1);
+
+      expect(await one.start(['there']), isA<OneAppHandedOver>());
+      // The session goes on connecting, so nothing settles.
+      await tester.pump();
+      expect(sessions.all, hasLength(1));
+      expect(window.raised, 2);
+
+      sessions.sharing.turn(on: false);
+      await tester.pump(const Duration(seconds: 2));
+      expect(window.closing, MainClosing.quits);
+      expect(tray.there, isFalse);
+    });
+
     testWidgets('it goes on as it was left, and says why it cannot', (
       tester,
     ) async {
@@ -3033,6 +3109,9 @@ void main() {
   test('the app is told what to open as it starts', () {
     expect(requestOf([]), isNull);
     expect(requestOf(['--screen']), isNull);
+    expect(requestOf(['--config', 'my.cfg']), isNull);
+    expect(configOf(['--config', 'my.cfg', 'there']), 'my.cfg');
+    expect(configOf(['there', '--config']), isNull);
     expect(
       requestOf(['--screen', '--node', 'n', 'there:1']),
       const Open(address: 'there:1', node: 'n', surface: OpenSurfaceDesktop()),

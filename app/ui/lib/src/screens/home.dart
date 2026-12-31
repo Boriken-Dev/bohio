@@ -14,9 +14,11 @@ import '../sessions/search.dart';
 import '../sessions/session.dart';
 import '../sessions/sessions.dart';
 import '../sessions/sharing.dart';
+import '../start.dart';
 import 'collection_tree.dart';
 import 'connect_form.dart';
 import 'history_page.dart';
+import 'lives_on.dart';
 import 'record_actions.dart';
 import 'record_form.dart';
 import 'record_page.dart';
@@ -39,6 +41,8 @@ class Home extends StatefulWidget {
     required this.notices,
     this.fullscreen = WindowFullscreen.of,
     this.window = _mainWindow,
+    this.notifier,
+    this.starts,
   });
 
   final Sessions sessions;
@@ -53,6 +57,12 @@ class Home extends StatefulWidget {
 
   /// The window this is in; null where it is not the app's own, as on a phone.
   final MainWindowHandle? Function(BuildContext context) window;
+
+  /// What tells the person of something while they do not look at the window; nothing does when absent.
+  final AppNotifier? notifier;
+
+  /// The later starts of the app, which this one does the work of.
+  final Stream<SecondStart>? starts;
 
   static MainWindowHandle? _mainWindow(BuildContext context) =>
       AppWindows.of(context).main;
@@ -165,6 +175,8 @@ class _HomeState extends State<Home> {
   @override
   void dispose() {
     _comesBack.dispose();
+    _livesOn?.dispose();
+    unawaited(_starts?.cancel());
     _link.dispose();
     _sessions
       ..removeListener(_giveKeyboard)
@@ -178,14 +190,18 @@ class _HomeState extends State<Home> {
     super.dispose();
   }
 
-  void _tellKnock(Knock knock) => widget.notices.show(
-    'An app that is not let in wants to use your machines',
-    kind: NoticeKind.warning,
-    action: NoticeAction(
-      label: 'Look',
-      onPressed: () => _frame.frame?.select('sharing'),
-    ),
-  );
+  void _tellKnock(Knock knock) {
+    const words = 'An app that is not let in wants to use your machines';
+    _livesOn?.tell('knock', words);
+    widget.notices.show(
+      words,
+      kind: NoticeKind.warning,
+      action: NoticeAction(
+        label: 'Look',
+        onPressed: () => _frame.frame?.select('sharing'),
+      ),
+    );
+  }
 
   void _tellTrouble(Visit visit, String words) {
     final shelf = _sessions.shelf;
@@ -199,8 +215,11 @@ class _HomeState extends State<Home> {
   void _tellAsked(Visit visit) {
     if (isAnswered(visit)) return;
     final shelf = _sessions.shelf;
+    final words =
+        '${visitWords(shelf, shelf.shared(), visit)}, and something is asked of you';
+    _livesOn?.tell('visit-${visit.id}', words);
     widget.notices.show(
-      '${visitWords(shelf, shelf.shared(), visit)}, and something is asked of you',
+      words,
       kind: NoticeKind.warning,
       action: NoticeAction(
         label: 'Answer',
@@ -239,6 +258,28 @@ class _HomeState extends State<Home> {
     _full = widget.fullscreen(context);
     _window = widget.window(context);
     _nameWindow();
+    if (_window case final window?) {
+      _livesOn ??= LivesOn(
+        sharing: _sessions.sharing,
+        window: window,
+        attended: AppWindows.of(context).attended,
+        notifier: widget.notifier,
+      );
+    }
+    _starts ??= widget.starts?.listen(_startAgain);
+  }
+
+  LivesOn? _livesOn;
+  StreamSubscription<SecondStart>? _starts;
+
+  /// Opens what a later start of the app was to open, and comes to the front.
+  Future<void> _startAgain(SecondStart start) async {
+    if (!await start.take() || !mounted) return;
+    if (requestOf(start.args) case final request?) {
+      _sessions.open(request);
+      _frame.frame?.select('sessions');
+    }
+    await _window?.raise();
   }
 
   /// Shows the form for another machine.
@@ -598,7 +639,8 @@ class _HomeState extends State<Home> {
                 icon: Icons.share_outlined,
                 keep: false,
                 badge: _sessions.sharing.waiting,
-                main: (_) => SharingPage(sessions: _sessions),
+                main: (_) =>
+                    SharingPage(sessions: _sessions, livesOn: _window != null),
               ),
               AppSection(
                 id: 'settings',

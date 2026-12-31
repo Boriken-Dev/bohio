@@ -14,9 +14,12 @@ import 'words.dart';
 
 /// Which other apps may use the person's machines through this one, and what they do now.
 class SharingPage extends StatelessWidget {
-  const SharingPage({super.key, required this.sessions});
+  const SharingPage({super.key, required this.sessions, this.livesOn = false});
 
   final Sessions sessions;
+
+  /// Whether the app goes on without its window while it lets others in.
+  final bool livesOn;
 
   Sharing get _sharing => sessions.sharing;
 
@@ -111,6 +114,12 @@ class SharingPage extends StatelessWidget {
                 [...served.endpoints, served.id].join('\n'),
                 style: const TextStyle(fontFamily: 'monospace'),
               ),
+            ),
+          if (served != null && livesOn)
+            const SettingsRow(
+              title: 'Closing the window leaves Bohío running',
+              description: 'Its icon in the tray opens it again. Quit ends it for the other apps too.',
+              control: OutlinedButton(onPressed: quitApp, child: Text('Quit')),
             ),
         ],
       ],

@@ -2,7 +2,7 @@ import 'core/core.dart';
 
 /// What the app is told to do as it starts.
 ///
-/// `bohio-app [--screen] [--node ID] ADDRESS`: opens a terminal of the machine at ADDRESS, or its screen.
+/// `bohio-app [--config FILE] [--screen] [--node ID] ADDRESS`: opens a terminal of the machine at ADDRESS, or its screen.
 Open? requestOf(List<String> arguments) {
   String? address, node;
   var screen = false;
@@ -14,6 +14,8 @@ Open? requestOf(List<String> arguments) {
       case '--node':
         if (!given.moveNext()) return null;
         node = given.current;
+      case '--config':
+        if (!given.moveNext()) return null;
       // The systems have words of their own for a program they start.
       case final option when option.startsWith('-'):
         break;
@@ -27,4 +29,10 @@ Open? requestOf(List<String> arguments) {
     node: node,
     surface: screen ? const OpenSurfaceDesktop() : const OpenSurfaceTerminal(),
   );
+}
+
+/// The `bohio-app.cfg` that `--config` names; null without one.
+String? configOf(List<String> arguments) {
+  final at = arguments.indexOf('--config') + 1;
+  return at > 0 && at < arguments.length ? arguments[at] : null;
 }
