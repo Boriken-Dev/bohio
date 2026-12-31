@@ -25,7 +25,7 @@ crates by path, so a change of theirs is seen here at once: build and test here 
 | Changed | Do |
 | --- | --- |
 | a kind or model in `bohio-app` | `GUATIAO_WRITE_HEADER=1 cargo test --workspace --all-features --test kinds`, then `dart run tool/generate.dart` in `ui`, then `dart format lib/src/core`: generated files are formatted after generating |
-| `Cargo.lock` | `dart run caney:notices --manifest ../Cargo.toml --package bohio-app-native --package bohio-app-cli --texts licences` in `ui` |
+| `Cargo.lock` | `dart run caney:notices --manifest ../Cargo.toml --package bohio-app-native --package bohio-app-cli` in `ui` |
 | the logo | `python ui/tool/icons.py` |
 | a revision of a Boriken Dev library | the same one everywhere it is named: `Cargo.toml` here and `../Cargo.toml`, `ui/pubspec.yaml` for the Dart packages |
 
