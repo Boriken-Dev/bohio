@@ -115,7 +115,12 @@ mod unix {
         else {
             return;
         };
-        let escaped = descendants::stopped(group);
+        // One that has exited has no children any more, its own went to another parent: only the group is left to find, and the
+        // look at every process of the system is spared.
+        let escaped = match poll_id(leader) {
+            Ok(Some(_)) => Vec::new(),
+            _ => descendants::stopped(group),
+        };
         let _ = kill_process_group(group, Signal::KILL);
         for pid in escaped {
             let _ = kill_process(pid, Signal::KILL);
