@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:guatiao/guatiao.dart' show GuatiaoException;
 
@@ -40,11 +42,17 @@ class Reaches extends ChangeNotifier {
 
   /// Where each connection leads that is looked at, by the number of the check.
   final _checks = <int, Map<String, String>>{};
+
+  /// The same of the checks whose numbers are on their way.
+  final _asking = <Map<String, String>>{};
   bool _on = false;
 
   bool get on => _on;
 
-  bool get looking => _checks.isNotEmpty;
+  Iterable<Map<String, String>> get _looks =>
+      _checks.values.followedBy(_asking);
+
+  bool get looking => _looks.isNotEmpty;
 
   void turn({required bool on}) {
     if (on == _on) return;
@@ -64,7 +72,7 @@ class Reaches extends ChangeNotifier {
   Reached? of(String id) => _known[id];
 
   /// Whether the connection [id] is being looked at.
-  bool asks(String id) => _checks.values.any((asked) => asked.containsKey(id));
+  bool asks(String id) => _looks.any((asked) => asked.containsKey(id));
 
   /// Asks all of them again, but those that answered a moment ago.
   void again() {
@@ -83,34 +91,44 @@ class Reaches extends ChangeNotifier {
     final places = <String, String>{};
     for (final each in shelf.all.whereType<Connection>()) {
       final place = _placeOf(each);
-      final asked = _checks.values.any((asked) => asked[each.id] == place);
+      final asked = _looks.any((asked) => asked[each.id] == place);
       if (!asked && wanted(each.id, place)) places[each.id] = place;
     }
     if (places.isEmpty) return;
+    _asking.add(places);
+    notifyListeners();
+    unawaited(_check(places));
+  }
+
+  Future<void> _check(Map<String, String> places) async {
     try {
-      _checks[core.check(places.keys.toList())] = places;
+      final check = await core.check(places.keys.toList());
+      // Turned off meanwhile.
+      if (!_asking.remove(places)) {
+        await core.stopSearch(check);
+        return;
+      }
+      _checks[check] = places;
     } on GuatiaoException catch (refusal) {
+      if (!_asking.remove(places)) return;
       for (final MapEntry(key: id, value: place) in places.entries) {
         _known[id] = Reached(Reach.unchecked, refusal.message, now(), place);
       }
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   /// Where [connection] leads, to be compared.
   String _placeOf(Connection connection) {
-    try {
-      final resolved = shelf.resolve(connection);
-      return [
-        resolved.scheme,
-        resolved.options['carrier']?.value,
-        resolved.via?.value,
-        resolved.address?.value,
-        resolved.port?.value,
-      ].join(' ');
-    } on GuatiaoException catch (refusal) {
-      return refusal.message;
-    }
+    final resolved = shelf.resolvedOf(connection.id);
+    if (resolved == null) return shelf.refusalOf(connection.id) ?? '';
+    return [
+      resolved.scheme,
+      resolved.options['carrier']?.value,
+      resolved.via?.value,
+      resolved.address?.value,
+      resolved.port?.value,
+    ].join(' ');
   }
 
   /// Takes what the core tells of a check; others' news are left alone.
@@ -138,9 +156,11 @@ class Reaches extends ChangeNotifier {
   }
 
   void _stop() {
-    _checks
-      ..keys.forEach(core.stopSearch)
-      ..clear();
+    for (final check in _checks.keys) {
+      unawaited(core.stopSearch(check));
+    }
+    _checks.clear();
+    _asking.clear();
   }
 
   @override

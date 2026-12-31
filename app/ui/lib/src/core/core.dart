@@ -17,7 +17,6 @@ import 'settings.g.dart';
 import 'vaults.dart';
 
 export 'collection.dart';
-export 'kinds.g.dart' show BohioAppSession;
 export 'news.g.dart';
 export 'open.g.dart';
 export 'protocols.dart';
@@ -25,7 +24,8 @@ export 'reply.g.dart';
 export 'served.g.dart';
 export 'vaults.dart';
 
-/// What the app asks of the native core. No call here waits for another machine.
+/// What the app asks of the core, which may be a link away: each answer comes later, and no call waits for another machine.
+/// The number a call answers is known before any news of it.
 abstract interface class Core {
   /// The id nodes know this app by.
   String get clientId;
@@ -41,61 +41,80 @@ abstract interface class Core {
 
   /// Begins to look for machines with [provider], on and on with [watch], and answers the search's number. What it finds
   /// is in the [news].
-  int search(String provider, {bool watch = false});
+  Future<int> search(String provider, {bool watch = false});
 
   /// Begins to look with the kept source [id].
-  int searchSaved(String id, {bool watch = false});
+  Future<int> searchSaved(String id, {bool watch = false});
 
   /// Begins to look whether the machines of the kept connections [ids] answer, and answers the check's number. How each is
   /// comes in the [news]. A TCP connection is opened to each and closed again with nothing sent.
-  int check(List<String> ids);
+  Future<int> check(List<String> ids);
 
   /// Begins to read the password of the kept connection [id], to be given out in its address, and answers a number. The
   /// person may be asked to unlock its vault. Once it has ended well, [takeAddress] has the address.
-  int addressWithPassword(String id);
+  Future<int> addressWithPassword(String id);
 
   /// The address with its password that [number] was for, once.
-  String takeAddress(int number);
+  Future<String> takeAddress(int number);
 
   /// Ends the search or the check [number].
-  void stopSearch(int number);
+  Future<void> stopSearch(int number);
 
   /// Begins to open a session and answers its number. What becomes of it is in the [news].
-  int open(Open request);
+  Future<int> open(Open request);
 
   /// Begins to open the kept connection [id] with all it inherits, as [open] does.
-  int openSaved(String id);
+  Future<int> openSaved(String id);
 
   /// Begins to open [connection], which is not kept, with all it would inherit, and answers the session's number.
-  int openOnce(Connection connection);
+  Future<int> openOnce(Connection connection);
 
   /// A connection that opens what [request] does, to be kept.
-  Connection connectionOf(Open request);
+  Future<Connection> connectionOf(Open request);
 
   /// What the person keeps. Refused with the reason when it cannot be used, while sessions open all the same.
-  Collection collection();
+  Future<Collection> collection();
 
   /// The vaults passwords are kept in.
   Vaults get vaults;
 
   /// Lets other apps see and open what is shared with them, at each of [endpoints]; what was served before ends first. An
   /// app that is not let in is told of in the [news].
-  Served serve(List<String> endpoints, {bool announce = true});
+  Future<Served> serve(List<String> endpoints, {bool announce = true});
 
   /// Ends what [serve] began, and all that other apps have open.
-  void stopServing();
+  Future<void> stopServing();
 
   /// Keeps what is shared with an app that is let in: a new share, or a change to the one with its id.
-  void share(Share share);
+  Future<void> share(Share share);
 
   /// The session [id], to act on; null once it is over.
-  BohioAppSession? session(int id);
+  Future<CoreSession?> session(int id);
 
   /// A part of the picture of session [id], in rows of BGRA with nothing between them; null when it has no such part any more.
   Future<Uint8List?> picture(int id, NewsEventsItemPictureChanged area);
 
   /// Ends what is open. Nothing is asked of it afterwards.
   Future<void> close();
+}
+
+/// A session, a search or another work of the core's, to act on by its number. A call may be refused with a
+/// [GuatiaoException], as one is for what has ended.
+abstract interface class CoreSession {
+  Future<void> answer(int number, Ref reply);
+  Future<void> write(Uint8List data);
+  Future<void> resize(int columns, int rows);
+  Future<void> sendBreak();
+  Future<void> watch(bool only);
+  Future<void> outputRead(int bytes);
+  Future<void> key(int keysym, int code, bool down);
+  Future<void> pointer(int x, int y, int buttons);
+  Future<void> setClipboard(Ref clip);
+  Future<void> askClipboard();
+  Future<void> refresh();
+  Future<void> resizeScreen(int width, int height);
+  Future<void> playSound(bool on);
+  Future<void> end();
 }
 
 /// The core in the app's own native file.
@@ -206,31 +225,32 @@ class NativeCore implements Core {
   }
 
   @override
-  int open(Open request) => _opened.core.open(request.toDart());
+  Future<int> open(Open request) async => _opened.core.open(request.toDart());
 
   @override
-  int openSaved(String id) => _opened.core.openSaved(id);
+  Future<int> openSaved(String id) async => _opened.core.openSaved(id);
 
   @override
-  int openOnce(Connection connection) =>
+  Future<int> openOnce(Connection connection) async =>
       _opened.core.openOnce(connection.toDart());
 
   @override
-  int search(String provider, {bool watch = false}) =>
+  Future<int> search(String provider, {bool watch = false}) async =>
       _opened.core.search(provider, watch);
 
   @override
-  int searchSaved(String id, {bool watch = false}) =>
+  Future<int> searchSaved(String id, {bool watch = false}) async =>
       _opened.core.searchSaved(id, watch);
 
   @override
-  int check(List<String> ids) => _opened.core.check(ids);
+  Future<int> check(List<String> ids) async => _opened.core.check(ids);
 
   @override
-  int addressWithPassword(String id) => _opened.core.addressWithPassword(id);
+  Future<int> addressWithPassword(String id) async =>
+      _opened.core.addressWithPassword(id);
 
   @override
-  String takeAddress(int number) {
+  Future<String> takeAddress(int number) async {
     final answer = _opened.core.takeAddress(number);
     try {
       return answer.toDart()! as String;
@@ -240,10 +260,10 @@ class NativeCore implements Core {
   }
 
   @override
-  void stopSearch(int number) => _opened.core.stopSearch(number);
+  Future<void> stopSearch(int number) async => _opened.core.stopSearch(number);
 
   @override
-  Connection connectionOf(Open request) {
+  Future<Connection> connectionOf(Open request) async {
     final answer = _opened.core.connectionOf(request.toDart());
     try {
       final fields = answer.toDart()! as Map<String, Object?>;
@@ -256,14 +276,14 @@ class NativeCore implements Core {
   BohioAppCollectionRemote? _collection;
 
   @override
-  Collection collection() =>
+  Future<Collection> collection() async =>
       NativeCollection(_collection ??= _opened.core.collection());
 
   @override
   late final Vaults vaults = _NativeVaults(_settings);
 
   @override
-  Served serve(List<String> endpoints, {bool announce = true}) {
+  Future<Served> serve(List<String> endpoints, {bool announce = true}) async {
     final answer = _opened.core.serve(
       Serving(endpoints: endpoints, announce: announce).toDart(),
     );
@@ -275,16 +295,15 @@ class NativeCore implements Core {
   }
 
   @override
-  void stopServing() => _opened.core.stopServing();
+  Future<void> stopServing() async => _opened.core.stopServing();
 
   @override
-  void share(Share share) => _opened.core.share(share.toDart());
+  Future<void> share(Share share) async => _opened.core.share(share.toDart());
 
   @override
-  BohioAppSession? session(int id) {
-    if (_handles[id] case final held?) return held;
+  Future<CoreSession?> session(int id) async {
     try {
-      return _handles[id] = _opened.core.session(id);
+      return _NativeSession(_handles[id] ??= _opened.core.session(id));
     } on GuatiaoException {
       return null;
     }
@@ -321,6 +340,60 @@ class NativeCore implements Core {
     // With no listener its future would never come.
     unawaited(_news.close());
   }
+}
+
+/// Each call is made when it is asked for, so calls take effect in the order they were made.
+class _NativeSession implements CoreSession {
+  const _NativeSession(this._remote);
+
+  final BohioAppSessionRemote _remote;
+
+  @override
+  Future<void> answer(int number, Ref reply) async =>
+      _remote.answer(number, reply);
+
+  @override
+  Future<void> write(Uint8List data) async => _remote.write(data);
+
+  @override
+  Future<void> resize(int columns, int rows) async =>
+      _remote.resize(columns, rows);
+
+  @override
+  Future<void> sendBreak() async => _remote.sendBreak();
+
+  @override
+  Future<void> watch(bool only) async => _remote.watch(only);
+
+  @override
+  Future<void> outputRead(int bytes) async => _remote.outputRead(bytes);
+
+  @override
+  Future<void> key(int keysym, int code, bool down) async =>
+      _remote.key(keysym, code, down);
+
+  @override
+  Future<void> pointer(int x, int y, int buttons) async =>
+      _remote.pointer(x, y, buttons);
+
+  @override
+  Future<void> setClipboard(Ref clip) async => _remote.setClipboard(clip);
+
+  @override
+  Future<void> askClipboard() async => _remote.askClipboard();
+
+  @override
+  Future<void> refresh() async => _remote.refresh();
+
+  @override
+  Future<void> resizeScreen(int width, int height) async =>
+      _remote.resizeScreen(width, height);
+
+  @override
+  Future<void> playSound(bool on) async => _remote.playSound(on);
+
+  @override
+  Future<void> end() async => _remote.end();
 }
 
 /// Each call is made on an isolate of its own, which waits for the vault in the place of the app's.

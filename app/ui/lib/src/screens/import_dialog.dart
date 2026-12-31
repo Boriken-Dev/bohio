@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:caney/look.dart';
@@ -74,15 +75,15 @@ class ImportDialogState extends State<ImportDialog> {
       accept: const ['.reg', '.xml', '.remmina', '.json'],
     );
     if (picked is! PickedFiles || !mounted) return;
-    look([for (final file in picked.files) (file.name, file.path)]);
+    await look([for (final file in picked.files) (file.name, file.path)]);
   }
 
   /// Looks into each of [places], a name for a person and a path; no path is this computer's PuTTY.
-  void look(List<(String, String?)> places) {
+  Future<void> look(List<(String, String?)> places) async {
     final read = <Found>[];
     for (final (name, path) in places) {
       try {
-        read.add(widget.shelf.found(path));
+        read.add(await widget.shelf.found(path));
       } on GuatiaoException catch (refusal) {
         read.add((
           ours: false,
@@ -98,6 +99,7 @@ class ImportDialogState extends State<ImportDialog> {
         ));
       }
     }
+    if (!mounted) return;
     final findings = Findings(widget.shelf, read, into: widget.folder?.id);
     setState(() {
       _findings = findings;
@@ -115,22 +117,24 @@ class ImportDialogState extends State<ImportDialog> {
   }
 
   /// The protocols that open here; null when it cannot be told.
-  Iterable<String>? _schemes() {
-    try {
-      return widget.shelf.forms().settings.keys;
-    } on GuatiaoException {
-      return null;
-    }
-  }
+  Iterable<String>? _schemes() =>
+      widget.shelf.why == null ? widget.shelf.forms().settings.keys : null;
 
-  void _keep() {
+  // Kept once, however often the button is pressed before the answer.
+  bool _keeping = false;
+
+  Future<void> _keep() async {
+    if (_keeping) return;
+    _keeping = true;
     final findings = _findings!;
     final records = [
       ...findings.chosen(_chosen),
       if (_extras) ...findings.extras,
     ];
-    if (tryIt(context, () => widget.shelf.take(records))) {
+    if (await tryIt(context, () => widget.shelf.take(records)) && mounted) {
       Navigator.of(context).pop(_chosen.length);
+    } else {
+      _keeping = false;
     }
   }
 

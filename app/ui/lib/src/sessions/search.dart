@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:guatiao/guatiao.dart' show GuatiaoException;
 
@@ -31,6 +33,8 @@ class Search extends ChangeNotifier with Asking {
   /// The ids that were found by an earlier look, and not yet by this one.
   final _before = <String>{};
   int? _id;
+  // Stands for the look whose number is on its way; a stop or a later look leaves it behind.
+  Object? _asking;
   bool _looked = false;
   bool _failed = false;
   String? _why;
@@ -38,7 +42,7 @@ class Search extends ChangeNotifier with Asking {
   @override
   int? get id => _id;
 
-  bool get looking => _id != null;
+  bool get looking => _id != null || _asking != null;
 
   /// Whether all there was to find was found, at least once.
   bool get looked => _looked;
@@ -60,32 +64,43 @@ class Search extends ChangeNotifier with Asking {
   bool isOld(Machine machine) => _before.contains(machine.id);
 
   /// Looks, and goes on to tell who comes and goes.
-  void start() {
+  Future<void> start() async {
     if (looking) return;
     _before.addAll(_found.keys);
     _looked = _failed = false;
     _why = null;
     dropQuestions();
+    final asking = _asking = Object();
+    notifyListeners();
     try {
-      _id = switch (source) {
+      final id = await switch (source) {
         final source? => core.searchSaved(source, watch: true),
         null => core.search(provider, watch: true),
       };
+      if (_asking != asking) {
+        await core.stopSearch(id);
+        return;
+      }
+      _id = id;
+      _asking = null;
     } on GuatiaoException catch (refusal) {
+      if (_asking != asking) return;
+      _asking = null;
       _failed = true;
       _why = refusal.message;
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   /// Looks no longer. What was found stays.
   void stop() {
+    if (!looking) return;
     final id = _id;
-    if (id == null) return;
     // What it still tells is not heard any more, so it can begin again at once.
     _id = null;
+    _asking = null;
     dropQuestions();
-    core.stopSearch(id);
+    if (id != null) unawaited(core.stopSearch(id));
     notifyListeners();
   }
 
@@ -134,7 +149,8 @@ class Search extends ChangeNotifier with Asking {
 
   @override
   void dispose() {
-    if (_id case final id?) core.stopSearch(id);
+    _asking = null;
+    if (_id case final id?) unawaited(core.stopSearch(id));
     super.dispose();
   }
 }

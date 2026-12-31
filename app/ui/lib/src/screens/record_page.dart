@@ -1,6 +1,5 @@
 import 'package:caney/look.dart';
 import 'package:caney/shell.dart';
-import 'package:guatiao/guatiao.dart' show GuatiaoException;
 import 'package:material_ui/material_ui.dart';
 
 import '../collection/shelf.dart';
@@ -97,12 +96,12 @@ class RecordPage extends StatelessWidget {
 
   /// What a connection opens with, each with whose it is.
   Widget _opens(Connection connection) {
-    final Resolved resolved;
-    try {
-      resolved = _shelf.resolve(connection);
-    } on GuatiaoException catch (refusal) {
+    final resolved = _shelf.resolvedOf(connection.id);
+    if (resolved == null) {
       return SettingsGroup(
-        children: [_Fact('It cannot be read', refusal.message)],
+        children: [
+          _Fact('It cannot be read', _shelf.refusalOf(connection.id) ?? ''),
+        ],
       );
     }
     String from(String kind, String id) {

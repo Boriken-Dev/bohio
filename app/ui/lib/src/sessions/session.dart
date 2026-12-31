@@ -58,6 +58,9 @@ sealed class Session extends ChangeNotifier with Asking {
   final Core core;
   Open _request;
   int? _id;
+  // The number is on its way, and whether it was closed meanwhile.
+  bool _starting = false;
+  bool _ending = false;
   String? _title;
 
   Stage _stage = Stage.opening;
@@ -116,10 +119,10 @@ sealed class Session extends ChangeNotifier with Asking {
 
   /// Only watches from now on, or not any more.
   void watch(bool only) {
-    act((session) {
-      session.watch(only);
-      _viewOnly = only;
-    });
+    if (_id == null) return;
+    // Asked before the size that [_watched] asks for.
+    unawaited(act((session) => session.watch(only)));
+    _viewOnly = only;
     _watched();
     notifyListeners();
   }
@@ -146,30 +149,40 @@ sealed class Session extends ChangeNotifier with Asking {
   void Function(String words)? onNotice;
 
   /// Opens it, again after it ended.
-  void start() {
-    if (_id != null) return;
+  Future<void> start() async {
+    if (_id != null || _starting) return;
+    _starting = true;
+    _ending = false;
     _stage = Stage.opening;
     dropQuestions();
     _end = null;
+    notifyListeners();
     try {
-      _id = switch ((kept, once)) {
+      _id = await switch ((kept, once)) {
         (final kept?, _) => core.openSaved(kept.id),
         (_, final once?) => core.openOnce(once),
         _ => core.open(_request),
       };
     } on GuatiaoException catch (refusal) {
-      _over((
-        ending: NewsEventsItemEndedEnding.failed,
-        code: null,
-        words: refusal.message,
-      ));
+      if (!_disposed) {
+        _over((
+          ending: NewsEventsItemEndedEnding.failed,
+          code: null,
+          words: refusal.message,
+        ));
+      }
       return;
+    } finally {
+      _starting = false;
     }
-    notifyListeners();
+    if (_ending) close();
   }
 
   /// Ends it. What it showed stays until it is disposed.
-  void close() => act((session) => session.end());
+  void close() {
+    _ending = _starting;
+    unawaited(act((session) => session.end()));
+  }
 
   /// Puts what [contents] has as text, HTML and a picture on the node's clipboard.
   void giveClipboard(ClipboardContents contents) {
@@ -179,15 +192,13 @@ sealed class Session extends ChangeNotifier with Asking {
       'picture': ?contents.picture,
       'private': contents.isPrivate ?? false,
     });
-    try {
-      act((session) => session.setClipboard(clip));
-    } finally {
-      clip.close();
-    }
+    unawaited(
+      act((session) => session.setClipboard(clip)).whenComplete(clip.close),
+    );
   }
 
   /// Asks for what is on the node's clipboard, for [onCopied].
-  void askClipboard() => act((session) => session.askClipboard());
+  void askClipboard() => unawaited(act((session) => session.askClipboard()));
 
   /// Takes an event of this session.
   void take(NewsEventsItem event) {
@@ -293,7 +304,7 @@ class TerminalSession extends Session {
   /// What it shows, which stays when it is opened again.
   late final screen = TerminalScreen(
     takesInput: false,
-    onInput: (bytes) => act((session) => session.write(bytes)),
+    onInput: (bytes) => unawaited(act((session) => session.write(bytes))),
     onSize: (columns, rows) {
       _size = (columns, rows);
       _fit();
@@ -305,12 +316,12 @@ class TerminalSession extends Session {
 
   void _fit() {
     if (_size case (final columns, final rows) when !_viewOnly) {
-      act((session) => session.resize(columns, rows));
+      unawaited(act((session) => session.resize(columns, rows)));
     }
   }
 
   /// Sends a Break.
-  void sendBreak() => act((session) => session.sendBreak());
+  void sendBreak() => unawaited(act((session) => session.sendBreak()));
 
   @override
   void _watched() {
@@ -339,7 +350,7 @@ class TerminalSession extends Session {
       screen.addStream(
         output.stream.map((data) {
           if (identical(output, _output)) {
-            act((session) => session.outputRead(data.length));
+            unawaited(act((session) => session.outputRead(data.length)));
           }
           return data;
         }),
@@ -394,7 +405,7 @@ class DesktopSession extends Session {
   bool _plays = false;
 
   /// Plays its sound here, or stops. A notice says why it does not.
-  void playSound(bool on) => act((session) => session.playSound(on));
+  void playSound(bool on) => unawaited(act((session) => session.playSound(on)));
 
   Timer? _sizing;
 
@@ -402,7 +413,7 @@ class DesktopSession extends Session {
   void size(int width, int height) {
     _sizing?.cancel();
     _sizing = Timer(const Duration(milliseconds: 300), () {
-      act((session) => session.resizeScreen(width, height));
+      unawaited(act((session) => session.resizeScreen(width, height)));
     });
   }
 
@@ -477,17 +488,17 @@ class DesktopSession extends Session {
   }
 
   void _key(int keysym, int code, bool down) =>
-      act((session) => session.key(keysym, code, down));
+      unawaited(act((session) => session.key(keysym, code, down)));
 
   // Both let go of all that was down there.
   @override
   void _watched() => _held.clear();
 
   void pointer(int x, int y, int buttons) =>
-      act((session) => session.pointer(x, y, buttons));
+      unawaited(act((session) => session.pointer(x, y, buttons)));
 
   /// Asks for the whole picture again.
-  void refresh() => act((session) => session.refresh());
+  void refresh() => unawaited(act((session) => session.refresh()));
 
   @override
   void _painted(NewsEventsItemPicture event) {

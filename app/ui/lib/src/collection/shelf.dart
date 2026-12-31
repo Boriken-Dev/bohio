@@ -3,25 +3,30 @@ import 'package:guatiao/guatiao.dart' show GuatiaoException;
 
 import '../core/core.dart';
 
-/// What the person keeps, as it was last read, and the changes made to it.
+/// What the person keeps, as it was last read, and the changes made to it. What is drawn is answered at once from what was
+/// read; what has to be asked of the core comes later.
 class Shelf extends ChangeNotifier {
   Shelf(this._core) {
-    try {
-      _collection = _core.collection();
-      _read();
-    } on GuatiaoException catch (refusal) {
-      _collection = null;
-      _why = refusal.message;
-    }
+    ready = _turn(_open);
   }
 
   final Core _core;
   Collection? _collection;
+
+  /// Done once it was read for the first time, or refused.
+  late final Future<void> ready;
   String? _why;
   int? _changes;
   var _choices = const Choices();
   var _kept = <String, ContentsRecordsItem>{};
   var _inside = <String?, List<Record>>{};
+  var _resolved = <String, Resolved>{};
+  var _refused = <String, String>{};
+  var _history = const <HistoryOpeningsItem>[];
+  var _trusted = const <TrustedMachinesMachinesItem>[];
+  var _shared = const Shared(guests: [], shares: []);
+  String? _location;
+  Forms? _forms;
 
   /// Why nothing is kept; null while something can be.
   String? get why => _why;
@@ -58,28 +63,83 @@ class Shelf extends ChangeNotifier {
   String pathOf(Record record) =>
       [...above(record), record].map((each) => each.name).join(' / ');
 
-  /// Reads it again if another program changed it.
-  void look() {
-    final collection = _collection;
-    if (collection == null) return;
-    if (collection.changes() != _changes || collection.choices() != _choices) {
-      again();
+  Future<void> _last = Future.value();
+
+  /// One thing at a time, in the order asked: a change finds what the one before left, and the last read is the newest.
+  Future<void> _turn(Future<void> Function() work) {
+    final done = _last.then((_) => work());
+    _last = done.then((_) {}, onError: (Object _) {});
+    return done;
+  }
+
+  Future<void> _open() async {
+    try {
+      final collection = await _core.collection();
+      _forms = await collection.forms();
+      _location = await collection.location();
+      _collection = collection;
+      await _read();
+    } on GuatiaoException catch (refusal) {
+      _collection = null;
+      _why = refusal.message;
+      notifyListeners();
     }
   }
 
-  /// Reads it again.
-  void again() {
-    if (_collection == null) return;
-    _read();
-    notifyListeners();
-  }
+  /// Reads it again if another program changed it.
+  Future<void> look() => _turn(() async {
+    final collection = _collection;
+    if (collection == null) return;
+    if (await collection.changes() != _changes ||
+        await collection.choices() != _choices) {
+      await _read();
+    } else {
+      await _readBeside(collection);
+    }
+  });
 
-  void _read() {
+  /// Reads again what changes with no record changing: the history, the trusted machines and what is shared.
+  Future<void> glance() => _turn(() async {
+    if (_collection case final collection?) await _readBeside(collection);
+  });
+
+  /// Reads it again.
+  Future<void> again() => _turn(() async {
+    if (_collection != null) await _read();
+  });
+
+  Future<void> _read() async {
     final collection = _collection!;
     // First, so that a change made meanwhile is one still to be read.
-    _changes = collection.changes();
-    _choices = collection.choices();
-    _kept = {for (final each in collection.contents()) each.record.id: each};
+    final changes = await collection.changes();
+    final choices = await collection.choices();
+    final contents = await collection.contents();
+    final resolved = <String, Resolved>{};
+    final refused = <String, String>{};
+    Future<void> resolve(Connection connection) async {
+      try {
+        resolved[connection.id] = await collection.resolve(connection);
+      } on GuatiaoException catch (refusal) {
+        refused[connection.id] = refusal.message;
+      }
+    }
+
+    await Future.wait([
+      for (final each in contents)
+        if (each.record case final Connection connection) resolve(connection),
+    ]);
+    final history = await collection.history();
+    final trusted = await collection.trusted();
+    final shared = await collection.shared();
+    // All at once, so that nothing is drawn of one reading beside another.
+    _changes = changes;
+    _choices = choices;
+    _resolved = resolved;
+    _refused = refused;
+    _history = history;
+    _trusted = trusted;
+    _shared = shared;
+    _kept = {for (final each in contents) each.record.id: each};
     _inside = {};
     for (final record in all) {
       if (record is Profile || record is Source) continue;
@@ -89,6 +149,23 @@ class Shelf extends ChangeNotifier {
     for (final list in _inside.values) {
       list.sort(_before);
     }
+    notifyListeners();
+  }
+
+  Future<void> _readBeside(Collection collection) async {
+    final history = await collection.history();
+    final trusted = await collection.trusted();
+    final shared = await collection.shared();
+    String drawn() => [
+      for (final each in _history) each.toDart(),
+      for (final each in _trusted) each.toDart(),
+      _shared.toDart(),
+    ].toString();
+    final before = drawn();
+    _history = history;
+    _trusted = trusted;
+    _shared = shared;
+    if (drawn() != before) notifyListeners();
   }
 
   /// Whether the way up from [record] ends at the top.
@@ -118,28 +195,43 @@ class Shelf extends ChangeNotifier {
   Collection get _there =>
       _collection ?? (throw StateError(_why ?? 'nothing is kept'));
 
+  /// A [change], and what is kept read again after it.
+  Future<void> _change(Future<void> Function(Collection there) change) =>
+      _turn(() async {
+        await change(_there);
+        await _read();
+      });
+
   /// The revision [id] was read at; null for one that is not kept.
   int? revisionOf(String id) => _kept[id]?.revision;
 
   /// How each kind of record is filled in.
-  Forms forms() => _forms ??= _there.forms();
-  Forms? _forms;
+  Forms forms() => _forms ?? (throw StateError(_why ?? 'nothing is kept'));
 
   /// Keeps [record], in place of the one with its id if there is one. Refused with a [GuatiaoException] when somebody else
   /// changed that one since it was read, or since it was at the revision [over].
-  void save(Record record, {int? over}) {
-    _there.save(record, revision: over ?? revisionOf(record.id));
-    again();
+  Future<void> save(Record record, {int? over}) {
+    // As it is now: the record was made from what is read now.
+    final revision = over ?? revisionOf(record.id);
+    return _change((there) => there.save(record, revision: revision));
   }
 
   /// Removes [record]. What was in it moves out, unless [withContents] removes that too.
-  void remove(Record record, {bool withContents = false}) {
-    _there.remove(record, withContents: withContents);
-    again();
+  Future<void> remove(Record record, {bool withContents = false}) =>
+      _change((there) => there.remove(record, withContents: withContents));
+
+  /// What [connection], kept or not, opens with, and whose each value is.
+  Future<Resolved> resolve(Connection connection) async {
+    if (identical(this[connection.id], connection)) {
+      if (_resolved[connection.id] case final read?) return read;
+    }
+    return _there.resolve(connection);
   }
 
-  /// What [connection] opens with, and whose each value is.
-  Resolved resolve(Connection connection) => _there.resolve(connection);
+  /// What the kept connection [id] opens with, as it was read; null where that was refused, and [refusalOf] says why.
+  Resolved? resolvedOf(String id) => _resolved[id];
+
+  String? refusalOf(String id) => _refused[id];
 
   /// The connections that open with a value of the profile or the source [record].
   List<Connection> using(Record record) => [
@@ -149,12 +241,8 @@ class Shelf extends ChangeNotifier {
 
   /// The relay [connection] goes through, whoever says so; null when it connects directly.
   Connection? relayOf(Connection connection) {
-    try {
-      final relay = this[resolve(connection).via?.value];
-      return relay is Connection ? relay : null;
-    } on GuatiaoException {
-      return null;
-    }
+    final relay = this[_resolved[connection.id]?.via?.value];
+    return relay is Connection ? relay : null;
   }
 
   /// The connections that go through [relay], straight or by way of others.
@@ -180,95 +268,71 @@ class Shelf extends ChangeNotifier {
           {'id': final by} => by == id,
           _ => value.values.any(isBy),
         };
-    try {
-      return connection.source == id || isBy(resolve(connection).toDart());
-    } on GuatiaoException {
-      return false;
-    }
+    return connection.source == id || isBy(_resolved[connection.id]?.toDart());
   }
 
   /// A whole address a person typed, taken apart.
-  Typed typed(String text) => _there.typed(text);
+  Future<Typed> typed(String text) async => _there.typed(text);
 
   /// The whole address of what [connection] opens, with no secret in it.
-  String uri(Connection connection) => _there.uri(connection);
+  Future<String> uri(Connection connection) async => _there.uri(connection);
 
-  List<HistoryOpeningsItem> history() => _collection?.history() ?? const [];
+  /// What was opened.
+  List<HistoryOpeningsItem> history() => _history;
 
-  void clearHistory() {
-    _there.clearHistory();
-    notifyListeners();
-  }
+  Future<void> clearHistory() => _change((there) => there.clearHistory());
 
   /// The machines the person said to trust from then on.
-  List<TrustedMachinesMachinesItem> trusted() =>
-      _collection?.trusted() ?? const [];
+  List<TrustedMachinesMachinesItem> trusted() => _trusted;
 
   /// Trusts [machine] no longer.
-  void forget(String machine) {
-    _there.forget(machine);
-    notifyListeners();
-  }
+  Future<void> forget(String machine) =>
+      _change((there) => there.forget(machine));
 
   /// The apps that are let in, and what is shared with each.
-  Shared shared() =>
-      _collection?.shared() ?? const Shared(guests: [], shares: []);
+  Shared shared() => _shared;
 
   /// Lets [guest] in, or changes what it is called.
-  void letIn(Guest guest) {
-    _there.letIn(guest);
-    notifyListeners();
-  }
+  Future<void> letIn(Guest guest) => _change((there) => there.letIn(guest));
 
   /// Lets the app [id] in no longer, and forgets all that was shared with it.
-  void turnAway(String id) {
-    _there.turnAway(id);
-    notifyListeners();
-  }
+  Future<void> turnAway(String id) => _change((there) => there.turnAway(id));
 
   /// Keeps [share], in place of the one with its id if there is one.
-  void share(Share share) {
-    _core.share(share);
-    notifyListeners();
-  }
+  Future<void> share(Share share) => _change((_) => _core.share(share));
 
   /// Takes back the share [id].
-  void unshare(String id) {
-    _there.unshare(id);
-    notifyListeners();
-  }
+  Future<void> unshare(String id) => _change((there) => there.unshare(id));
 
   /// What the person chose for the whole app.
   Choices get choices => _choices;
 
   /// Changes one of [choices], by its name there; null leaves it to the app.
-  void choose(String name, Object? value) => chooseAll({name: value});
+  Future<void> choose(String name, Object? value) => chooseAll({name: value});
 
   /// Changes some of [choices], by their names there.
-  void chooseAll(Map<String, Object?> changed) {
+  Future<void> chooseAll(Map<String, Object?> changed) => _turn(() async {
     final there = _there;
     // Read again, so that what another program chose meanwhile stays.
     final chosen = Choices.fromDart(
-      {...there.choices().toDart(), ...changed}
+      {...(await there.choices()).toDart(), ...changed}
         ..removeWhere((_, value) => value == null),
     );
-    there.choose(chosen);
+    await there.choose(chosen);
     _choices = chosen;
     notifyListeners();
-  }
+  });
 
   /// Where all of it is kept; null while nothing can be.
-  String? get location => _collection?.location();
+  String? get location => _location;
 
   /// All that is kept as the text of a file that [found] reads.
-  String exported() => _there.export();
+  Future<String> exported() async => _there.export();
 
   /// What a [file] of another tool or another Bohío app holds, or without one this computer's own PuTTY sessions. Keeps nothing.
-  Found found(String? file) => _there.look(file);
+  Future<Found> found(String? file) async => _there.look(file);
 
   /// Keeps all of these new [records], or none of them.
-  void take(List<Record> records) {
-    _there.take(records);
-    again();
-  }
+  Future<void> take(List<Record> records) =>
+      _change((there) => there.take(records));
 }

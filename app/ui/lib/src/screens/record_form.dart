@@ -1,4 +1,5 @@
-import 'package:caney/shell.dart';
+import 'dart:async';
+
 import 'package:caney_forms/caney_forms.dart';
 import 'package:guatiao/guatiao.dart' show GuatiaoException;
 import 'package:material_ui/material_ui.dart';
@@ -17,15 +18,7 @@ Future<Record?> fillIn(
   Record record, {
   bool once = false,
 }) async {
-  final Forms forms;
-  try {
-    forms = shelf.forms();
-  } on GuatiaoException catch (refusal) {
-    ShellNotices.maybeOf(context)
-        ?.show(refusal.message, kind: NoticeKind.error);
-    return null;
-  }
-  final draft = RecordDraft(shelf, forms, record);
+  final draft = RecordDraft(shelf, shelf.forms(), record);
   Record? kept;
   await showCaneyFormDialog(
     context,
@@ -43,8 +36,8 @@ Future<Record?> fillIn(
   return kept;
 }
 
-/// A record while it is filled in.
-class RecordDraft {
+/// A record while it is filled in. It tells when what is inherited is known anew.
+class RecordDraft extends ChangeNotifier {
   RecordDraft(this.shelf, this._forms, this.record)
     : _revision = shelf.revisionOf(record.id) {
     final drawn = _forms.records[record.kind]!;
@@ -82,11 +75,20 @@ class RecordDraft {
     return record.changed({for (final field in _fields) field: value[field]});
   }
 
-  void keep(Record filled) => shelf.save(filled, over: _revision);
+  Future<void> keep(Record filled) => shelf.save(filled, over: _revision);
 
-  void dispose() => model
-    ..removeListener(_read)
-    ..dispose();
+  // What was asked last, whose answer alone says something.
+  int _asked = 0;
+  bool _over = false;
+
+  @override
+  void dispose() {
+    _over = true;
+    model
+      ..removeListener(_read)
+      ..dispose();
+    super.dispose();
+  }
 
   /// The settings of a connection are those of its protocol, the settings of a source those of its provider.
   FormPart? _partFor(FormFieldSlot field) {
@@ -118,7 +120,7 @@ class RecordDraft {
 
   /// Puts the parts of a whole address, typed or pasted in the place of the host's name, where they belong. Throws a
   /// [GuatiaoException] that says why when it does not read.
-  void takeApart() {
+  Future<void> takeApart() async {
     final text = model.read('address');
     if (record is! Connection || text is! String) return;
     final whole = text.contains('://');
@@ -137,9 +139,11 @@ class RecordDraft {
       :options,
       :leftOut,
       :notTaken,
-    ) = shelf.typed(
+    ) = await shelf.typed(
       text,
     );
+    // Typed over meanwhile, or the form is gone.
+    if (_over || model.read('address') != text) return;
     void put(String field, Object? value) =>
         value == null ? model.remove(field) : model.setValue(field, value);
     if (scheme != null) {
@@ -184,20 +188,30 @@ class RecordDraft {
       for (final field in _inheritable)
         if (_fields.contains(field)) field: null,
     });
-    inherited = switch (bare) {
-      Connection() => _resolved(bare),
-      Folder() || Host() => _above(bare),
-      Profile() || Source() => const {},
-    };
+    final asked = ++_asked;
+    switch (bare) {
+      case Connection():
+        unawaited(_resolve(bare, asked));
+      case Folder() || Host():
+        inherited = _above(bare);
+      case Profile() || Source():
+        inherited = const {};
+    }
   }
 
-  Map<String, ({String text, String from})> _resolved(Connection bare) {
+  Future<void> _resolve(Connection bare, int asked) async {
     final Resolved resolved;
     try {
-      resolved = shelf.resolve(bare);
+      resolved = await shelf.resolve(bare);
     } on GuatiaoException {
-      return inherited;
+      return;
     }
+    if (_over || asked != _asked) return;
+    inherited = _from(resolved);
+    notifyListeners();
+  }
+
+  Map<String, ({String text, String from})> _from(Resolved resolved) {
     final Resolved(:address, :port, :path, :username, :via, :driver) = resolved;
     ({String text, String from}) by(Object value, String kind, String id) => (
       text: '$value',
@@ -327,30 +341,38 @@ class _RecordFormState extends State<_RecordForm> {
   }
 
   /// Takes a whole address apart. Answers why one does not read.
-  String? _takeApart() {
+  Future<String?> _takeApart() async {
     try {
-      _draft.takeApart();
+      await _draft.takeApart();
       return null;
     } on GuatiaoException catch (refusal) {
       return refusal.message;
     }
   }
 
-  Map<String, String>? _keep(FormModel _) {
-    final unread = _takeApart();
+  Future<void> _leftAddress() async {
+    final unread = await _takeApart();
+    if (mounted && unread != _unread) setState(() => _unread = unread);
+  }
+
+  Future<Map<String, String>?> _keep(FormModel _) async {
+    final unread = await _takeApart();
+    if (!mounted) return null;
     if (unread != null) {
       setState(() => _unread = null);
       return {'address': unread};
     }
     final filled = _draft.filled;
-    if (!widget.once && !tryIt(context, () => _draft.keep(filled))) return null;
+    if (!widget.once && !await tryIt(context, () => _draft.keep(filled))) {
+      return null;
+    }
     widget.onKept(filled);
     return const {};
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _draft.model,
+    listenable: Listenable.merge([_draft, _draft.model]),
     builder: (context, _) {
       final model = _draft.model;
       final scheme = model.read('scheme');
@@ -420,10 +442,7 @@ class _RecordFormState extends State<_RecordForm> {
         canRequestFocus: false,
         skipTraversal: true,
         onFocusChange: (has) {
-          if (!has && mounted) {
-            final unread = _takeApart();
-            if (unread != _unread) setState(() => _unread = unread);
-          }
+          if (!has && mounted) unawaited(_leftAddress());
         },
         child: standard,
       );

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:guatiao/guatiao.dart' show GuatiaoException;
 
@@ -70,13 +72,13 @@ class Sharing extends ChangeNotifier {
   final waiting = ValueNotifier<int>(0);
 
   /// Lets apps in on this computer, [anywhere] too, or nowhere.
-  void turn({required bool on, bool anywhere = false}) => shelf.choose(
+  Future<void> turn({required bool on, bool anywhere = false}) => shelf.choose(
     'share_at',
     on ? [hereOnly, if (anywhere) fromAnywhere] : null,
   );
 
   /// Tells the local network of it, or not.
-  void tellOthers(bool announce) =>
+  Future<void> tellOthers(bool announce) =>
       shelf.choose('announce', announce ? null : false);
 
   /// Follows what the person chose, here or in another program.
@@ -88,20 +90,37 @@ class Sharing extends ChangeNotifier {
       _announce = announce;
       _served = null;
       _why = null;
-      try {
-        if (at.isEmpty) {
-          core.stopServing();
-          _knocks.clear();
-        } else {
-          _served = core.serve(at, announce: announce);
-        }
-      } on GuatiaoException catch (refusal) {
-        _why = refusal.message;
-      }
+      _last = _last
+          .then((_) => _serve(at, announce))
+          .then((_) {}, onError: (Object _) {});
     }
     final guests = {for (final each in shelf.shared().guests) each.id};
     _knocks.removeWhere((app, _) => guests.contains(app));
     _tell();
+  }
+
+  /// Done once the last change of who is let in is made.
+  Future<void> _last = Future.value();
+  bool _disposed = false;
+
+  Future<void> _serve(List<String> at, bool announce) async {
+    // Chosen otherwise by now: only the last counts.
+    bool late() => _disposed || !identical(at, _at) || announce != _announce;
+    if (late()) return;
+    try {
+      if (at.isEmpty) {
+        await core.stopServing();
+        _knocks.clear();
+      } else {
+        final served = await core.serve(at, announce: announce);
+        if (late()) return;
+        _served = served;
+      }
+    } on GuatiaoException catch (refusal) {
+      if (late()) return;
+      _why = refusal.message;
+    }
+    if (!_disposed) _tell();
   }
 
   /// Tries again to let them in, where that was refused.
@@ -163,6 +182,7 @@ class Sharing extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     shelf.removeListener(_follow);
     for (final each in _visits.values) {
       each

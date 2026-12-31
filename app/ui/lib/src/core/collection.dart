@@ -48,67 +48,67 @@ typedef Found = ({
 /// What the person keeps. Every call may be refused with a `GuatiaoException` whose message says why.
 abstract interface class Collection {
   /// Every record, with the revision a change to it names.
-  List<ContentsRecordsItem> contents();
+  Future<List<ContentsRecordsItem>> contents();
 
   /// A number that grows with every change to a record, by any program.
-  int changes();
+  Future<int> changes();
 
   /// Keeps [record]: a new one without a [revision], a change to the one read at [revision] with it.
-  void save(Record record, {int? revision});
+  Future<void> save(Record record, {int? revision});
 
   /// Removes [record]. What was in it moves out, unless [withContents] removes that too.
-  void remove(Record record, {bool withContents = false});
+  Future<void> remove(Record record, {bool withContents = false});
 
   /// What [connection], kept or not, opens with, and whose each value is.
-  Resolved resolve(Connection connection);
+  Future<Resolved> resolve(Connection connection);
 
   /// How each kind of record is filled in.
-  Forms forms();
+  Future<Forms> forms();
 
   /// Takes apart a whole address a person typed, `scheme://user@host:port/path` or a part of it. Refused with a
   /// [GuatiaoException] that says why when it does not read.
-  Typed typed(String text);
+  Future<Typed> typed(String text);
 
   /// The whole address of what [connection] opens, with no secret in it. Refused when it has none.
-  String uri(Connection connection);
+  Future<String> uri(Connection connection);
 
   /// What was opened.
-  List<HistoryOpeningsItem> history();
-  void clearHistory();
+  Future<List<HistoryOpeningsItem>> history();
+  Future<void> clearHistory();
 
   /// The machines the person said to trust from then on.
-  List<TrustedMachinesMachinesItem> trusted();
+  Future<List<TrustedMachinesMachinesItem>> trusted();
 
   /// Trusts [machine] no longer: the person is asked about it the next time.
-  void forget(String machine);
+  Future<void> forget(String machine);
 
   /// The apps that are let in, and what is shared with each.
-  Shared shared();
+  Future<Shared> shared();
 
   /// Lets [guest] in, with which nothing is shared yet, or changes what it is called.
-  void letIn(Guest guest);
+  Future<void> letIn(Guest guest);
 
   /// Lets the app [id] in no longer, and forgets all that was shared with it.
-  void turnAway(String id);
+  Future<void> turnAway(String id);
 
   /// Takes back the share [id].
-  void unshare(String id);
+  Future<void> unshare(String id);
 
   /// What the person chose for all of it.
-  Choices choices();
-  void choose(Choices choices);
+  Future<Choices> choices();
+  Future<void> choose(Choices choices);
 
   /// Where all of it is, for a person: a file, or the address of a server.
-  String location();
+  Future<String> location();
 
   /// Every record as the text of a file that [look] reads. No password is in it, but where one is kept is.
-  String export();
+  Future<String> export();
 
   /// What a [file] of PuTTY, mRemoteNG, Remmina or Remote Desktop, or one that was exported, holds, or without one this computer's own PuTTY sessions. Keeps nothing.
-  Found look(String? file);
+  Future<Found> look(String? file);
 
   /// Keeps all of these new [records], or none of them.
-  void take(List<Record> records);
+  Future<void> take(List<Record> records);
 }
 
 /// The collection of the core in the app's native file.
@@ -118,77 +118,81 @@ class NativeCollection implements Collection {
   final BohioAppCollectionRemote _remote;
 
   @override
-  List<ContentsRecordsItem> contents() =>
+  Future<List<ContentsRecordsItem>> contents() async =>
       _read(_remote.contents(), Contents.fromValue).records;
 
   @override
-  int changes() => _remote.changes();
+  Future<int> changes() async => _remote.changes();
 
   @override
-  void save(Record record, {int? revision}) =>
+  Future<void> save(Record record, {int? revision}) async =>
       _remote.save(record.toDart(), revision);
 
   @override
-  void remove(Record record, {bool withContents = false}) =>
+  Future<void> remove(Record record, {bool withContents = false}) async =>
       _remote.remove(record.kind, record.id, withContents);
 
   @override
-  Resolved resolve(Connection connection) =>
+  Future<Resolved> resolve(Connection connection) async =>
       _read(_remote.resolve(_bare(connection)), Resolved.fromValue);
 
   @override
-  Typed typed(String text) => _read(_remote.typed(text), Typed.fromValue);
+  Future<Typed> typed(String text) async =>
+      _read(_remote.typed(text), Typed.fromValue);
 
   @override
-  String uri(Connection connection) => _remote.uri(_bare(connection));
+  Future<String> uri(Connection connection) async =>
+      _remote.uri(_bare(connection));
 
   /// The record without the tag that says which of the kinds it is.
   static Map<String, Object?> _bare(Connection connection) =>
       connection.toDart()..remove('kind');
 
   @override
-  Forms forms() => _read(_remote.forms(), Forms.fromValue);
+  Future<Forms> forms() async => _read(_remote.forms(), Forms.fromValue);
 
   @override
-  List<HistoryOpeningsItem> history() =>
+  Future<List<HistoryOpeningsItem>> history() async =>
       _read(_remote.history(), History.fromValue).openings;
 
   @override
-  void clearHistory() => _remote.clearHistory();
+  Future<void> clearHistory() async => _remote.clearHistory();
 
   @override
-  List<TrustedMachinesMachinesItem> trusted() =>
+  Future<List<TrustedMachinesMachinesItem>> trusted() async =>
       _read(_remote.trusted(), TrustedMachines.fromValue).machines;
 
   @override
-  void forget(String machine) => _remote.forget(machine);
+  Future<void> forget(String machine) async => _remote.forget(machine);
 
   @override
-  Shared shared() => _read(_remote.shared(), Shared.fromValue);
+  Future<Shared> shared() async => _read(_remote.shared(), Shared.fromValue);
 
   @override
-  void letIn(Guest guest) => _remote.letIn(guest.toDart());
+  Future<void> letIn(Guest guest) async => _remote.letIn(guest.toDart());
 
   @override
-  void turnAway(String id) => _remote.turnAway(id);
+  Future<void> turnAway(String id) async => _remote.turnAway(id);
 
   @override
-  void unshare(String id) => _remote.unshare(id);
+  Future<void> unshare(String id) async => _remote.unshare(id);
 
   @override
-  Choices choices() => _read(_remote.choices(), Choices.fromValue);
+  Future<Choices> choices() async =>
+      _read(_remote.choices(), Choices.fromValue);
 
   @override
-  void choose(Choices choices) => _remote.choose(choices.toDart());
+  Future<void> choose(Choices choices) async =>
+      _remote.choose(choices.toDart());
 
   @override
-  String location() => _remote.location();
+  Future<String> location() async => _remote.location();
 
   @override
-  String export() => _remote.export_();
+  Future<String> export() async => _remote.export_();
 
   @override
-  Found look(String? file) {
+  Future<Found> look(String? file) async {
     final found = _read(_remote.look(file), g.Found.fromValue);
     // The same records, which each schema has a type of its own for.
     return (
@@ -201,7 +205,7 @@ class NativeCollection implements Collection {
   }
 
   @override
-  void take(List<Record> records) =>
+  Future<void> take(List<Record> records) async =>
       _remote.take([for (final each in records) each.toDart()]);
 }
 

@@ -54,6 +54,18 @@ class PlayedCore implements Core {
   /// Why there is no collection.
   String? nothingKept;
 
+  /// How long each answer about a session takes, where the test makes them slow.
+  Duration Function()? lag;
+
+  /// What the number of a session or a search is held back by, where the test says.
+  Future<void>? holds;
+
+  /// Does [what] once the answer is due.
+  Future<void> answers(void Function() what) async {
+    if (lag case final lag?) await Future<void>.delayed(lag());
+    what();
+  }
+
   @override
   String get clientId => 'the-client';
 
@@ -70,14 +82,16 @@ class PlayedCore implements Core {
   Stream<NewsEventsItem> get news => _news.stream;
 
   @override
-  int open(Open request) {
+  Future<int> open(Open request) async {
     if (refusal case final words?) throw BadValue(1, words);
     opened.add(request);
-    return opened.length;
+    final number = opened.length;
+    if (holds case final held?) await held;
+    return number;
   }
 
   @override
-  int openSaved(String id) {
+  Future<int> openSaved(String id) async {
     final connection = kept.records[id]!.record as Connection;
     asked.add('open $id');
     final options = connection.options ?? const {};
@@ -91,7 +105,7 @@ class PlayedCore implements Core {
   }
 
   @override
-  int openOnce(Connection connection) {
+  Future<int> openOnce(Connection connection) async {
     asked.add('open once ${connection.address}:${connection.port}');
     return open(
       Open(address: connection.address!, surface: const OpenSurfaceTerminal()),
@@ -99,7 +113,7 @@ class PlayedCore implements Core {
   }
 
   @override
-  Connection connectionOf(Open request) => Connection(
+  Future<Connection> connectionOf(Open request) async => Connection(
     id: 'made ${kept.records.length}',
     name: request.address,
     scheme: 'bohio',
@@ -108,7 +122,7 @@ class PlayedCore implements Core {
   );
 
   @override
-  Collection collection() {
+  Future<Collection> collection() async {
     if (nothingKept case final words?) throw BadValue(1, words);
     return kept;
   }
@@ -136,20 +150,22 @@ class PlayedCore implements Core {
   int searches = 1000;
 
   @override
-  int search(String provider, {bool watch = false}) {
+  Future<int> search(String provider, {bool watch = false}) async {
     if (refusal case final words?) throw BadValue(1, words);
     asked.add('look with $provider${watch ? ' on' : ''}');
-    return ++searches;
+    final number = ++searches;
+    if (holds case final held?) await held;
+    return number;
   }
 
   @override
-  int searchSaved(String id, {bool watch = false}) {
+  Future<int> searchSaved(String id, {bool watch = false}) async {
     asked.add('look with the kept $id${watch ? ' on' : ''}');
     return ++searches;
   }
 
   @override
-  int check(List<String> ids) {
+  Future<int> check(List<String> ids) async {
     asked.add('check ${ids.join(' ')}');
     return ++searches;
   }
@@ -162,20 +178,20 @@ class PlayedCore implements Core {
   String? withholds;
 
   @override
-  int addressWithPassword(String id) {
+  Future<int> addressWithPassword(String id) async {
     if (withholds case final why?) throw BadValue(1, why);
     asked.add('read the password of $id');
     return ++searches;
   }
 
   @override
-  String takeAddress(int number) {
+  Future<String> takeAddress(int number) async {
     asked.add('take $number');
     return 'ssh://ana:hunter2@attic';
   }
 
   @override
-  void stopSearch(int number) => asked.add('stop $number');
+  Future<void> stopSearch(int number) async => asked.add('stop $number');
 
   BigInt get _search => BigInt.from(searches);
 
@@ -183,7 +199,7 @@ class PlayedCore implements Core {
   String? servesNobody;
 
   @override
-  Served serve(List<String> endpoints, {bool announce = true}) {
+  Future<Served> serve(List<String> endpoints, {bool announce = true}) async {
     if (servesNobody case final words?) throw BadValue(1, words);
     asked.add('serve ${endpoints.join(' ')}${announce ? '' : ' quietly'}');
     return Served(
@@ -194,10 +210,10 @@ class PlayedCore implements Core {
   }
 
   @override
-  void stopServing() => asked.add('serve nobody');
+  Future<void> stopServing() async => asked.add('serve nobody');
 
   @override
-  void share(Share share) {
+  Future<void> share(Share share) async {
     if (refusal case final words?) throw BadValue(1, words);
     kept
       ..unshare(share.id)
@@ -278,8 +294,10 @@ class PlayedCore implements Core {
       .add(NewsEventsItemEnded(session: _search, ending: ending, words: words));
 
   @override
-  BohioAppSession? session(int id) =>
-      over.contains(id) ? null : PlayedSession(this, id);
+  Future<CoreSession?> session(int id) async {
+    await answers(() {});
+    return over.contains(id) ? null : PlayedSession(this, id);
+  }
 
   @override
   Future<Uint8List?> picture(int id, NewsEventsItemPictureChanged area) async {
@@ -433,57 +451,53 @@ class PlayedCore implements Core {
   }
 }
 
-class PlayedSession implements BohioAppSession {
+class PlayedSession implements CoreSession {
   PlayedSession(this.core, this.id);
   final PlayedCore core;
   final int id;
 
-  void _add(String what) => core.asked.add('$id $what');
+  Future<void> _add(String what) =>
+      core.answers(() => core.asked.add('$id $what'));
 
   @override
-  void answer(int number, Ref reply) =>
+  Future<void> answer(int number, Ref reply) =>
       _add('answer $number ${reply.toDart()}');
   @override
-  void write(Uint8List data) => _add('write ${utf8.decode(data)}');
+  Future<void> write(Uint8List data) => _add('write ${utf8.decode(data)}');
   @override
-  void resize(int columns, int rows) => _add('resize $columns $rows');
+  Future<void> resize(int columns, int rows) => _add('resize $columns $rows');
   @override
-  void outputRead(int bytes) => core.read += bytes;
+  Future<void> outputRead(int bytes) => core.answers(() => core.read += bytes);
   @override
-  void key(int keysym, int code, bool down) =>
+  Future<void> key(int keysym, int code, bool down) =>
       _add('key ${keysym.toRadixString(16)} $down');
   @override
-  void pointer(int x, int y, int buttons) => _add('pointer $x,$y $buttons');
+  Future<void> pointer(int x, int y, int buttons) =>
+      _add('pointer $x,$y $buttons');
   @override
-  void setClipboard(Ref clip) {
+  Future<void> setClipboard(Ref clip) {
     final held = {...clip.toDart()! as Map<Object?, Object?>};
     final isPrivate = held.remove('private') == true;
-    _add('clipboard ${held.values.join(' ')}${isPrivate ? ' private' : ''}');
+    return _add(
+      'clipboard ${held.values.join(' ')}${isPrivate ? ' private' : ''}',
+    );
   }
 
   @override
-  void askClipboard() => _add('ask clipboard');
+  Future<void> askClipboard() => _add('ask clipboard');
   @override
-  void resizeScreen(int width, int height) => _add('screen ${width}x$height');
+  Future<void> resizeScreen(int width, int height) =>
+      _add('screen ${width}x$height');
   @override
-  void refresh() => _add('refresh');
+  Future<void> refresh() => _add('refresh');
   @override
-  void playSound(bool on) => _add('sound $on');
+  Future<void> playSound(bool on) => _add('sound $on');
   @override
-  void sendBreak() => _add('break');
+  Future<void> sendBreak() => _add('break');
   @override
-  void watch(bool only) => _add('watch $only');
+  Future<void> watch(bool only) => _add('watch $only');
   @override
-  void readPicture(
-    int x,
-    int y,
-    int width,
-    int height,
-    int stride,
-    Uint8List _,
-  ) {}
-  @override
-  void end() => _add('end');
+  Future<void> end() => _add('end');
 }
 
 /// A window that fills the screen when it is asked to.
@@ -534,7 +548,7 @@ void main() {
       collection: '${folder.path}/collection.sqlite3',
       config: '${folder.path}/bohio-app.cfg',
     );
-    real = core.collection();
+    real = await core.collection();
     addTearDown(() async {
       await core.close();
       folder.deleteSync(recursive: true);
@@ -573,9 +587,10 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
     }
-    core = PlayedCore();
+    core = PlayedCore()..kept.filling = real;
     first?.call(core);
     sessions = Sessions(core, ownTerminal: ownTerminal);
+    await sessions.shelf.ready;
     if (opens != null) sessions.open(opens);
     await tester.pumpWidget(
       WindowsHost.wrap(
@@ -829,6 +844,90 @@ void main() {
     expect(core.asked, ['1 write l', '1 write \r']);
   });
 
+  testWidgets('typing keeps its order where answers come slowly and unevenly', (
+    tester,
+  ) async {
+    await start(tester);
+    await openTo(tester, 'there', 'Terminal');
+    core.isOpen();
+    await untilRead(tester);
+    core.asked.clear();
+
+    // The first would come last, were they not asked one after the other.
+    const lags = [300, 100, 30, 10];
+    var answered = 0;
+    core.lag = () => Duration(milliseconds: lags[answered++ % lags.length]);
+    for (final (key, character) in [
+      (LogicalKeyboardKey.keyL, 'l'),
+      (LogicalKeyboardKey.keyS, 's'),
+      (LogicalKeyboardKey.enter, null),
+    ]) {
+      await tester.sendKeyEvent(key, character: character);
+    }
+    expect(core.asked, isEmpty);
+    await tester.pump(const Duration(seconds: 3));
+    expect(core.asked, ['1 write l', '1 write s', '1 write \r']);
+  });
+
+  testWidgets('what is opened twice before it is answered opens once', (
+    tester,
+  ) async {
+    final first = Completer<void>();
+    await start(
+      tester,
+      size: wide,
+      first: (core) => core
+        ..kept.put(
+          const Connection(
+            id: 'c',
+            name: 'Shell',
+            scheme: 'ssh',
+            address: 'attic.local',
+            options: {
+              'show': {'surface': 'terminal'},
+            },
+          ),
+        )
+        ..holds = first.future,
+    );
+    final shell = sessions.shelf['c']! as Connection;
+    unawaited(sessions.openKept(shell));
+    unawaited(sessions.openKept(shell));
+    await tester.pump();
+    expect(sessions.all, hasLength(1));
+    expect(core.asked.where((each) => each == 'open c'), hasLength(1));
+    first.complete();
+    await tester.pump();
+
+    core.ends(NewsEventsItemEndedEnding.lost, words: 'no answer for 30 s');
+    await tester.pump();
+    final again = Completer<void>();
+    core.holds = again.future;
+    await tester.tap(find.text('Open again'));
+    await tester.tap(find.text('Open again'), warnIfMissed: false);
+    await tester.pump();
+    expect(core.asked.where((each) => each == 'open c'), hasLength(2));
+    again.complete();
+    await tester.pump();
+  });
+
+  testWidgets('a tab closed before it is answered is ended once it is', (
+    tester,
+  ) async {
+    final held = Completer<void>();
+    await start(tester, first: (core) => core.holds = held.future);
+    final session = sessions.open(
+      const Open(address: 'there', surface: OpenSurfaceTerminal()),
+    );
+    await tester.pump();
+    sessions.close(session);
+    await tester.pump();
+    expect(core.asked, isNot(contains('1 end')));
+    held.complete();
+    await tester.pump();
+    expect(core.asked, contains('1 end'));
+  });
+
   testWidgets(
     'a session that ended says why, and opens again to the same node',
     (tester) async {
@@ -1038,6 +1137,7 @@ void main() {
     expect(terminal().fontSize, 14);
     expect(core.asked.where((each) => each.contains('write')), isEmpty);
     terminal().onAsksNoMore!();
+    await tester.pump();
     await tester.pump();
     expect(terminal().asksBeforeLines, isFalse);
 
@@ -1339,6 +1439,7 @@ void main() {
 
     core.asked.clear();
     core.clipboardChanges();
+    await tester.pump();
     expect(core.asked, ['1 ask clipboard']);
     core.copied(text: 'from there');
     await tester.pumpAndSettle();
@@ -1590,6 +1691,20 @@ void main() {
     await tester.pump();
     await tester.pump();
   }
+
+  testWidgets('a look that is left before it is answered is stopped', (
+    tester,
+  ) async {
+    final held = Completer<void>();
+    await start(tester, size: wide, first: (core) => core.holds = held.future);
+    await lookWith(tester, 'Local network');
+    await tester.tap(find.byKey(SectionRail.entryKey('history')));
+    await tester.pumpAndSettle();
+    expect(core.asked, ['look with mdns on']);
+    held.complete();
+    await tester.pump();
+    expect(core.asked, ['look with mdns on', 'stop 1001']);
+  });
 
   testWidgets('machines are shown as they are found, and opened', (
     tester,
@@ -1996,8 +2111,8 @@ void main() {
     expect(sessions.shown!.focus.hasFocus, isTrue);
 
     // Keys the person gave it work at once, and the standard ones are the machine's again.
-    sessions.shelf.choose('shortcuts', {'secure': 'Ctrl+Alt+K'});
-    await tester.pump();
+    await sessions.shelf.choose('shortcuts', {'secure': 'Ctrl+Alt+K'});
+    await tester.pumpAndSettle();
     await press(LogicalKeyboardKey.keyK);
     expect(core.asked, secure);
     await letGo();
@@ -2024,6 +2139,7 @@ void main() {
     await hold('Ctrl');
     expect(core.asked, ['1 key ffe3 true']);
     await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pump();
     expect(core.asked.skip(1), [
       '1 key ff57 true',
       '1 key ff57 false',
@@ -2055,7 +2171,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.f10);
     await tester.pumpAndSettle();
-    expect(core.kept.choices().shortcuts, {'full': 'F10'});
+    expect(core.kept.chosen.shortcuts, {'full': 'F10'});
     expect(find.descendant(of: row, matching: find.text('F10')), findsOne);
   });
 
@@ -2235,15 +2351,19 @@ void main() {
     expect(core.opened, isEmpty);
   });
 
-  test('a machine is asked again when it may be another answer', () {
+  test('a machine is asked again when it may be another answer', () async {
     final core = PlayedCore();
     fill(core);
     final shelf = Shelf(core);
+    await shelf.ready;
     var time = DateTime(2026);
     final reaches = Reaches(core, shelf, now: () => time);
     final heard = core.news.listen(reaches.take);
     addTearDown(heard.cancel);
-    void tells(Map<String, Reach> all) {
+    // The number of a check comes a turn after it is asked for.
+    Future<void> numbered() => Future<void>.delayed(Duration.zero);
+    Future<void> tells(Map<String, Reach> all) async {
+      await numbered();
       all.forEach(core.hasChecked);
       core.stopsLooking(NewsEventsItemEndedEnding.exited, '');
     }
@@ -2256,7 +2376,7 @@ void main() {
     // While they are asked nobody asks them a second time.
     reaches.again();
     expect(core.asked, hasLength(1));
-    tells({'c': Reach.answers, 'lost': Reach.refused});
+    await tells({'c': Reach.answers, 'lost': Reach.refused});
     expect(reaches.looking, isFalse);
     expect(reaches.of('lost')!.reach, Reach.refused);
 
@@ -2266,19 +2386,20 @@ void main() {
     time = time.add(const Duration(seconds: 2));
     reaches.again();
     expect(core.asked.last, 'check c lost');
-    tells({'c': Reach.answers, 'lost': Reach.refused});
+    await tells({'c': Reach.answers, 'lost': Reach.refused});
 
     // Another name leads to the same machine, another address of its host does not.
     core.asked.clear();
     final connection = shelf['c']! as Connection;
-    shelf.save(connection.changed({'name': 'Other'}));
+    await shelf.save(connection.changed({'name': 'Other'}));
     expect(core.asked, isEmpty);
-    shelf.save(shelf['h']!.changed({'address': '10.0.0.8'}));
+    await shelf.save(shelf['h']!.changed({'address': '10.0.0.8'}));
     expect(core.asked, ['check c']);
     // What the first check tells after a second change is of a place it does not lead to any more.
-    shelf.save(shelf['h']!.changed({'address': '10.0.0.9'}));
+    await shelf.save(shelf['h']!.changed({'address': '10.0.0.9'}));
     expect(core.asked, ['check c', 'check c']);
-    shelf.remove(shelf['lost']!);
+    await shelf.remove(shelf['lost']!);
+    await numbered();
     expect(reaches.of('lost'), isNull);
 
     reaches.turn(on: false);

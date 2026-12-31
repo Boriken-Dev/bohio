@@ -8,9 +8,8 @@ import 'asking.dart';
 
 /// The address of a kept connection with its password, on its way from the vault. The person may be asked to unlock that.
 class SecretAddress extends ChangeNotifier with Asking {
-  /// Begins to read it. Throws a [GuatiaoException] that says why when the connection has none to give.
-  SecretAddress(this.core, String connection)
-    : _id = core.addressWithPassword(connection);
+  /// The reading of the address that [_id] is the number of.
+  SecretAddress(this.core, this._id);
 
   @override
   final Core core;
@@ -37,25 +36,33 @@ class SecretAddress extends ChangeNotifier with Asking {
         final number = _id;
         _id = null;
         dropQuestions();
-        String? address;
         if (ending == NewsEventsItemEndedEnding.exited && number != null) {
-          try {
-            address = core.takeAddress(number);
-          } on GuatiaoException catch (refusal) {
-            _why = refusal.message;
-          }
-        } else if (ending != NewsEventsItemEndedEnding.closed) {
-          _why = words;
+          unawaited(_take(number));
+        } else {
+          if (ending != NewsEventsItemEndedEnding.closed) _why = words;
+          _end(null);
         }
-        if (!_done.isCompleted) _done.complete(address);
-        notifyListeners();
       default:
         return;
     }
   }
 
+  Future<void> _take(int number) async {
+    try {
+      _end(await core.takeAddress(number));
+    } on GuatiaoException catch (refusal) {
+      _why = refusal.message;
+      _end(null);
+    }
+  }
+
+  void _end(String? address) {
+    if (!_done.isCompleted) _done.complete(address);
+    notifyListeners();
+  }
+
   /// Reads it no longer.
   void stop() {
-    if (_id case final id?) core.stopSearch(id);
+    if (_id case final id?) unawaited(core.stopSearch(id));
   }
 }

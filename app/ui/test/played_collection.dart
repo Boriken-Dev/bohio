@@ -11,6 +11,9 @@ class PlayedCollection implements Collection {
 
   /// The native core's own, for what keeps nothing: how the records are filled in, and how addresses read.
   Collection? real;
+
+  /// Where only how the records are filled in is wanted of it, which is read as the collection is opened.
+  Collection? filling;
   int _changes = 0;
 
   void put(Record record) => records[record.id] = ContentsRecordsItem(
@@ -23,13 +26,13 @@ class PlayedCollection implements Collection {
   }
 
   @override
-  List<ContentsRecordsItem> contents() => records.values.toList();
+  Future<List<ContentsRecordsItem>> contents() async => records.values.toList();
 
   @override
-  int changes() => _changes;
+  Future<int> changes() async => _changes;
 
   @override
-  void save(Record record, {int? revision}) {
+  Future<void> save(Record record, {int? revision}) async {
     _check();
     if (records[record.id]?.revision != revision) {
       throw BadValue(1, 'it was changed meanwhile');
@@ -38,10 +41,10 @@ class PlayedCollection implements Collection {
   }
 
   @override
-  void remove(Record record, {bool withContents = false}) {
+  Future<void> remove(Record record, {bool withContents = false}) async {
     _check();
     records.remove(record.id);
-    for (final each in contents().map((each) => each.record)) {
+    for (final each in [...records.values.map((each) => each.record)]) {
       if (each.parent != record.id) continue;
       if (withContents) {
         records.remove(each.id);
@@ -53,7 +56,7 @@ class PlayedCollection implements Collection {
   }
 
   @override
-  Resolved resolve(Connection connection) {
+  Future<Resolved> resolve(Connection connection) async {
     final host = records[connection.parent]?.record;
     final address = connection.address ?? (host is Host ? host.address : null);
     final own = {'kind': 'connection', 'id': connection.id};
@@ -81,75 +84,80 @@ class PlayedCollection implements Collection {
   }
 
   @override
-  Forms forms() => real!.forms();
+  Future<Forms> forms() async =>
+      await (filling ?? real)?.forms() ??
+      const Forms(records: {}, settings: {});
 
   @override
-  Typed typed(String text) => real!.typed(text);
+  Future<Typed> typed(String text) async => real!.typed(text);
 
   @override
-  String uri(Connection connection) =>
-      real?.uri(connection) ?? '${connection.address}';
+  Future<String> uri(Connection connection) async =>
+      await real?.uri(connection) ?? '${connection.address}';
 
   @override
-  List<HistoryOpeningsItem> history() => List.of(openings);
+  Future<List<HistoryOpeningsItem>> history() async => List.of(openings);
 
   @override
-  void clearHistory() => openings.clear();
+  Future<void> clearHistory() async => openings.clear();
 
   @override
-  List<TrustedMachinesMachinesItem> trusted() => List.of(machines);
+  Future<List<TrustedMachinesMachinesItem>> trusted() async =>
+      List.of(machines);
 
   @override
-  void forget(String machine) =>
+  Future<void> forget(String machine) async =>
       machines.removeWhere((each) => each.machine == machine);
 
   final guests = <Guest>[];
   final shares = <Share>[];
 
   @override
-  Shared shared() => Shared(guests: List.of(guests), shares: List.of(shares));
+  Future<Shared> shared() async =>
+      Shared(guests: List.of(guests), shares: List.of(shares));
 
   @override
-  void letIn(Guest guest) => guests
+  Future<void> letIn(Guest guest) async => guests
     ..removeWhere((each) => each.id == guest.id)
     ..add(guest);
 
   @override
-  void turnAway(String id) {
+  Future<void> turnAway(String id) async {
     guests.removeWhere((each) => each.id == id);
     shares.removeWhere((each) => each.guest == id);
   }
 
   @override
-  void unshare(String id) => shares.removeWhere((each) => each.id == id);
+  Future<void> unshare(String id) async =>
+      shares.removeWhere((each) => each.id == id);
 
   @override
-  Choices choices() => chosen;
+  Future<Choices> choices() async => chosen;
 
   @override
-  void choose(Choices choices) {
+  Future<void> choose(Choices choices) async {
     _check();
     chosen = choices;
   }
 
   @override
-  String location() => '/home/ana/collection.sqlite3';
+  Future<String> location() async => '/home/ana/collection.sqlite3';
 
   @override
-  String export() {
+  Future<String> export() async {
     _check();
-    return real?.export() ?? 'all of it';
+    return await real?.export() ?? 'all of it';
   }
 
   /// What a look at each file finds; the one at null is this computer's own.
   final found = <String?, Found>{};
 
   @override
-  Found look(String? file) =>
+  Future<Found> look(String? file) async =>
       found[file] ?? (throw BadValue(1, 'it does not read'));
 
   @override
-  void take(List<Record> records) {
+  Future<void> take(List<Record> records) async {
     _check();
     records.forEach(put);
   }

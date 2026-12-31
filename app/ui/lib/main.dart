@@ -36,7 +36,9 @@ Future<void> main(List<String> arguments) async {
     core,
     ownTerminal: phone ? null : OwnTerminal(config: config),
   );
-  openAsked(sessions, arguments);
+  // What is kept is drawn in the first frame.
+  await sessions.shelf.ready;
+  await openAsked(sessions, arguments);
   final links = phone ? SystemLinks() : null;
   final notifier = phone ? null : AppNotifier(appName: brand.name);
   WindowsHost.run(
@@ -158,7 +160,13 @@ class _BohioUiState extends State<BohioUi> {
       for (final MapEntry(:key, :value) in choice.toMap().entries)
         key: value.isEmpty ? null : value,
     };
-    if (!tryFor(_notices, () => _shelf.chooseAll(chosen))) _follow();
+    unawaited(_write(chosen));
+  }
+
+  Future<void> _write(Map<String, Object?> chosen) async {
+    if (!await tryFor(_notices, () => _shelf.chooseAll(chosen)) && mounted) {
+      _follow();
+    }
   }
 
   @override

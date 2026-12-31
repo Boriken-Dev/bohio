@@ -7,7 +7,6 @@ import '../core/core.dart';
 import '../sessions/search.dart';
 import '../sessions/sessions.dart';
 import 'question_view.dart';
-import 'record_actions.dart';
 
 /// What a search finds, as it finds it, and what can be done with it.
 class SearchView extends StatefulWidget {
@@ -292,12 +291,8 @@ class _SearchViewState extends State<SearchView> {
   void _open(Way way) {
     final open = way.open;
     if (open == null) return;
-    if (tryIt(
-      context,
-      () => widget.sessions.open(Open.fromDart(open.toDart())),
-    )) {
-      widget.onOpened();
-    }
+    widget.sessions.open(Open.fromDart(open.toDart()));
+    widget.onOpened();
   }
 
   List<ShellMenuItem> _menu(Machine row) {

@@ -8,6 +8,7 @@ import '../collection/shelf.dart';
 import '../core/core.dart';
 import '../sessions/sessions.dart';
 import '../sessions/sharing.dart';
+import 'glances.dart';
 import 'question_view.dart';
 import 'record_actions.dart';
 import 'words.dart';
@@ -24,7 +25,10 @@ class SharingPage extends StatelessWidget {
   Sharing get _sharing => sessions.sharing;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) =>
+      Glances(sessions: sessions, child: _groups());
+
+  Widget _groups() => ListenableBuilder(
     listenable: Listenable.merge([_sharing, sessions.shelf]),
     builder: (context, _) {
       final shelf = sessions.shelf;
@@ -253,7 +257,7 @@ class SharingPage extends StatelessWidget {
       action: 'Let it in',
     );
     if (name == null || !context.mounted) return;
-    tryIt(
+    await tryIt(
       context,
       () => sessions.shelf.letIn(
         Guest(id: app, name: name, at: DateTime.now().toUtc()),
@@ -269,7 +273,7 @@ class SharingPage extends StatelessWidget {
       before: guest.name,
     );
     if (name == null || !context.mounted) return;
-    tryIt(
+    await tryIt(
       context,
       () => sessions.shelf.letIn(Guest(id: guest.id, name: name, at: guest.at)),
     );
@@ -283,7 +287,7 @@ class SharingPage extends StatelessWidget {
       action: 'Let it in no longer',
     );
     if (sure && context.mounted) {
-      tryIt(context, () => sessions.shelf.turnAway(guest.id));
+      await tryIt(context, () => sessions.shelf.turnAway(guest.id));
     }
   }
 
@@ -436,7 +440,7 @@ Future<void> askRights(
     ),
   );
   if (chosen != null && context.mounted) {
-    tryIt(context, () => sessions.shelf.share(chosen));
+    await tryIt(context, () => sessions.shelf.share(chosen));
   }
 }
 

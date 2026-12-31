@@ -208,7 +208,7 @@ class _HomeState extends State<Home> {
   }
 
   /// Another program may have changed what is kept while this one was behind.
-  void _lookAgain() => tryFor(widget.notices, _sessions.shelf.look);
+  void _lookAgain() => unawaited(tryFor(widget.notices, _sessions.shelf.look));
   late final AppLifecycleListener _comesBack;
 
   @override
@@ -352,9 +352,9 @@ class _HomeState extends State<Home> {
   Future<void> _startAgain(SecondStart start) async {
     if (!await start.take() || !mounted) return;
     final notices = ShellNotices.maybeOf(context);
-    if (openAsked(_sessions, start.args, notices: notices)) {
-      _frame.frame?.select('sessions');
-    }
+    final opened = await openAsked(_sessions, start.args, notices: notices);
+    if (!mounted) return;
+    if (opened) _frame.frame?.select('sessions');
     await _window?.raise();
   }
 
@@ -485,7 +485,7 @@ class _HomeState extends State<Home> {
                 unawaited(_keepFound(context, machine, way, source))
           : null,
       onMoved: _sessions.shelf.why == null
-          ? (kept, way) => _moveTo(context, kept, way)
+          ? (kept, way) => unawaited(_moveTo(context, kept, way))
           : null,
       onChoose: _choose,
     );
@@ -499,11 +499,12 @@ class _HomeState extends State<Home> {
     Source? source,
   ) async {
     Connection? made;
-    if (!tryIt(
-      context,
-      () =>
-          made = _sessions.core.connectionOf(Open.fromDart(way.open!.toDart())),
-    )) {
+    if (!await tryIt(context, () async {
+          made = await _sessions.core.connectionOf(
+            Open.fromDart(way.open!.toDart()),
+          );
+        }) ||
+        !context.mounted) {
       return;
     }
     final name = await askName(
@@ -537,9 +538,7 @@ class _HomeState extends State<Home> {
       'parent': beside?.parent ?? folder?.id,
       if (source != null) ...{'source': source.id, 'found': machine.id},
     });
-    if (tryIt(context, () {
-          shelf.take([if (isNew) folder!, kept]);
-        }) &&
+    if (await tryIt(context, () => shelf.take([if (isNew) folder!, kept])) &&
         context.mounted) {
       final within = shelf[kept.parent]?.name;
       ShellNotices.maybeOf(context)
@@ -548,12 +547,13 @@ class _HomeState extends State<Home> {
   }
 
   /// Gives [kept] the address at which its machine was found now.
-  void _moveTo(BuildContext context, Connection kept, Way way) {
-    if (!tryIt(context, () {
-      final found = _sessions.core.connectionOf(
+  Future<void> _moveTo(BuildContext context, Connection kept, Way way) async {
+    final notices = ShellNotices.maybeOf(context);
+    if (!await tryFor(notices, () async {
+      final found = await _sessions.core.connectionOf(
         Open.fromDart(way.open!.toDart()),
       );
-      _sessions.shelf.save(
+      await _sessions.shelf.save(
         kept.changed({
           'address': found.address,
           'port': found.port,
@@ -563,16 +563,21 @@ class _HomeState extends State<Home> {
     })) {
       return;
     }
-    ShellNotices.maybeOf(context)?.show('${kept.name} has its new address');
+    notices?.show('${kept.name} has its new address');
   }
 
   /// Opens what was typed once the person has set what else it needs.
   Future<void> _openOnce(BuildContext context, Open request) async {
     Connection? made;
-    if (!_try(() => made = _sessions.core.connectionOf(request))) return;
+    if (!await _try(
+          () async => made = await _sessions.core.connectionOf(request),
+        ) ||
+        !context.mounted) {
+      return;
+    }
     final filled = await fillIn(context, _sessions.shelf, made!, once: true);
     if (filled is! Connection || !context.mounted) return;
-    _try(() => _sessions.openOnce(filled));
+    await _try(() => _sessions.openOnce(filled));
   }
 
   /// Closes the tab of [session], and offers to keep what was opened once and worked.
@@ -608,9 +613,12 @@ class _HomeState extends State<Home> {
   ]) async {
     Connection? made = filled;
     if (made == null &&
-        !_try(() => made = _sessions.core.connectionOf(request))) {
+        !await _try(
+          () async => made = await _sessions.core.connectionOf(request),
+        )) {
       return false;
     }
+    if (!context.mounted) return false;
     final name = await askName(
       context,
       title: 'Keep this connection',
@@ -619,12 +627,12 @@ class _HomeState extends State<Home> {
     );
     if (name == null || !context.mounted) return false;
     final kept = made!.changed({'name': name});
-    if (!_try(() => _sessions.shelf.save(kept))) return false;
-    if (_sessions.shown == null) _choose(kept);
+    if (!await _try(() => _sessions.shelf.save(kept))) return false;
+    if (mounted && _sessions.shown == null) _choose(kept);
     return true;
   }
 
-  bool _try(void Function() act) => tryFor(widget.notices, act);
+  Future<bool> _try(Future<void> Function() act) => tryFor(widget.notices, act);
 
   void _fill() => _full?.request(!_full!.value);
 

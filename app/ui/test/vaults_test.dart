@@ -55,6 +55,7 @@ void main() {
     vaults = core.vaults;
     first?.call(core);
     sessions = Sessions(core);
+    await sessions.shelf.ready;
     opens?.call(sessions);
     final store = MemoryLayoutStore();
     if (settings) {
@@ -193,7 +194,7 @@ void main() {
 
     person.tell(PersonEvent.unlocked);
     await tap(tester, find.text('Lock them with the computer'));
-    expect(core.kept.choices().lockWithSystem, isFalse);
+    expect(core.kept.chosen.lockWithSystem, isFalse);
     vaults.asked.clear();
     person.tell(PersonEvent.locked);
     await tester.pumpAndSettle();

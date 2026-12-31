@@ -94,7 +94,7 @@ Future<List<String>> moveUses(
     final record = shelf[used.id];
     if (record == null) continue;
     try {
-      shelf.save(
+      await shelf.save(
         record.changed({
           'secrets': _moved(record.toDart()['secrets'], from, to),
         }),

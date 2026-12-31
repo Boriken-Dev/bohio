@@ -49,14 +49,14 @@ class SystemLinks extends ChangeNotifier with WidgetsBindingObserver {
 /// `bohio-app [--config FILE] --id ID`: the kept connection ID.
 ///
 /// `bohio-app [--config FILE] [--screen] [--node ID] ADDRESS`: a terminal of the machine at ADDRESS, or its screen.
-bool openAsked(
+Future<bool> openAsked(
   Sessions sessions,
   List<String> arguments, {
   ShellNotices? notices,
-}) {
+}) async {
   if (keptOf(arguments) case final id?) {
     // It may have been kept since the shelf was read.
-    sessions.shelf.look();
+    await sessions.shelf.look();
     return switch (sessions.shelf[id]) {
       final Connection connection => tryFor(
         notices,

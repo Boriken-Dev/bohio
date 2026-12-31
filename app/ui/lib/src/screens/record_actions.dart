@@ -26,7 +26,8 @@ class RecordActions {
 
   Shelf get _shelf => sessions.shelf;
 
-  void open(Connection connection) => _try(() => sessions.openKept(connection));
+  void open(Connection connection) =>
+      unawaited(_try(() => sessions.openKept(connection)));
 
   Future<void> openInOwnTerminal(Connection connection) async {
     final notices = ShellNotices.maybeOf(context);
@@ -157,20 +158,21 @@ class RecordActions {
       action: 'Rename',
       before: record.name,
     );
-    if (name != null) _save(record, {'name': name});
+    if (name != null) await _save(record, {'name': name});
   }
 
-  void copy(Record record) {
+  Future<void> copy(Record record) async {
     final copy = record.changed({
       'id': newId(),
       'name': '${record.name} (copy)',
     });
-    if (_try(() => _shelf.save(copy))) onSelect(copy);
+    if (await _try(() => _shelf.save(copy)) && context.mounted) onSelect(copy);
   }
 
   Future<void> copyAddress(Connection connection) async {
     String? address;
-    if (!_try(() => address = _shelf.uri(connection))) return;
+    if (!await _try(() async => address = await _shelf.uri(connection))) return;
+    if (!context.mounted) return;
     await copyAndSay(context, address!, done: 'Address copied');
   }
 
@@ -197,7 +199,7 @@ class RecordActions {
     if (kept == null || kept == held) return;
     // It may have been changed while the vault was asked.
     final now = _shelf[record.id] ?? record;
-    _save(now, {
+    await _save(now, {
       'secrets': {..._secrets(now), 'password': kept},
     });
   }
@@ -212,19 +214,14 @@ class RecordActions {
       action: 'Stop using it',
     );
     if (sure) {
-      _save(record, {
+      await _save(record, {
         'secrets': {..._secrets(record)}..remove(name),
       });
     }
   }
 
-  bool _hasPassword(Connection connection) {
-    try {
-      return _shelf.resolve(connection).secrets['password'] != null;
-    } on GuatiaoException {
-      return false;
-    }
-  }
+  bool _hasPassword(Connection connection) =>
+      _shelf.resolvedOf(connection.id)?.secrets['password'] != null;
 
   /// Copies the address with the password in it, which is taken off the clipboard again after a while.
   Future<void> copyWithPassword(Connection connection) async {
@@ -233,9 +230,13 @@ class RecordActions {
     final answer = await copySecret(context, () async {
       final SecretAddress reads;
       try {
-        reads = sessions.addressWithPassword(connection);
+        reads = await sessions.addressWithPassword(connection);
       } on GuatiaoException catch (refusal) {
         why = refusal.message;
+        return null;
+      }
+      if (!context.mounted) {
+        reads.stop();
         return null;
       }
       final closes = _askFor(reads, connection.name);
@@ -312,7 +313,7 @@ class RecordActions {
         CommandItem(
           label: 'At the top',
           icon: Icons.vertical_align_top,
-          run: () => _put(record, null),
+          run: () => unawaited(_put(record, null)),
         ),
         CommandItem(
           label: 'In a new folder',
@@ -324,7 +325,7 @@ class RecordActions {
             id: place.id,
             label: _shelf.pathOf(place),
             icon: place is Host ? Icons.dns_outlined : Icons.folder_outlined,
-            run: () => _put(record, place.id),
+            run: () => unawaited(_put(record, place.id)),
           ),
       ],
     );
@@ -332,17 +333,25 @@ class RecordActions {
 
   Future<void> _moveToNew(Record record) async {
     final name = await askName(context, title: 'New folder', action: 'Make it');
-    if (name == null) return;
+    if (name == null || !context.mounted) return;
     final folder = Folder(id: newId(), name: name);
-    if (_try(() => _shelf.save(folder))) _put(record, folder.id);
+    final notices = ShellNotices.maybeOf(context);
+    if (await tryFor(notices, () => _shelf.save(folder))) {
+      await _put(record, folder.id, notices);
+    }
   }
 
   /// Puts [record] in [parent], and says when another machine is opened there: an address may be that of its host.
-  void _put(Record record, String? parent) {
-    final before = _opens(record);
-    final notices = ShellNotices.maybeOf(context);
-    if (!_try(() => _shelf.save(record.changed({'parent': parent})))) return;
-    final after = _opens(_shelf[record.id]);
+  Future<void> _put(Record record, String? parent, [ShellNotices? told]) async {
+    final notices = told ?? ShellNotices.maybeOf(context);
+    final before = await _opens(record);
+    if (!await tryFor(
+      notices,
+      () => _shelf.save(record.changed({'parent': parent})),
+    )) {
+      return;
+    }
+    final after = await _opens(_shelf[record.id]);
     if (before == after) return;
     notices?.show(
       after == null
@@ -353,10 +362,10 @@ class RecordActions {
   }
 
   /// The address a connection opens; null for one without, and for any other record.
-  String? _opens(Record? record) {
+  Future<String?> _opens(Record? record) async {
     if (record is! Connection) return null;
     try {
-      return _shelf.uri(record);
+      return await _shelf.uri(record);
     } on GuatiaoException {
       return null;
     }
@@ -389,7 +398,7 @@ class RecordActions {
       action: 'Remove',
     );
     if (sure) {
-      _try(() => _shelf.remove(record, withContents: goes));
+      await _try(() => _shelf.remove(record, withContents: goes));
     }
   }
 
@@ -400,10 +409,10 @@ class RecordActions {
     return more > 0 ? '$names and $more more' : names;
   }
 
-  void _save(Record record, Map<String, Object?> fields) =>
+  Future<bool> _save(Record record, Map<String, Object?> fields) =>
       _try(() => _shelf.save(record.changed(fields)));
 
-  bool _try(void Function() act) => tryIt(context, act);
+  Future<bool> _try(Future<void> Function() act) => tryIt(context, act);
 }
 
 /// Where [record] can be: a folder, or a host for a connection, and nothing that is in it. By the way to each.
@@ -430,13 +439,13 @@ List<Connection> relaysFor(Shelf shelf, Record record) {
 }
 
 /// Does [act], and tells the person why when it is refused.
-bool tryIt(BuildContext context, void Function() act) =>
+Future<bool> tryIt(BuildContext context, Future<void> Function() act) =>
     tryFor(ShellNotices.maybeOf(context), act);
 
 /// [tryIt], told in [notices].
-bool tryFor(ShellNotices? notices, void Function() act) {
+Future<bool> tryFor(ShellNotices? notices, Future<void> Function() act) async {
   try {
-    act();
+    await act();
     return true;
   } on GuatiaoException catch (refusal) {
     notices?.show(refusal.message, kind: NoticeKind.error);

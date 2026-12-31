@@ -26,7 +26,7 @@ void main() {
     var core = await NativeCore.start(key);
     final client = core.clientId;
     final news = core.news.asBroadcastStream();
-    final id = core.open(
+    final id = await core.open(
       Open(address: '127.0.0.1:$port', surface: const OpenSurfaceTerminal()),
     );
     final event = await news.first.timeout(const Duration(seconds: 30));
@@ -35,7 +35,7 @@ void main() {
     expect(ended.session.toInt(), id);
     expect(ended.ending, NewsEventsItemEndedEnding.unreachable);
     expect(ended.words, isNotEmpty);
-    expect(core.session(id), isNull);
+    expect(await core.session(id), isNull);
     expect(
       await core.picture(
         id,
@@ -61,18 +61,19 @@ void main() {
     );
     var core = await start();
     final shelf = Shelf(core);
+    await shelf.ready;
     expect(shelf.why, isNull);
     const host = Host(id: 'h', name: 'Attic', address: '127.0.0.1');
-    shelf.save(host);
-    final made = core.connectionOf(
+    await shelf.save(host);
+    final made = await core.connectionOf(
       const Open(address: 'there:1', surface: OpenSurfaceDesktop()),
     );
     expect((made.address, made.port), ('there', 1));
-    shelf.save(
+    await shelf.save(
       made.changed({'name': 'Screen', 'address': null, 'parent': 'h'}),
     );
     final kept = shelf[made.id]! as Connection;
-    final resolved = shelf.resolve(kept);
+    final resolved = await shelf.resolve(kept);
     expect(resolved.address!.value, '127.0.0.1');
     expect(resolved.address!.by.id, 'h');
     expect(
@@ -81,27 +82,30 @@ void main() {
     );
 
     final ended = core.news.firstWhere((each) => each is NewsEventsItemEnded);
-    core.openSaved(kept.id);
+    await core.openSaved(kept.id);
     await ended.timeout(const Duration(seconds: 30));
+    await shelf.glance();
     expect(shelf.history().single.outcome, 'unreachable');
 
     // Somebody else's change is refused until it is read, and then it is not.
-    final other = Shelf(core)..save(host.changed({'name': 'Cellar'}));
+    final other = Shelf(core);
+    await other.ready;
+    await other.save(host.changed({'name': 'Cellar'}));
     expect(other['h']!.name, 'Cellar');
-    expect(
-      () => shelf.save(host.changed({'name': 'Roof'})),
+    await expectLater(
+      shelf.save(host.changed({'name': 'Roof'})),
       throwsA(isA<GuatiaoException>()),
     );
-    shelf
-      ..look()
-      ..save(shelf['h']!.changed({'name': 'Roof'}));
+    await shelf.look();
+    await shelf.save(shelf['h']!.changed({'name': 'Roof'}));
     await core.close();
 
     core = await start();
     final again = Shelf(core);
+    await again.ready;
     expect(again.inside(null).single.name, 'Roof');
     expect(again.inside('h').single.name, 'Screen');
-    again.remove(again['h']!, withContents: true);
+    await again.remove(again['h']!, withContents: true);
     expect(again.all, isEmpty);
     await core.close();
   });
@@ -116,7 +120,9 @@ void main() {
       config: '${folder.path}/bohio-app.cfg',
     );
     addTearDown(core.close);
-    Shelf(core).save(
+    final shelf = Shelf(core);
+    await shelf.ready;
+    await shelf.save(
       Connection(
         id: 'c',
         name: 'Shell',
@@ -125,7 +131,7 @@ void main() {
         port: there.port,
       ),
     );
-    final number = core.check(['c']);
+    final number = await core.check(['c']);
     final events = await core.news.take(2).toList();
     final checked = events.first as NewsEventsItemChecked;
     expect(checked.session.toInt(), number);
@@ -145,23 +151,26 @@ void main() {
     );
     var core = await start();
     var shelf = Shelf(core);
-    final served = core.serve(['tcp://127.0.0.1:0']);
+    final served = await core.serve(['tcp://127.0.0.1:0']);
     expect(served.id, core.clientId);
     expect(Uri.parse(served.endpoints.single).port, isNot(0));
-    expect(() => core.serve(['nowhere']), throwsA(isA<GuatiaoException>()));
-    core.stopServing();
+    await expectLater(
+      core.serve(['nowhere']),
+      throwsA(isA<GuatiaoException>()),
+    );
+    await core.stopServing();
 
-    shelf
-      ..save(const Folder(id: 'lab', name: 'Lab'))
-      ..chooseAll({
-        'share_at': ['tcp://127.0.0.1:0'],
-      })
-      ..letIn(Guest(id: 'one', name: 'Helper', at: DateTime.utc(2026)))
-      ..share(
-        const Share(id: 's', guest: 'one', record: 'lab', rights: ['viewer']),
-      );
-    expect(
-      () => shelf.share(const Share(id: 't', guest: 'one', rights: ['fly'])),
+    await shelf.ready;
+    await shelf.save(const Folder(id: 'lab', name: 'Lab'));
+    await shelf.chooseAll({
+      'share_at': ['tcp://127.0.0.1:0'],
+    });
+    await shelf.letIn(Guest(id: 'one', name: 'Helper', at: DateTime.utc(2026)));
+    await shelf.share(
+      const Share(id: 's', guest: 'one', record: 'lab', rights: ['viewer']),
+    );
+    await expectLater(
+      shelf.share(const Share(id: 't', guest: 'one', rights: ['fly'])),
       throwsA(isA<GuatiaoException>()),
     );
     await core.close();
@@ -169,12 +178,13 @@ void main() {
     core = await start();
     addTearDown(core.close);
     shelf = Shelf(core);
+    await shelf.ready;
     expect(shelf.choices.shareAt, ['tcp://127.0.0.1:0']);
     final shared = shelf.shared();
     expect(shared.guests.single.name, 'Helper');
     expect(shared.shares.single.rights, ['viewer']);
-    shelf.unshare('s');
-    shelf.turnAway('one');
+    await shelf.unshare('s');
+    await shelf.turnAway('one');
     expect(shelf.shared().guests, isEmpty);
   });
 
@@ -197,23 +207,24 @@ void main() {
         config: '${folder.path}/bohio-app.cfg',
       );
       final shelf = Shelf(core);
-      final found = shelf.found(file.path);
+      await shelf.ready;
+      final found = await shelf.found(file.path);
       expect(shelf.all, isEmpty);
       expect(found.leftovers.single.field, 'Password');
       final findings = Findings(shelf, [found]);
       final web = findings.connections.last;
       expect(web.tags, ['imported']);
-      shelf.take(findings.chosen({web.id}));
+      await shelf.take(findings.chosen({web.id}));
       final lab = shelf.inside(null).single;
       expect(lab.name, 'lab');
       expect(shelf.inside(lab.id).single.name, 'web');
-      expect(shelf.resolve(web).username!.value, 'root');
+      expect((await shelf.resolve(web)).username!.value, 'root');
       // Looked at again, it is known, and so is its folder.
-      final again = Findings(shelf, [shelf.found(file.path)]);
+      final again = Findings(shelf, [await shelf.found(file.path)]);
       expect(again.kept, hasLength(1));
       expect(again.chosen({again.connections.first.id}).single.parent, lab.id);
-      expect(
-        () => shelf.found('${folder.path}/bohio-app.cfg'),
+      await expectLater(
+        shelf.found('${folder.path}/bohio-app.cfg'),
         throwsA(isA<GuatiaoException>()),
       );
       await core.close();
@@ -224,8 +235,8 @@ void main() {
     'an address that would act on this machine is refused at once',
     () async {
       final core = await NativeCore.start('${folder.path}/client.key');
-      expect(
-        () => core.open(
+      await expectLater(
+        core.open(
           const Open(address: 'stdio://calc', surface: OpenSurfaceTerminal()),
         ),
         throwsA(isA<BadValue>()),
@@ -249,6 +260,7 @@ void main() {
       addTearDown(core.close);
       final vaults = core.vaults;
       final shelf = Shelf(core);
+      await shelf.ready;
       final file = (await vaults.providers()).providers.singleWhere(
         (each) => each.id == 'file',
       );
@@ -294,7 +306,7 @@ void main() {
       );
       expect(answer.outcome, VaultOutcome.done);
 
-      shelf.save(
+      await shelf.save(
         const Connection(
           id: 'c',
           name: 'Attic',

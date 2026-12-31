@@ -97,8 +97,11 @@ class Sessions extends ChangeNotifier {
 
   /// Begins to read the address of the kept [connection] with its password. Throws a [GuatiaoException] that says why when
   /// it has none to give.
-  SecretAddress addressWithPassword(Connection connection) {
-    final reads = SecretAddress(core, connection.id);
+  Future<SecretAddress> addressWithPassword(Connection connection) async {
+    final reads = SecretAddress(
+      core,
+      await core.addressWithPassword(connection.id),
+    );
     _addresses.add(reads);
     unawaited(reads.address.whenComplete(() => _addresses.remove(reads)));
     return reads;
@@ -138,27 +141,34 @@ class Sessions extends ChangeNotifier {
   }
 
   /// Opens the kept [connection] in a new tab and shows it, or shows the tab it is open in.
-  Session openKept(Connection connection) {
-    if (sessionOf(connection.id) case final open?) {
-      show(open);
-      if (open.stage == Stage.over) open.start();
+  Future<Session> openKept(Connection connection) async {
+    Session? front() {
+      final open = sessionOf(connection.id);
+      if (open != null) {
+        show(open);
+        if (open.stage == Stage.over) unawaited(open.start());
+      }
       return open;
     }
-    final resolved = shelf.resolve(connection);
-    return _show(
-      Session(
-        core,
-        requestFor(resolved, connection.name, core.spoken),
-        kept: connection,
-      ),
-    );
+
+    if (front() case final open?) return open;
+    final resolved = await shelf.resolve(connection);
+    // Opened meanwhile, as by a second tap.
+    return front() ??
+        _show(
+          Session(
+            core,
+            requestFor(resolved, connection.name, core.spoken),
+            kept: connection,
+          ),
+        );
   }
 
   /// Opens [connection] in a new tab without keeping it, and shows it.
-  Session openOnce(Connection connection) => _show(
+  Future<Session> openOnce(Connection connection) async => _show(
     Session(
       core,
-      requestFor(shelf.resolve(connection), connection.name, core.spoken),
+      requestFor(await shelf.resolve(connection), connection.name, core.spoken),
       once: connection,
     ),
   );
@@ -175,7 +185,7 @@ class Sessions extends ChangeNotifier {
     session.addListener(notifyListeners);
     _all.add(session);
     _shown = session;
-    session.start();
+    unawaited(session.start());
     return session;
   }
 

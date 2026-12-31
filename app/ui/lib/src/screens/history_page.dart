@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:caney/measures.dart';
 import 'package:caney/shell.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/core.dart';
 import '../sessions/sessions.dart';
+import 'glances.dart';
 import 'record_actions.dart';
 import 'words.dart';
 
@@ -16,10 +19,20 @@ class HistoryPage extends StatelessWidget {
   /// Told when something was opened again.
   final VoidCallback onOpen;
 
+  Future<void> _open(BuildContext page, Connection connection) async {
+    if (await tryIt(page, () => sessions.openKept(connection)) &&
+        page.mounted) {
+      onOpen();
+    }
+  }
+
+  // An opening is written as its session begins, and again once it is known how that went.
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    // An opening is written as its session begins, and again once it is known how that went.
-    listenable: Listenable.merge([sessions, sessions.shelf]),
+  Widget build(BuildContext page) =>
+      Glances(sessions: sessions, child: _table(page));
+
+  Widget _table(BuildContext page) => ListenableBuilder(
+    listenable: sessions.shelf,
     builder: (context, _) {
       final shelf = sessions.shelf;
       return ItemTable<HistoryOpeningsItem>(
@@ -74,11 +87,7 @@ class HistoryPage extends StatelessWidget {
               final Connection connection => ToolButton(
                 icon: Icons.play_arrow,
                 tooltip: 'Open ${connection.name}',
-                onPressed: () {
-                  if (tryIt(context, () => sessions.openKept(connection))) {
-                    onOpen();
-                  }
-                },
+                onPressed: () => unawaited(_open(page, connection)),
               ),
               _ => null,
             },

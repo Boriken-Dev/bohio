@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:guatiao/guatiao.dart' show GuatiaoException, Value;
 
@@ -44,25 +46,32 @@ mixin Asking on ChangeNotifier {
     withdrawn(number);
     // It may be a password.
     final answer = Value.sensitive(reply.toDart());
-    try {
-      act((session) => session.answer(number, answer));
-    } finally {
-      answer.close();
-    }
+    unawaited(
+      act((session) => session.answer(number, answer))
+          .whenComplete(answer.close),
+    );
   }
 
+  /// Done once the last that was asked of it is.
+  Future<void> _last = Future.value();
+
   /// Does [what] in the core, if this is still there. What ended meanwhile refuses, and its end is on its way.
+  ///
+  /// Each waits for the one before it: a core a link away need not keep the order of what it is asked at once.
   @protected
-  void act(void Function(BohioAppSession session) what) {
+  Future<void> act(Future<void> Function(CoreSession session) what) {
     final id = this.id;
-    if (id == null) return;
-    final session = core.session(id);
-    if (session == null) return;
-    try {
-      what(session);
-    } on GuatiaoException catch (refusal) {
-      debugPrint('session $id: ${refusal.message}');
-    }
+    if (id == null) return Future.value();
+    final done = _last.then((_) async {
+      try {
+        final session = await core.session(id);
+        if (session != null) await what(session);
+      } on GuatiaoException catch (refusal) {
+        debugPrint('session $id: ${refusal.message}');
+      }
+    });
+    _last = done.then((_) {}, onError: (Object _) {});
+    return done;
   }
 
   @protected

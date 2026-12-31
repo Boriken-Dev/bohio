@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bohio_app/src/collection/findings.dart';
 import 'package:bohio_app/src/collection/shelf.dart';
 import 'package:bohio_app/src/core/core.dart';
@@ -12,8 +14,17 @@ typedef Matches = ContentsRecordsItemRecordProfileMatches;
 
 /// One that opens ssh and nothing else.
 class _Kept extends PlayedCollection {
+  /// What a look is held back by, where the test says.
+  Future<void>? holds;
+
   @override
-  Forms forms() => Forms.fromDart(const {
+  Future<Found> look(String? file) async {
+    await holds;
+    return super.look(file);
+  }
+
+  @override
+  Future<Forms> forms() async => Forms.fromDart(const {
     'records': <String, Object?>{},
     'settings': {
       'ssh': {'schema': <String, Object?>{}, 'form': <String, Object?>{}},
@@ -26,7 +37,7 @@ class _Core implements Core {
   final PlayedCollection kept;
 
   @override
-  Collection collection() => kept;
+  Future<Collection> collection() async => kept;
 
   @override
   Object? noSuchMethod(Invocation call) => super.noSuchMethod(call);
@@ -48,19 +59,23 @@ List<String> names(Iterable<Record> records) => [
 ];
 
 void main() {
-  late PlayedCollection kept;
+  late _Kept kept;
   late Shelf shelf;
 
-  setUp(() {
-    kept = _Kept();
+  setUp(() => kept = _Kept());
+
+  // In the test's own zone: what it waits for later is then done as the test pumps.
+  Future<void> read() async {
     shelf = Shelf(_Core(kept));
-  });
+    await shelf.ready;
+  }
 
   Found of(List<Record> records, {bool ours = false}) =>
       (ours: ours, records: records, leftovers: const []);
 
-  test('a folder that several files have, or the person, is one', () {
-    shelf.save(const Folder(id: 'mine', name: 'lab'));
+  test('a folder that several files have, or the person, is one', () async {
+    await read();
+    await shelf.save(const Folder(id: 'mine', name: 'lab'));
     final findings = Findings(shelf, [
       of([
         const Folder(id: 'a', name: 'lab'),
@@ -82,7 +97,8 @@ void main() {
     expect([for (final each in taken.skip(2)) each.parent], ['b', 'b', 'e']);
   });
 
-  test('a folder whose connections all stay behind does too', () {
+  test('a folder whose connections all stay behind does too', () async {
+    await read();
     final findings = Findings(shelf, [
       of([
         const Folder(id: 'a', name: 'taken'),
@@ -97,15 +113,17 @@ void main() {
     expect(findings.folderOf(findings.connections.last), 'left');
   });
 
-  test('what is imported into a folder is in it', () {
-    shelf.save(const Folder(id: 'mine', name: 'lab'));
+  test('what is imported into a folder is in it', () async {
+    await read();
+    await shelf.save(const Folder(id: 'mine', name: 'lab'));
     final findings = Findings(shelf, [
       of([const Folder(id: 'a', name: 'rack'), ssh('1', 'one')]),
     ], into: 'mine');
     expect(findings.chosen({'1'}).map((each) => each.parent), ['mine', 'mine']);
   });
 
-  test('an exported file is put back beside what is kept of it', () {
+  test('an exported file is put back beside what is kept of it', () async {
+    await read();
     const host = Host(id: 'h', name: 'box', address: 'box.lan', parent: 'f');
     const shell = Connection(
       id: 'c',
@@ -138,11 +156,10 @@ void main() {
     expect(names(fresh.chosen({'c'})), ['home', 'box', 'shell']);
 
     // The host was renamed since, and one of its connections removed.
-    shelf
-      ..save(const Folder(id: 'f', name: 'home'))
-      ..save(host.changed({'name': 'old box'}))
-      ..save(shell)
-      ..save(all[4]);
+    await shelf.save(const Folder(id: 'f', name: 'home'));
+    await shelf.save(host.changed({'name': 'old box'}));
+    await shelf.save(shell);
+    await shelf.save(all[4]);
     final again = Findings(shelf, [of(all, ours: true)]);
     final [first, second] = again.connections;
     expect(again.kept, {first.id});
@@ -175,7 +192,8 @@ void main() {
 
   for (final size in const [Size(1200, 800), Size(360, 640)]) {
     testWidgets('what is ticked is kept, at ${size.width}', (tester) async {
-      shelf.save(ssh('there', 'one'));
+      await read();
+      await shelf.save(ssh('there', 'one'));
       kept.found[null] = (
         ours: false,
         records: [
@@ -232,6 +250,7 @@ void main() {
   testWidgets('a file that does not read is told beside one that does', (
     tester,
   ) async {
+    await read();
     kept.found['good'] = of([ssh('1', 'one')]);
     await open(tester, const Size(1200, 800));
     final dialog = tester.state<ImportDialogState>(find.byType(ImportDialog));
@@ -259,6 +278,7 @@ void main() {
   testWidgets('what comes along beside the connections can stay behind', (
     tester,
   ) async {
+    await read();
     kept.found['all'] = of(const [
       Profile(
         id: 'p',
@@ -287,6 +307,7 @@ void main() {
   });
 
   testWidgets('a computer without sessions says so', (tester) async {
+    await read();
     kept.found[null] = of(const []);
     await open(tester, const Size(1200, 800));
     await tester.tap(find.text('Look there'));
@@ -297,7 +318,27 @@ void main() {
     expect(find.byType(ImportDialog), findsNothing);
   }, variant: _desktop);
 
+  testWidgets('what is found once the dialog is gone does nothing', (
+    tester,
+  ) async {
+    await read();
+    final held = Completer<void>();
+    kept
+      ..holds = held.future
+      ..found[null] = of([ssh('1', 'one')]);
+    await open(tester, const Size(1200, 800));
+    await tester.tap(find.text('Look there'));
+    await tester.pump();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    held.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(ImportDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, variant: _desktop);
+
   testWidgets('a phone has no PuTTY to look into', (tester) async {
+    await read();
     await open(tester, const Size(360, 640));
     expect(find.text('Choose files'), findsOne);
     expect(find.text('Look there'), findsNothing);

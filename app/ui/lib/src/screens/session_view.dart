@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:caney/command_line.dart';
 import 'package:caney/input.dart';
 import 'package:caney/look.dart';
@@ -181,7 +183,7 @@ bool _ownerCanAllow(Session session, SessionEnd end) =>
 
 /// Starts [session] once more, and gives it the keyboard that the button takes along as it goes.
 void _startAgain(Session session) {
-  session.start();
+  unawaited(session.start());
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (session.focus.context != null) session.focus.requestFocus();
   });

@@ -11,6 +11,7 @@ import '../collection/shelf.dart';
 import '../core/core.dart';
 import '../sessions/sessions.dart';
 import 'about.dart';
+import 'glances.dart';
 import 'import_dialog.dart';
 import 'record_actions.dart';
 import 'session_view.dart';
@@ -36,7 +37,10 @@ class SettingsPage extends StatelessWidget {
   final VoidCallback? onShownVaults;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) =>
+      Glances(sessions: sessions, child: _groups());
+
+  Widget _groups() => ListenableBuilder(
     listenable: Listenable.merge([sessions.shelf, sessions, sessions.reaches]),
     builder: (context, _) {
       final shelf = sessions.shelf;
@@ -206,7 +210,9 @@ class SettingsPage extends StatelessWidget {
           : '$opened openings are forgotten. The connections stay.',
       action: 'Forget them',
     );
-    if (sure && context.mounted) tryIt(context, sessions.shelf.clearHistory);
+    if (sure && context.mounted) {
+      await tryIt(context, sessions.shelf.clearHistory);
+    }
   }
 
   Future<void> _distrust(
@@ -220,7 +226,7 @@ class SettingsPage extends StatelessWidget {
       action: 'Forget it',
     );
     if (sure && context.mounted) {
-      tryIt(context, () => sessions.shelf.forget(trusted.machine));
+      await tryIt(context, () => sessions.shelf.forget(trusted.machine));
     }
   }
 
@@ -238,7 +244,13 @@ class SettingsPage extends StatelessWidget {
 
   Future<void> _export(BuildContext context) async {
     String? text;
-    if (!tryIt(context, () => text = sessions.shelf.exported())) return;
+    if (!await tryIt(
+          context,
+          () async => text = await sessions.shelf.exported(),
+        ) ||
+        !context.mounted) {
+      return;
+    }
     final saved = await saveFile(
       context,
       name: 'bohio-app.json',
