@@ -1911,8 +1911,8 @@ fn a_read_and_a_write_with_an_8_mib_bulk_window_on_both_sides_end_without_a_brok
     assert_eq!(read_hash(&link, "copy.bin", wait), (SIZE, want));
     // The host announces the window and frame it starts streams with, equal to this side's.
     let told = link.opener().capabilities(Duration::from_secs(60)).unwrap();
-    assert_eq!(told.window, Some(Settings::default().window));
-    assert_eq!(told.max_frame, Some(Settings::default().max_frame));
+    assert_eq!(told.window, Settings::default().window);
+    assert_eq!(told.max_frame, Settings::default().max_frame);
 }
 
 /// Settings that start a stream at `window` bytes of credit and grant none beyond it.
@@ -1948,8 +1948,8 @@ fn a_host_with_a_small_window_and_a_wide_bulk_window_serves_a_client_with_the_sa
     );
     assert_eq!(read_hash(&link, "copy.bin", wait), (SIZE, want));
     let told = link.opener().capabilities(Duration::from_secs(60)).unwrap();
-    assert_eq!(told.window, Some(65536));
-    assert_eq!(told.max_frame, Some(Settings::default().max_frame));
+    assert_eq!(told.window, 65536);
+    assert_eq!(told.max_frame, Settings::default().max_frame);
 }
 
 #[test]
@@ -1973,8 +1973,8 @@ fn a_host_with_a_smaller_window_than_the_clients_serves_it_a_read_and_announces_
     let wait = Some(Duration::from_secs(60));
     assert_eq!(read_hash(&link, "big.bin", wait), (SIZE, want));
     let told = link.opener().capabilities(Duration::from_secs(60)).unwrap();
-    assert_eq!(told.window, Some(65536));
-    assert_eq!(told.max_frame, Some(Settings::default().max_frame));
+    assert_eq!(told.window, 65536);
+    assert_eq!(told.max_frame, Settings::default().max_frame);
 }
 
 /// How long a killed host's processes may take to be gone.

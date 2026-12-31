@@ -2919,16 +2919,24 @@ fn control_endpoint_of(
         .map_err(|reason| format!("[control] endpoint: {reason}"))
 }
 
-/// What a client of the control endpoint says when it cannot use it: why another account's endpoint is refused,
-/// else that no node answers.
+/// What a client of the control endpoint says when it cannot use it: why another account's endpoint is refused, that this
+/// program is, else that no node answers.
 pub(super) fn unreachable(error: &bohio_client::Error) -> String {
     match error {
         bohio_client::Error::Link(text) if text == ANOTHER_ACCOUNT => format!(
             "{text}: another account bound the name first; stop it, then start `bohio serve` again"
         ),
+        bohio_client::Error::Unreached(error)
+            if error.failure() == coqui_transport::Failure::Permission =>
+        {
+            REFUSED.to_owned()
+        }
         _ => NO_NODE.to_owned(),
     }
 }
+
+/// Windows keeps a program out of what one with more rights serves, of the same account too.
+const REFUSED: &str = "the node's local control endpoint refuses this program: the node runs with more rights, elevated or as another account; run this the same way";
 
 const NO_NODE: &str = "the node's local control endpoint does not answer: `bohio serve` must be running with this configuration and `[control] enabled` not false";
 

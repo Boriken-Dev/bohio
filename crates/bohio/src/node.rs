@@ -24,7 +24,7 @@ use std::time::{Duration, Instant, SystemTime};
 use bohio_client::Open as OpenStreams;
 use bohio_client::connect::Opener;
 pub use bohio_client::dial::{Address, Opening};
-use bohio_client::dial::{Carrier, Reached, own_streams, reach};
+use bohio_client::dial::{Reached, own_streams, reach};
 use bohio_client::link::Settings;
 use bohio_client::relay::{Relay, relay};
 use bohio_proto::info::Info;
@@ -852,11 +852,6 @@ impl Node {
                         Ok(channel) => {
                             self.serve_proving(&channel, source, proving, Some(stop), None);
                             channel.close();
-                            // Opening a serial line discards what is in it. What the peer still sends of this link has to
-                            // be there by then, or it is read as the start of the next one.
-                            if listener.address().carrier() == Carrier::Serial {
-                                thread::sleep(settings.serial_reopen);
-                            }
                         }
                         Err(error) => tracing::info!("a connection could not be set up: {error}"),
                     }

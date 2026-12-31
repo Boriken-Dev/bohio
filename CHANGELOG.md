@@ -320,6 +320,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A client of the node's local control endpoint says when the endpoint refuses it because the node runs with more rights, as one started elevated on Windows does. It said that no node answers.
 - A stream at rest wakes no thread of its relay: a client and a node look for nothing every `[link] poll_interval` there any more.
 - On Unix the exit of a command that ended by itself is sent without a look at every process of the system first, which took tens of milliseconds on a busy host.
 - The `ssh`, `smb`, `winrm` and `redfish` providers may be called from any thread. On a thread of a host's own tokio runtime they panicked. `bohio_api::wait_for` waits for a future so, for a provider of your own.
