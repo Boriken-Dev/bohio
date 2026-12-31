@@ -136,6 +136,7 @@ class RecordDraft {
       :username,
       :options,
       :leftOut,
+      :notTaken,
     ) = shelf.typed(
       text,
     );
@@ -155,9 +156,13 @@ class RecordDraft {
       model.setValue('options.$key', value);
     }
     final left = leftOut ?? const [];
-    _said = left.isEmpty
-        ? null
-        : 'Left out, since a password is kept in a vault when it is typed to sign in: ${left.join(', ')}';
+    final said = [
+      if (left.isNotEmpty)
+        'Left out, since a password is kept in a vault when it is typed to sign in: ${left.join(', ')}',
+      if (notTaken case final lost? when lost.isNotEmpty)
+        'Not taken over: ${lost.join('; ')}',
+    ];
+    _said = said.isEmpty ? null : said.join('\n');
   }
 
   bool opens(Object? scheme) => _forms.settings.containsKey(scheme);

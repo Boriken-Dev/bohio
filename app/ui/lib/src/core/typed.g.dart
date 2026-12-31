@@ -15,6 +15,7 @@ final class Typed {
     this.username,
     this.options,
     this.leftOut,
+    this.notTaken,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -48,6 +49,7 @@ final class Typed {
       ),
       options: g.optional(map, 'options', path, g.mapOf(g.readAny)),
       leftOut: g.optional(map, 'left_out', path, g.listOf(g.readString)),
+      notTaken: g.optional(map, 'not_taken', path, g.listOf(g.readString)),
     );
   }
 
@@ -72,6 +74,9 @@ final class Typed {
   /// The names of the secrets that were in it. They are in none of the fields.
   final List<String>? leftOut;
 
+  /// What it says that is not taken over, and why: a sentence each, for a person.
+  final List<String>? notTaken;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'scheme': ?scheme,
@@ -81,6 +86,7 @@ final class Typed {
     'username': ?username,
     'options': ?options,
     'left_out': ?leftOut,
+    'not_taken': ?notTaken,
   };
 
   /// This as a value.
@@ -96,7 +102,8 @@ final class Typed {
           g.equal(path, other.path) &&
           g.equal(username, other.username) &&
           g.equal(options, other.options) &&
-          g.equal(leftOut, other.leftOut);
+          g.equal(leftOut, other.leftOut) &&
+          g.equal(notTaken, other.notTaken);
 
   @override
   int get hashCode => g.hashAll([
@@ -108,6 +115,7 @@ final class Typed {
     username,
     options,
     leftOut,
+    notTaken,
   ]);
 
   @override
@@ -118,5 +126,6 @@ final class Typed {
       'path: $path, '
       'username: $username, '
       'options: [any value], '
-      'leftOut: $leftOut)';
+      'leftOut: $leftOut, '
+      'notTaken: $notTaken)';
 }
