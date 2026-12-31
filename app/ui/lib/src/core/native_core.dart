@@ -65,6 +65,9 @@ class NativeCore implements Core {
   bool get readsFiles => true;
 
   @override
+  void prepareSound() {}
+
+  @override
   final String clientId;
 
   @override

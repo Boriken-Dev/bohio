@@ -34,6 +34,7 @@ Future<void> main(List<String> arguments) async {
       ('shared', 'Shared'),
       ('serving', 'Serving'),
       ('served', 'Served'),
+      ('sound', 'Sound'),
       // Every type of the vaults, each once; the root is the list.
       ('vaults', 'VaultList'),
     ])

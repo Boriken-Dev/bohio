@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "rate": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "description": "Frames a second. 0 when nothing has arrived."
+    },
+    "channels": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "description": "Samples in one frame, taking turns. 0 when nothing has arrived."
+    },
+    "samples": {
+      "type": "bytes",
+      "description": "Signed, 16 bits, the low byte first. Silence is as many zeros as its frames take."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "rate",
+    "channels",
+    "samples"
+  ]
+}

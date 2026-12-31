@@ -70,6 +70,7 @@ impl From<Error> for ProviderError {
             Error::Busy => Self::busy(&words),
             Error::NoCollection(_) | Error::NotServed(_) => Self::refused(&words),
             Error::Thread(_) => Self::internal(&words),
+            Error::Unsupported => Self::unsupported(&words),
         }
     }
 }
@@ -242,6 +243,10 @@ impl Session for Handle {
 
     fn play_sound(&self, on: bool) -> Result<(), ProviderError> {
         Ok(self.0.play_sound(on)?)
+    }
+
+    fn sound(&self, wait_ms: u32) -> Result<crate::model::Sound, ProviderError> {
+        Ok(self.0.sound(wait_ms)?)
     }
 
     fn read_picture(

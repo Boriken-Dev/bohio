@@ -7,6 +7,7 @@ pub mod sftp;
 pub mod ssh;
 pub mod vnc;
 
+use std::collections::VecDeque;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -233,17 +234,26 @@ impl App {
         let plain = Plain {
             pictures: Vec::new(),
         };
-        Self::made(plain, set)
+        Self::made(plain, set, false)
+    }
+
+    /// One whose caller reads the sound, in place of a loudspeaker.
+    pub fn calling() -> Self {
+        let plain = Plain {
+            pictures: Vec::new(),
+        };
+        Self::made(plain, |_, settings| settings, true)
     }
 
     /// One that decodes video with `videos`, in place of the test's own codec.
     pub fn decoding(videos: impl bohio_app_video::Decoders + 'static) -> Self {
-        Self::made(videos, |_, settings| settings)
+        Self::made(videos, |_, settings| settings, false)
     }
 
     fn made(
         videos: impl bohio_app_video::Decoders + 'static,
         set: impl FnOnce(&Path, Settings) -> Settings,
+        caller_plays: bool,
     ) -> Self {
         let folder = tempfile::tempdir().expect("a folder");
         let key: PathBuf = folder.path().join("made").join("bohio.key");
@@ -255,12 +265,17 @@ impl App {
         let settings = set(folder.path(), settings);
         let played = Arc::<Mutex<Vec<u8>>>::default();
         let heard = Arc::clone(&played);
-        let core = BohioApp::new(&settings).expect("a core");
-        Self {
-            core: core.videos(videos).speakers(move |rate, channels| {
+        let core = BohioApp::new(&settings).expect("a core").videos(videos);
+        let core = if caller_plays {
+            core.caller_plays()
+        } else {
+            core.speakers(move |rate, channels| {
                 assert_eq!((rate, channels), (48_000, 2));
                 Ok(Box::new(Played(Arc::clone(&heard))))
-            }),
+            })
+        };
+        Self {
+            core,
             settings,
             played,
             _folder: folder,
@@ -526,6 +541,8 @@ pub struct Painted {
     pub clips: Option<Mutex<Vec<ClipboardItem>>>,
     /// What each who listens to it hears; nobody can while there is none.
     pub tune: Option<Vec<u8>>,
+    /// Sound sent one step at a time. Used in place of `tune` while there is one.
+    pub feed: Option<SoundFeed>,
     /// Its picture as video; it sends none while there is none.
     pub film: Option<Film>,
     /// What happened since it was last asked; it tells nothing while there is none.
@@ -574,6 +591,89 @@ impl VideoSession for Film {
             return Ok(VideoSeen::default());
         }
         Ok(waiting.remove(0))
+    }
+}
+
+/// What a [`SoundFeed`] gives, one piece at a time.
+pub enum SoundStep {
+    /// Samples at the feed's rate and channel count.
+    Samples(Vec<u8>),
+    /// Nothing, for this many frames.
+    Quiet(u64),
+    /// What the next samples use.
+    Format(u32, u16),
+}
+
+/// Sound a test desktop sends, one step at a time, in the order they were added.
+#[derive(Clone)]
+pub struct SoundFeed {
+    format: Arc<Mutex<SoundFormat>>,
+    steps: Arc<Mutex<VecDeque<SoundStep>>>,
+}
+
+impl SoundFeed {
+    /// Sound at `rate` frames a second of `channels` samples each, with nothing queued.
+    pub fn at(rate: u32, channels: u16) -> Self {
+        Self {
+            format: Arc::new(Mutex::new(SoundFormat {
+                codec: vocab::sound::PCM_S16LE.to_owned(),
+                rate: rate.into(),
+                channels: channels.into(),
+                scope: None,
+            })),
+            steps: Arc::default(),
+        }
+    }
+
+    /// Queues `step` after what is already there.
+    #[must_use]
+    pub fn then(self, step: SoundStep) -> Self {
+        self.steps.lock().unwrap().push_back(step);
+        self
+    }
+}
+
+impl SoundSession for SoundFeed {
+    fn format(&self) -> Result<SoundFormat, ProviderError> {
+        Ok(self.format.lock().unwrap().clone())
+    }
+
+    fn read(&self, wait_ms: u64) -> Result<SoundHeard, ProviderError> {
+        let step = self.steps.lock().unwrap().pop_front();
+        let Some(step) = step else {
+            thread::sleep(Duration::from_millis(wait_ms.min(50)));
+            return Ok(SoundHeard::default());
+        };
+        let mut heard = SoundHeard::default();
+        match step {
+            SoundStep::Format(rate, channels) => {
+                let format = SoundFormat {
+                    codec: vocab::sound::PCM_S16LE.to_owned(),
+                    rate: rate.into(),
+                    channels: channels.into(),
+                    scope: None,
+                };
+                *self.format.lock().unwrap() = format.clone();
+                heard.format = Some(format);
+            }
+            SoundStep::Samples(data) => {
+                let channels = self.format.lock().unwrap().channels as usize;
+                let frame = (channels * 2).max(1);
+                heard.packets.push(SoundPacket {
+                    at_us: 0,
+                    frames: (data.len() / frame) as u64,
+                    data: Bytes(data),
+                });
+            }
+            SoundStep::Quiet(frames) => {
+                heard.packets.push(SoundPacket {
+                    at_us: 0,
+                    frames,
+                    data: Bytes(Vec::new()),
+                });
+            }
+        }
+        Ok(heard)
     }
 }
 
@@ -717,7 +817,7 @@ impl Desktop for Painted {
 
     fn capabilities(&self) -> Capabilities {
         let mut can = Capabilities::new("painted", true, true, true);
-        can.sound = self.tune.is_some();
+        can.sound = self.tune.is_some() || self.feed.is_some();
         can.video = self.film.is_some();
         can.news = self.news.is_some();
         can.resize = self.news.is_some();
@@ -726,6 +826,9 @@ impl Desktop for Painted {
     }
 
     fn sound(&self, _wanted: SoundWanted) -> Result<Object<dyn SoundSession>, GuiError> {
+        if let Some(feed) = &self.feed {
+            return Ok(feed.clone().into_object());
+        }
         Ok(Tune(Mutex::new(self.tune.clone())).into_object())
     }
 

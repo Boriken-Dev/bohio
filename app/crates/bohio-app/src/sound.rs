@@ -9,7 +9,7 @@ use bohio_api::guatiao::{Bytes, Status};
 use bohio_api::model::Ending;
 use bohio_api::sound::{SoundFormat, SoundHeard, SoundPacket, SoundSession};
 use bohio_api::vocab;
-use bohio_app_sound::{Plays, Speaker};
+use bohio_app_sound::{Kept, Plays, Speaker};
 use bohio_client::Error;
 use bohio_client::gui::{Gui, SoundEvent};
 use bohio_proto::gui::SoundBegins;
@@ -22,6 +22,11 @@ pub(crate) type Speakers = Arc<dyn Fn(u32, usize) -> Result<Box<dyn Plays>, Stri
 /// This computer's own.
 pub(crate) fn own() -> Speakers {
     Arc::new(|rate, channels| Ok(Box::new(Speaker::open(rate, channels)?)))
+}
+
+/// One that keeps what arrives in `kept`, for the session's caller to read.
+pub(crate) fn for_caller(kept: Arc<Kept>) -> Speakers {
+    Arc::new(move |rate, channels| Kept::open(&kept, rate, channels))
 }
 
 /// How long the machine is waited on before it is seen that nobody listens any more, in milliseconds.

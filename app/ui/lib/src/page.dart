@@ -7,12 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import 'app_frame.dart';
 import 'bohio_ui.dart';
 import 'core/remote_core.dart';
+import 'core/sound_out.dart';
 import 'look.dart';
 import 'sessions/sessions.dart';
 
 /// The core of the page at [page]: its link is at `/link` of the page's own host and port, its key behind `#`. Null
 /// without a key, as after a reload, where only the window's own `#/` is there.
-RemoteCore? coreAt(Uri page) {
+RemoteCore? coreAt(Uri page, {SoundOut? sound}) {
   final key = page.fragment;
   if (key.isEmpty || key.startsWith('/')) return null;
   return RemoteCore(
@@ -23,6 +24,7 @@ RemoteCore? coreAt(Uri page) {
       path: '/link',
     ),
     key,
+    sound: sound,
   );
 }
 

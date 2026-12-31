@@ -283,8 +283,8 @@ fn server(settings: Settings, key: &str, held: Sender<()>) -> PerLinkServer {
     let core = move |_: &Link| -> Result<Registry, String> {
         let core = BohioApp::new(&settings)
             .map_err(|error| error.to_string())?
-            // A page plays no sound, and this computer is not to play it in its place.
-            .speakers(|_, _| Err("a page plays no sound".to_owned()));
+            // The page plays what arrives. This computer's loudspeaker stays quiet.
+            .caller_plays();
         // Dropped after the core, whose sessions are ended by then.
         let library = library(CoreProvider::from(core), held.clone());
         let mut registry = Registry::new(LIBRARY, env!("CARGO_PKG_VERSION"));

@@ -337,6 +337,112 @@ fn its_sound_is_played_where_it_is_allowed() {
     }
 }
 
+/// What `session` reads, runs of one rate and channel count joined, until two reads find nothing.
+fn gathered(session: &bohio_app::Session) -> Vec<(u32, u32, Vec<u8>)> {
+    let mut pieces: Vec<(u32, u32, Vec<u8>)> = Vec::new();
+    let until = Instant::now() + WAIT;
+    let mut quiet = 0u8;
+    while Instant::now() < until {
+        let sound = session.sound(250).expect("the sound is read");
+        if sound.samples.0.is_empty() {
+            if pieces.is_empty() {
+                continue;
+            }
+            quiet += 1;
+            if quiet >= 2 {
+                break;
+            }
+            continue;
+        }
+        quiet = 0;
+        let samples = sound.samples.0;
+        match pieces.last_mut() {
+            Some((rate, channels, held)) if *rate == sound.rate && *channels == sound.channels => {
+                held.extend(samples);
+            }
+            _ => pieces.push((sound.rate, sound.channels, samples)),
+        }
+    }
+    pieces
+}
+
+fn caller(feed: SoundFeed) -> (TestNode, App) {
+    let screen = Arc::new(Painted {
+        feed: Some(feed),
+        ..Painted::default()
+    });
+    let node = TestNode::showing(&screen);
+    let app = App::calling();
+    node.admit(&app, [Permission::GuiView, Permission::GuiSound]);
+    (node, app)
+}
+
+fn playing<'a>(app: &'a App, node: &TestNode) -> Opened<'a> {
+    let mut opened = app.opened(node, desktop(None));
+    opened.session.play_sound(true).unwrap();
+    opened.until("it plays", |heard| heard.playing == [true]);
+    opened
+}
+
+#[test]
+fn sound_is_read_in_order_silence_included() {
+    let feed = SoundFeed::at(1000, 1)
+        .then(SoundStep::Samples(vec![1, 2]))
+        .then(SoundStep::Quiet(2))
+        .then(SoundStep::Samples(vec![3, 4]));
+    let (node, app) = caller(feed);
+    let opened = playing(&app, &node);
+    assert_eq!(
+        gathered(&opened.session),
+        [(1000, 1, vec![1, 2, 0, 0, 0, 0, 3, 4])]
+    );
+}
+
+#[test]
+fn sound_keeps_about_half_a_second() {
+    let mut samples = vec![0x11; 600];
+    samples.extend(std::iter::repeat_n(0x22, 1000));
+    let feed = SoundFeed::at(1000, 1).then(SoundStep::Samples(samples));
+    let (node, app) = caller(feed);
+    let opened = playing(&app, &node);
+    let pieces = gathered(&opened.session);
+    assert_eq!(pieces.len(), 1);
+    assert_eq!(pieces[0].0, 1000);
+    assert_eq!(pieces[0].1, 1);
+    assert_eq!(pieces[0].2.len(), 1000);
+    assert!(pieces[0].2.iter().all(|byte| *byte == 0x22));
+}
+
+#[test]
+fn a_change_of_format_is_not_mixed() {
+    let feed = SoundFeed::at(1000, 1)
+        .then(SoundStep::Samples(vec![1, 2, 3, 4]))
+        .then(SoundStep::Format(2000, 2))
+        .then(SoundStep::Samples(vec![9, 9, 9, 9, 8, 8, 8, 8]));
+    let (node, app) = caller(feed);
+    let opened = playing(&app, &node);
+    assert_eq!(
+        gathered(&opened.session),
+        [
+            (1000, 1, vec![1, 2, 3, 4]),
+            (2000, 2, vec![9, 9, 9, 9, 8, 8, 8, 8]),
+        ]
+    );
+}
+
+#[test]
+fn a_core_that_plays_itself_refuses_to_give_the_sound() {
+    let screen = Arc::new(Painted {
+        tune: Some(vec![1, 2, 3, 4]),
+        ..Painted::default()
+    });
+    let node = TestNode::showing(&screen);
+    let app = App::new();
+    node.admit(&app, [Permission::GuiView, Permission::GuiSound]);
+    let opened = app.opened(&node, desktop(None));
+    assert_eq!(opened.session.sound(0), Err(Error::Unsupported));
+}
+
 #[test]
 fn its_video_is_shown_in_place_of_its_pictures_until_it_fails() {
     let film = Film::default();

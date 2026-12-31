@@ -439,6 +439,15 @@ final class BohioAppSessionClient extends ObjectClient {
     await invoke('play_sound', [on_]);
   }
 
+  /// What of the machine's sound has arrived since it was last read: its rate, its channels and the samples, signed
+  /// and 16 bits with the low byte first. Waits up to `wait_ms` when nothing has, and at most 250. Silence is as many
+  /// zeros as its frames take. One answer never mixes a rate or a channel count with another. Nothing arrived has a
+  /// rate and a channel count of 0. Refused where the core plays the sound itself.
+  Future<Object?> sound(int waitMs) async {
+    final result = await invoke('sound', [waitMs]);
+    return result;
+  }
+
   /// Copies a part of the picture into `pixels` as BGRA, rows `stride` bytes apart.
   Future<void> readPicture(
     int x,

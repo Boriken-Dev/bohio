@@ -1,4 +1,4 @@
-//! A node to try the app with: a shell, and a screen in memory that the pointer draws on.
+//! A node to try the app with: a shell, and a screen in memory that the pointer draws on and that hums.
 //!
 //! `cargo run -p bohio-app --example node -- PORT KEY_FILE` listens on loopback, and lets the app whose key is in KEY_FILE
 //! do everything there. The app starts with that key when `BOHIO_APP_HOME` is its folder. For an app on another device,
@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use bohio::config::{GuiConfig, ListenConfig, NodeConfig};
 use bohio::gateway::{Gateway, Machine, NoWay, Way};
@@ -16,6 +17,10 @@ use bohio::gui::{Capabilities, Desktop, DesktopState, Frame, GuiError};
 use bohio::listen;
 use bohio::node::{MemoryGrants, MemoryKeys, Node};
 use bohio::policy::{Grant, Permission};
+use bohio_api::guatiao::Bytes;
+use bohio_api::guatiao::library::{Object, ProviderError};
+use bohio_api::sound::{SoundFormat, SoundHeard, SoundPacket, SoundSession, SoundWanted};
+use bohio_api::vocab;
 use bohio_app::BohioApp;
 use bohio_app::model::Settings;
 use bohio_client::dial::Address;
@@ -45,6 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Permission::GuiView,
             Permission::GuiInput,
             Permission::GuiClipboard,
+            Permission::GuiSound,
         ]),
     );
     let config = NodeConfig {
@@ -235,6 +241,55 @@ impl Desktop for Sheet {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities::new("sheet", true, true, true)
+        let mut can = Capabilities::new("sheet", true, true, true);
+        can.sound = true;
+        can
+    }
+
+    fn sound(&self, _: SoundWanted) -> Result<Object<dyn SoundSession>, GuiError> {
+        let hum = Hum(Mutex::new((Instant::now(), 0)));
+        Ok(hum.into_object())
+    }
+}
+
+const RATE: u32 = 48_000;
+/// How many frames are sent at once: 20 ms.
+const PIECE: u32 = RATE / 50;
+
+/// A soft tone of 440 Hz for as long as somebody listens: when it began, and how many pieces were sent.
+struct Hum(Mutex<(Instant, u32)>);
+
+impl SoundSession for Hum {
+    fn format(&self) -> Result<SoundFormat, ProviderError> {
+        Ok(SoundFormat {
+            codec: vocab::sound::PCM_S16LE.to_owned(),
+            rate: RATE.into(),
+            channels: 1,
+            scope: None,
+        })
+    }
+
+    fn read(&self, wait_ms: u64) -> Result<SoundHeard, ProviderError> {
+        let mut sent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (began, pieces) = &mut *sent;
+        let next = Duration::from_millis(20) * *pieces;
+        let early = next.saturating_sub(began.elapsed());
+        thread::sleep(early.min(Duration::from_millis(wait_ms)));
+        let level = |frame: u32| {
+            let turns = f64::from(frame) * 440.0 / f64::from(RATE);
+            ((turns * std::f64::consts::TAU).sin() * 3000.0) as i16
+        };
+        let mut heard = SoundHeard::default();
+        while Duration::from_millis(20) * *pieces <= began.elapsed() {
+            let first = *pieces * PIECE;
+            let frames = first..first + PIECE;
+            heard.packets.push(SoundPacket {
+                at_us: u64::from(first) * 1_000_000 / u64::from(RATE),
+                frames: PIECE.into(),
+                data: Bytes(frames.flat_map(|at| level(at).to_le_bytes()).collect()),
+            });
+            *pieces += 1;
+        }
+        Ok(heard)
     }
 }

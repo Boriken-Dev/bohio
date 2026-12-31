@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:guatiao/guatiao.dart' show loadModule;
 import 'package:web/web.dart' as web;
 
+import 'core/sound_web.dart';
 import 'page.dart';
 
 /// Starts the app in a page, with the core over the link that its address names.
@@ -30,7 +31,7 @@ Future<void> launch(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   WindowsHost.run(
     PageApp(
-      core: coreAt(address),
+      core: coreAt(address, sound: WebSound()),
       // What values and forms are made of in a browser; `dart run guatiao_intake:web` writes it.
       prepare: () => loadModule(Uri.parse('guatiao_intake.wasm')),
       layout: browserLayoutStore('bohio.layout'),

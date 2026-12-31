@@ -411,7 +411,10 @@ class DesktopSession extends Session {
   bool _plays = false;
 
   /// Plays its sound here, or stops. A notice says why it does not.
-  void playSound(bool on) => unawaited(act((session) => session.playSound(on)));
+  void playSound(bool on) {
+    if (on) core.prepareSound();
+    unawaited(act((session) => session.playSound(on)));
+  }
 
   Timer? _sizing;
 

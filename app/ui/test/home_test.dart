@@ -46,6 +46,9 @@ class PlayedCore implements Core {
   @override
   bool readsFiles = true;
 
+  @override
+  void prepareSound() {}
+
   final opened = <Open>[];
   final asked = <String>[];
 

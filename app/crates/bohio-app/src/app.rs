@@ -15,7 +15,7 @@ use bohio_api::vocab::ask as word;
 use bohio_app_collection::{
     Collection, Kind, Opening, Resolved, Setup, SetupError, Share, Shelf, Trusted,
 };
-use bohio_app_sound::Plays;
+use bohio_app_sound::{Kept, Plays};
 use bohio_app_video::Decoders;
 use bohio_client::connect::Connection;
 use cabuya::auth::Identity;
@@ -86,6 +86,9 @@ pub enum Error {
     /// The system started no thread.
     #[error("a thread could not be started: {0}")]
     Thread(String),
+    /// The caller asked to read sound this core plays itself.
+    #[error("this core plays the sound itself")]
+    Unsupported,
 }
 
 type Sessions = Arc<Mutex<HashMap<u64, Arc<Session>>>>;
@@ -120,8 +123,17 @@ pub(crate) struct Maker {
     /// What asks the person as a session does, and is never open: the searches and the checks that go on, and the machines
     /// other apps have open.
     asides: Sessions,
-    speakers: Speakers,
+    playing: Playing,
     videos: Videos,
+}
+
+/// Where a session's sound goes.
+#[derive(Clone)]
+enum Playing {
+    /// Opened for each format, and played on this computer.
+    Here(Speakers),
+    /// Kept for [`Session::sound`]. Each session has its own.
+    Caller,
 }
 
 impl Maker {
@@ -132,6 +144,13 @@ impl Maker {
         memory: Option<Memory>,
         keeper: Option<Keeper>,
     ) -> Arc<Session> {
+        let (speakers, heard) = match &self.playing {
+            Playing::Here(speakers) => (Arc::clone(speakers), None),
+            Playing::Caller => {
+                let kept = Arc::new(Kept::new());
+                (sound::for_caller(Arc::clone(&kept)), Some(kept))
+            }
+        };
         let session = Arc::new_cyclic(|me| Session {
             me: me.clone(),
             keeper,
@@ -140,7 +159,8 @@ impl Maker {
             state: Mutex::default(),
             changed: Condvar::new(),
             memory,
-            speakers: Arc::clone(&self.speakers),
+            speakers,
+            heard,
             videos: Arc::clone(&self.videos),
         });
         lock(those).insert(session.id, Arc::clone(&session));
@@ -175,7 +195,7 @@ impl BohioApp {
                 vaults: settings
                     .vaults
                     .then(|| Arc::new(Vaults::new(settings.config.clone()))),
-                speakers: sound::own(),
+                playing: Playing::Here(sound::own()),
                 videos: Arc::new(bohio_app_video::Own::default()),
             },
             sessions: Sessions::default(),
@@ -194,7 +214,14 @@ impl BohioApp {
         mut self,
         open: impl Fn(u32, usize) -> Result<Box<dyn Plays>, String> + Send + Sync + 'static,
     ) -> Self {
-        self.maker.speakers = Arc::new(open);
+        self.maker.playing = Playing::Here(Arc::new(open));
+        self
+    }
+
+    /// Keeps each session's sound for its caller to read with [`Session::sound`], in place of playing it here.
+    #[must_use]
+    pub fn caller_plays(mut self) -> Self {
+        self.maker.playing = Playing::Caller;
         self
     }
 
@@ -859,6 +886,8 @@ pub struct Session {
     keeper: Option<Keeper>,
     me: Weak<Self>,
     speakers: Speakers,
+    /// Sound kept for [`Session::sound`], when the caller plays it.
+    heard: Option<Arc<Kept>>,
     videos: Videos,
 }
 
@@ -1182,7 +1211,39 @@ impl Session {
     ///
     /// [`Error::NotNow`] when no desktop is open, [`Error::Busy`] when the machine does not read.
     pub fn play_sound(&self, on: bool) -> Result<(), Error> {
+        // What was left when it was muted is old by now.
+        if let (true, Some(kept)) = (on, &self.heard) {
+            kept.clear();
+        }
         offer(&self.desktop()?.1, Command::Sound(on))
+    }
+
+    /// What of the machine's sound has arrived since it was last read.
+    ///
+    /// Waits up to `wait_ms` when nothing has, and never longer than 250 ms. Nothing arrived is a rate and a channel
+    /// count of 0 and no samples. Silence is as many zero samples as its frames take. One answer is one rate and one
+    /// channel count.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] when this core plays the sound itself.
+    pub fn sound(&self, wait_ms: u32) -> Result<crate::model::Sound, Error> {
+        let Some(kept) = &self.heard else {
+            return Err(Error::Unsupported);
+        };
+        let wait = Duration::from_millis(u64::from(wait_ms.min(250)));
+        Ok(match kept.read(wait) {
+            Some(heard) => crate::model::Sound {
+                rate: heard.rate,
+                channels: u32::try_from(heard.channels).unwrap_or(u32::MAX),
+                samples: Bytes(heard.samples),
+            },
+            None => crate::model::Sound {
+                rate: 0,
+                channels: 0,
+                samples: Bytes(Vec::new()),
+            },
+        })
     }
 
     /// Asks for the machine's screen to be this large. What comes of it is seen in the picture, or told as a notice.

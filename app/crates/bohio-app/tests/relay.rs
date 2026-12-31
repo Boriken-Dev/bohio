@@ -210,7 +210,10 @@ fn a_node_carries_a_terminal_a_screen_and_another_relay() {
     answer(&mut opened, "password", 2);
     shows(&mut opened);
     closes(&mut opened);
-    assert_eq!(*far.carried.lock().unwrap(), [behind.address.clone()]);
+    assert_eq!(
+        far.carried.lock().unwrap().as_slice(),
+        std::slice::from_ref(&behind.address),
+    );
 }
 
 /// How a telnet to a machine that listens here ends when it is to go through `relay`, which is opened by answering

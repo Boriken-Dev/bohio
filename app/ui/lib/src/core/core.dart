@@ -26,6 +26,10 @@ abstract interface class Core {
   /// Whether it reads the files of the computer the person is at, as to import what another tool keeps.
   bool get readsFiles;
 
+  /// Lets sound begin from a press or a key. A page's browser allows it only then, so this is called before anything is
+  /// awaited.
+  void prepareSound();
+
   /// The id nodes know this app by.
   String get clientId;
 

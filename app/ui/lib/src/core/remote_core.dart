@@ -9,6 +9,8 @@ import 'package:guatiao/remote.dart' show RemoteLink, RemoteSecurity;
 import 'core.dart';
 import 'kinds_remote.g.dart';
 import 'protocols.g.dart';
+import 'sound.g.dart';
+import 'sound_out.dart';
 import 'trusted.g.dart';
 
 /// The core of another program, reached over guatiao's link: a page has this one.
@@ -16,11 +18,18 @@ import 'trusted.g.dart';
 /// Each link has a core of its own there, which ends with it and its sessions. This object stays: [connect] brings it a
 /// new one.
 class RemoteCore implements Core {
-  RemoteCore(this.url, String key) : _key = utf8.encode(key);
+  RemoteCore(this.url, String key, {SoundOut? sound})
+    : _key = utf8.encode(key),
+      _sound = sound ?? const Quiet();
 
   /// Where the link is.
   final Uri url;
   final List<int> _key;
+  final SoundOut _sound;
+
+  /// The sessions whose sound is being read, and the run that reads each.
+  final _hearing = <int, int>{};
+  var _generation = 0;
 
   /// How long one wait for news takes at most: a lost link's sessions end there once this one returns.
   static const _waitMs = 250;
@@ -58,6 +67,9 @@ class RemoteCore implements Core {
 
   @override
   bool get readsFiles => false;
+
+  @override
+  void prepareSound() => _sound.ask();
 
   @override
   Stream<NewsEventsItem> get news => _news.stream;
@@ -116,20 +128,56 @@ class RemoteCore implements Core {
       final id = event.session.toInt();
       _live.remove(id);
       _handles.remove(id)?.then((session) => session.release()).ignore();
+      _hearing.remove(id);
+      _sound.stop(id);
+    } else if (event is NewsEventsItemSound) {
+      _hearSound(event.session.toInt(), event.playing);
     }
-    _news.add(switch (event) {
-      // A page plays no sound, so there is none to offer.
-      NewsEventsItemScreen(sound: true) => NewsEventsItemScreen(
-        session: event.session,
-        name: event.name,
-        locks: event.locks,
-      ),
-      _ => event,
-    });
+    _news.add(event);
+  }
+
+  void _hearSound(int id, bool playing) {
+    if (!playing || _link == null) {
+      _hearing.remove(id);
+      _sound.stop(id);
+      return;
+    }
+    if (_hearing.containsKey(id)) return;
+    final generation = ++_generation;
+    _hearing[id] = generation;
+    _sound.begin(id);
+    unawaited(_followSound(id, generation, _link));
+  }
+
+  Future<void> _followSound(int id, int generation, RemoteLink? link) async {
+    while (_hearing[id] == generation && identical(_link, link)) {
+      final session = await _sessionThere(id);
+      if (_hearing[id] != generation || !identical(_link, link)) break;
+      if (session == null) break;
+      final Object? raw;
+      try {
+        raw = await session.sound(250);
+      } on GuatiaoException {
+        break;
+      }
+      if (_hearing[id] != generation || !identical(_link, link)) break;
+      if (raw == null) continue;
+      final sound = Sound.fromDart(raw);
+      if (sound.rate == 0 || sound.channels == 0 || sound.samples.isEmpty) {
+        continue;
+      }
+      _sound.play(id, sound.rate, sound.channels, sound.samples);
+    }
+    if (_hearing[id] == generation) {
+      _hearing.remove(id);
+      _sound.stop(id);
+    }
   }
 
   void _lose(RemoteLink link, String why) {
     if (!identical(link, _link)) return;
+    _hearing.clear();
+    _sound.stopAll();
     _link = null;
     _there = null;
     _handles.clear();
@@ -164,8 +212,7 @@ class RemoteCore implements Core {
 
   @override
   Future<int> open(Open request) =>
-      // It would be played where the core runs.
-      _numbered((there) => there.open(request.toDart()..remove('play_sound')));
+      _numbered((there) => there.open(request.toDart()));
 
   @override
   Future<int> openSaved(String id) => _numbered((there) => there.openSaved(id));
@@ -266,6 +313,8 @@ class RemoteCore implements Core {
 
   @override
   Future<void> close() async {
+    _hearing.clear();
+    _sound.stopAll();
     final link = _link;
     _link = null;
     _there = null;
@@ -322,8 +371,7 @@ class _RemoteSession implements CoreSession {
       _there.resizeScreen(width, height);
 
   @override
-  Future<void> playSound(bool on) async =>
-      throw Unsupported(Status.unsupported.code, 'A page plays no sound.');
+  Future<void> playSound(bool on) => _there.playSound(on);
 
   @override
   Future<void> end() => _there.end();

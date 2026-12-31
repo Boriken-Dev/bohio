@@ -5,7 +5,7 @@ use std::path::Path;
 use bohio_app::NodeOptions;
 use bohio_app::kinds::KINDS;
 use bohio_app::model::{
-    Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, Settings,
+    Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, Settings, Sound,
     TrustedMachines, VaultActing, VaultAction, VaultAnswer, VaultForm, VaultKeeping, VaultList,
     VaultOutcome, VaultProvider, VaultProviders, VaultRow, VaultSaving, VaultState, VaultUnlocking,
 };
@@ -135,6 +135,7 @@ fn the_committed_documents_are_what_this_build_describes() {
     held("shared.schema.json", &schema::<Shared>());
     held("serving.schema.json", &schema::<Serving>());
     held("served.schema.json", &schema::<Served>());
+    held("sound.schema.json", &schema::<Sound>());
     held("node_options.schema.json", &schema::<NodeOptions>());
     held("vaults.schema.json", &vaults());
 }

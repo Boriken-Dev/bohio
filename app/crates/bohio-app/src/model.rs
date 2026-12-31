@@ -513,6 +513,17 @@ pub enum Ending {
     Failed,
 }
 
+/// What of a machine's sound has arrived since it was last read.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+pub struct Sound {
+    /// Frames a second. 0 when nothing has arrived.
+    pub rate: u32,
+    /// Samples in one frame, taking turns. 0 when nothing has arrived.
+    pub channels: u32,
+    /// Signed, 16 bits, the low byte first. Silence is as many zeros as its frames take.
+    pub samples: Bytes,
+}
+
 /// What a clipboard holds: one content in each format it can be pasted as.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
 pub struct Clip {

@@ -765,7 +765,7 @@
     },
     {
       "name": "bohio_app_session",
-      "floor_hash": 3317162568,
+      "floor_hash": 3992538387,
       "object": true,
       "doc": "One session, open or on its way. No call waits for the node.",
       "slots": [
@@ -939,6 +939,21 @@
             }
           ],
           "doc": "Plays the machine's sound here, or stops. The news say whether it is played, and whether there is any."
+        },
+        {
+          "name": "sound",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u32"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What of the machine's sound has arrived since it was last read: its rate, its channels and the samples, signed\nand 16 bits with the low byte first. Waits up to `wait_ms` when nothing has, and at most 250. Silence is as many\nzeros as its frames take. One answer never mixes a rate or a channel count with another. Nothing arrived has a\nrate and a channel count of 0. Refused where the core plays the sound itself."
         },
         {
           "name": "read_picture",

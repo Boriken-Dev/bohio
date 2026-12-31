@@ -3759,6 +3759,12 @@ abstract interface class BohioAppSession {
   /// Plays the machine's sound here, or stops. The news say whether it is played, and whether there is any.
   void playSound(bool on_);
 
+  /// What of the machine's sound has arrived since it was last read: its rate, its channels and the samples, signed
+  /// and 16 bits with the low byte first. Waits up to `wait_ms` when nothing has, and at most 250. Silence is as many
+  /// zeros as its frames take. One answer never mixes a rate or a channel count with another. Nothing arrived has a
+  /// rate and a channel count of 0. Refused where the core plays the sound itself.
+  Object? sound(int waitMs);
+
   /// Copies a part of the picture into `pixels` as BGRA, rows `stride` bytes apart.
   void readPicture(
     int x,
@@ -4039,6 +4045,30 @@ final class BohioAppSessionRemote extends KindRemote
     }
   }
 
+  /// What of the machine's sound has arrived since it was last read: its rate, its channels and the samples, signed
+  /// and 16 bits with the low byte first. Waits up to `wait_ms` when nothing has, and at most 250. Silence is as many
+  /// zeros as its frames take. One answer never mixes a rate or a channel count with another. Nothing arrived has a
+  /// rate and a channel count of 0. Refused where the core plays the sound itself.
+  @override
+  Value sound(int waitMs) {
+    final c = CallScope();
+    try {
+      final waitMs$ = waitMs;
+      final out = c.valueOut();
+      final err = c.errorOut();
+      final fn = slot(13)
+          .cast<NativeFunction<_BohioAppSessionSoundC>>()
+          .asFunction<_BohioAppSessionSoundD>();
+      gateEnter();
+      final status = fn(ctx, waitMs$, out, err);
+      gateLeave();
+      c.check(status, err, 'sound');
+      return c.valueAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
+
   /// Copies a part of the picture into `pixels` as BGRA, rows `stride` bytes apart.
   @override
   void readPicture(
@@ -4058,7 +4088,7 @@ final class BohioAppSessionRemote extends KindRemote
       final stride$ = stride;
       final pixels$ = c.bytesMut(pixels);
       final err = c.errorOut();
-      final fn = slot(13)
+      final fn = slot(14)
           .cast<NativeFunction<_BohioAppSessionReadPictureC>>()
           .asFunction<_BohioAppSessionReadPictureD>();
       gateEnter();
@@ -4076,7 +4106,7 @@ final class BohioAppSessionRemote extends KindRemote
     final c = CallScope();
     try {
       final err = c.errorOut();
-      final fn = slot(14)
+      final fn = slot(15)
           .cast<NativeFunction<_BohioAppSessionEndC>>()
           .asFunction<_BohioAppSessionEndD>();
       gateEnter();
@@ -4094,7 +4124,7 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
   BohioAppSessionKind._()
     : super(
         name: 'bohio_app_session',
-        floorHash: 3317162568,
+        floorHash: 3992538387,
         isObject: true,
         slots: const [
           KindSlot('answer', required: true, fallible: true),
@@ -4110,6 +4140,7 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
           KindSlot('refresh', required: true, fallible: true),
           KindSlot('resize_screen', required: true, fallible: true),
           KindSlot('play_sound', required: true, fallible: true),
+          KindSlot('sound', required: true, fallible: true),
           KindSlot('read_picture', required: true, fallible: true),
           KindSlot('end', required: true, fallible: true),
         ],
@@ -4148,6 +4179,7 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
     12 => target is BohioAppSession,
     13 => target is BohioAppSession,
     14 => target is BohioAppSession,
+    15 => target is BohioAppSession,
     _ => false,
   };
 
@@ -4168,6 +4200,7 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
     12 => <T>[] is List<BohioAppSession>,
     13 => <T>[] is List<BohioAppSession>,
     14 => <T>[] is List<BohioAppSession>,
+    15 => <T>[] is List<BohioAppSession>,
     _ => false,
   };
 
@@ -4186,8 +4219,9 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
     10 => _serve_BohioAppSessionRefresh.cast(),
     11 => _serve_BohioAppSessionResizeScreen.cast(),
     12 => _serve_BohioAppSessionPlaySound.cast(),
-    13 => _serve_BohioAppSessionReadPicture.cast(),
-    14 => _serve_BohioAppSessionEnd.cast(),
+    13 => _serve_BohioAppSessionSound.cast(),
+    14 => _serve_BohioAppSessionReadPicture.cast(),
+    15 => _serve_BohioAppSessionEnd.cast(),
     _ => throw RangeError.index(index, slots),
   };
 
@@ -4206,8 +4240,9 @@ final class BohioAppSessionKind extends Kind<BohioAppSessionRemote> {
     10 => 'u(pp)',
     11 => 'u(peep)',
     12 => 'u(pap)',
-    13 => 'u(peeeee{pz}p)',
-    14 => 'u(pp)',
+    13 => 'u(pepp)',
+    14 => 'u(peeeee{pz}p)',
+    15 => 'u(pp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -4348,6 +4383,18 @@ typedef _BohioAppSessionPlaySoundC = Uint32 Function(
 typedef _BohioAppSessionPlaySoundD = int Function(
   Pointer<Void>,
   bool,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionSoundC = Uint32 Function(
+  Pointer<Void>,
+  Uint32,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppSessionSoundD = int Function(
+  Pointer<Void>,
+  int,
+  Pointer<guatiao_value>,
   Pointer<guatiao_provider_error>,
 );
 typedef _BohioAppSessionReadPictureC = Uint32 Function(
@@ -4686,6 +4733,31 @@ int _serve_BohioAppSessionPlaySoundBody(
     final on_$ = on_;
     s.running();
     target.playSound(on_$);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppSessionSoundC>>
+_serve_BohioAppSessionSound = Pointer.fromFunction<_BohioAppSessionSoundC>(
+  _serve_BohioAppSessionSoundBody,
+  100,
+);
+
+int _serve_BohioAppSessionSoundBody(
+  Pointer<Void> ctx,
+  int waitMs,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_session.sound', err);
+  try {
+    final target = s.held<BohioAppSession>(ctx);
+    final waitMs$ = waitMs;
+    s.running();
+    final result = target.sound(waitMs$);
+    s.valueAnswer(out, result);
   } on Object catch (e) {
     s.fail(e);
   }

@@ -14,9 +14,9 @@ use bohio_app_collection::{
 };
 
 use crate::model::{
-    Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, TrustedMachines,
-    VaultActing, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultProviders, VaultRow,
-    VaultSaving, VaultUnlocking,
+    Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, Sound,
+    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultProviders,
+    VaultRow, VaultSaving, VaultUnlocking,
 };
 
 /// The kinds of this module, for `guatiao::library::kind_document`.
@@ -142,6 +142,12 @@ pub trait Session: Send + Sync {
 
     /// Plays the machine's sound here, or stops. The news say whether it is played, and whether there is any.
     fn play_sound(&self, on: bool) -> Result<(), ProviderError>;
+
+    /// What of the machine's sound has arrived since it was last read: its rate, its channels and the samples, signed
+    /// and 16 bits with the low byte first. Waits up to `wait_ms` when nothing has, and at most 250. Silence is as many
+    /// zeros as its frames take. One answer never mixes a rate or a channel count with another. Nothing arrived has a
+    /// rate and a channel count of 0. Refused where the core plays the sound itself.
+    fn sound(&self, wait_ms: u32) -> Result<Sound, ProviderError>;
 
     /// Copies a part of the picture into `pixels` as BGRA, rows `stride` bytes apart.
     fn read_picture(

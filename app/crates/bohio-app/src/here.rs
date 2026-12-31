@@ -741,6 +741,10 @@ impl Target {
 
     /// The system's ssh in a terminal of this computer, where it can ask, when the settings name that client: what opens it,
     /// and its settings. `open` then says how that terminal is.
+    #[expect(
+        clippy::type_complexity,
+        reason = "what opens the system's ssh, and its settings"
+    )]
     fn system_ssh(
         &self,
         open: &mut TerminalOpen,
