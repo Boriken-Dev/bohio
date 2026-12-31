@@ -563,6 +563,7 @@ void main() {
     Open? opens,
     SystemLinks? links,
     bool television = false,
+    bool windows = false,
   }) async {
     if (size != null) {
       tester.view
@@ -582,7 +583,7 @@ void main() {
           television: television,
           links: links,
         ),
-        windows: InlineWindows(),
+        windows: windows ? null : InlineWindows(),
       ),
     );
     await tester.pump();
@@ -2895,6 +2896,38 @@ void main() {
     await press('Use what is inherited');
     await press('Keep');
     expect(attic().username, isNull);
+  });
+
+  testWidgets('a session moves to a window of its own and back', (
+    tester,
+  ) async {
+    await start(tester, size: const Size(1400, 900), windows: true);
+    await openTo(tester, 'there', 'Screen');
+    core.isOpen();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Move it to a window of its own'));
+    await tester.pumpAndSettle();
+    expect(find.text('there is in a window of its own.'), findsOne);
+    expect(find.byType(DesktopView, skipOffstage: false), findsOne);
+    expect(find.byTooltip('Bring it back as a tab'), findsOne);
+    core.asked.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    expect(core.asked, ['1 key ff57 true', '1 key ff57 false']);
+
+    await tester.tap(find.text('Bring it back here'));
+    await tester.pumpAndSettle();
+    expect(find.text('there is in a window of its own.'), findsNothing);
+    expect(find.byTooltip('Bring it back as a tab'), findsNothing);
+    expect(find.byType(DesktopView), findsOne);
+    expect(sessions.all, hasLength(1));
+
+    // It goes with its session.
+    await tester.tap(find.byTooltip('Move it to a window of its own'));
+    await tester.pumpAndSettle();
+    sessions.close(sessions.all.single);
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopView, skipOffstage: false), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a link of another app is shown, and opens nothing by itself', (

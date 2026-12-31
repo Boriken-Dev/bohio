@@ -21,7 +21,7 @@ Bohío itself is the library and the program in this repository; this app is one
 - A password stays in the person's own vault ([Guácara](https://github.com/Boriken-Dev/guacara)): a connection keeps a reference. Vaults are
   added, opened, locked, changed and removed in the app's settings.
 - A gateway: another app or node that the person lets in reaches what this app reaches, as far as its role goes.
-- Tabs, panes and windows of their own.
+- Sessions in tabs, or each in a window of its own.
 
 ## Parts
 

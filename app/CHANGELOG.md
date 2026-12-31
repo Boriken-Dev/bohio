@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A machine that was found is kept in the folder of what it is part of, and one that moved can be given its new address.
 - A connection's relay is chosen from the kept connections by its name.
 - On Android, `ssh://`, `vnc://`, `rdp://` and `telnet://` links of other apps can go to the app, which shows them before it opens one.
+- A session can be moved to a window of its own, and comes back as a tab when that is closed.
 - Ctrl, Alt, Shift or the Windows key can be held for the next key sent to a screen.
 - The settings say how much is kept, and in which file.
 - View only: nothing that is typed or clicked is sent, from the start for a connection that says so, or switched in the session.

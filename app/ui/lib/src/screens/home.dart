@@ -27,6 +27,7 @@ import 'search_view.dart';
 import 'seekers_pane.dart';
 import 'sent_keys.dart';
 import 'session_view.dart';
+import 'session_window.dart';
 import 'settings_page.dart';
 import 'sharing_page.dart';
 import 'shortcuts.dart';
@@ -88,6 +89,19 @@ class _HomeState extends State<Home> {
   late final _link = ClipboardLink(
     context: () => mounted && _frame.frame != null ? context : null,
   );
+
+  /// The windows of the sessions that have one of their own, by their tabs. One that is on its way in or out is shown nowhere.
+  final _windows = <String, AppWindowHandle>{};
+  final _moving = <String>{};
+
+  /// Changes with all that is set here, which those windows show too.
+  final _windowed = ValueNotifier(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _windowed.value++;
+  }
 
   /// What the person chose for a tab: whether its screen has the system's keys. With no choice it has them in full screen.
   final _keys = <String, bool>{};
@@ -203,6 +217,10 @@ class _HomeState extends State<Home> {
     _livesOn?.dispose();
     unawaited(_starts?.cancel());
     widget.links?.removeListener(_follow);
+    for (final window in _windows.values.toList()) {
+      window.close();
+    }
+    _windowed.dispose();
     _link.dispose();
     _finder.dispose();
     _sessions
@@ -259,6 +277,16 @@ class _HomeState extends State<Home> {
 
   /// Names the window for the session in front, so that several are told apart in the taskbar.
   void _nameWindow() {
+    for (final MapEntry(key: tab, value: window) in _windows.entries.toList()) {
+      final session = _sessions.all
+          .where((each) => each.tab == tab)
+          .firstOrNull;
+      if (session == null) {
+        window.close();
+      } else if (window.title != session.title) {
+        window.setTitle(session.title);
+      }
+    }
     final name = [?_sessions.shown?.title, brand.name].join(' - ');
     if (_window case final window? when window.title != name) {
       window.setTitle(name);
@@ -270,7 +298,10 @@ class _HomeState extends State<Home> {
   void _giveKeyboard() {
     final shown = _sessions.shown;
     _link.follow(shown, _sessions.all);
-    final typed = shown?.question == null ? shown : null;
+    // One in a window of its own has the keyboard when the person goes there.
+    final typed = shown?.question == null && !(shown != null && _isAway(shown))
+        ? shown
+        : null;
     if (typed == _typed) return;
     _typed = typed;
     if (typed == null) return;
@@ -647,7 +678,7 @@ class _HomeState extends State<Home> {
           );
         }
         final shown = _sessions.shown;
-        final fills = shown != null && (_full?.value ?? false);
+        final fills = _fillsScreen(shown);
         return ShellFrame(
           controller: _frame,
           layout: widget.layout,
@@ -759,7 +790,7 @@ class _HomeState extends State<Home> {
           over: fills
               ? EdgeBar(
                   hides: true,
-                  bar: _Bar(title: shown.title, tools: _tools(shown)),
+                  bar: SessionBar(title: shown!.title, tools: _tools(shown)),
                   child: ColoredBox(
                     color: LookTokens.of(context).bg,
                     child: _view(shown),
@@ -773,7 +804,7 @@ class _HomeState extends State<Home> {
 
   Widget _tabs(BuildContext context) {
     final shown = _sessions.shown;
-    final fills = shown != null && (_full?.value ?? false);
+    final fills = _fillsScreen(shown);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -787,7 +818,9 @@ class _HomeState extends State<Home> {
             onMove: (tab, place) => _sessions.move(_named(tab), place),
             onAdd: _askNew,
             addTooltip: 'Open another machine',
-            trailing: shown == null ? const [] : _tools(shown),
+            trailing: shown == null || _isAway(shown)
+                ? const []
+                : _tools(shown),
           ),
         Expanded(
           child: Stack(
@@ -820,13 +853,108 @@ class _HomeState extends State<Home> {
                   KeptAlive(
                     key: ValueKey(each.tab),
                     shown: each == shown,
-                    child: _view(each),
+                    child: _isAway(each) ? _elsewhere(each) : _view(each),
                   ),
             ],
           ),
         ),
       ],
     );
+  }
+
+  bool _isAway(Session session) =>
+      _windows.containsKey(session.tab) || _moving.contains(session.tab);
+
+  bool _fillsScreen(Session? shown) =>
+      shown != null && !_isAway(shown) && (_full?.value ?? false);
+
+  /// In the place of a session that has a window of its own.
+  Widget _elsewhere(Session session) {
+    final window = _windows[session.tab];
+    if (window == null) return const SizedBox.shrink();
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: LookTokens.of(context).gap,
+        children: [
+          Text('${session.title} is in a window of its own.'),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: LookTokens.of(context).gap,
+            children: [
+              FilledButton(
+                onPressed: window.activate,
+                child: const Text('Show the window'),
+              ),
+              OutlinedButton(
+                onPressed: window.close,
+                child: const Text('Bring it back here'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Moves [session] to a window of its own. Closing that brings it back.
+  void _moveOut(Session session) {
+    final tab = session.tab;
+    if (_isAway(session)) return;
+    setState(() => _moving.add(tab));
+    final window = AppWindows.of(context).open(
+      WindowRequest(
+        kind: 'session',
+        title: session.title,
+        size: const Size(1100, 760),
+        builder: (_) => SessionWindow(
+          appearance: widget.appearance,
+          changes: Listenable.merge([
+            _windowed,
+            _sessions,
+            _sessions.shelf,
+            systemKeys,
+          ]),
+          title: () => session.title,
+          tools: (full) => _tools(session, window: true, full: full),
+          view: () => _windows.containsKey(tab) && !_moving.contains(tab)
+              ? _view(session)
+              : null,
+        ),
+        onClosed: () => _comeBack(tab),
+      ),
+    );
+    if (window == null || window.isClosed) {
+      setState(() => _moving.remove(tab));
+      if (window == null) {
+        widget.notices.show('This system gives the app no other window');
+      }
+      return;
+    }
+    _windows[tab] = window;
+    _settle(tab);
+  }
+
+  /// The window of [tab] is closed.
+  void _comeBack(String tab) {
+    if (!mounted || _windows.remove(tab) == null) return;
+    setState(() => _moving.add(tab));
+    _settle(tab);
+  }
+
+  /// Shows [tab] in its new place, once the old one has let go of it.
+  void _settle(String tab) {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _moving.remove(tab));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          for (final each in _sessions.all) {
+            if (mounted && each.tab == tab) each.focus.requestFocus();
+          }
+        });
+      })
+      ..scheduleFrame();
   }
 
   ShellTab _tabOf(Session session) => ShellTab(
@@ -872,18 +1000,27 @@ class _HomeState extends State<Home> {
     return SessionView(
       key: _places.putIfAbsent(session.tab, GlobalKey.new),
       session: session,
-      onVaults: _showVaults,
+      onVaults: () {
+        _showVaults();
+        if (_isAway(session)) unawaited(_window?.raise());
+      },
       shelf: _sessions.shelf,
       client: _sessions.core.clientId,
       fit: _fits[session.tab] ?? DesktopFit.whole,
       fillsRoom: _fills.contains(session.tab),
       takesSystemKeys: _takesKeys(session),
-      isShortcut: (event) => _bound.specOf(event) != null,
+      // The app's own keys work in its main window.
+      isShortcut: (event) => !_isAway(session) && _bound.specOf(event) != null,
       onClose: () => _part(session),
     );
   }
 
-  List<Widget> _tools(Session session) {
+  /// The tools of [session], in the main window or in one of its own, whose [full] screen it is then.
+  List<Widget> _tools(
+    Session session, {
+    bool window = false,
+    WindowFullscreen? full,
+  }) {
     final fit = _fits[session.tab] ?? DesktopFit.whole;
     return [
       if (session.stage == Stage.open)
@@ -1036,12 +1173,27 @@ class _HomeState extends State<Home> {
             onPressed: () => unawaited(_keepSession(context, session)),
           ),
         ),
-      if (_full case final full?)
+      if (window)
+        ToolButton(
+          icon: Icons.tab,
+          tooltip: 'Bring it back as a tab',
+          onPressed: _windows[session.tab]?.close,
+        )
+      else if (AppWindows.maybeOf(context)?.available ?? false)
+        ToolButton(
+          icon: Icons.open_in_new,
+          tooltip: 'Move it to a window of its own',
+          onPressed: () {
+            if (_full?.value ?? false) _full!.request(false);
+            _moveOut(session);
+          },
+        ),
+      if (window ? full : _full case final full?)
         ToolButton(
           icon: full.value ? Icons.fullscreen_exit : Icons.fullscreen,
           tooltip: full.value ? 'Return to the window' : 'Fill the screen',
-          keys: _shortcuts.keys('full'),
-          onPressed: _fill,
+          keys: window ? null : _shortcuts.keys('full'),
+          onPressed: () => full.request(!full.value),
         ),
     ];
   }
@@ -1115,30 +1267,5 @@ class _HomeState extends State<Home> {
           ),
         ) ??
         false;
-  }
-}
-
-/// The bar over a session that fills the screen.
-class _Bar extends StatelessWidget {
-  const _Bar({required this.title, required this.tools});
-
-  final String title;
-  final List<Widget> tools;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = LookTokens.of(context);
-    return Material(
-      color: look.raised,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: look.padding, vertical: 4),
-        child: Row(
-          children: [
-            Expanded(child: Text(title, overflow: TextOverflow.ellipsis)),
-            ...tools,
-          ],
-        ),
-      ),
-    );
   }
 }

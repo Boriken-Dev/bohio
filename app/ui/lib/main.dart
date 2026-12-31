@@ -5,6 +5,7 @@ import 'package:caney/caney.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'src/app_frame.dart';
 import 'src/collection/shelf.dart';
 import 'src/core/core.dart';
 import 'src/look.dart';
@@ -166,34 +167,17 @@ class _BohioUiState extends State<BohioUi> {
   }
 
   @override
-  Widget build(BuildContext context) => AppearanceBuilder(
+  Widget build(BuildContext context) => AppFrame(
     appearance: _appearance,
-    builder: (context, look) => MaterialApp(
-      title: brand.name,
-      debugShowCheckedModeBanner: false,
-      theme: look.theme,
-      darkTheme: look.darkTheme,
-      highContrastTheme: look.highContrastTheme,
-      highContrastDarkTheme: look.highContrastDarkTheme,
-      themeMode: look.themeMode,
-      locale: look.locale,
-      supportedLocales: look.supportedLocales,
-      localizationsDelegates: look.localizationsDelegates,
-      builder: (context, child) => widget.television
-          ? ShellReachScope(
-              reach: const ShellReach.television(),
-              child: look.builder(context, child),
-            )
-          : look.builder(context, child),
-      home: Home(
-        sessions: widget.sessions,
-        layout: _layout,
-        appearance: _appearance,
-        notices: _notices,
-        notifier: widget.notifier,
-        starts: widget.starts,
-        links: widget.links,
-      ),
+    television: widget.television,
+    home: Home(
+      sessions: widget.sessions,
+      layout: _layout,
+      appearance: _appearance,
+      notices: _notices,
+      notifier: widget.notifier,
+      starts: widget.starts,
+      links: widget.links,
     ),
   );
 }
