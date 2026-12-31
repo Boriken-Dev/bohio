@@ -792,6 +792,22 @@ class _HomeState extends State<Home> {
             tooltip: 'Caps Lock is on there',
             onPressed: null,
           ),
+        if (session.locks?.scroll ?? false)
+          const ToolButton(
+            icon: Icons.swap_vert,
+            tooltip: 'Scroll Lock is on there',
+            onPressed: null,
+          ),
+        // The number pad then moves the cursor there and types digits here.
+        if (session.locks?.num == false &&
+            HardwareKeyboard.instance.lockModesEnabled.contains(
+              KeyboardLockMode.numLock,
+            ))
+          const ToolButton(
+            icon: Icons.dialpad,
+            tooltip: 'Num Lock is off there',
+            onPressed: null,
+          ),
         if (session.hasSound)
           ToolButton(
             icon: session.plays ? Icons.volume_up : Icons.volume_off,

@@ -22,7 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   person; a notice of the system says so too while the window is not looked at. Quit ends it.
 - One running app for one folder and settings: a second start opens its address in the window that is there. `--config FILE` starts
   it with another `bohio-app.cfg`.
-- Passwords in the person's own vaults, the `[vault.NAME]` tables of `bohio-app.cfg`: a connection holds only the reference.
+- Passwords in the person's own vaults, the `[vault.NAME]` tables of `bohio-app.cfg`: a connection holds only the reference, and lets
+  go of it when the person says so.
+- What makes typing on another screen go wrong is shown beside it: Caps Lock or Scroll Lock on there, Num Lock off there and on here.
 - Vaults in the settings: how each stands, opening and locking them, what their providers offer (such as making their file),
   adding, changing, renaming and removing them. A new vault is offered a file in the app's own folder that goes by its name;
   another one is chosen in the system's dialog, where there is one that names a file.

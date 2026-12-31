@@ -307,11 +307,17 @@ class PlayedCore implements Core {
   void playsSound(bool playing) =>
       _news.add(NewsEventsItemSound(session: _last, playing: playing));
 
-  void says({String? name, bool caps = false, bool sound = false}) => _news.add(
+  void says({
+    String? name,
+    bool caps = false,
+    bool number = false,
+    bool scroll = false,
+    bool sound = false,
+  }) => _news.add(
     NewsEventsItemScreen(
       session: _last,
       name: name,
-      locks: NewsEventsItemScreenLocks(caps: caps, num: false, scroll: false),
+      locks: NewsEventsItemScreenLocks(caps: caps, num: number, scroll: scroll),
       sound: sound,
     ),
   );
@@ -1425,6 +1431,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('the attic (there)'), findsOne);
     expect(find.byTooltip('Caps Lock is on there'), findsOne);
+    expect(find.byTooltip('Scroll Lock is on there'), findsNothing);
+    final apart = find.byTooltip('Num Lock is off there');
+    expect(apart, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.numLock);
+    core.says(scroll: true);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Scroll Lock is on there'), findsOne);
+    expect(apart, findsOne);
+    core.says(number: true);
+    await tester.pumpAndSettle();
+    expect(apart, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.numLock);
     sounds.clear();
     core.rings();
     expect(sounds, ['SystemSoundType.alert']);
@@ -2414,6 +2432,43 @@ void main() {
     expect(clipboard, [
       {'text': 'ssh://root@shed:2222/srv?compression=yes'},
     ]);
+  });
+
+  testWidgets('a connection lets go of its kept password', (tester) async {
+    await start(
+      tester,
+      size: wide,
+      first: (core) => core.kept.put(
+        const Connection(
+          id: 'c',
+          name: 'Attic',
+          scheme: 'ssh',
+          address: 'attic',
+          secrets: {'password': 'secret:home/attic', 'token': 'secret:home/t'},
+        ),
+      ),
+    );
+    Future<void> ask() async {
+      await tester.tap(tree('Attic'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Stop using its kept password'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('It stays in its vault.'), findsOne);
+    }
+
+    Map<String, String>? secrets() =>
+        (core.kept.records['c']!.record as Connection).secrets;
+
+    await ask();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(secrets(), hasLength(2));
+    await ask();
+    // The button is held back at first.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Stop using it'));
+    await tester.pumpAndSettle();
+    expect(secrets(), {'token': 'secret:home/t'});
   });
 
   testWidgets('an address is copied with its password once its vault is open', (

@@ -13,6 +13,7 @@ import 'import_dialog.dart';
 import 'question_view.dart';
 import 'record_form.dart';
 import 'sharing_page.dart';
+import 'words.dart';
 
 /// What can be done with a record, from its row and from its page.
 class RecordActions {
@@ -98,6 +99,12 @@ class RecordActions {
         icon: Icons.key_outlined,
         onPressed: () => unawaited(copyWithPassword(connection)),
       ),
+    for (final name in _secrets(record).keys)
+      ShellMenuItem(
+        label: 'Stop using its kept ${labelOf(name).toLowerCase()}',
+        icon: Icons.key_off_outlined,
+        onPressed: () => unawaited(letGo(record, name)),
+      ),
     if (record is! Profile && record is! Source)
       for (final guest in _shelf.shared().guests)
         ShellMenuItem(
@@ -143,6 +150,29 @@ class RecordActions {
     String? address;
     if (!_try(() => address = _shelf.uri(connection))) return;
     await copyAndSay(context, address!, done: 'Address copied');
+  }
+
+  /// The references to secrets that [record] itself holds, by what each is for.
+  Map<String, Object?> _secrets(Record record) =>
+      switch (record.toDart()['secrets']) {
+        final Map<Object?, Object?> secrets => secrets.cast(),
+        _ => const {},
+      };
+
+  /// Takes the reference to the secret [name] out of [record]. The vault keeps the secret.
+  Future<void> letGo(Record record, String name) async {
+    final what = labelOf(name).toLowerCase();
+    final sure = await confirmRemoval(
+      context,
+      title: 'Stop using the kept $what of ${record.name}?',
+      body: 'You are asked for it at the next opening, unless a folder, a host or a profile gives one. It stays in its vault.',
+      action: 'Stop using it',
+    );
+    if (sure) {
+      _save(record, {
+        'secrets': {..._secrets(record)}..remove(name),
+      });
+    }
   }
 
   bool _hasPassword(Connection connection) {
