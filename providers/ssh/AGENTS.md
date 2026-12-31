@@ -126,6 +126,12 @@ Building the source never touches the network or a key file; the first `describe
 - `describe`: asks for the connection (waiting at most `connect_timeout + operation_timeout`, and `agent_timeout` with `agent`); `available: false` with the reason when it
   fails, and for `reconnect_after` after that without trying again.
 
+## `known_hosts`
+
+Read anew for each connection, never written. Names are compared in lower case, `[HOST]:PORT` for a port other than 22, with `*`, `?`, `!` and
+hashed names. A line with the presented key accepts it, whatever other lines say; a `@revoked` one refuses it, though not a key pinned by
+`host_key`; `@cert-authority` lines are left out, as certificates are not asked for. The kinds of key the file holds are asked for first.
+
 ## Questions (`open_asking`)
 
 `TerminalSource::open_asking` asks the `Asker` it is given (`bohio_api::ask`) for what the settings leave open, in this order: an
@@ -172,6 +178,10 @@ for `tofu`, `no` with a null known_hosts for `off`), `UserKnownHostsFile` (when 
 `identity` is set), `IdentityAgent=none` (when `agent = false`), `-p` and `-l`, then `ssh_args`. The account's own `ssh_config`,
 Kerberos and `ProxyJump` apply, and the program's own agent is what logs in. A session counts against `max_channels` like a channel.
 `describe` runs `ssh ... true` (at most `connect_timeout + operation_timeout`) to say whether the host can be reached.
+
+`bohio_ssh::system_ssh(&settings, request)` gives the words of an `ssh` that a program with a terminal of its own runs in it: without
+`BatchMode`, so it asks there for a password or whether to trust a host, and follows the terminal's size. On Windows the system's own
+`ssh.exe` is used where `PATH` has none.
 
 What it cannot do, refused when the source is built: `host_key` (the client keeps `known_hosts`), `password` and `passphrase` (batch
 mode never asks), `x11_display` and `x11_forward` (they need channels of one connection). What a session lacks, said in `describe`:

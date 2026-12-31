@@ -17,9 +17,11 @@ publish = false
 bohio-api.workspace = true
 bohio-x11.workspace = true
 getrandom.workspace = true
+hmac.workspace = true
 x11rb.workspace = true
 russh.workspace = true
 russh-sftp.workspace = true
+sha1.workspace = true
 tokio = { workspace = true, features = ["process", "io-util"] }
 tracing.workspace = true
 

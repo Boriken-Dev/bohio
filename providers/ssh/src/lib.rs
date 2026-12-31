@@ -21,6 +21,7 @@ mod connection;
 mod desktop;
 mod files;
 mod forward;
+mod known;
 mod link;
 mod openssh;
 mod reverse;
@@ -33,7 +34,9 @@ use std::time::Instant;
 
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::guatiao::{Provider, Status};
-use bohio_api::model::{Delivery, Ending, ExecStart, SourceInfo, TerminalExit, TerminalOpen};
+use bohio_api::model::{
+    Delivery, Ending, EnvVar, ExecStart, SourceInfo, TerminalExit, TerminalOpen,
+};
 use bohio_api::{
     Asker, DesktopSession, DesktopSource, Directory, ExecSource, FilesSource, Process, Terminal,
     TerminalSource, vocab,
@@ -408,42 +411,77 @@ impl Ssh {
         link: &Arc<Link>,
         mut request: TerminalOpen,
     ) -> Result<Object<dyn Terminal>, ProviderError> {
-        let bad = |why: String| refuse(Status::GUATIAO_ERR_BAD_VALUE, why);
-        // The terminal's type goes with the request for the terminal, which a host without a POSIX shell takes too.
-        let mut term = "xterm-256color".to_owned();
-        request.env.retain_mut(|change| match &mut change.value {
-            Some(value) if change.name == "TERM" => {
-                term = std::mem::take(value);
-                false
-            }
-            _ => true,
-        });
-        let cwd = request.cwd.as_deref();
         if request.program.is_some()
-            || cwd.is_some()
+            || request.cwd.is_some()
             || request.clear_env
-            || !request.env.is_empty()
+            || request.env.iter().any(|change| !names_the_terminal(change))
         {
             self.require_posix_shell(link)?;
         }
-        let command = match request.program.as_ref().map(command::terminal_words) {
-            Some(words) => {
-                let words = words.map_err(bad)?.unwrap_or_default();
-                command::line(&words, cwd, request.clear_env, &request.env).map_err(bad)?
-            }
-            None if cwd.is_some() || request.clear_env || !request.env.is_empty() => {
-                command::login_shell_line(cwd, request.clear_env, &request.env).map_err(bad)?
-            }
-            None => String::new(),
-        };
+        let (term, command) = terminal_command(&mut request)?;
         let open = Open {
             pty: Some((term, u32::from(request.cols), u32::from(request.rows))),
-            command: (!command.is_empty()).then_some(command),
+            command,
             stdin: true,
         };
         let session = link.rt.block_on(Session::start(link, open))?;
         Ok(Term(session).into_object())
     }
+}
+
+fn names_the_terminal(change: &EnvVar) -> bool {
+    change.name == "TERM" && change.value.is_some()
+}
+
+/// The type of the terminal `request` is for, and the line the host's shell is given: none starts the shell itself.
+fn terminal_command(request: &mut TerminalOpen) -> Result<(String, Option<String>), ProviderError> {
+    let bad = |why: String| refuse(Status::GUATIAO_ERR_BAD_VALUE, why);
+    // The terminal's type goes with the request for the terminal, which a host without a POSIX shell takes too.
+    let mut term = "xterm-256color".to_owned();
+    request.env.retain_mut(|change| {
+        let is_type = names_the_terminal(change);
+        if let Some(value) = change.value.as_mut().filter(|_| is_type) {
+            term = std::mem::take(value);
+        }
+        !is_type
+    });
+    let cwd = request.cwd.as_deref();
+    let command = match request.program.as_ref().map(command::terminal_words) {
+        Some(words) => {
+            let words = words.map_err(bad)?.unwrap_or_default();
+            command::line(&words, cwd, request.clear_env, &request.env).map_err(bad)?
+        }
+        None if cwd.is_some() || request.clear_env || !request.env.is_empty() => {
+            command::login_shell_line(cwd, request.clear_env, &request.env).map_err(bad)?
+        }
+        None => String::new(),
+    };
+    Ok((term, (!command.is_empty()).then_some(command)))
+}
+
+/// The system's `ssh`, its program first, that opens the terminal `request` asks for in a terminal of the caller's, with the
+/// variables it starts with. What it needs to know it asks there. `None` when `settings` name this provider's own client.
+///
+/// # Errors
+///
+/// The settings or the request make no sense, as when a source is made of them.
+pub fn system_ssh(
+    settings: &SshSettings,
+    mut request: TerminalOpen,
+) -> Result<Option<(Vec<String>, Vec<EnvVar>)>, ProviderError> {
+    let settings = settings.read()?;
+    let Some(ssh) = &settings.openssh else {
+        return Ok(None);
+    };
+    let (term, command) = terminal_command(&mut request)?;
+    let after: Vec<&str> = command.as_deref().into_iter().collect();
+    let mut words = vec![openssh::program(ssh)];
+    words.extend(openssh::argv(&settings, ssh, true, &["-t"], &after));
+    let env = EnvVar {
+        name: "TERM".to_owned(),
+        value: Some(term),
+    };
+    Ok(Some((words, vec![env])))
 }
 
 impl FilesSource for Ssh {

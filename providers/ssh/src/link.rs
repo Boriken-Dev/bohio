@@ -15,12 +15,13 @@ use russh::client::{self, AuthResult, Handle, Msg};
 use russh::keys::{
     Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, load_secret_key,
 };
-use russh::{Channel, ChannelOpenFailure, MethodSet};
+use russh::{Channel, ChannelOpenFailure, MethodSet, Preferred};
 use tokio::runtime::Runtime;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::asking::{Account, Asking, Unanswered};
 use crate::forward::Forward;
+use crate::known::{Known, Says};
 use crate::reverse::Reverse;
 use crate::settings::{HostKeyCheck, Settings, home};
 
@@ -137,54 +138,43 @@ impl Client {
                 )))
             };
         }
-        match russh::keys::known_hosts::check_known_hosts_path(
-            &settings.host,
-            settings.port,
-            key,
-            &settings.known_hosts,
-        ) {
-            Ok(true) => return Ok(()),
-            Ok(false) => {}
-            Err(russh::keys::Error::KeyChanged { line }) => {
+        let path = &settings.known_hosts;
+        let known = Known::read(path, &settings.host, settings.port);
+        let unreadable = known.as_ref().err().map(ToString::to_string);
+        let others = match known.unwrap_or_default().says(key) {
+            Says::Known => return Ok(()),
+            Says::Revoked(line) => {
                 return Err(NoKey::Wrong(format!(
-                    "the host presented key {presented}, which is not the key line {line} of {} holds for it",
-                    settings.known_hosts.display()
-                )));
-            }
-            // A missing or unreadable file knows no host.
-            Err(_) => {}
-        }
-        if settings.check == HostKeyCheck::Tofu {
-            // First contact means no entry at all: a host the file lists under another key (or key type) is not new, and a
-            // file that cannot be read cannot say that it is.
-            let path = &settings.known_hosts;
-            if path.exists() && std::fs::File::open(path).is_err() {
-                return Err(NoKey::Wrong(format!(
-                    "{} exists but cannot be read, so trust on first use cannot tell whether the host is known",
+                    "the host presented key {presented}, which line {line} of {} says is revoked",
                     path.display()
                 )));
             }
-            match russh::keys::known_hosts::known_host_keys_path(
-                &settings.host,
-                settings.port,
-                path,
-            ) {
-                Err(error) => {
-                    return Err(NoKey::Wrong(format!(
-                        "{} cannot be read as known_hosts ({error}), so trust on first use cannot tell whether the host is known",
-                        path.display()
-                    )));
-                }
-                Ok(listed) if !listed.is_empty() => {
-                    let lines: Vec<String> =
-                        listed.iter().map(|(line, _)| line.to_string()).collect();
-                    return Err(NoKey::Wrong(format!(
-                        "the host presented key {presented}, but line {} of {} lists another key for it; trust on first use accepts only a host the file does not list",
-                        lines.join(", "),
-                        path.display()
-                    )));
-                }
-                Ok(_) => {}
+            Says::Changed(line) => {
+                return Err(NoKey::Wrong(format!(
+                    "the host presented key {presented}, which is not the key line {line} of {} holds for it; if its owner changed the key, `ssh-keygen -R \"{}\" -f \"{}\"` forgets the old one",
+                    path.display(),
+                    crate::known::name_of(&settings.host, settings.port),
+                    path.display()
+                )));
+            }
+            Says::Unlisted(others) => others,
+        };
+        if settings.check == HostKeyCheck::Tofu {
+            // First contact means no entry at all: a host the file lists under another key (or key type) is not new, and a
+            // file that cannot be read cannot say that it is.
+            if let Some(why) = unreadable {
+                return Err(NoKey::Wrong(format!(
+                    "{} cannot be read ({why}), so trust on first use cannot tell whether the host is known",
+                    path.display()
+                )));
+            }
+            if !others.is_empty() {
+                let lines: Vec<String> = others.iter().map(ToString::to_string).collect();
+                return Err(NoKey::Wrong(format!(
+                    "the host presented key {presented}, but line {} of {} lists another key for it; trust on first use accepts only a host the file does not list",
+                    lines.join(", "),
+                    path.display()
+                )));
             }
             let mut trusted = lock(&self.keys.trusted);
             return match trusted.as_deref() {
@@ -220,13 +210,10 @@ impl Client {
         );
         identity.shown = Some(key.fingerprint(HashAlg::Sha256).to_string());
         let mut question = Question::identity("Is this the machine that is meant?", identity);
-        let listed = russh::keys::known_hosts::known_host_keys_path(
-            &settings.host,
-            settings.port,
-            &settings.known_hosts,
-        )
-        .unwrap_or_default();
-        if let Some((line, _)) = listed.first() {
+        let known = Known::read(&settings.known_hosts, &settings.host, settings.port);
+        if let Says::Unlisted(others) = known.unwrap_or_default().says(key)
+            && let Some(line) = others.first()
+        {
             question = question.detail(&format!(
                 "Line {line} of {} holds a key of another kind for it",
                 settings.known_hosts.display()
@@ -647,7 +634,13 @@ impl Link {
     async fn connect(&self, asking: Option<&Arc<Asking>>) -> Result<Conn, String> {
         let settings = &self.settings;
         let target = self.address();
+        let known = Known::read(&settings.known_hosts, &settings.host, settings.port);
+        let kinds = known.unwrap_or_default().first(&Preferred::DEFAULT.key);
         let config = Arc::new(client::Config {
+            preferred: Preferred {
+                key: kinds.into(),
+                ..Preferred::DEFAULT
+            },
             keepalive_interval: settings.keepalive,
             keepalive_max: settings.keepalive_max,
             nodelay: true,

@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The system's `ssh` program as the client: one process for each terminal, program and SFTP session. It reads the account's
-//! own `ssh_config` (Kerberos, `ProxyJump`, an agent of its own), and never asks a question: `BatchMode` is always on.
+//! own `ssh_config` (Kerberos, `ProxyJump`, an agent of its own), and never asks a question,
+//! `BatchMode` being on, unless it is started in a terminal of the caller's ([`crate::system_ssh`]).
 
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -27,14 +28,17 @@ fn option_value(path: &str) -> String {
     }
 }
 
-/// The options this provider sets from the source's settings, before the account's own and `ssh_args`.
-pub(crate) fn options(settings: &Settings) -> Vec<String> {
+/// The options this provider sets from the source's settings, before the account's own and `ssh_args`. `asks` says whether
+/// there is a person at its terminal.
+fn options(settings: &Settings, asks: bool) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
     let mut option = |text: String| {
         args.push("-o".to_owned());
         args.push(text);
     };
-    option("BatchMode=yes".to_owned());
+    if !asks {
+        option("BatchMode=yes".to_owned());
+    }
     option(format!(
         "ConnectTimeout={}",
         settings.connect_timeout.as_secs().max(1)
@@ -47,6 +51,7 @@ pub(crate) fn options(settings: &Settings) -> Vec<String> {
         option(format!("ServerAliveCountMax={}", settings.keepalive_max));
     }
     match settings.check {
+        HostKeyCheck::Strict if asks => option("StrictHostKeyChecking=ask".to_owned()),
         HostKeyCheck::Strict => option("StrictHostKeyChecking=yes".to_owned()),
         HostKeyCheck::Tofu => option("StrictHostKeyChecking=accept-new".to_owned()),
         HostKeyCheck::Off => {
@@ -80,10 +85,11 @@ pub(crate) fn options(settings: &Settings) -> Vec<String> {
 pub(crate) fn argv(
     settings: &Settings,
     ssh: &OpenSsh,
+    asks: bool,
     before: &[&str],
     after: &[&str],
 ) -> Vec<String> {
-    let mut args = options(settings);
+    let mut args = options(settings, asks);
     args.extend(ssh.args.iter().cloned());
     args.extend(before.iter().map(|word| (*word).to_owned()));
     // `--` ends the options: a host is a destination whatever its first character.
@@ -91,6 +97,19 @@ pub(crate) fn argv(
     args.push(settings.host.clone());
     args.extend(after.iter().map(|word| (*word).to_owned()));
     args
+}
+
+/// The client's program. Windows' own is used where the search path has no `ssh`.
+pub(crate) fn program(ssh: &OpenSsh) -> String {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let is_found = || std::env::split_paths(&path).any(|folder| folder.join("ssh.exe").is_file());
+    let own = std::env::var_os("SystemRoot")
+        .map(|root| std::path::Path::new(&root).join(r"System32\OpenSSH\ssh.exe"))
+        .filter(|own| cfg!(windows) && ssh.program == "ssh" && own.is_file() && !is_found());
+    own.map_or_else(
+        || ssh.program.clone(),
+        |own| own.to_string_lossy().into_owned(),
+    )
 }
 
 /// The process that runs `ssh`, with its options and then `before` (flags such as `-tt` or `-s`), the host and `after` (the
@@ -107,8 +126,8 @@ pub(crate) fn command(
             "the source does not use the system's ssh client",
         ));
     };
-    let mut command = Command::new(&ssh.program);
-    command.args(argv(settings, ssh, before, after));
+    let mut command = Command::new(program(ssh));
+    command.args(argv(settings, ssh, false, before, after));
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -175,12 +194,22 @@ mod tests {
     fn the_host_follows_a_double_dash() {
         let settings = read(|_| {});
         let ssh = settings.openssh.clone().unwrap();
-        let args = argv(&settings, &ssh, &["-tt"], &["ls", "-l"]);
+        let args = argv(&settings, &ssh, false, &["-tt"], &["ls", "-l"]);
         let at = args.iter().position(|word| word == "--").unwrap();
         assert_eq!(args[at + 1], "host.invalid", "{args:?}");
         assert_eq!(args[at + 2..], ["ls", "-l"], "{args:?}");
         assert!(args[..at].iter().any(|word| word == "-tt"), "{args:?}");
         assert_eq!(args.iter().filter(|word| *word == "--").count(), 1);
+    }
+
+    #[test]
+    fn it_asks_only_in_a_terminal_of_the_callers() {
+        let settings = read(|_| {});
+        let ssh = settings.openssh.clone().unwrap();
+        let has =
+            |asks, word: &str| argv(&settings, &ssh, asks, &[], &[]).contains(&word.to_owned());
+        assert!(has(false, "BatchMode=yes") && has(false, "StrictHostKeyChecking=yes"));
+        assert!(!has(true, "BatchMode=yes") && has(true, "StrictHostKeyChecking=ask"));
     }
 
     #[test]
