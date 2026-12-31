@@ -13,12 +13,12 @@ dependencies:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 29153f5b307246e4e80af7cb3972ff8b56959514
+      ref: 3fa7c4841b7c4a6f66dcefad21b0a9788fa602cf
   caney_forms:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_forms
-      ref: 29153f5b307246e4e80af7cb3972ff8b56959514
+      ref: 3fa7c4841b7c4a6f66dcefad21b0a9788fa602cf
   desktop_view:
     path: packages/desktop_view
   # Its Rust code is that of the revision in ../Cargo.toml, with the same functions; this one is that of caney_forms.
@@ -26,12 +26,12 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao
-      ref: 0f8ef9acf2ef1baa42c2e353cda02d13a5797597
+      ref: 7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552
   guatiao_flutter:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_flutter
-      ref: 0f8ef9acf2ef1baa42c2e353cda02d13a5797597
+      ref: 7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552
   material_ui: ^1.11.1
   path_provider: ^2.1.5
   web: ^1.1.2
@@ -47,12 +47,12 @@ dependency_overrides:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao
-      ref: 0f8ef9acf2ef1baa42c2e353cda02d13a5797597
+      ref: 7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552
   guatiao_intake:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_intake
-      ref: 0f8ef9acf2ef1baa42c2e353cda02d13a5797597
+      ref: 7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552
 
 flutter:
   uses-material-design: true

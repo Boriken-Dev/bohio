@@ -7,7 +7,10 @@
   // `GestureEvent`, no `TouchEvent` and no touch points. Safari of an iPhone or iPad has touch and no `safari` object, though an
   // iPad's names itself a Mac's: a window is a tab there and its keyboard was not measured, so it stays one view.
   const measuredEngines = ["Chromium", "Gecko", "WebKit"];
-  const knownOptions = ["viewsReason", "config", "engines", "engineFiles"];
+  const knownOptions = ["viewsReason", "config", "engines", "engineFiles", "monospace"];
+  // How long the first frame waits for the monospace face once the engine is ready. Its files were asked as the engine's
+  // were, so they are mostly there; one later than this is taken in as it comes, and the text is laid out again.
+  const faceWait = 500;
 
   // The engine's own files come from the build: CanvasKit from `canvaskit/` and the fonts for glyphs the app's fonts lack from
   // `assets/fonts/fallback/`, both below `<base href>`, so a network reaching nothing but the page's server still paints.
@@ -21,6 +24,32 @@
       canvasKitBaseUrl: new URL("canvaskit/", document.baseURI).href,
       fontFallbackBaseUrl: new URL("assets/fonts/fallback/", document.baseURI).href,
     };
+  }
+
+  // The monospace face `dart run caney:fonts` puts into the build: the bytes of those of its files that loaded. caney's
+  // Dart takes them from `window.caneyMonospace` and gives them the family `monospace`, which a page has not.
+  async function monospaceFace() {
+    const failed = [];
+    const files = await Promise.all(
+      ["regular.ttf", "bold.ttf"].map(async (name) => {
+        try {
+          const response = await fetch(new URL(`assets/fonts/monospace/${name}`, document.baseURI));
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          // TrueType or OpenType by its first bytes: a server may answer a missing file with the page itself.
+          const mark = String.fromCharCode(...bytes.subarray(0, 4));
+          if (!["\0\x01\0\0", "OTTO", "true"].includes(mark)) throw new Error("not a font");
+          return bytes;
+        } catch (error) {
+          failed.push(`${name}: ${error.message}`);
+          return null;
+        }
+      }),
+    );
+    if (failed.length > 0) {
+      console.warn(`caney: the monospace face did not load (${failed.sort().join(", ")}); \`dart run caney:fonts\` puts it in web/`);
+    }
+    return files.filter((bytes) => bytes !== null);
   }
 
   // Where the start has got to, for the splash (caney_splash.js): "script", "engine" and "app", or "failed".
@@ -65,6 +94,12 @@
       }
     }
     const settings = { ...engineSettings(opts.engineFiles), ...opts.config };
+    if (opts.monospace !== undefined && typeof opts.monospace !== "boolean") {
+      throw new Error(`Unknown caneyStart monospace: ${JSON.stringify(opts.monospace)} (use true or false)`);
+    }
+    // Asked for here, so that it arrives beside the engine.
+    const face = opts.monospace ? monospaceFace() : undefined;
+    window.caneyMonospace = face;
 
     await new Promise((resolve, reject) => {
       _flutter.loader
@@ -78,6 +113,9 @@
               window.caneyViewsReason = reason ?? "views";
               const engine = await initializer.initializeEngine({ ...settings, multiViewEnabled: views });
               reached("engine");
+              if (face) {
+                await Promise.race([face, new Promise((done) => setTimeout(done, faceWait))]);
+              }
               // The app's main() runs inside runApp() and reads this; the engine's handle exists only once it returns.
               window.caneyMultiView = views;
               const app = await engine.runApp();

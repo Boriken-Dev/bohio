@@ -33,9 +33,9 @@ bohio-vnc = { path = "../providers/vnc" }
 bohio-ssh = { path = "../providers/ssh" }
 bohio-x11 = { path = "../crates/bohio-x11" }
 # Decoders of video.
-cibucan = { git = "https://github.com/Boriken-Dev/cibucan", rev = "4ccc1ec9cbde40cf4a155d65eb17b80bc44a3bcd" }
-cibucan-media = { git = "https://github.com/Boriken-Dev/cibucan", rev = "4ccc1ec9cbde40cf4a155d65eb17b80bc44a3bcd" }
-cibucan-mf = { git = "https://github.com/Boriken-Dev/cibucan", rev = "4ccc1ec9cbde40cf4a155d65eb17b80bc44a3bcd" }
+cibucan = { git = "https://github.com/Boriken-Dev/cibucan", rev = "f1ce421563159120f95290b2ff3ea394d53bc184" }
+cibucan-media = { git = "https://github.com/Boriken-Dev/cibucan", rev = "f1ce421563159120f95290b2ff3ea394d53bc184" }
+cibucan-mf = { git = "https://github.com/Boriken-Dev/cibucan", rev = "f1ce421563159120f95290b2ff3ea394d53bc184" }
 # A real node, in a test's own process.
 bohio = { path = "../crates/bohio", default-features = false, features = ["gui", "node"] }
 # The link's proof and the ids it proves, at the revisions Bohío names, so one copy of each builds.
@@ -43,13 +43,13 @@ cabuya = { git = "https://github.com/Boriken-Dev/cabuya", rev = "3a14c251fb7bb12
 coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "02f191f389a6f92e4cd000c18f2393216843b556", features = ["folder"] }
 coqui-transport = { git = "https://github.com/Boriken-Dev/coqui-transport", rev = "294c3784e8f802c70fc050b250d6da5024b13b16", default-features = false }
 # Values and kinds: what the app calls the core through.
-guatiao = { git = "https://github.com/Boriken-Dev/guatiao", rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597", features = ["provider", "loader"] }
-guatiao-intake = { git = "https://github.com/Boriken-Dev/guatiao", rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597" }
-guatiao-serde = { git = "https://github.com/Boriken-Dev/guatiao", rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597", default-features = false, features = ["json"] }
+guatiao = { git = "https://github.com/Boriken-Dev/guatiao", rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552", features = ["provider", "loader"] }
+guatiao-intake = { git = "https://github.com/Boriken-Dev/guatiao", rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552" }
+guatiao-serde = { git = "https://github.com/Boriken-Dev/guatiao", rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552", default-features = false, features = ["json"] }
 # A core served to a page: its kinds called over a WebSocket.
-guatiao-source-remote = { git = "https://github.com/Boriken-Dev/guatiao", rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597", features = ["ws"] }
+guatiao-source-remote = { git = "https://github.com/Boriken-Dev/guatiao", rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552", features = ["ws"] }
 # What is kept, and the files read once: settings and an earlier version's configuration.
-coqui-db = { git = "https://github.com/Boriken-Dev/coqui-db", rev = "46d59acbccfd348ece4be2f04513d3b5b640d218", default-features = false, features = ["records", "sqlite"] }
+coqui-db = { git = "https://github.com/Boriken-Dev/coqui-db", rev = "eea8f4d2e9d3a9c79b14759ee12726cf8fe0f79d", default-features = false, features = ["records", "sqlite"] }
 anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1", features = ["edit"] }
 # Another tool's XML file, read as a stream: no recursion, no entities of a DTD, linear in its size.
 quick-xml = { version = "0.42", default-features = false }
@@ -59,7 +59,7 @@ windows-registry = { version = "0.6", default-features = false, features = ["std
 zeroize = "1"
 guamo = { git = "https://github.com/Boriken-Dev/guamo", rev = "0bc9afc725172314c0cb9cab02890a4f084b4047" }
 # The options of an address, read by the schema of what they set.
-guatiao-guamo = { git = "https://github.com/Boriken-Dev/guatiao", rev = "0f8ef9acf2ef1baa42c2e353cda02d13a5797597" }
+guatiao-guamo = { git = "https://github.com/Boriken-Dev/guatiao", rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552" }
 # A hash of a key, shown to a person.
 sha2 = { version = "0.11", default-features = false }
 # A machine reached with ssh, in a test's own process; the version Bohío's provider is built with.
@@ -71,10 +71,10 @@ rand = { version = "0.10", default-features = false, features = ["std", "std_rng
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "io-util", "sync", "time"] }
 tempfile = "3"
 # The person's vaults, where a password is kept: a record holds only a reference to it.
-guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "2ad3a36d6a865d81857713521663714bddb6ef11", features = ["http"] }
-guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "2ad3a36d6a865d81857713521663714bddb6ef11", features = ["file", "system", "bitwarden", "remote"] }
+guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "8b09efe1980d34fe1f0de6980b99a9c1ae38b99e", features = ["http"] }
+guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "8b09efe1980d34fe1f0de6980b99a9c1ae38b99e", features = ["file", "system", "bitwarden", "remote"] }
 # Makes the vault file a test opens with a key.
-guacara-sealed = { git = "https://github.com/Boriken-Dev/guacara", rev = "2ad3a36d6a865d81857713521663714bddb6ef11" }
+guacara-sealed = { git = "https://github.com/Boriken-Dev/guacara", rev = "8b09efe1980d34fe1f0de6980b99a9c1ae38b99e" }
 thiserror = "2"
 # The command line: its arguments, the console it takes over, and the signal that ends it.
 clap = { version = "4", features = ["derive", "env"] }
