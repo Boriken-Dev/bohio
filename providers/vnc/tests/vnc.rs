@@ -277,6 +277,8 @@ fn config(port: u16) -> VncConfig {
         ca_file: None,
         fingerprint: None,
         shared: true,
+        sign_in: "any".to_owned(),
+        exposed_login: false,
         quality: None,
         connect_timeout: Interval::from_secs(10),
     }
@@ -775,6 +777,22 @@ fn a_server_may_send_less_than_every_pixel_where_that_is_set() {
 
     let mut wrong = config(port);
     wrong.quality = Some(10);
+    assert!(Vnc::try_from(wrong).is_err());
+}
+
+#[test]
+fn a_server_that_takes_no_account_is_left_alone_where_one_is_to_sign_in() {
+    let (port, _servers) = with_password(0);
+    let mut account = config(port);
+    account.sign_in = "account".to_owned();
+    assert!(Vnc::try_from(account).unwrap().open().is_err());
+    let mut password = config(port);
+    password.sign_in = "password".to_owned();
+    password.password = Some(Secret::new("secreto".to_owned()));
+    Vnc::try_from(password).unwrap().open().unwrap();
+
+    let mut wrong = config(port);
+    wrong.sign_in = "key".to_owned();
     assert!(Vnc::try_from(wrong).is_err());
 }
 

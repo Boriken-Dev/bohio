@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - The app, for Windows and Linux: terminals and screens of other machines in tabs, panes and windows, and the connections kept
   for them in folders, with hosts and profiles they take settings from.
+- `vnc://host:1` is the display 1, and the settings of standard `vnc://` links are read.
 - Shells and programs of this computer, `shell:///FOLDER`.
 - The vaults are locked when the computer is locked or goes to sleep; this can be turned off.
 - Over RDP a shortcut goes by the key's place, so Ctrl+C works from a keyboard with other letters.

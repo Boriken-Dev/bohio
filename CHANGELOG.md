@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The ssh provider reads `known_hosts` as OpenSSH does: a `@revoked` key is refused, patterns (`*.lan`, `!attic.lan`) and names in capitals are
   matched, one matching line is enough where the file has several, and a host is asked first for the kind of key the file holds for it.
 - `bohio_ssh::system_ssh`: the system's `ssh` for a terminal of the caller's, where it can ask.
+- The vnc provider takes `sign_in`, the server's password or an account, and `exposed_login` for servers that take a login only without
+  encryption.
 - The vnc provider takes `quality` (0 to 9): how good a picture the server may send as JPEG.
 - `bohio-shell/1`: a console request can ask for a terminal of the stream's `own` (`Request::own`), the host's default shell, instead of the console all its peers share.
 - The `ssh`, `vnc`, `rdp`, `telnet`, `rfc2217` and `serial-tcp` providers take `connect_to` (`HOST:PORT`): where to connect in place of `host` and `port`, which stay what the machine is called and is proven by, for a program that reaches it through a forward. `bohio_api::connect_to` reads it, and `bohio_ssh::Connection::forward_tcp` carries a TCP stream to a host and port as the ssh machine reaches them (`Connection::connect` logs in first).

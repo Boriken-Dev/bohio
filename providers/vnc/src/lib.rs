@@ -66,6 +66,17 @@ pub struct VncConfig {
     #[map(default = true)]
     #[schema(title = "Others may stay")]
     pub shared: bool,
+    /// What to sign in with where the server takes several: `any`, whatever is best protected; `password`, the server's own
+    /// password; `account`, a user name and a password. macOS shows the desktop at its screen to the first and a user's own
+    /// to the second. Default `any`.
+    #[map(default = "any".to_owned())]
+    #[schema(title = "Sign in with", advanced)]
+    pub sign_in: String,
+    /// Whether the user name and the password may go to a server that takes them only without encryption, where anybody on
+    /// the way can read them. Default false.
+    #[map(default)]
+    #[schema(title = "Login may go unprotected", advanced)]
+    pub exposed_login: bool,
     /// How good a picture the server may send as JPEG, for a slow connection: from 0, the smallest, to 9. Every pixel is
     /// exact without it.
     #[schema(title = "Picture quality", advanced)]
@@ -179,6 +190,7 @@ impl TryFrom<VncConfig> for Vnc {
             fingerprint: config.fingerprint.as_deref(),
         }
         .checked()?;
+        plain::sign_in(&config.sign_in)?;
         if config.quality.is_some_and(|quality| quality > 9) {
             return Err(refuse("quality is from 0 to 9"));
         }

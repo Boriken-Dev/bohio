@@ -100,7 +100,7 @@ impl Typed {
             path.push_str(fragment);
         }
         let host = kept.host();
-        Ok(Self {
+        let mut typed = Self {
             scheme: scheme_of(text)
                 .filter(|_| named)
                 .map(str::to_ascii_lowercase),
@@ -119,7 +119,70 @@ impl Typed {
                     _ => "password".to_owned(),
                 })
                 .collect(),
-        })
+        };
+        if typed.scheme.as_deref() == Some("vnc") {
+            typed.as_vnc()?;
+        }
+        Ok(typed)
+    }
+
+    /// Reads what addresses of VNC say in their own way: a small port is the number of a display, and the names of RFC 7869
+    /// are settings.
+    fn as_vnc(&mut self) -> Result<(), String> {
+        if let Some(display @ 0..100) = self.port {
+            self.port = Some(5900 + display);
+        }
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        let whole = after_a_host(path)?;
+        let mut rest = Vec::new();
+        for option in whole.options() {
+            let (key, value) = (option.key(), option.value().unwrap_or("true"));
+            match key.to_ascii_lowercase().as_str() {
+                "vncusername" => self.username = Some(value.to_owned()),
+                "viewonly" => {
+                    let only = matches!(value.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+                    self.options.insert("view_only".to_owned(), only.into());
+                }
+                "qualitylevel" => {
+                    let quality = value.parse::<u8>().ok().filter(|quality| *quality <= 9);
+                    let quality = quality.ok_or("QualityLevel is from 0 to 9")?;
+                    self.options
+                        .insert("quality".to_owned(), i64::from(quality).into());
+                }
+                "securitytype" => {
+                    // The kinds that ask for a password alone; the others here ask for an account.
+                    let with = match value {
+                        "2" | "258" | "261" => "password",
+                        "30" | "113" | "256" | "259" | "262" => "account",
+                        _ => continue,
+                    };
+                    self.options.insert("sign_in".to_owned(), with.into());
+                }
+                // They change nothing here.
+                "connectionname" | "colorlevel" | "compressionlevel" | "applicationid"
+                | "saveconnection" | "savelocally" | "channelsecurity" => {}
+                _ => rest.push((key.to_owned(), option.value().map(str::to_owned))),
+            }
+        }
+        if rest.len() < whole.options().count() {
+            let mut left = Builder::new("any").host("host", None);
+            for (key, value) in &rest {
+                left = match value {
+                    Some(value) => left.option(key, value),
+                    None => left.option(key, "true"),
+                };
+            }
+            let left = left.build(&Any).map_err(|error| words(&error))?;
+            let left = left.as_str_with_secrets();
+            let query = left.find('?').map_or("", |at| &left[at..]);
+            let fragment = path.find('#').map_or("", |at| &path[at..]);
+            let front = whole.path_as_written();
+            let path = format!("{front}{query}{fragment}");
+            self.path = Some(path).filter(|path| !path.is_empty() && path != "/");
+        }
+        Ok(())
     }
 }
 
@@ -337,6 +400,31 @@ mod tests {
         assert_eq!(it.path.as_deref(), Some("/srv?compression=yes#top"));
         assert_eq!(it.username.as_deref(), Some("root"));
         assert!(it.left_out.is_empty());
+    }
+
+    #[test]
+    fn an_address_of_vnc_may_name_a_display_and_the_settings_of_its_standard() {
+        let read = |text| Typed::read(text).unwrap();
+        assert_eq!(read("vnc://attic:1").port, Some(5901));
+        assert_eq!(read("vnc://attic:5999").port, Some(5999));
+        assert_eq!(read("ssh://attic:1").port, Some(1));
+
+        let it = read(
+            "vnc://attic:5900/?VncUsername=ana&VncPassword=no&ViewOnly=true&QualityLevel=4&SecurityType=2\
+             &ColorLevel=2&ConnectionName=Attic&shared=false",
+        );
+        assert_eq!(it.username.as_deref(), Some("ana"));
+        assert_eq!(it.left_out, ["VncPassword"]);
+        let options = [
+            ("quality", 4_i64.into()),
+            ("sign_in", "password".into()),
+            ("view_only", true.into()),
+        ];
+        let options = options.map(|(name, value): (_, Value)| (name.to_owned(), value));
+        assert_eq!(it.options, BTreeMap::from(options));
+        assert_eq!(it.path.as_deref(), Some("/?shared=false"));
+        assert_eq!(read("vnc://attic/?ViewOnly=1").path, None);
+        assert!(Typed::read("vnc://attic/?QualityLevel=best").is_err());
     }
 
     #[test]

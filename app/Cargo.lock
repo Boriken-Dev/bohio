@@ -1389,7 +1389,7 @@ dependencies = [
 [[package]]
 name = "coqui-idrac-console"
 version = "0.2.0"
-source = "git+https://github.com/Boriken-Dev/coqui-idrac-console?rev=03a2ea41a47e90226bf8e357f352bf09c48e60dd#03a2ea41a47e90226bf8e357f352bf09c48e60dd"
+source = "git+https://github.com/Boriken-Dev/coqui-idrac-console?rev=b35a79d720cd76fa46383bd761e65e3813cf70fe#b35a79d720cd76fa46383bd761e65e3813cf70fe"
 dependencies = [
  "coqui-syshttp",
  "coqui-vnc",
@@ -1625,7 +1625,7 @@ dependencies = [
 [[package]]
 name = "coqui-vnc"
 version = "0.2.0"
-source = "git+https://github.com/Boriken-Dev/coqui-vnc?rev=3e098ee1c5961e424254b8b0554738d17104147e#3e098ee1c5961e424254b8b0554738d17104147e"
+source = "git+https://github.com/Boriken-Dev/coqui-vnc?rev=14490ad06a3b28030ee0730212928c9c010b8241#14490ad06a3b28030ee0730212928c9c010b8241"
 dependencies = [
  "aes 0.8.4",
  "coqui-sslcontext",

@@ -6,13 +6,23 @@ use std::time::{Duration, Instant};
 use bohio_api::guatiao::library::{Object, ProviderError};
 use bohio_api::model::DesktopOpen;
 use bohio_api::{Asker, unavailable};
-use coqui_vnc::{Answer, Client, Error, Host, LoginOptions, Options, Question, Trust};
+use coqui_vnc::{Answer, Client, Error, Host, LoginOptions, Options, Question, SignIn, Trust};
 use tokio::net::TcpStream;
 
 use crate::asking::Asking;
 use crate::far::Far;
 use crate::session::{LOGINS, Session, Way, machine_at, within};
-use crate::{Tls, VncConfig, sound};
+use crate::{Tls, VncConfig, refuse, sound};
+
+/// What a person signs in with, as the settings say it.
+pub(crate) fn sign_in(word: &str) -> Result<SignIn, ProviderError> {
+    match word {
+        "any" => Ok(SignIn::Any),
+        "password" => Ok(SignIn::Password),
+        "account" => Ok(SignIn::Account),
+        _ => Err(refuse("sign_in is any, password or account")),
+    }
+}
 
 /// How a VNC server is reached.
 pub(crate) struct Plan {
@@ -23,6 +33,8 @@ pub(crate) struct Plan {
     tls: Tls,
     shared: bool,
     quality: Option<u8>,
+    sign_in: SignIn,
+    exposed: bool,
     limit: Duration,
     asking: Arc<Asking>,
 }
@@ -47,6 +59,8 @@ impl Plan {
             tls: tls.clone(),
             shared: request.shared.unwrap_or(config.shared),
             quality: config.quality,
+            sign_in: sign_in(&config.sign_in)?,
+            exposed: config.exposed_login,
             limit,
             asking: Arc::new(Asking::new(
                 asker,
@@ -143,6 +157,8 @@ impl Plan {
         let login = LoginOptions::new(self.host.as_str())
             .tls(tls)
             .shared(self.shared)
+            .sign_in(self.sign_in)
+            .exposed_password(self.exposed)
             .timeout(self.limit);
         let mut person = Person {
             asking: &self.asking,
