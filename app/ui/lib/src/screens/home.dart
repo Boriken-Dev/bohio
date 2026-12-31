@@ -127,10 +127,10 @@ class _HomeState extends State<Home> {
   );
   late BoundShortcuts _bound = _bind();
 
-  /// Follows the keys the person gave the shortcuts.
   /// Whether nothing can be kept, which some of the frame hangs on.
   bool _refused = false;
 
+  /// Follows the keys the person gave the shortcuts, and whether something can be kept.
   void _takeShortcuts() {
     final table = shortcutsWith(_sessions.shelf.choices.shortcuts);
     final refused = _sessions.shelf.why != null;
