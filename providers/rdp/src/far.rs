@@ -32,6 +32,7 @@ use crate::SIDES;
 use crate::bounds::Guard;
 use crate::clipboard::{self, Heard, Inbox};
 use crate::connect::{Connected, Wire};
+use crate::graphics::H264;
 use crate::input::Hands;
 use crate::screen::{Clip, Screen};
 use crate::sound::Ears;
@@ -88,6 +89,8 @@ pub(crate) struct Shared {
     pub(crate) hands: Mutex<Hands>,
     /// Whoever listens to its sound.
     pub(crate) ears: Ears,
+    /// Whether the server drew with what is not decoded here.
+    pub(crate) h264: H264,
     /// The session was let go of.
     pub(crate) left: Notify,
 }
@@ -104,6 +107,7 @@ impl Shared {
             picture: Mutex::new(blank(0, 0)),
             hands: Mutex::default(),
             ears: Ears::default(),
+            h264: H264::default(),
             left: Notify::new(),
         }
     }
@@ -119,6 +123,12 @@ impl Shared {
         *picture = blank(width, height);
         self.with(|screen| screen.resize(width, height));
     }
+}
+
+/// Whether a desktop the server sets up may have this size.
+fn taken(width: u16, height: u16) -> bool {
+    let sides = 1..=*SIDES.end();
+    sides.contains(&width) && sides.contains(&height)
 }
 
 fn over(why: &str, text: &str) -> Ending {
@@ -322,9 +332,23 @@ impl Far {
         self.guard.check(action, frame).map_err(lost)?;
         let outputs = {
             let mut picture = lock(&shared.picture);
-            self.stage
-                .process(&mut picture, action, frame, self.framed.last_read_at())
+            let outputs =
+                self.stage
+                    .process(&mut picture, action, frame, self.framed.last_read_at());
+            // The graphics pipeline gives the picture another size by itself, with no new setting up.
+            if let Some((width, height)) = self.stage.take_graphics_output_reset() {
+                if !taken(width, height) {
+                    return Err(lost("it has a desktop of a size that is not taken"));
+                }
+                shared.with(|screen| screen.resize(width, height));
+            }
+            outputs
         };
+        if shared.h264.arrived() {
+            return Err(lost(
+                "the server drew with H.264, which is not decoded here; the setting `graphics` turns its channel off",
+            ));
+        }
         let outputs =
             outputs.map_err(|why| lost(format!("the server sent what cannot be read: {why}")))?;
         self.outputs(shared, outputs).await
@@ -437,8 +461,7 @@ impl Far {
             tokio::time::timeout(ACTIVATION, activated)
                 .await
                 .map_err(|_| lost("the server did not finish setting the desktop up"))??;
-        let sides = 1..=*SIDES.end();
-        if !sides.contains(&size.width) || !sides.contains(&size.height) {
+        if !taken(size.width, size.height) {
             return Err(lost("it has a desktop of a size that is not taken"));
         }
         if !self.stage.reactivate(

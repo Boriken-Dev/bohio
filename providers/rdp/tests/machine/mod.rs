@@ -11,14 +11,17 @@ use ironrdp_cliprdr::pdu::{
     ClipboardFormat, ClipboardFormatId, ClipboardGeneralCapabilityFlags, FileContentsRequest,
     FileContentsResponse, FormatDataRequest, FormatDataResponse, LockDataId,
 };
+use ironrdp_egfx::pdu::{CapabilitiesAdvertisePdu, CapabilitySet};
+use ironrdp_egfx::server::{GraphicsPipelineHandler, GraphicsPipelineServer};
 use ironrdp_rdpsnd::pdu::{AudioFormat, WaveFormat};
 use ironrdp_rdpsnd::server::{
     NegotiatedFormat, RdpsndError, RdpsndServerHandler, RdpsndServerMessage, RdpsndTransport,
 };
 use ironrdp_server::{
-    BitmapUpdate, CliprdrServerFactory, Credentials, DesktopSize, DisplayUpdate, KeyboardEvent,
-    MouseEvent, PixelFormat, RdpServer, RdpServerDisplay, RdpServerDisplayUpdates,
-    RdpServerInputHandler, ServerEvent, ServerEventSender, ServerResult, SoundServerFactory,
+    BitmapUpdate, CliprdrServerFactory, Credentials, DesktopSize, DisplayUpdate, EgfxServerMessage,
+    GfxContext, GfxDvcBridge, GfxServerFactory, GfxServerHandle, KeyboardEvent, MouseEvent,
+    PixelFormat, RdpServer, RdpServerDisplay, RdpServerDisplayUpdates, RdpServerInputHandler,
+    ServerEvent, ServerEventSender, ServerResult, SoundServerFactory,
 };
 use sha2::{Digest as _, Sha256};
 use tokio::net::TcpListener;
@@ -74,6 +77,16 @@ impl Log {
     }
 }
 
+#[derive(Default)]
+struct Pipeline(Mutex<Option<GfxServerHandle>>);
+
+// The server it holds has no `Debug`.
+impl std::fmt::Debug for Pipeline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pipeline")
+    }
+}
+
 /// What the server's handlers share with the test.
 #[derive(Debug, Clone, Default)]
 struct Shared {
@@ -81,6 +94,8 @@ struct Shared {
     events: Arc<Mutex<Option<UnboundedSender<ServerEvent>>>>,
     /// The text on the machine's clipboard.
     clipboard: Arc<Mutex<String>>,
+    /// The graphics pipeline of the connection being served.
+    graphics: Arc<Pipeline>,
 }
 
 impl Shared {
@@ -310,12 +325,56 @@ impl SoundServerFactory for SoundFactory {
     }
 }
 
+/// Writes down what the client says on the graphics pipeline channel.
+struct Graphics(Shared);
+
+impl GraphicsPipelineHandler for Graphics {
+    fn capabilities_advertise(&mut self, pdu: &CapabilitiesAdvertisePdu) {
+        for offered in &pdu.0 {
+            self.0
+                .log
+                .add(format!("graphics offered {:?}", offered.parsed()));
+        }
+    }
+
+    fn on_ready(&mut self, _: &CapabilitySet) {
+        self.0.log.add("graphics ready".to_owned());
+    }
+
+    fn on_frame_ack(&mut self, frame: u32, _: u32, _: u32) {
+        self.0.log.add(format!("graphics acknowledged {frame}"));
+    }
+}
+
+struct GraphicsFactory(Shared);
+
+impl ServerEventSender for GraphicsFactory {
+    fn set_sender(&mut self, sender: UnboundedSender<ServerEvent>) {
+        *lock(&self.0.events) = Some(sender);
+    }
+}
+
+impl GfxServerFactory for GraphicsFactory {
+    fn build_gfx_handler(&self, _: GfxContext) -> Box<dyn GraphicsPipelineHandler> {
+        Box::new(Graphics(self.0.clone()))
+    }
+
+    fn build_server_with_handle(&self, ctx: GfxContext) -> Option<(GfxDvcBridge, GfxServerHandle)> {
+        let server = GraphicsPipelineServer::new(self.build_gfx_handler(ctx));
+        let handle = Arc::new(Mutex::new(server));
+        *lock(&self.0.graphics.0) = Some(Arc::clone(&handle));
+        Some((GfxDvcBridge::new(Arc::clone(&handle)), handle))
+    }
+}
+
 /// How a machine is set up.
 #[derive(Default)]
 pub struct Options {
     /// Whether it sends the picture with the codec both sides know, which loses a little of the colours.
     pub codec: bool,
     pub sound_over_dynamic: bool,
+    /// Whether it opens the graphics pipeline channel to a client that asks for it.
+    pub graphics: bool,
 }
 
 enum Order {
@@ -399,7 +458,10 @@ impl Machine {
                         } else {
                             RdpsndTransport::Static
                         },
-                    })));
+                    })))
+                    .with_gfx_factory(options.graphics.then(|| {
+                        Box::new(GraphicsFactory(theirs.clone())) as Box<dyn GfxServerFactory>
+                    }));
                 let builder = if options.codec {
                     builder
                 } else {
@@ -451,6 +513,28 @@ impl Machine {
 
     pub fn log(&self) -> &Log {
         &self.shared.log
+    }
+
+    /// Draws on the graphics pipeline with `draw`, and sends what that made.
+    pub fn draw(&self, draw: impl FnOnce(&mut GraphicsPipelineServer)) {
+        let handle = lock(&self.shared.graphics.0).clone();
+        let handle = handle.expect("a graphics pipeline");
+        let messages = {
+            let mut server = lock(&handle);
+            draw(&mut server);
+            let channel = server.channel_id().expect("the channel is open");
+            let drawn = server.drain_output();
+            ironrdp_dvc::encode_dvc_messages(
+                channel,
+                drawn,
+                ironrdp_svc::ChannelFlags::SHOW_PROTOCOL,
+            )
+            .expect("messages")
+        };
+        self.shared
+            .tell(ServerEvent::Egfx(EgfxServerMessage::SendMessages {
+                messages,
+            }));
     }
 
     /// Changes what the display shows.

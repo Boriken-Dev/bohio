@@ -13,6 +13,7 @@ mod clipboard;
 mod connect;
 mod failure;
 mod far;
+mod graphics;
 mod input;
 mod kdc;
 mod link;
@@ -88,6 +89,11 @@ pub struct RdpConfig {
     #[map(default)]
     #[schema(title = "Sound")]
     pub sound: bool,
+    /// Whether the server may draw through the graphics pipeline channel. Turned off for one that draws wrongly with
+    /// it. Default true.
+    #[map(default = true)]
+    #[schema(title = "Graphics pipeline", advanced)]
+    pub graphics: bool,
     /// How long the connection may take, up to the first picture and without the time questions stand (`10s`, `500ms`; a
     /// bare number is seconds). Not zero. Default `30s`.
     #[map(default = Interval::from_secs(30))]
@@ -114,6 +120,7 @@ impl RdpConfig {
             width: 1920,
             height: 1080,
             sound: false,
+            graphics: true,
             connect_timeout: Interval::from_secs(30),
         }
     }
@@ -143,6 +150,7 @@ pub(crate) struct Settings {
     pub(crate) width: u16,
     pub(crate) height: u16,
     pub(crate) sound: bool,
+    pub(crate) graphics: bool,
     pub(crate) limit: std::time::Duration,
 }
 
@@ -220,6 +228,7 @@ impl TryFrom<RdpConfig> for Settings {
             width: config.width & !1,
             height: config.height,
             sound: config.sound,
+            graphics: config.graphics,
             limit: config.connect_timeout.get(),
         })
     }

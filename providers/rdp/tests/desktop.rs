@@ -14,6 +14,8 @@ use bohio_api::testing::{FakeAnswer, FakeAsker};
 use bohio_api::vocab::{self, desktop as word, ending, input, pixels};
 use bohio_api::{Asker, DesktopSession, DesktopSource, Interval, SoundWanted};
 use bohio_rdp::{Rdp, RdpConfig};
+use ironrdp_egfx::server::GraphicsPipelineServer;
+use ironrdp_pdu::geometry::ExclusiveRectangle;
 use ironrdp_server::{DisplayUpdate, RGBAPointer};
 
 use machine::{GROUND, Machine, Options, PASSWORD, USER, WAIT, paint};
@@ -148,6 +150,103 @@ fn the_codec_it_offers_is_decoded() {
         ground.into_iter().all(|(a, b)| a.abs_diff(b) <= 8)
     };
     until("the first picture", || near(pixel(&session, 100, 100)));
+}
+
+fn with_graphics() -> Machine {
+    Machine::with(Options {
+        graphics: true,
+        ..Options::default()
+    })
+}
+
+/// Fills a rectangle of the surface in a frame of its own.
+fn fill(
+    server: &mut GraphicsPipelineServer,
+    surface: u16,
+    (left, top, width, height): (u16, u16, u16, u16),
+    colour: [u8; 4],
+) {
+    let bytes = colour.repeat(usize::from(width) * usize::from(height));
+    let region = ExclusiveRectangle {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    };
+    server
+        .try_send_uncompressed_region(surface, &bytes, region, 0)
+        .expect("a frame");
+}
+
+/// A desktop of this size, all of one colour: what a server draws first, and again for another size.
+fn set_up(machine: &Machine, width: u16, height: u16, colour: [u8; 4]) -> u16 {
+    let mut surface = 0;
+    machine.draw(|server| {
+        server.resize(width, height);
+        surface = server.create_surface(width, height).expect("a surface");
+        assert!(server.map_surface_to_output(surface, 0, 0));
+        fill(server, surface, (0, 0, width, height), colour);
+    });
+    surface
+}
+
+#[test]
+fn what_is_drawn_through_the_graphics_pipeline_is_the_picture() {
+    let machine = with_graphics();
+    let session = open(settings(&machine));
+    machine.log().has("graphics ready");
+    let lines = machine.log().lines();
+    let offered: Vec<_> = lines
+        .iter()
+        .filter(|line| line.starts_with("graphics offered"))
+        .collect();
+    assert!(!offered.is_empty());
+    for each in offered {
+        let v8 = each.contains("(V8");
+        assert!(!each.contains("AVC420_ENABLED"), "{each}");
+        assert!(v8 || each.contains("AVC_DISABLED"), "{each}");
+    }
+    until("the first picture", || pixel(&session, 639, 479) == GROUND);
+
+    // The whole desktop in one message of more than a megabyte.
+    let surface = set_up(&machine, 640, 480, RED);
+    until("the drawn picture", || pixel(&session, 639, 479) == RED);
+
+    // The picture is there a moment before the news of it, which is still to come.
+    until("the small change by itself", || {
+        machine.draw(|server| fill(server, surface, (32, 64, 16, 8), GROUND));
+        let news = session.news(200).unwrap();
+        let areas = news.changed.iter().map(|each| &each.area);
+        areas
+            .map(|a| (a.x, a.y, a.width, a.height))
+            .eq([(32, 64, 16, 8)])
+    });
+    assert_eq!(pixel(&session, 47, 71), GROUND);
+    assert_eq!(pixel(&session, 48, 71), RED);
+    machine.log().has("graphics acknowledged 1");
+
+    set_up(&machine, 800, 600, GROUND);
+    until("the other size", || {
+        session.state().unwrap().displays[0].width == 800
+    });
+    until("its picture", || pixel(&session, 799, 599) == GROUND);
+    assert_eq!(connections(&machine), 1);
+}
+
+#[test]
+fn without_the_setting_the_picture_comes_the_old_way() {
+    let machine = with_graphics();
+    let mut config = settings(&machine);
+    config.graphics = false;
+    let session = open(config);
+    until("the first picture", || pixel(&session, 639, 479) == GROUND);
+    machine.show(paint(32, 64, 16, 8, RED));
+    until("the change", || pixel(&session, 32, 64) == RED);
+    let lines = machine.log().lines();
+    assert!(
+        !lines.iter().any(|line| line.starts_with("graphics")),
+        "{lines:?}"
+    );
 }
 
 #[test]
@@ -688,6 +787,7 @@ fn a_real_machine_shows_its_desktop() {
     config.domain = from("RDP_DOMAIN");
     config.password = from("RDP_PASSWORD").map(Secret::new);
     config.sound = true;
+    config.graphics = from("RDP_GRAPHICS").is_none_or(|word| word != "off");
     (config.width, config.height) = (1280, 800);
     // Another password is never given: an account can be locked after a few.
     let (asker, questions) = FakeAsker::answering("ana", |question| {

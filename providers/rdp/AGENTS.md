@@ -17,7 +17,7 @@ Imports: the root holds `Rdp` (the provider, a `DesktopSource`), `RdpConfig` (it
 pub struct RdpConfig { pub host: String, pub port: u16, pub connect_to: Option<String>, pub user: Option<String>,
                        pub password: Option<Secret<String>>, pub domain: Option<String>, pub auth: String, pub kdc: Option<String>, pub tls: String,
                        pub ca_file: Option<String>, pub fingerprint: Option<String>, pub width: u16, pub height: u16,
-                       pub sound: bool, pub connect_timeout: Interval }
+                       pub sound: bool, pub graphics: bool, pub connect_timeout: Interval }
 impl RdpConfig {
     pub fn at(host: &str) -> Self;                                            // every other setting at its default
     pub fn from_link(link: &str) -> Option<Result<Self, ProviderError>>;      // None: not this shape of link
@@ -45,6 +45,7 @@ know) and `resize` (until the server opens the channel for it).
 | `fingerprint` | none | the certificate the server must have, `sha256:HEX`; refused with `tls = "insecure"` |
 | `width`, `height` | `1920`, `1080` | the desktop's size, 200 to 8192; an odd width is made even |
 | `sound` | `false` | ask for the machine's sound, agreed as the connection is made |
+| `graphics` | `true` | let the server draw through the graphics pipeline channel (MS-RDPEGFX); `false` for one that draws wrongly with it |
 | `connect_timeout` | `"30s"` | how long the connection may take, up to the first picture, without the time questions stand; not zero |
 
 An empty `user`, `password` or `domain` counts as absent.
@@ -66,7 +67,9 @@ Behaviour:
   with no key is sent as itself. At most 100 clicks or notches and 64 KiB of text per event; a full queue is `BUSY`.
 - The clipboard is text, both ways, and crosses when it is wanted.
 - Sound is 16-bit stereo PCM at 44100, 48000 or 22050 Hz.
-- Only RemoteFX and bitmap updates are decoded. A capture waits up to 10s for the first picture.
+- A server draws through the graphics pipeline channel where it opens it: uncompressed, ClearCodec, planar, alpha and both kinds of
+  RemoteFX. Otherwise it sends RemoteFX and bitmap updates. No H.264 is decoded or announced; one that sends it anyway ends the
+  session with that reason. A capture waits up to 10s for the first picture.
 - Dropping a session lets go of held keys and says goodbye.
 
 Gotchas: the MSRV is 1.94, higher than the rest of the workspace.

@@ -22,7 +22,7 @@ use ironrdp_connector::{
 };
 use ironrdp_core::WriteBuf;
 use ironrdp_displaycontrol::client::DisplayControlClient;
-use ironrdp_dvc::DrdynvcClient;
+use ironrdp_dvc::{DEFAULT_MAX_MESSAGE_SIZE, DrdynvcClient};
 use ironrdp_pdu::gcc;
 use ironrdp_pdu::rdp::capability_sets::{
     BitmapCodecs, CaptureFlags, Codec, CodecProperty, EntropyBits, MajorPlatformType,
@@ -43,6 +43,7 @@ use crate::asking::Asking;
 use crate::bounds::SignInMessage;
 use crate::clipboard::{Backend, Inbox};
 use crate::failure::{self, Failure};
+use crate::graphics::{self, H264};
 use crate::kdc::Carrier;
 use crate::sound::{Ears, Handler};
 use crate::{SIDES, Settings};
@@ -53,7 +54,7 @@ const LOGINS: usize = 3;
 /// What this client calls itself.
 const CLIENT: &str = "bohio";
 
-/// The longest message of a static channel but the clipboard's, and of a dynamic one.
+/// The longest message of a static channel but the clipboard's, and of a dynamic one while no graphics come over one.
 const MESSAGE: usize = 1024 * 1024;
 
 pub(crate) type Wire = TokioFramed<TlsStream<TcpStream>>;
@@ -106,6 +107,7 @@ pub(crate) struct Plan {
     pub(crate) size: (u16, u16),
     pub(crate) inbox: Inbox,
     pub(crate) ears: Ears,
+    pub(crate) h264: H264,
 }
 
 /// Runs `future` until `limit`, counted from `start` without the time questions stand. `None` when it took longer.
@@ -234,7 +236,7 @@ impl Plan {
             enable_server_pointer: true,
             pointer_software_rendering: false,
             multitransport_flags: None,
-            support_dyn_vc_gfx_protocol: false,
+            support_dyn_vc_gfx_protocol: self.settings.graphics,
             rdp_version: gcc::RdpVersion::V5_PLUS,
         }
     }
@@ -242,9 +244,18 @@ impl Plan {
     /// The channels are part of what is first said to the server.
     fn attach(&self, connector: &mut ClientConnector) {
         connector.attach_static_channel(CliprdrClient::new(Box::new(Backend(self.inbox.clone()))));
+        // A frame of the graphics pipeline may be many times longer than anything else that comes this way.
+        let longest = if self.settings.graphics {
+            DEFAULT_MAX_MESSAGE_SIZE
+        } else {
+            MESSAGE
+        };
         let mut dynamic = DrdynvcClient::new()
-            .with_max_message_size(MESSAGE)
+            .with_max_message_size(longest)
             .with_dynamic_channel(DisplayControlClient::new(|_| Ok(Vec::new())));
+        if self.settings.graphics {
+            dynamic = dynamic.with_dynamic_channel(graphics::client(&self.h264));
+        }
         if self.settings.sound {
             let handler = || Box::new(Handler::new(self.ears.clone()));
             connector.attach_static_channel(Rdpsnd::new(handler()));

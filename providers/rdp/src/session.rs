@@ -109,6 +109,7 @@ impl Session {
             size,
             inbox: Inbox::default(),
             ears: shared.ears.clone(),
+            h264: shared.h264.clone(),
         };
         let (commands, theirs) = mpsc::channel(WAITING);
         let (opened, answer) = sync_channel(1);

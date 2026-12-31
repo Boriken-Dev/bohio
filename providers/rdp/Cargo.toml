@@ -26,6 +26,8 @@ ironrdp-connector = "0.14"
 ironrdp-core = "0.3"
 ironrdp-displaycontrol = "0.12"
 ironrdp-dvc = "0.11"
+# The graphics pipeline channel, with no H.264 decoder of its own.
+ironrdp-egfx = "0.6"
 ironrdp-graphics = "0.12"
 ironrdp-pdu = "0.12"
 # Device redirection with no device: Windows gives sound only to a client that has that channel.
@@ -46,7 +48,8 @@ xkeysym = "0.2"
 async-trait = "0.1"
 bohio-api = { workspace = true, features = ["testing"] }
 # A server of RDP in the test's own process.
-ironrdp-server = { version = "0.15", default-features = false, features = ["rustls-ring"] }
+ironrdp-server = { version = "0.15", default-features = false, features = ["egfx", "rustls-ring"] }
+ironrdp-svc = "0.11"
 rcgen.workspace = true
 rustls.workspace = true
 

@@ -12,6 +12,7 @@ Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_rdp/>.
 ## Features
 
 - The screen, keyboard and pointer, the clipboard as text, and the machine's sound when asked for.
+- The picture through the graphics pipeline of Windows, without H.264.
 - TLS with network level authentication; an unknown certificate is asked about before the password.
 - NTLM or Kerberos.
 - A Microsoft client's `rdp://` link can be read into settings.
@@ -25,6 +26,7 @@ cargo add bohio-rdp --git https://github.com/Boriken-Dev/bohio
 | Item | Purpose |
 | --- | --- |
 | the `rdp` provider | a `bohio_desktop` source over RDP |
+| the `graphics` setting | `true` by default; `false` turns the graphics pipeline off for a server that draws wrongly with it |
 
 `providers/rdp/AGENTS.md` is the API header and lists every key.
 
