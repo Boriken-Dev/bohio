@@ -446,6 +446,14 @@ pub(crate) fn tcp_port(scheme: &str) -> Option<u16> {
     }
 }
 
+/// The port a machine of `scheme` is usually at, over TCP or UDP.
+pub(crate) fn usual_port(scheme: &str) -> Option<u16> {
+    match Protocol::of(scheme)?.place {
+        Place::Host { usual, .. } => Some(usual),
+        _ => None,
+    }
+}
+
 /// Whether a machine of `scheme` may also be opened without proving who it is.
 pub(crate) fn may_lack_key(scheme: &str) -> bool {
     Protocol::of(scheme).is_some_and(|known| known.may_lack_key)

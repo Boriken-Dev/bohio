@@ -35,6 +35,17 @@ pub enum Command {
     List(ListArgs),
     /// A terminal on a machine, in this console
     Connect(ConnectArgs),
+    /// What this program opens by itself
+    Protocols {
+        /// How it is written
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
+    /// The settings of a protocol, as a JSON Schema
+    Schema {
+        /// The protocol, as `protocols` names it
+        scheme: String,
+    },
     /// Let other apps in, with no window, until Ctrl-C or SIGTERM
     Serve(ServeArgs),
     /// The apps that may come, and what they are given

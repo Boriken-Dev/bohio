@@ -16,6 +16,7 @@ mod guests;
 mod kept;
 mod list;
 mod places;
+mod protocols;
 mod questions;
 mod serve;
 mod text;
@@ -99,6 +100,8 @@ pub fn run(cli: &Cli, places: &Places, mut world: World<'_>) -> u8 {
     let done = match &cli.command {
         Command::List(args) => list::list(places, args, &mut world),
         Command::Connect(args) => connect::connect(places, args, &mut world),
+        Command::Protocols { format } => protocols::protocols(*format, &mut world),
+        Command::Schema { scheme } => protocols::schema(scheme, &mut world),
         Command::Serve(args) => serve::serve(places, args, &mut world),
         Command::Guests { command } => guests::guests(places, command.as_ref(), &mut world),
         Command::Trusted { command } => trusted::trusted(places, command.as_ref(), &mut world),

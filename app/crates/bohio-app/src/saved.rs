@@ -56,7 +56,11 @@ pub enum Carrier {
 }
 
 /// How every record is filled in, and the settings of each protocol this version opens.
-pub(crate) fn forms() -> Result<Forms, String> {
+///
+/// # Errors
+///
+/// Why a form cannot be made.
+pub fn forms() -> Result<Forms, String> {
     let kinds = [
         ("folder", Kind::Folder),
         ("host", Kind::Host),

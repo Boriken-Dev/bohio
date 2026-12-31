@@ -303,3 +303,41 @@ fn connect_says_what_it_does_not_do() {
     let other = home.binary(&["connect", "--terminal", "--id", "c-twin", "web"]);
     assert_eq!(other.status, 2, "{other:?}");
 }
+
+#[test]
+fn protocols_are_told_and_the_settings_of_one_as_a_schema() {
+    let home = Home::new();
+    let said = home.binary(&["protocols"]);
+    assert_eq!(said.status, 0, "{said:?}");
+    let row = |scheme: &str| {
+        let line = said
+            .out
+            .lines()
+            .find(|line| line.split_whitespace().next() == Some(scheme))
+            .expect(scheme);
+        line.split_whitespace().skip(1).collect::<Vec<_>>()
+    };
+    assert_eq!(row("ssh"), ["terminal", "22"]);
+    assert_eq!(row("telnet"), ["terminal", "23", "yes"]);
+    assert_eq!(row("nt"), ["either", "3389"]);
+    assert_eq!(row("ipmi"), ["terminal", "623"]);
+    assert_eq!(row("serial"), ["terminal"]);
+
+    let json = home.binary(&["protocols", "--format", "json"]);
+    for words in ["\"scheme\": \"vnc\"", "\"screen\": true", "\"port\": 5900"] {
+        assert!(json.out.contains(words), "{words}: {json:?}");
+    }
+
+    let schema = home.binary(&["schema", "ssh"]);
+    assert_eq!(schema.status, 0, "{schema:?}");
+    assert!(schema.out.contains("\"properties\""), "{schema:?}");
+    assert!(schema.out.contains("\"known_hosts\""), "{schema:?}");
+    for left_out in ["\"host\":", "\"port\":", "\"user\":", "\"password\":"] {
+        assert!(!schema.out.contains(left_out), "{left_out}: {schema:?}");
+    }
+    let unknown = home.binary(&["schema", "gopher"]);
+    assert_eq!(unknown.status, 2, "{unknown:?}");
+    assert!(unknown.err.contains("ssh"), "{unknown:?}");
+    assert_eq!(unknown.out, "");
+    assert!(home.is_empty());
+}

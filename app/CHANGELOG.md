@@ -58,3 +58,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A connection may go through a relay, another kept connection: a Bohío node that allows `forward.connect` for the machine, or an
   ssh machine. The relay only carries the bytes, what is asked about it goes under its own name, and nothing is ever tried
   directly instead. It serves nodes (`tcp`, `ws`), ssh, telnet and the serial lines of its kind, VNC and RDP.
+- `bohio-app-cli protocols` and `schema SCHEME`: what it opens by itself, and the settings of each as a JSON Schema.

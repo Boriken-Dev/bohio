@@ -45,8 +45,20 @@ mod video;
 pub use app::{BohioApp, Error, Session};
 pub use behind::GatewayOptions;
 pub use provider::CoreProvider;
-pub use saved::{Carrier, NodeOptions, request_of};
+pub use saved::{Carrier, NodeOptions, forms, request_of};
 pub use vault::{VaultError, Vaults};
+
+/// The protocols this program opens itself, and what looks for machines.
+#[must_use]
+pub fn protocols() -> model::Protocols {
+    here::protocols()
+}
+
+/// The port a machine of `scheme` is usually at; `None` where no address has one.
+#[must_use]
+pub fn usual_port(scheme: &str) -> Option<u16> {
+    here::usual_port(scheme)
+}
 
 /// What an address a person typed shows when nothing else is said: a screen for a protocol whose machines show one, and
 /// a terminal for any other, a node too.

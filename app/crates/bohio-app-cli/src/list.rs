@@ -1,5 +1,7 @@
 //! What is kept, and what each of it will really use. A secret is never read or shown, only that there is one.
 
+use std::io::Write;
+
 use bohio_app::model::Surface;
 use bohio_app_collection::{Connection, Kind, Layer, Resolved, Shelf, Stated, Typed, may_be_shown};
 use guatiao::{ToValue, Value};
@@ -58,15 +60,19 @@ pub(crate) fn list(places: &Places, args: &ListArgs, world: &mut World<'_>) -> R
     let rows = rows(&shelf, args)?;
     match args.format {
         Format::Json => {
-            let listed = Listed { connections: rows };
-            let value = listed.to_value().map_err(Failure::failed)?;
-            let json =
-                json::to_string_pretty(&value, Presentation::new()).map_err(Failure::failed)?;
-            writeln!(world.out, "{json}")?;
+            write_json(&mut *world.out, &Listed { connections: rows })?;
         }
         Format::Text => write_text(&rows, args.resolve, world)?,
     }
     Ok(0)
+}
+
+/// Writes `said` as JSON.
+pub(crate) fn write_json(out: &mut dyn Write, said: &impl ToValue) -> Result<(), Failure> {
+    let value = said.to_value().map_err(Failure::failed)?;
+    let json = json::to_string_pretty(&value, Presentation::new()).map_err(Failure::failed)?;
+    writeln!(out, "{json}")?;
+    Ok(())
 }
 
 fn rows(shelf: &Shelf, args: &ListArgs) -> Result<Vec<Row>, Failure> {

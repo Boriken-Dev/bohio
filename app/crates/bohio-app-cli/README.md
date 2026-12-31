@@ -8,6 +8,8 @@ on a computer with no screen too. It uses the same core and the same files as th
 ```
 bohio-app-cli list [--tag T]... [--folder NAME-OR-ID] [--resolve] [--format text|json]
 bohio-app-cli connect NAME-OR-ADDRESS [--id ID] [--escape ctrl-X|none] [--terminal]
+bohio-app-cli protocols [--format text|json]
+bohio-app-cli schema SCHEME
 bohio-app-cli serve [--at ENDPOINT]...
 bohio-app-cli guests [list | allow ID --name NAME [--folder NAME-OR-ID]... | remove ID]
 bohio-app-cli trusted [list | forget MACHINE]
@@ -19,6 +21,9 @@ bohio-app-cli licences
 
 - `list` shows the kept connections: name, folder, tags, address, and whether a password is kept. `--resolve` adds what
   each will really use and which record says so. A password is never read or shown.
+- `protocols` says what this program opens by itself: the scheme, whether it shows a screen, a terminal or either, the usual
+  port, and whether all of it crosses in the clear.
+- `schema` writes the settings of one protocol as a JSON Schema, without the secrets and without what the address says.
 - `connect` takes a kept connection's name first, else an address as the app takes it (`host:7600`,
   `ssh://ana@host`, `serial://COM3`). Several of one name are listed with their ids; `--id` picks one. What only opens
   a screen is for the app.
