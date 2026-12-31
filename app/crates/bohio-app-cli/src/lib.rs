@@ -1,5 +1,5 @@
-//! The app's command line: what is kept, a terminal on a machine, and the gateway without a window, over the same core and
-//! the same files as the app.
+//! The app's command line: what is kept, a terminal on a machine, the gateway without a window, and the app in a browser,
+//! over the same core and the same files as the app.
 //!
 //! [`run`] does what a [`Cli`] says with what a [`World`] gives it: it prints nothing of its own, reads no environment and
 //! takes no signal.
@@ -134,6 +134,7 @@ pub fn run(cli: &Cli, places: &Places, mut world: World<'_>) -> u8 {
         Command::Protocols { format } => protocols::protocols(*format, &mut world),
         Command::Schema { scheme } => protocols::schema(scheme, &mut world),
         Command::Serve(args) => serve::serve(places, args, &mut world),
+        Command::Web { port } => web::web(places, *port, &mut world),
         Command::Guests { command } => guests::guests(places, command.as_ref(), &mut world),
         Command::Trusted { command } => trusted::trusted(places, command.as_ref(), &mut world),
         Command::About => about::about(&mut world),

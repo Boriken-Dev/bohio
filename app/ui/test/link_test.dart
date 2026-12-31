@@ -64,14 +64,31 @@ class Helper {
   }
 }
 
-/// Passes TCP on to [port], so that a link through it can be cut.
+/// Passes TCP on to [port], so that a link through it can be cut. The request names that port, since a page's server answers
+/// for its own address only.
 class Wire {
   Wire._(this._server, this._port) {
     _server.listen((near) async {
       final far = await Socket.connect(InternetAddress.loopbackIPv4, _port);
       _open.addAll([near, far]);
       for (final (from, to) in [(near, far), (far, near)]) {
-        from.listen(to.add, onDone: to.destroy, onError: (_) => to.destroy());
+        var first = from == near;
+        from.listen(
+          (bytes) {
+            to.add(
+              first
+                  ? latin1.encode(
+                      latin1
+                          .decode(bytes)
+                          .replaceFirst(':${_server.port}', ':$_port'),
+                    )
+                  : bytes,
+            );
+            first = false;
+          },
+          onDone: to.destroy,
+          onError: (_) => to.destroy(),
+        );
         unawaited(to.done.then((_) {}, onError: (_) {}));
       }
     });
@@ -84,7 +101,7 @@ class Wire {
   final int _port;
   final _open = <Socket>[];
 
-  Uri get url => Uri.parse('ws://127.0.0.1:${_server.port}/');
+  Uri get url => Uri.parse('ws://127.0.0.1:${_server.port}/link');
 
   void cut() {
     for (final each in _open) {

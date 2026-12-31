@@ -48,6 +48,13 @@ guatiao-intake = { git = "https://github.com/Boriken-Dev/guatiao", rev = "7dd8d3
 guatiao-serde = { git = "https://github.com/Boriken-Dev/guatiao", rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552", default-features = false, features = ["json"] }
 # A core served to a page: its kinds called over a WebSocket.
 guatiao-source-remote = { git = "https://github.com/Boriken-Dev/guatiao", rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552", features = ["ws"] }
+# The page's files and its link on one port: an HTTP server, and the channel made of a socket it gives up.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["server-auto", "tokio"] }
+tower-http = { version = "0.6", default-features = false, features = ["fs"] }
+# The revision guatiao names, so one copy builds.
+coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "d29a684b99e2131c36bd650d2e6e1ced017d9a49", default-features = false, features = ["websocket"] }
 # What is kept, and the files read once: settings and an earlier version's configuration.
 coqui-db = { git = "https://github.com/Boriken-Dev/coqui-db", rev = "eea8f4d2e9d3a9c79b14759ee12726cf8fe0f79d", default-features = false, features = ["records", "sqlite"] }
 anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1", features = ["edit"] }

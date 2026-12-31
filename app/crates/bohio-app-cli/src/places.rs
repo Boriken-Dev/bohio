@@ -22,6 +22,8 @@ pub struct Places {
     pub config: Option<PathBuf>,
     /// Whether `BOHIO_APP_HOME` named the folder, which then has its own `bohio-app.cfg`.
     pub home: bool,
+    /// The folder of the page `web` serves: `web` beside the program, which [`Places::find`] does not know.
+    pub web: Option<PathBuf>,
 }
 
 impl Places {
@@ -44,6 +46,7 @@ impl Places {
                 None => usual(cfg!(windows), set, |folder| folder.is_dir())?,
             },
             config,
+            web: None,
         })
     }
 

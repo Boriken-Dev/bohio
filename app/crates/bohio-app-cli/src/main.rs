@@ -15,18 +15,21 @@ use clap::Parser;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let places = match Places::find(cli.config.as_deref(), |name| std::env::var_os(name)) {
+    let mut places = match Places::find(cli.config.as_deref(), |name| std::env::var_os(name)) {
         Ok(places) => places,
         Err(why) => {
             eprintln!("bohio-app-cli: {why}");
             return ExitCode::FAILURE;
         }
     };
+    let beside = std::env::current_exe().ok();
+    let beside = beside.and_then(|program| program.parent().map(Path::to_path_buf));
+    places.web = beside.as_ref().map(|folder| folder.join("web"));
     let stop = Arc::new(AtomicBool::new(false));
     // Anything else ends at once on a signal, with nothing to put in order.
     if matches!(
         cli.command,
-        Command::Connect(_) | Command::Serve(_) | Command::Find { .. }
+        Command::Connect(_) | Command::Serve(_) | Command::Web { .. } | Command::Find { .. }
     ) {
         let stopped = Arc::clone(&stop);
         if let Err(error) = ctrlc::set_handler(move || stopped.store(true, Ordering::SeqCst)) {
@@ -44,8 +47,6 @@ fn main() -> ExitCode {
         Command::Connect(_) | Command::Remove { .. } | Command::Find { .. } => Device::open(),
         _ => None,
     };
-    let beside = std::env::current_exe().ok();
-    let beside = beside.and_then(|program| program.parent().map(Path::to_path_buf));
     let mut app = Installed::new(beside, std::env::var_os("PATH"));
     let (input, mut out, mut err) = (io::stdin(), io::stdout(), io::stderr());
     let input = if input.is_terminal() && out.is_terminal() {

@@ -99,6 +99,14 @@ pub enum Command {
     },
     /// Let other apps in, with no window, until Ctrl-C or SIGTERM
     Serve(ServeArgs),
+    /// Show the app in a browser of this computer, until Ctrl-C or SIGTERM
+    ///
+    /// Prints one address. It holds the key of this start: whoever opens it uses the app as you do.
+    Web {
+        /// The port of 127.0.0.1 to serve at; 0 for a free one
+        #[arg(long, value_name = "N", default_value_t = 8390)]
+        port: u16,
+    },
     /// The apps that may come, and what they are given
     Guests {
         /// What to do; lists them when absent.

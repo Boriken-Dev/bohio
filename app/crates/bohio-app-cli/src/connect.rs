@@ -720,6 +720,7 @@ mod tests {
             folder: folder.path().to_owned(),
             config: Some(file.clone()),
             home: false,
+            web: None,
         };
         let of = |set: &str, flag| {
             std::fs::write(&file, set).unwrap();

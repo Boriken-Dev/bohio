@@ -7,6 +7,7 @@ mod node;
 
 use std::io::{self, Read};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::thread;
 
 use bohio_app_cli::{Places, Web};
@@ -28,15 +29,16 @@ fn main() -> io::Result<()> {
     let home = Home(std::env::args_os().nth(1).expect("a folder").into());
     let node = node::TestNode::start();
     node.admit(&home);
-    let web = Web::bind(home.places().settings(), 0)?;
+    // Only the link is called, so the folder of the page has nothing in it.
+    let web = Web::bind(home.places().settings(), &home.0.join("web"), 0)?;
     println!(
-        "ws://{}/ {} {} {}",
+        "ws://{}/link {} {} {}",
         web.address()?,
         web.key(),
         node.address,
         node.id
     );
-    thread::spawn(move || web.run());
+    thread::spawn(move || web.run(Arc::default()));
     io::stdin().read_to_end(&mut Vec::new())?;
     Ok(())
 }
