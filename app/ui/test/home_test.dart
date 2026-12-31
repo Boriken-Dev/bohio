@@ -2894,6 +2894,7 @@ void main() {
       core = PlayedCore();
       sessions = Sessions(core);
       final window = PlayedWindow();
+      final notices = ShellNotices();
       final layout = ShellLayout(store: MemoryLayoutStore());
       await tester.pumpWidget(
         WindowsHost.wrap(
@@ -2903,7 +2904,7 @@ void main() {
               sessions: sessions,
               layout: layout,
               appearance: appearance(),
-              notices: ShellNotices(),
+              notices: notices,
               window: (_) => window,
               starts: first.starts,
             ),
@@ -2915,6 +2916,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         sessions.dispose();
         layout.dispose();
+        notices.dispose();
       });
       await tester.pumpAndSettle();
       expect(tray.there, isFalse);
@@ -2939,7 +2941,7 @@ void main() {
       expect(window.raised, 2);
 
       sessions.sharing.turn(on: false);
-      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
       expect(window.closing, MainClosing.quits);
       expect(tray.there, isFalse);
     });
