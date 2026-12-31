@@ -15,12 +15,16 @@ use bohio_app_collection::{Connection, Shelf, Typed};
 use crate::console::{self, Keyboard, Output, Raw};
 use crate::editor::{Asked, Editor, Escapes, Line};
 use crate::questions::{self, Answer};
-use crate::{Ask, ConnectArgs, Failure, INTERRUPTED, Input, Places, World, kept, list, text};
+use crate::{
+    Ask, ConnectArgs, Escape, Failure, INTERRUPTED, Input, Places, World, kept, list, text,
+};
 
 /// The longest the run waits for an event before it looks at the size, the escape and the signal.
 const PAUSE: Duration = Duration::from_millis(50);
 /// The longest an end that was asked for is waited for.
 const TO_END: Duration = Duration::from_secs(5);
+/// `ctrl-]`.
+const USUAL_ESCAPE: u8 = 0x1d;
 
 /// Where what the person named is opened.
 enum Target {
@@ -51,6 +55,11 @@ pub(crate) fn connect(
              --terminal passes the bytes through as they are",
         ));
     }
+    // Only keys that a person types have an escape.
+    let escape = match console {
+        true => escape_of(places, args.escape)?,
+        false => None,
+    };
     places.prepare()?;
     let core = BohioApp::new(&places.settings()).map_err(Failure::failed)?;
     let size = console.then(console::size).flatten();
@@ -78,11 +87,26 @@ pub(crate) fn connect(
     Run {
         core: &core,
         id,
-        escape: args.escape.0,
+        escape,
         console,
         size,
     }
     .follow(address.as_deref(), world)
+}
+
+/// The key `flag` names, else the one `bohio-app.cfg` does, else `ctrl-]`.
+fn escape_of(places: &Places, flag: Option<Escape>) -> Result<Option<u8>, Failure> {
+    if let Some(Escape(key)) = flag {
+        return Ok(key);
+    }
+    // A file that does not read was told of when what is kept was looked for.
+    let Some(text) = places.setup().ok().and_then(|setup| setup.escape) else {
+        return Ok(Some(USUAL_ESCAPE));
+    };
+    let Escape(key) = text
+        .parse()
+        .map_err(|why| Failure::usage(format!("escape in bohio-app.cfg: {why}")))?;
+    Ok(key)
 }
 
 /// Has the app open what `what` says.
@@ -469,8 +493,7 @@ impl Run<'_> {
                             Some(pipe) => Source::Pipe(pipe),
                             None => Source::Console(Keyboard::input()?),
                         };
-                        // Only keys that a person types have an escape.
-                        let escape = self.escape.filter(|_| self.console);
+                        let escape = self.escape;
                         let (aside, asks) = (Arc::clone(&aside), asks.clone());
                         let escaped = Arc::clone(&escaped);
                         let sent = Arc::clone(&sent);
@@ -692,6 +715,27 @@ fn help(err: &mut dyn Write, escape: Option<u8>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_escape_of_the_flag_goes_before_that_of_bohio_app_cfg() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("bohio-app.cfg");
+        let places = Places {
+            folder: folder.path().to_owned(),
+            config: Some(file.clone()),
+            home: false,
+        };
+        let of = |set: &str, flag| {
+            std::fs::write(&file, set).unwrap();
+            escape_of(&places, flag).map_err(|failure| failure.words)
+        };
+        assert_eq!(of("", None), Ok(Some(0x1d)));
+        assert_eq!(of("escape = 'ctrl-a'", None), Ok(Some(1)));
+        assert_eq!(of("escape = 'none'", None), Ok(None));
+        assert_eq!(of("escape = 'ctrl-a'", Some(Escape(Some(2)))), Ok(Some(2)));
+        let why = of("escape = 'f1'", None).unwrap_err();
+        assert!(why.contains("bohio-app.cfg"), "{why}");
+    }
 
     #[test]
     fn the_counts_are_told_with_the_time() {

@@ -33,7 +33,8 @@ bohio-app-cli licences
     connection is told to it by its id. `--gui` opens anything there; `--terminal` opens a terminal here, where the
     machine has one.
   - `Ctrl-]` then `.` ends the session, `z` suspends this program (not on Windows), `s` says how many bytes went each way and
-    for how long, `q` or `Ctrl-]` again sends `Ctrl-]`, and `?` lists these. `--escape` changes the key.
+    for how long, `q` or `Ctrl-]` again sends `Ctrl-]`, and `?` lists these. `--escape` changes the key, and
+    `escape = "ctrl-a"` (or `"none"`) in `bohio-app.cfg` changes it for good.
   - With input or output that is no terminal, `--terminal` is needed; the bytes then pass through untouched, and the
     session ends when the program on the other side does.
 - What only a person can answer (whether to trust a machine, a user name, a password, keeping it in a vault) is asked on

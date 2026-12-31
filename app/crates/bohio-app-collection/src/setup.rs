@@ -27,6 +27,8 @@ pub struct Setup {
     /// Libraries, or folders of them, with providers of vaults that are not built in. A relative one is beside `bohio-app.cfg`.
     #[map(default)]
     pub vault_libraries: Vec<PathBuf>,
+    /// The key that begins an escape in a session of the command line, `ctrl-X` or `none`.
+    pub escape: Option<String>,
 }
 
 /// One `[vault.NAME]`.
@@ -76,6 +78,7 @@ impl Setup {
         for file in files.into_iter().flatten() {
             let nearer = Self::read(&file)?;
             setup.collection = nearer.collection.or(setup.collection);
+            setup.escape = nearer.escape.or(setup.escape);
             setup.vault.extend(nearer.vault);
             setup.vault_libraries.extend(nearer.vault_libraries);
         }

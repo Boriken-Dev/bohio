@@ -110,9 +110,9 @@ pub struct ConnectArgs {
     /// The kept connection with this id
     #[arg(long, value_name = "ID")]
     pub id: Option<String>,
-    /// The key that begins an escape, `ctrl-X`, or `none`
-    #[arg(long, value_name = "KEY", default_value = "ctrl-]")]
-    pub escape: Escape,
+    /// The key that begins an escape, `ctrl-X`, or `none`; without it `escape` of `bohio-app.cfg`, else `ctrl-]`
+    #[arg(long, value_name = "KEY")]
+    pub escape: Option<Escape>,
     /// A terminal here, also of a machine set to show its screen; bytes pass through where input or output is no terminal
     #[arg(long)]
     pub terminal: bool,

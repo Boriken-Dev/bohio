@@ -84,6 +84,8 @@ The app's folder is the system's place for an app's files, or `BOHIO_APP_HOME`. 
 is beside `bohio-app.cfg`. `--config FILE` or `BOHIO_APP_CONFIG` names another `bohio-app.cfg`; with `BOHIO_APP_HOME`
 the one in that folder is read and no other.
 
+`escape = "ctrl-a"` there is the key that begins an escape in a session of `bohio-app-cli`.
+
 ```toml
 collection = "D:/shared/connections.sqlite3"
 ```

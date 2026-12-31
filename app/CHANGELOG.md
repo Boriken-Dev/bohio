@@ -63,4 +63,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `bohio-app-cli connect` to a machine that shows a screen starts the app with it; `--gui` and `--terminal` force either.
   The app takes `--id ID` for a kept connection.
 - In a session of `bohio-app-cli connect`, the escape key then `z` suspends it (not on Windows), `s` counts the bytes each way
-  and the time, and `q` sends the key.
+  and the time, and `q` sends the key. `escape` in `bohio-app.cfg` chooses that key for good.
