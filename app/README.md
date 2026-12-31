@@ -69,6 +69,18 @@ flutter test
 flutter build linux        # or windows
 ```
 
+The same app builds for a browser, where the core runs in another program and is reached over a link; no command serves it
+yet. It needs the Rust target `wasm32-unknown-unknown`.
+
+```sh
+cd ui
+dart run guatiao_intake:web       # web/guatiao_intake.wasm: values and forms in a browser
+dart run caney:fonts --yes        # the engine's fallback fonts, so the page asks no other host for them
+flutter build web
+```
+
+The page's link is at `/link` of its own host and port, and its key is what stands behind `#` in its address.
+
 After a change of `Cargo.lock`, `dart run caney:notices --manifest ../Cargo.toml --package bohio-app-native --package bohio-app-cli` in `ui`
 gathers the licence texts that the app shows; with `--check` it tells whether they are old.
 

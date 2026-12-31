@@ -17,6 +17,10 @@ crates by path, so a change of theirs is seen here at once: build and test here 
   secret.
 - `crates/bohio-app/describes` is the interface between core and app: Guatiao kinds and models, written from the Rust types.
   `ui/lib/src/core/*.g.dart` is written from those files.
+- The app has two cores behind `ui/lib/src/core/core.dart`: `native_core.dart`, the core in its own file, and
+  `remote_core.dart`, the same kinds called over a link, which a page has. `dart:ffi`, `dart:io` and isolates are reached
+  only through the conditional imports of `main.dart`, `about.dart` and their `_native` and `_web` files. What a page has
+  not is said by the core (`serves`, `readsFiles`), not asked of the platform.
 - `ui` is built on [caney](https://github.com/Boriken-Dev/caney) for windows, panels, shortcuts, notices and dialogs. Use its pieces
   before writing one.
 
@@ -27,6 +31,7 @@ crates by path, so a change of theirs is seen here at once: build and test here 
 | a kind or model in `bohio-app` | `GUATIAO_WRITE_HEADER=1 cargo test --workspace --all-features --test kinds`, then `dart run tool/generate.dart` in `ui`, then `dart format lib/src/core`: generated files are formatted after generating |
 | `Cargo.lock` | `dart run caney:notices --manifest ../Cargo.toml --package bohio-app-native --package bohio-app-cli` in `ui` |
 | the logo | `python ui/tool/icons.py` |
+| the revision of caney | also `dart run caney:web` in `ui`, which copies its page files into `ui/web` |
 | a revision of a Boriken Dev library | the same one everywhere it is named: `Cargo.toml` here and `../Cargo.toml`, `ui/pubspec.yaml` for the Dart packages |
 
 Flutter does not see that `Cargo.toml` or `Cargo.lock` changed, and packs the native file it built before. Run
@@ -43,6 +48,10 @@ dart format --output none --set-exit-if-changed lib test tool packages
 flutter analyze
 flutter test
 ```
+
+`test/core_tests.dart` holds for both cores; `test/link_test.dart` runs it over a real link to
+`crates/bohio-app-cli/examples/link_node.rs`. `flutter build web` (see `README.md`) is a check of its own: analyze does not
+see what a browser cannot compile.
 
 Rust 1.100; `FLUTTER_WINDOWING=true` for everything Flutter does. Tests run real nodes and played
 machines on loopback only, make no window and touch no clipboard. `BOHIO_APP_HOME` and `BOHIO_APP_CONFIG` keep a run away from the person's
