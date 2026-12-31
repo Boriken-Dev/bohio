@@ -15,7 +15,7 @@ them built in: it loads `bohio-vnc-plugin`.
 
 ```rust
 pub struct VncConfig { pub host: String, pub port: u16, pub user: Option<String>, pub password: Option<Secret<String>>,
-                       pub tls: String, pub ca_file: Option<String>, pub fingerprint: Option<String>, pub shared: bool, pub connect_timeout: Interval }
+                       pub tls: String, pub ca_file: Option<String>, pub fingerprint: Option<String>, pub shared: bool, pub quality: Option<u8>, pub connect_timeout: Interval }
 pub struct IdracConfig { pub host: String, pub port: u16, pub user: Option<String>, pub password: Option<Secret<String>>,
                          pub tls: String, pub ca_file: Option<String>, pub fingerprint: Option<String>, pub connect_timeout: Interval }
 impl TryFrom<VncConfig> for Vnc        // and likewise Idrac; BAD_VALUE names what is wrong
@@ -46,6 +46,7 @@ signing in have `limit` together, and the first picture `limit` again. It asks n
 | `ca_file` | none | a PEM file, required by `tls = "ca"` and allowed with it only |
 | `fingerprint` | none | the key or certificate the server must have, `sha256:HEX`; a server that shows another or none is refused; not with `insecure` |
 | `shared` | `true` | others who watch stay; a request's `shared` overrides it |
+| `quality` | none | 0 to 9: the server may send JPEG that good; without it every pixel is exact |
 | `connect_timeout` | `"15s"` | up to the first picture, without the time questions stand; not zero |
 
 `provider = "idrac"`:

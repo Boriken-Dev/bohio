@@ -62,6 +62,10 @@ pub struct VncConfig {
     #[map(default = true)]
     #[schema(title = "Others may stay")]
     pub shared: bool,
+    /// How good a picture the server may send as JPEG, for a slow connection: from 0, the smallest, to 9. Every pixel is
+    /// exact without it.
+    #[schema(title = "Picture quality", advanced)]
+    pub quality: Option<u8>,
     /// How long the connection may take, up to the first picture and without the time questions stand (`10s`, `500ms`; a
     /// bare number is seconds). Not zero. Default `15s`.
     #[map(default = Interval::from_secs(15))]
@@ -171,6 +175,9 @@ impl TryFrom<VncConfig> for Vnc {
             fingerprint: config.fingerprint.as_deref(),
         }
         .checked()?;
+        if config.quality.is_some_and(|quality| quality > 9) {
+            return Err(refuse("quality is from 0 to 9"));
+        }
         let tls = match (config.tls.as_str(), own) {
             (_, Some(own)) => Tls::Against(own),
             ("auto", _) => Tls::Auto,

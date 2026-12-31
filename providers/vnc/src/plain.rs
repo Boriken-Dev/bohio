@@ -21,6 +21,7 @@ pub(crate) struct Plan {
     machine: String,
     tls: Tls,
     shared: bool,
+    quality: Option<u8>,
     limit: Duration,
     asking: Arc<Asking>,
 }
@@ -40,6 +41,7 @@ impl Plan {
             machine: machine.clone(),
             tls: tls.clone(),
             shared: request.shared.unwrap_or(config.shared),
+            quality: config.quality,
             limit,
             asking: Arc::new(Asking::new(
                 asker,
@@ -139,7 +141,7 @@ impl Plan {
         let mut person = Person {
             asking: &self.asking,
         };
-        let options = Options::new().sound(sound::format());
+        let options = Options::new().sound(sound::format()).quality(self.quality);
         Client::connect(stream, login, options, &mut person).await
     }
 }

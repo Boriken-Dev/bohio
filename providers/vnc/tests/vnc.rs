@@ -252,6 +252,10 @@ fn listening(door: Door) -> (u16, Receiver<Server>) {
                                 return;
                             }
                         }
+                        // Of the encodings only what the pictures may lose is told, here the quality 4.
+                        [2, ..] if message.chunks(4).any(|one| one == (-28_i32).to_be_bytes()) => {
+                            drop(say.send(message));
+                        }
                         [0 | 2 | 3, ..] => {}
                         _ => drop(say.send(message)),
                     }
@@ -272,6 +276,7 @@ fn config(port: u16) -> VncConfig {
         ca_file: None,
         fingerprint: None,
         shared: true,
+        quality: None,
         connect_timeout: Interval::from_secs(10),
     }
 }
@@ -756,6 +761,20 @@ fn knowing(port: u16) -> Vnc {
 fn a_password_of_the_settings_lets_in_without_anybody_to_ask() {
     let (port, _servers) = with_password(0);
     knowing(port).open().unwrap();
+}
+
+#[test]
+fn a_server_may_send_less_than_every_pixel_where_that_is_set() {
+    let (port, servers) = listening(OPEN);
+    let mut worse = config(port);
+    worse.quality = Some(4);
+    let _session = Vnc::try_from(worse).unwrap().open().unwrap();
+    let server = servers.recv_timeout(WAIT).unwrap();
+    assert_eq!(server.heard.recv_timeout(WAIT).unwrap()[0], 2);
+
+    let mut wrong = config(port);
+    wrong.quality = Some(10);
+    assert!(Vnc::try_from(wrong).is_err());
 }
 
 #[test]
