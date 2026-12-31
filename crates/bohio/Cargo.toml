@@ -33,6 +33,7 @@ default = ["cli", "serial", "ssh", "zstd", "gui"]
 # for a program that wants this machine's resources and not a node.
 node = [
     "guatiao/load",
+    "guatiao/regex",
     "dep:guatiao-serde",
     "dep:bohio-client",
     "dep:bohio-transfer",

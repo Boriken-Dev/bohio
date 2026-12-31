@@ -71,4 +71,6 @@ pub mod protocol {
     pub const MACHINES: &str = "bohio-machines/1";
     /// One machine the host leads to: one answer, then a link of its own to that machine's node.
     pub const MACHINE: &str = "bohio-machine/1";
+    /// How one of those machines is reached, read and changed: one act, one answer.
+    pub const MACHINE_CHANGE: &str = "bohio-machine-change/1";
 }

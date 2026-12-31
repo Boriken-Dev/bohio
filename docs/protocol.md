@@ -63,6 +63,7 @@ A stream's `open` carries a protocol token and metadata. A client ignores a toke
 | `bohio-vscode/1` | the VS Code server of the host: install it, start it, reach it | CBOR [`vscode-request`](#the-vs-code-server) | `vscode` |
 | `bohio-machines/1` | the machines the host leads to, and each change to them | CBOR [`machines-request`](#machines-behind-a-host) | `machines` |
 | `bohio-machine/1` | a link of its own to one of those machines | CBOR [`machine-request`](#machines-behind-a-host) | `machines`, and that machine offered to the peer |
+| `bohio-machine-change/1` | one act on how those machines are reached and who may use them | empty | `machines`, and the right to that act at the application |
 
 Each `open` is decided against the peer's grant, and each running stream again at the host's recheck interval. Removing a grant closes the stream with reason `revoked`; the reason text reaches the peer.
 
@@ -1010,6 +1011,57 @@ so does one that has another machine behind it since. A machine that is away for
 
 A gateway that tells the machines of another one keeps their ids and adds the other's node to the front of `through`. It leaves out a
 machine whose way holds its own id, so two gateways that lead to each other tell each machine once.
+
+### Machines changed through the gateway
+
+On `bohio-machine-change/1` the peer sends one act and the host answers once. What a machine is reached with is a guatiao value that a
+guatiao schema describes, each a CBOR document in a byte string.
+
+```text
+kind    = { name: text, schema: bytes }                 ; the schema of a map, without references
+which   = { machine: text }
+change  = { machine: text, ? revision: text, ? name: text, ? group: [* text], ? values: bytes }     ; what is left out stays
+add     = { ? machine: text, name: text, ? group: [* text], kind: text, values: bytes }
+remove  = { machine: text, ? revision: text }
+try     = { ? machine: text, ? kind: text, values: bytes }                      ; one of the two; nothing is kept
+grant   = { machine: text, who: text, ? role: text }                            ; without `role` theirs is taken away
+kept    = { machine: text, name: text, ? group: [* text], kind: kind, values: bytes, ? revision: text }
+done    = { machine: text, ? revision: text }
+tried   = { what: text, ? why: text }                                           ; `why` when it did not work
+holder  = { who: text, ? name: text, role: text }
+again   = { at: text, ? by: text }                                              ; paths in the values
+invalid = { at: text, why: text }
+```
+
+| Tag | Act | Body | Right |
+| --- | --- | --- | --- |
+| `0x01` | the kinds that can be added | `{}` | `machines.change` |
+| `0x02` | how a machine is reached | `which` | `machine.change` |
+| `0x03` | change it | `change` | `machine.change` |
+| `0x04` | add one | `add` | `machines.change` |
+| `0x06` | remove one | `remove` | `machines.change` |
+| `0x07` | try values | `try` | `machine.change` with a machine, else `machines.change` |
+| `0x08` | who has which grant role | `which` | `access.change` |
+| `0x09` | give or take one | `grant` | `access.change` |
+
+| Tag | Answer | Body |
+| --- | --- | --- |
+| `0x01` | the kinds | `[* kind]` |
+| `0x02` | how it is reached | `kept` |
+| `0x03` | changed, added, removed or granted | `done` |
+| `0x04` | how each part did | `[* tried]` |
+| `0x05` | refused or failed | `error` |
+| `0x06` | the grant roles | `[* holder]` |
+| `0x07` | nothing was done: these credentials have to be given again | `[1* again]` |
+| `0x08` | nothing was done: a value does not do | `invalid` |
+
+By default a grant role `admin` holds `machine.change`, and `owner` the other two as well. A `machine` row's `acts` name those the
+peer holds. The errors are `denied` without the right, `not_found` as on `bohio-machine/1`, `changed` when the machine is not in the
+state `revision` names any more, `exists` for an id that is taken, and `unsupported` for an act the host does not offer.
+
+No answer holds a credential. In `kept` each value the schema marks as one is the text `U+0001 bohio-kept U+0001`, without the
+spaces. Sent back so, it stays as it is kept. The host refuses that with `0x07` when something the schema marks as deciding where the
+credential is sent (`x-destination`) changed in the same act, and for a machine that has none kept.
 
 ## Capability negotiation
 

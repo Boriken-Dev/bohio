@@ -217,6 +217,22 @@ A peer holding `machines` lists what `machines` answers for it and opens one. `F
 `Here` serves the peer in this process, and no other key. `Unknown` and `Gone` are the same answer to an open. `offers` answering `Withdrawn`, `Gone` or `Unknown` ends a running link,
 `Away` does not. A panic in these is that request's `internal`, and ends a link it was asked about. Without a gateway both protocols are `unsupported`.
 
+### Machines changed by peers (`bohio::gateway::change`)
+
+```rust
+fn keeper(&self) -> Option<&dyn Keeper>;   // of `Gateway`; the default is None: `bohio-machine-change/1` is `unsupported`
+pub trait Keeper: Send + Sync {
+    fn may(&self, peer: &PeerId, machine: Option<&str>, act: &str) -> Result<bool, NoWay>;   // asked before anything else; `act` is a right of `rights`
+    fn kept(&self, machine: &str) -> Result<Settings, No>;                                   // credentials as they are kept
+    fn change(&self, peer: &PeerId, machine: &str, change: Edit) -> Result<Option<String>, No>;   // to the state `change.revision`, else `No::Changed`
+    fn kinds, add, remove, attempt, access, grant                                            // `No::Unsupported` by default
+}
+pub struct Described { pub name: String, pub schema: Value }   // `x-sensitive` marks a credential, `x-destination` what decides where it is sent
+```
+
+The node hides each credential from the peer, puts back those it left alone, asks for them again when a destination changed, and checks values by the
+schema: a `Keeper` gets whole values. Name the rights a peer holds in its rows' `acts`.
+
 ### Grant roles (`bohio::gateway::rights`)
 
 ```rust

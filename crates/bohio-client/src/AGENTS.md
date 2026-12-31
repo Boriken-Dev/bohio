@@ -446,6 +446,17 @@ pub fn open(link: Arc<dyn Open>, id: &str, known: Option<&PeerId>, identity: &Id
 #[non_exhaustive] pub struct Reached { pub link: Connection, pub made: bool }   // `link` keeps the gateway's alive
 ```
 
+Changing them (`bohio_client::gateway::change`), one stream for each act, every function with `link: &dyn Open` first and `timeout: Option<Duration>` last:
+
+```rust
+pub fn kinds() -> Vec<Kind>;  read(machine: &str) -> Box<Kept>;  change(Change) -> Done;  add(Add) -> Done;  remove(Remove) -> Done;
+pub fn attempt(Try) -> Vec<Tried> /*keeps nothing*/;  access(machine: &str) -> Vec<Holder>;  grant(Grant) -> Done;   // each in a Result<_, ChangeError>
+#[non_exhaustive] pub enum ChangeError { Again(Vec<Again>) /*type these credentials again*/, Invalid(Invalid), Failed(Error) }
+pub const KEPT: &str;   // stands for a credential the gateway keeps; sent back so, it stays
+```
+
+`Kept::values` and `Kind::schema` are guatiao's, as `Document`s (`read::<guatiao_serde::SerdeValue>()`). Send the whole value back, with `Kept::revision` to be told (`changed`) when somebody else was first.
+
 `Watch` tells `Complete` again when `untold` changes. A first list past `MAX_MACHINES` rows or `MAX_LIST_BYTES` is `Error::Protocol`. Without a `timeout`, `open` waits `Settings::proof_timeout` for each answer.
 
 `open` proves `identity` to the machine's node, end to end, and returns once that node accepted the key. That node must be `known` when given and else the one the gateway names;

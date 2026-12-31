@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod change;
 mod configured;
 pub mod rights;
 
@@ -84,6 +85,13 @@ pub trait Gateway: Send + Sync {
     fn changed(&self, seen: u64, limit: Duration) -> u64 {
         thread::sleep(limit);
         seen
+    }
+
+    /// What changes the machines for the peers that may. The default has none: `bohio-machine-change/1` is `unsupported`.
+    ///
+    /// A [`Machine`]'s `acts` then name the rights of [`rights`] that a peer holds on it, so that it offers a person no more.
+    fn keeper(&self) -> Option<&dyn change::Keeper> {
+        None
     }
 }
 

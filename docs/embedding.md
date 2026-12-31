@@ -82,6 +82,14 @@ answer `NoWay::Moved` for a way that leads elsewhere by now.
 A node made for its own application is no stranger's: raise its `[link] max_opens_per_minute` (600), which many short commands or
 small reads in a row reach, and end the node when nobody uses it, since each one keeps threads of its own.
 
+Peers can change the machines too, where `Gateway::keeper` gives a `gateway::change::Keeper`: how one is reached, which there are, and who
+may do what. `may` answers for each act; with an access list that is `Roles::allowed(..)?.holds(act)`. The node hides credentials, puts
+back those a peer left alone and checks the values, all by the schema of the machine's kind, so mark each credential `sensitive` and
+whatever decides where it is sent `destination`. Leave an act your application does elsewhere at its default, which is `unsupported`, and
+name in a row's `acts` the rights that do something: a client shows buttons by them. Check in `change` and `add` that the peer has the
+right in the group it names, where your rights come from groups. A value a peer typed may be a reference (`secret:…`, `file:…`): give
+a node made from such values no `with_secrets` that reads more than that peer may use. `bohio_client::gateway::change` is the other side.
+
 A peer needs `machines` on the gateway's node. Override `Gateway::changed` to tell news at once: by default the list is compared about
 every second.
 

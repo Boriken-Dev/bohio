@@ -3,6 +3,8 @@
 //! [`list`] and [`Watch`] tell the machines; [`open`] gives the same [`Connection`] a node reached directly gives, proven
 //! end to end: with this side's own key, to the node behind the machine.
 
+pub mod change;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};

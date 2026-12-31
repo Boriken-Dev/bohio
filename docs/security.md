@@ -54,7 +54,7 @@ The configuration is the system file with the user's merged over it, or the file
 
 ## The local control endpoint
 
-A running node serves `bohio-via/1`, `bohio-links/1`, `bohio-providers/1` (which libraries it loaded), `bohio-pair/1` and `bohio-gui-approve/1` on `[control] endpoint`, a named pipe or a Unix socket. Whoever can connect may open, as this node, any stream any peer grants this node, list its links, arm a pairing PIN and allow or deny a peer's request to look at or drive this screen (`bohio gui pending|allow|deny`). The endpoint is not sealed, so it is guarded like the key:
+A running node serves `bohio-via/1`, `bohio-links/1`, `bohio-providers/1` (which libraries it loaded), `bohio-pair/1` and `bohio-gui-approve/1` on `[control] endpoint`, a named pipe or a Unix socket. Whoever can connect may open, as this node, any stream any peer grants this node, list its links, arm a pairing PIN and allow or deny a peer's request to look at or drive this screen (`bohio gui pending|allow|deny`). A stream opened over a link the node holds, also one the peer dialed, needs what that peer grants this node for the stream itself (`exec`, `fs.read`, ...). No `forward.connect` rule names such a link and none is needed: that permission is for targets a host connects to. The endpoint is not sealed, so it is guarded like the key:
 
 - **Who may connect.** With no `socket_mode`, `socket_group` or `security_descriptor`, only this account may: the pipe or socket admits this user alone, and a client the system does not report as this user is closed unread. Setting any of the three replaces that with the operator's choice, and every account it admits holds all of the above. The node and its clients log `non-default: [control] socket_mode, socket_group or security_descriptor is set` when one is.
 - **Who is serving.** A client (`bohio remote --via`, `bohio links`, `bohio pair`) checks that the endpoint is served by its own account before it sends anything, and refuses another account's. A pipe name is visible to every user on Windows, so another account could bind it first while the node is down, and the node then runs without its control endpoint (it logs a warning); such an account would otherwise read every request (an exec's arguments, a file being written) and could answer `bohio pair` with a key of its own as the one that paired. With access settings in `[control]` the node may run as another account, and the client does not check: who may bind that name is then the boundary.
@@ -435,6 +435,9 @@ gave the node its machines decides which ones each peer has.
 - **What a role allows is the application's word.** `gateway::rights` has viewer, operator, admin and owner with defaults: a viewer
   watches and reads no file, and only an owner says who may do what. An application can give a role more or less, so go by the
   `acts` of a row, not by a role's name.
+- **Who may change machines is asked at each act** (`bohio-machine-change/1`), of the application, before anything is read. No answer
+  holds a credential, and one that is kept is not sent to an address changed in the same act: it has to be given again. This rests on
+  the marks in the schema the application gives. A person who may change a machine can still replace its credential.
 - **It is reach.** A peer uses the gateway's place in the network to get to a machine, without `forward.connect` and only to the
   machines offered. `[gateway]` bounds the links, the lists and the rows.
 - **A node behind a gateway sees one source.** Every peer of the gateway comes from the gateway's address, so they share that node's

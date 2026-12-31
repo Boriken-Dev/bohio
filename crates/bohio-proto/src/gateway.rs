@@ -7,6 +7,8 @@
 //! both directions, is one message of a link of its own to the machine's node: its proof first, then what it seals. The
 //! peer proves its own key to that node, and the node named in [`Ready::node`] proves itself to the peer.
 
+pub mod change;
+
 use serde::{Deserialize, Serialize};
 
 use crate::codec::{decode, encode};
