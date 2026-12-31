@@ -13,6 +13,9 @@ crates by path, so a change of theirs is seen here at once: build and test here 
   it, since a provider describes its settings and the app draws the form.
 - A connection with `via` is opened through that relay by `crates/bohio-app/src/relay.rs`; a provider can be reached so
   when it has the setting `connect_to`.
+- `bohio-app-cli web` (`crates/bohio-app-cli/src/web.rs`) serves the page, the files of the folder `web` beside the program,
+  and the core on one port of 127.0.0.1. A page opens `ws://HOST:PORT/link` of its own address and proves the key that was
+  behind `#`; each link has a core of its own. The content policy lets a page load nothing from elsewhere.
 - `crates/bohio-app-collection` is what the person keeps, in columns of a coqui-db database. It holds references to secrets, never a
   secret.
 - `crates/bohio-app/describes` is the interface between core and app: Guatiao kinds and models, written from the Rust types.

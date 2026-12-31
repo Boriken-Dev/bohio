@@ -1,7 +1,7 @@
 # bohio-app-cli
 
-The Bohío app without a window: what is kept, a terminal on a machine in this console, and the gateway that lets other apps in,
-on a computer with no screen too. It uses the same core and the same files as the app.
+The Bohío app without a window: what is kept, a terminal on a machine in this console, the gateway that lets other apps in,
+on a computer with no screen too, and the app in a browser. It uses the same core and the same files as the app.
 
 ## Commands
 
@@ -17,6 +17,7 @@ bohio-app-cli profiles [--for NAME-OR-ID] [--format text|json]
 bohio-app-cli protocols [--format text|json]
 bohio-app-cli schema SCHEME
 bohio-app-cli serve [--at ENDPOINT]...
+bohio-app-cli web [--port N]
 bohio-app-cli guests [list | allow ID --name NAME [--folder NAME-OR-ID]... | remove ID]
 bohio-app-cli trusted [list | forget MACHINE]
 bohio-app-cli about
@@ -53,6 +54,10 @@ bohio-app-cli licences
 - `serve` listens where `--at` says, else where the app was told to share. It prints where it listens and its id, and
   logs who came, what they opened and how it ended. Nothing is asked of anybody: what a kept secret or an open vault
   answers goes on, and all else is declined.
+- `web` serves the app's page to a browser of this computer, on port 8390 of 127.0.0.1, or on `--port` (0 for a free one).
+  It prints one address, `http://127.0.0.1:PORT/#KEY`, and runs until Ctrl-C or SIGTERM, which end every session. The key is
+  made at each start: whoever has the address uses the app as you do. The page's files are those of the folder `web` beside
+  this program. A page's sessions end when it goes, and several pages do not see each other's.
 - `guests` lets apps in and shares folders with them, with the records the app's Sharing page uses. Nothing lets
   anybody in by itself: an app that comes unknown is logged with its id and the command that lets it in.
 

@@ -40,7 +40,7 @@ Bohío itself is the library and the program in this repository; this app is one
 - `crates/bohio-app-native`: the one native file the app ships, the core and guatiao's C surface.
 - `crates/bohio-app-sound`: the sound of another machine, played here.
 - `crates/bohio-app-cli`: `bohio-app-cli`, the same connections in a console: `list`, `connect`, `find`, `add`, `rename`, `move`, `remove`,
-  `profiles`, `protocols`, `schema`, `serve`, `guests`, `trusted`, `about` and `licences`.
+  `profiles`, `protocols`, `schema`, `serve`, `web`, `guests`, `trusted`, `about` and `licences`.
 - `ui`: the app, in Flutter on [caney](https://github.com/Boriken-Dev/caney). `lib/src/core` is written from
   `crates/bohio-app/describes` by `dart run tool/generate.dart`.
 - `ui/packages/desktop_view`: a widget that shows the screen of another machine and takes the keyboard and the pointer for
@@ -69,14 +69,14 @@ flutter test
 flutter build linux        # or windows
 ```
 
-The same app builds for a browser, where the core runs in another program and is reached over a link; no command serves it
-yet. It needs the Rust target `wasm32-unknown-unknown`.
+The same app is shown in a browser by `bohio-app-cli web`, which serves the page in the folder `web` beside it and prints the
+address to open. The page needs the Rust target `wasm32-unknown-unknown`, and is made so:
 
 ```sh
 cd ui
 dart run guatiao_intake:web       # web/guatiao_intake.wasm: values and forms in a browser
 dart run caney:fonts --yes        # the engine's fallback fonts and a monospace one, so the page asks no other host for them
-flutter build web
+flutter build web --no-web-resources-cdn --csp      # then copy build/web to `web` beside bohio-app-cli
 ```
 
 The page's link is at `/link` of its own host and port, and its key is what stands behind `#` in its address.
