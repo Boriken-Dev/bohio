@@ -147,6 +147,32 @@ class Shelf extends ChangeNotifier {
       if (_takesFrom(each, record.id)) each,
   ]..sort(_before);
 
+  /// The relay [connection] goes through, whoever says so; null when it connects directly.
+  Connection? relayOf(Connection connection) {
+    try {
+      final relay = this[resolve(connection).via?.value];
+      return relay is Connection ? relay : null;
+    } on GuatiaoException {
+      return null;
+    }
+  }
+
+  /// The connections that go through [relay], straight or by way of others.
+  List<Connection> through(Connection relay) => [
+    for (final each in all.whereType<Connection>())
+      if (each.id != relay.id && _goesThrough(each, relay.id)) each,
+  ]..sort(_before);
+
+  bool _goesThrough(Connection connection, String id) {
+    final seen = {connection.id};
+    var relay = relayOf(connection);
+    while (relay != null && seen.add(relay.id)) {
+      if (relay.id == id) return true;
+      relay = relayOf(relay);
+    }
+    return false;
+  }
+
   bool _takesFrom(Connection connection, String id) {
     bool isBy(Object? value) =>
         value is Map &&

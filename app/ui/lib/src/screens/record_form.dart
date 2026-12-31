@@ -205,7 +205,8 @@ class RecordDraft {
       if (path != null) 'path': by(path.value, path.by.kind.wire, path.by.id),
       if (username != null)
         'username': by(username.value, username.by.kind.wire, username.by.id),
-      if (via != null) 'via': by(via.value, via.by.kind.wire, via.by.id),
+      if (via != null)
+        'via': by(_nameOf(via.value), via.by.kind.wire, via.by.id),
       if (driver != null)
         'driver': by(driver.value, driver.by.kind.wire, driver.by.id),
     };
@@ -216,8 +217,15 @@ class RecordDraft {
     for (final each in shelf.above(bare))
       for (final field in const ['username', 'via', 'driver'])
         if (each.toDart()[field] case final String value)
-          field: (text: value, from: 'the ${each.kind} ${each.name}'),
+          field: (
+            text: field == 'via' ? _nameOf(value) : value,
+            from: 'the ${each.kind} ${each.name}',
+          ),
   };
+
+  /// The name of the relay [id]; empty for none.
+  String _nameOf(String id) =>
+      id.isEmpty ? id : shelf[id]?.name ?? 'one that is not kept any more';
 }
 
 /// Explains each field, and says under an empty one what is used in its place.
@@ -247,7 +255,10 @@ class _Words extends FormWords {
       'port' => const FieldText(help: "Left empty: the protocol's own"),
       'path' => const FieldText(help: 'What follows the address, if anything'),
       'username' => const FieldText(help: ''),
-      'via' => const FieldText(help: 'The relay to go through, if any'),
+      'via' => const FieldText(
+        help: 'A Bohío node or an ssh machine among your connections, which leads there',
+        unset: 'Nothing: it connects directly',
+      ),
       'driver' => const FieldText(
         help: 'What opens it, when several can. Left empty: the usual one',
       ),
@@ -366,6 +377,13 @@ class _RecordFormState extends State<_RecordForm> {
 
   FieldChoices? _choicesFor(FormFieldSlot slot) {
     final shelf = _draft.shelf;
+    if (slot.path == 'via') {
+      final relays = relaysFor(shelf, _draft.record);
+      return FieldChoices(
+        [for (final relay in relays) relay.id],
+        labels: {for (final relay in relays) relay.id: shelf.pathOf(relay)},
+      );
+    }
     switch (slot.format) {
       case 'bohio-app-parent':
         final places = placesFor(shelf, _draft.record);

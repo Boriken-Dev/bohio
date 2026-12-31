@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   names the connections that take something from it; an empty history says when nothing is remembered.
 - A password can be kept from the menu of a connection, a host, a folder, a profile or a source, and a copy that keeps another one gets an
   item of its own in the vault.
+- On a phone or tablet, its keyboard can be brought up over a remote screen.
+- A machine that was found is kept in the folder of what it is part of, and one that moved can be given its new address.
+- A connection's relay is chosen from the kept connections by its name.
+- On Android, `ssh://`, `vnc://`, `rdp://` and `telnet://` links of other apps can go to the app, which shows them before it opens one.
 - Ctrl, Alt, Shift or the Windows key can be held for the next key sent to a screen.
 - The settings say how much is kept, and in which file.
 - View only: nothing that is typed or clicked is sent, from the start for a connection that says so, or switched in the session.

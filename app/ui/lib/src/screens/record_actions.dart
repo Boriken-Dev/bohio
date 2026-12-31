@@ -355,6 +355,9 @@ class RecordActions {
     final using = record is Profile || record is Source
         ? _shelf.using(record)
         : const <Connection>[];
+    final through = record is Connection
+        ? _shelf.through(record)
+        : const <Connection>[];
     // A connection inside a host is a way into it, and means nothing without it.
     final goes = record is Host;
     final sure = await confirmRemoval(
@@ -362,6 +365,8 @@ class RecordActions {
       title: 'Remove ${record.name}?',
       body: using.isNotEmpty
           ? 'What they take from it is gone from: ${_some(using)}.'
+          : through.isNotEmpty
+          ? 'These go through it, and cannot be opened without it: ${_some(through)}.'
           : inside.isEmpty
           ? 'It is not kept any more. An open session stays open.'
           : goes
@@ -395,6 +400,20 @@ List<Record> placesFor(Shelf shelf, Record record) => [
           !shelf.above(each).any((above) => above.id == record.id))
         each,
 ]..sort((one, two) => shelf.pathOf(one).compareTo(shelf.pathOf(two)));
+
+/// What [record] can go through: a node of Bohío or an ssh machine that does not itself go through it. By name.
+List<Connection> relaysFor(Shelf shelf, Record record) {
+  final through = record is Connection
+      ? {for (final each in shelf.through(record)) each.id}
+      : const <String>{};
+  return [
+    for (final each in shelf.all.whereType<Connection>())
+      if (const {'bohio', 'ssh'}.contains(each.scheme) &&
+          each.id != record.id &&
+          !through.contains(each.id))
+        each,
+  ]..sort((one, two) => shelf.pathOf(one).compareTo(shelf.pathOf(two)));
+}
 
 /// Does [act], and tells the person why when it is refused.
 bool tryIt(BuildContext context, void Function() act) =>

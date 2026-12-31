@@ -378,6 +378,9 @@ class DesktopSession extends Session {
   /// The machine's own pointer, where it tells what that looks like.
   final ownPointer = DesktopPointer();
 
+  /// The keyboard a phone draws, for this screen.
+  final keyboard = DesktopKeyboard();
+
   /// Which locks of its keyboard are on; null where it does not tell.
   NewsEventsItemScreenLocks? get locks => _locks;
   NewsEventsItemScreenLocks? _locks;
@@ -559,5 +562,6 @@ class DesktopSession extends Session {
     super.dispose();
     picture.dispose();
     ownPointer.dispose();
+    keyboard.dispose();
   }
 }

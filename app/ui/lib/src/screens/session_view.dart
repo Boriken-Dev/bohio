@@ -114,6 +114,7 @@ class SessionView extends StatelessWidget {
               autofocus: true,
               onKey: session.takesInput ? session.key : null,
               onPointer: session.takesInput ? session.pointer : null,
+              keyboard: session.keyboard,
               leaves: isShortcut,
             ),
           ),

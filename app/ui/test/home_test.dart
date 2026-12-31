@@ -11,6 +11,7 @@ import 'package:bohio_app/src/look.dart';
 import 'package:bohio_app/src/screens/collection_tree.dart';
 import 'package:bohio_app/src/screens/connect_form.dart';
 import 'package:bohio_app/src/screens/home.dart';
+import 'package:bohio_app/src/screens/record_actions.dart';
 import 'package:bohio_app/src/screens/question_view.dart';
 import 'package:bohio_app/src/screens/settings_page.dart';
 import 'package:bohio_app/src/screens/record_page.dart';
@@ -232,6 +233,7 @@ class PlayedCore implements Core {
     List<String> addresses, {
     List<String> names = const [],
     String? leads,
+    String? group,
   }) => _news.add(
     NewsEventsItem.fromDart({
       'event': 'found',
@@ -239,6 +241,7 @@ class PlayedCore implements Core {
       'machine': {
         'id': id,
         'name': name,
+        'group': ?group,
         'tags': <String>[],
         'ways': [
           for (final (address, name) in [
@@ -558,6 +561,7 @@ void main() {
     Size? size,
     LayoutStore? layout,
     Open? opens,
+    SystemLinks? links,
     bool television = false,
   }) async {
     if (size != null) {
@@ -572,7 +576,12 @@ void main() {
     if (opens != null) sessions.open(opens);
     await tester.pumpWidget(
       WindowsHost.wrap(
-        BohioUi(sessions: sessions, layout: layout, television: television),
+        BohioUi(
+          sessions: sessions,
+          layout: layout,
+          television: television,
+          links: links,
+        ),
         windows: InlineWindows(),
       ),
     );
@@ -1782,6 +1791,65 @@ void main() {
     expect(sessions.shelf.all.single.name, 'Attic');
   });
 
+  testWidgets('a found machine goes in the folder of what it is part of', (
+    tester,
+  ) async {
+    await start(tester, size: wide);
+    await lookWith(tester, 'Local network');
+    core
+      ..finds('attic', 'Attic', ['ssh://attic.local:22'], group: 'House')
+      ..finds('shed', 'Shed', ['ssh://shed.local:22'], group: 'House')
+      ..hasLooked();
+    await tester.pump();
+    for (final name in ['Attic', 'Shed']) {
+      await tester.tap(find.byTooltip('More for $name'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Keep ssh://'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Keep it'));
+      await tester.pumpAndSettle();
+    }
+    final folder = sessions.shelf.all.whereType<Folder>().single;
+    expect(folder.name, 'House');
+    expect(sessions.shelf.all.whereType<Connection>().map((it) => it.parent), [
+      folder.id,
+      folder.id,
+    ]);
+  });
+
+  testWidgets('a kept machine that was found elsewhere gets its new address', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      size: wide,
+      first: (core) => core.kept
+        ..put(const Source(id: 's', name: 'Rack', provider: 'mdns'))
+        ..put(
+          const Connection(
+            id: 'c',
+            name: 'Attic',
+            scheme: 'vnc',
+            address: '10.0.0.7',
+            source: 's',
+            found: 'attic',
+          ),
+        ),
+    );
+    await lookWith(tester, 'Rack');
+    core
+      ..finds('attic', 'Attic', ['vnc://10.0.0.9'])
+      ..hasLooked();
+    await tester.pump();
+    await tester.tap(find.byTooltip('More for Attic').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Give Attic the address vnc://10.0.0.9'));
+    await tester.pumpAndSettle();
+    final kept = sessions.shelf['c']! as Connection;
+    expect(kept.address, contains('10.0.0.9'));
+    expect(kept.found, 'attic');
+  });
+
   testWidgets('a search that fails says why, and what it had found stays', (
     tester,
   ) async {
@@ -2827,6 +2895,69 @@ void main() {
     await press('Use what is inherited');
     await press('Keep');
     expect(attic().username, isNull);
+  });
+
+  testWidgets('a link of another app is shown, and opens nothing by itself', (
+    tester,
+  ) async {
+    tester.platformDispatcher.defaultRouteNameTestValue = 'vnc://attic.local';
+    addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+    final links = SystemLinks();
+    addTearDown(links.dispose);
+    await start(tester, size: wide, links: links);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('vnc://attic.local'), findsOne);
+    for (final (link, shown) in [
+      ('ssh://root@shed.local:2222', true),
+      ('shell:///?program=x', false),
+    ]) {
+      await tester.binding.handlePushRoute(link);
+      await tester.pumpAndSettle();
+      expect(find.text(link), shown ? findsOne : findsNothing);
+      tester.takeException();
+    }
+    expect(core.opened, isEmpty);
+  });
+
+  testWidgets('a relay is a node or an ssh machine, and is named', (
+    tester,
+  ) async {
+    Connection to(String id, String scheme, [String? via]) => Connection(
+      id: id,
+      name: id.toUpperCase(),
+      scheme: scheme,
+      address: '$id.local',
+      via: via,
+    );
+    await start(
+      tester,
+      size: wide,
+      first: (core) => core.kept
+        ..put(to('gate', 'ssh'))
+        ..put(to('inner', 'bohio', 'gate'))
+        ..put(to('desk', 'vnc', 'inner')),
+    );
+    core.kept.real = real;
+    List<String> offered(String id) => [
+      for (final each in relaysFor(sessions.shelf, sessions.shelf[id]!))
+        each.id,
+    ];
+    expect(offered('desk'), ['gate', 'inner']);
+    // Not itself, nor what goes through it.
+    expect(offered('gate'), isEmpty);
+    expect(offered('inner'), ['gate']);
+
+    await tester.tap(tree('DESK'));
+    await tester.pumpAndSettle();
+    expect(find.text('Goes through'), findsWidgets);
+    expect(find.text('INNER'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('More for GATE'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('go through it'), findsOne);
+    expect(find.textContaining('DESK, INNER'), findsOne);
   });
 
   testWidgets('a profile is made, and says what it applies to', (tester) async {

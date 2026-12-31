@@ -43,6 +43,7 @@ class Home extends StatefulWidget {
     this.window = _mainWindow,
     this.notifier,
     this.starts,
+    this.links,
   });
 
   final Sessions sessions;
@@ -63,6 +64,9 @@ class Home extends StatefulWidget {
 
   /// The later starts of the app, which this one does the work of.
   final Stream<SecondStart>? starts;
+
+  /// The addresses that other apps ask to open.
+  final SystemLinks? links;
 
   static MainWindowHandle? _mainWindow(BuildContext context) =>
       AppWindows.of(context).main;
@@ -198,6 +202,7 @@ class _HomeState extends State<Home> {
     _comesBack.dispose();
     _livesOn?.dispose();
     unawaited(_starts?.cancel());
+    widget.links?.removeListener(_follow);
     _link.dispose();
     _finder.dispose();
     _sessions
@@ -289,6 +294,24 @@ class _HomeState extends State<Home> {
       );
     }
     _starts ??= widget.starts?.listen(_startAgain);
+    if (!_hearsLinks) {
+      _hearsLinks = true;
+      widget.links?.addListener(_follow);
+      // One the app was started with. The frame is there once this is drawn.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _follow());
+    }
+  }
+
+  bool _hearsLinks = false;
+
+  /// The link that the form for another machine is filled with.
+  String? _linked;
+
+  void _follow() {
+    final link = mounted ? widget.links?.take() : null;
+    if (link == null) return;
+    _askNew();
+    setState(() => _linked = link);
   }
 
   LivesOn? _livesOn;
@@ -306,7 +329,7 @@ class _HomeState extends State<Home> {
 
   /// Shows the form for another machine.
   void _askNew() {
-    setState(() => _chosen = null);
+    setState(() => _chosen = _linked = null);
     _frame.frame?.select('sessions');
     _sessions.show(null);
   }
@@ -430,6 +453,9 @@ class _HomeState extends State<Home> {
           ? (machine, way) =>
                 unawaited(_keepFound(context, machine, way, source))
           : null,
+      onMoved: _sessions.shelf.why == null
+          ? (kept, way) => _moveTo(context, kept, way)
+          : null,
       onChoose: _choose,
     );
   }
@@ -456,13 +482,57 @@ class _HomeState extends State<Home> {
       before: machine.name,
     );
     if (name == null || !context.mounted) return;
+    final shelf = _sessions.shelf;
+    final beside = source == null
+        ? null
+        : shelf.all
+              .whereType<Connection>()
+              .where((it) => it.source == source.id && it.found == machine.id)
+              .firstOrNull;
+    // With the other ways to it, or in the folder named as what it is part of.
+    final group = machine.group?.trim() ?? '';
+    Folder? folder;
+    var isNew = false;
+    if (beside == null && group.isNotEmpty) {
+      folder = shelf.all
+          .whereType<Folder>()
+          .where((it) => it.name == group)
+          .firstOrNull;
+      isNew = folder == null;
+      folder ??= Folder(id: newId(), name: group);
+    }
     final kept = made!.changed({
       'name': name,
+      'parent': beside?.parent ?? folder?.id,
       if (source != null) ...{'source': source.id, 'found': machine.id},
     });
-    if (tryIt(context, () => _sessions.shelf.save(kept)) && context.mounted) {
-      ShellNotices.maybeOf(context)?.show('$name is kept');
+    if (tryIt(context, () {
+          shelf.take([if (isNew) folder!, kept]);
+        }) &&
+        context.mounted) {
+      final within = shelf[kept.parent]?.name;
+      ShellNotices.maybeOf(context)
+          ?.show(within == null ? '$name is kept' : '$name is kept in $within');
     }
+  }
+
+  /// Gives [kept] the address at which its machine was found now.
+  void _moveTo(BuildContext context, Connection kept, Way way) {
+    if (!tryIt(context, () {
+      final found = _sessions.core.connectionOf(
+        Open.fromDart(way.open!.toDart()),
+      );
+      _sessions.shelf.save(
+        kept.changed({
+          'address': found.address,
+          'port': found.port,
+          'path': found.path,
+        }),
+      );
+    })) {
+      return;
+    }
+    ShellNotices.maybeOf(context)?.show('${kept.name} has its new address');
   }
 
   /// Opens what was typed once the person has set what else it needs.
@@ -731,6 +801,8 @@ class _HomeState extends State<Home> {
                     actions: RecordActions(context, _sessions, _choose),
                   ),
                   null => ConnectForm(
+                    key: ValueKey(('connect', _linked)),
+                    address: _linked,
                     core: _sessions.core,
                     isFirst: _sessions.shelf.all.isEmpty,
                     onOpen: _sessions.open,
@@ -898,6 +970,15 @@ class _HomeState extends State<Home> {
                 : "Send this system's keys there, like Alt+Tab",
             selected: systemKeys.value == SystemKeys.held,
             onPressed: () => _switchKeys(session),
+          ),
+        if (session.takesInput && drawsKeyboard)
+          ToolButton(
+            icon: Icons.keyboard_alt_outlined,
+            tooltip: "Bring up this device's keyboard",
+            onPressed: () {
+              session.focus.requestFocus();
+              session.keyboard.raise();
+            },
           ),
         if (session.takesInput)
           ToolMenu(

@@ -168,7 +168,10 @@ class RecordPage extends StatelessWidget {
           if (via != null)
             _Fact(
               'Goes through',
-              via.value.isEmpty ? 'Nothing: it connects directly' : via.value,
+              via.value.isEmpty
+                  ? 'Nothing: it connects directly'
+                  : _shelf[via.value]?.name ??
+                        'A relay that is not kept any more',
               from: from(via.by.kind.wire, via.by.id),
             ),
           if (driver != null)

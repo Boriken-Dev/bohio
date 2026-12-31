@@ -78,7 +78,7 @@ final Map<LogicalKeyboardKey, int> _named = {
 };
 
 /// The X11 keysym of the character [point]; null for a control code.
-int? _ofCharacter(int point) => switch (point) {
+int? keysymOfCharacter(int point) => switch (point) {
   < 0x20 || (>= 0x7f && < 0xa0) => null,
   // Latin-1 stands for itself.
   < 0x100 => point,
@@ -95,9 +95,10 @@ int? keysymOf(KeyEvent event) {
   if (_named[key] case final named?) return named;
   final character = event.character;
   if (character != null && character.isNotEmpty) {
-    if (_ofCharacter(character.runes.first) case final keysym?) return keysym;
+    final keysym = keysymOfCharacter(character.runes.first);
+    if (keysym != null) return keysym;
   }
   // The id of a key that writes a character is that character, in lower case.
   final id = key.keyId;
-  return id <= 0x10ffff ? _ofCharacter(id) : null;
+  return id <= 0x10ffff ? keysymOfCharacter(id) : null;
 }

@@ -66,6 +66,7 @@ class PlayedCollection implements Collection {
               ? own
               : {'kind': 'host', 'id': connection.parent},
         },
+      if (connection.via case final via?) 'via': {'value': via, 'by': own},
       'secrets': {
         for (final MapEntry(:key, :value)
             in (connection.secrets ?? const {}).entries)

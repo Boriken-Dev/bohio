@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'keyboard.dart';
 import 'keysyms.dart';
 import 'picture.dart';
 import 'pointer.dart';
@@ -33,6 +34,7 @@ class DesktopView extends StatefulWidget {
     this.cursor = SystemMouseCursors.basic,
     this.pointer,
     this.onRoom,
+    this.keyboard,
   });
 
   final DesktopPicture picture;
@@ -61,6 +63,9 @@ class DesktopView extends StatefulWidget {
 
   /// How much room there is for the picture, in pixels of this screen: at first, and each time it becomes another.
   final void Function(int width, int height)? onRoom;
+
+  /// The keyboard of a phone, whose keys are told as any other's, with 0 for their number. Null: none comes up.
+  final DesktopKeyboard? keyboard;
 
   @override
   State<DesktopView> createState() => _DesktopViewState();
@@ -91,6 +96,26 @@ class _DesktopViewState extends State<DesktopView> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.keyboard?.addListener(_keyboard);
+  }
+
+  DesktopTyping? _typing;
+
+  /// Has the phone's keyboard up, or away, as it should be now.
+  void _keyboard() {
+    final keyboard = widget.keyboard;
+    if (keyboard == null ||
+        !keyboard.shown ||
+        widget.onKey == null ||
+        !_focus.hasFocus) {
+      _typing?.detach();
+      _typing = null;
+      return;
+    }
+    (_typing ??= DesktopTyping(keyboard, (keysym) {
+      widget.onKey?.call(keysym, 0, true);
+      widget.onKey?.call(keysym, 0, false);
+    })).attach(View.of(context).viewId);
   }
 
   @override
@@ -98,6 +123,16 @@ class _DesktopViewState extends State<DesktopView> with WidgetsBindingObserver {
     super.didUpdateWidget(old);
     // What was pressed is let go where it was pressed.
     if (old.onKey != null && widget.onKey == null) _letKeysGo(old.onKey);
+    if (old.keyboard != widget.keyboard) {
+      old.keyboard?.removeListener(_keyboard);
+      widget.keyboard?.addListener(_keyboard);
+      _typing?.detach();
+      _typing = null;
+    }
+    if (old.keyboard != widget.keyboard ||
+        (old.onKey == null) != (widget.onKey == null)) {
+      _keyboard();
+    }
   }
 
   // The focus stays where it is when the person goes to another window or program, and no key-up comes.
@@ -123,6 +158,8 @@ class _DesktopViewState extends State<DesktopView> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.keyboard?.removeListener(_keyboard);
+    _typing?.detach();
     _drawn.dispose();
     _own?.dispose();
     super.dispose();
@@ -276,6 +313,7 @@ class _DesktopViewState extends State<DesktopView> with WidgetsBindingObserver {
         onKeyEvent: _key,
         onFocusChange: (has) {
           if (!has) _letGo();
+          _keyboard();
         },
         child: _region(
           taken: taken,

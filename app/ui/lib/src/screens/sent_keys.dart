@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../sessions/session.dart';
 
 const _control = 0xffe3;
@@ -26,6 +28,12 @@ final List<SentKeys> sentKeys = [
   for (var place = 0; place < 6; place++)
     (name: 'Ctrl+Alt+F${place + 1}', keysyms: [_control, _alt, _f1 + place]),
 ];
+
+/// Whether this device draws a keyboard on its screen, which nothing but a text field brings up by itself.
+bool get drawsKeyboard => switch (defaultTargetPlatform) {
+  TargetPlatform.android || TargetPlatform.iOS => true,
+  _ => false,
+};
 
 /// The keys that can be held for the next one.
 const heldKeys = {

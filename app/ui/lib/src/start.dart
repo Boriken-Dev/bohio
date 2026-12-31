@@ -1,4 +1,45 @@
+import 'package:flutter/widgets.dart';
+
 import 'core/core.dart';
+
+/// The addresses that other apps ask the system to open, such as `ssh://host` in a page.
+///
+/// Anybody can make such a link, so it is shown to the person and nothing is opened by it.
+class SystemLinks extends ChangeNotifier with WidgetsBindingObserver {
+  /// Listens from now on. It has to come before the app's own widgets, which would take a link for one of their pages.
+  SystemLinks() {
+    final binding = WidgetsBinding.instance..addObserver(this);
+    _take(Uri.tryParse(binding.platformDispatcher.defaultRouteName));
+  }
+
+  static const _schemes = {'ssh', 'vnc', 'rdp', 'telnet'};
+
+  /// The last one that nobody took yet.
+  String? take() {
+    final link = _link;
+    _link = null;
+    return link;
+  }
+
+  String? _link;
+
+  bool _take(Uri? link) {
+    if (link == null || !_schemes.contains(link.scheme)) return false;
+    _link = '$link';
+    notifyListeners();
+    return true;
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) =>
+      Future.value(_take(routeInformation.uri));
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+}
 
 /// What the app is told to do as it starts.
 ///

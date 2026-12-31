@@ -32,6 +32,7 @@ Future<void> main(List<String> arguments) async {
   final sessions = Sessions(core);
   if (requestOf(arguments) case final request?) sessions.open(request);
   final phone = Platform.isAndroid || Platform.isIOS;
+  final links = phone ? SystemLinks() : null;
   final notifier = phone ? null : AppNotifier(appName: brand.name);
   WindowsHost.run(
     BohioUi(
@@ -40,6 +41,7 @@ Future<void> main(List<String> arguments) async {
       television: arguments.contains('--television'),
       notifier: notifier,
       starts: claim is OneAppFirst ? claim.starts : null,
+      links: links,
     ),
     mainWindow: phone
         ? null
@@ -90,6 +92,7 @@ class BohioUi extends StatefulWidget {
     this.television = false,
     this.notifier,
     this.starts,
+    this.links,
   });
 
   final Sessions sessions;
@@ -106,6 +109,9 @@ class BohioUi extends StatefulWidget {
 
   /// The later starts of the app.
   final Stream<SecondStart>? starts;
+
+  /// The addresses that other apps ask to open.
+  final SystemLinks? links;
 
   @override
   State<BohioUi> createState() => _BohioUiState();
@@ -186,6 +192,7 @@ class _BohioUiState extends State<BohioUi> {
         notices: _notices,
         notifier: widget.notifier,
         starts: widget.starts,
+        links: widget.links,
       ),
     ),
   );

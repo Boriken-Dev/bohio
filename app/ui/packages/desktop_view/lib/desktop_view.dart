@@ -4,6 +4,7 @@
 /// X11 keysyms and in one mask of buttons.
 library;
 
+export 'src/keyboard.dart' show DesktopKeyboard;
 export 'src/keysyms.dart' show keysymOf;
 export 'src/picture.dart' show DesktopPicture, DesktopPointer;
 export 'src/pointer.dart' show DesktopButtons;

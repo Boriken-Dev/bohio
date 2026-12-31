@@ -281,6 +281,7 @@ void main() {
       WidgetTester tester, {
       bool Function(KeyEvent)? leaves,
       FocusNode? focus,
+      DesktopKeyboard? keyboard,
     }) async {
       told = [];
       final picture = await screen(tester, 8, 6);
@@ -291,6 +292,7 @@ void main() {
             autofocus: true,
             focusNode: focus,
             leaves: leaves,
+            keyboard: keyboard,
             onKey: (keysym, _, down) => told.add((keysym, down)),
           ),
         ),
@@ -380,6 +382,62 @@ void main() {
       await tester.pump();
       expect(told.skip(2), [(0x61, true), (0x61, false)]);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+    });
+
+    testWidgets('what a phone\'s keyboard types is pressed and let go', (
+      tester,
+    ) async {
+      final keyboard = DesktopKeyboard();
+      addTearDown(keyboard.dispose);
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await show(tester, focus: focus, keyboard: keyboard);
+      expect(tester.testTextInput.isVisible, isFalse);
+      keyboard.raise();
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      void type(String text, [TextRange composing = TextRange.empty]) =>
+          tester.testTextInput.updateEditingValue(
+            TextEditingValue(text: text, composing: composing),
+          );
+      final empty = tester.testTextInput.editingState!['text'] as String;
+      List<int> pressed() {
+        final keys = [
+          for (final (keysym, down) in told)
+            if (down) keysym,
+        ];
+        expect(told.length, keys.length * 2);
+        told.clear();
+        return keys;
+      }
+
+      type('${empty}aé');
+      expect(pressed(), [0x61, 0xe9]);
+      type('${empty}a');
+      expect(pressed(), [0xff08]);
+      // Put together from several keys, it is typed once.
+      type(
+        '${empty}ak',
+        TextRange(start: empty.length + 1, end: empty.length + 2),
+      );
+      expect(pressed(), isEmpty);
+      type('${empty}aか');
+      expect(pressed(), [0x0100304b]);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      expect(pressed(), [0xff0d]);
+      // There is always something left to take away.
+      type('');
+      expect(pressed(), everyElement(0xff08));
+      expect(tester.testTextInput.editingState!['text'], empty);
+
+      focus.unfocus();
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isFalse);
+      focus.requestFocus();
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.closeConnection();
+      expect(keyboard.shown, isFalse);
     });
 
     testWidgets("the app's own keys are left to it", (tester) async {

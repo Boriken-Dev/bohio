@@ -16,6 +16,7 @@ class ConnectForm extends StatefulWidget {
     required this.onKeep,
     required this.onSettings,
     this.isFirst = false,
+    this.address,
   });
 
   final Core core;
@@ -30,12 +31,15 @@ class ConnectForm extends StatefulWidget {
   /// Whether a remote starts here, as nothing beside it is there to start at.
   final bool isFirst;
 
+  /// What the box begins with.
+  final String? address;
+
   @override
   State<ConnectForm> createState() => _ConnectFormState();
 }
 
 class _ConnectFormState extends State<ConnectForm> {
-  final _address = TextEditingController();
+  late final _address = TextEditingController(text: widget.address);
 
   /// What the person chose, if they did.
   OpenSurface? _chosen;

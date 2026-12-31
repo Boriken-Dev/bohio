@@ -19,6 +19,7 @@ class SearchView extends StatefulWidget {
     required this.onOpened,
     required this.onKeep,
     required this.onLeads,
+    required this.onMoved,
     required this.onChoose,
     this.about,
     this.tools = const [],
@@ -42,6 +43,9 @@ class SearchView extends StatefulWidget {
 
   /// Looks at the machines that one leads to; null while nothing can be kept.
   final void Function(Machine machine, WayLeads leads)? onLeads;
+
+  /// Gives a connection that is kept the address its machine has now; null while nothing can be kept.
+  final void Function(Connection kept, Way way)? onMoved;
 
   /// Shows a connection that is kept.
   final ValueChanged<Connection> onChoose;
@@ -277,6 +281,14 @@ class _SearchViewState extends State<SearchView> {
     return null;
   }
 
+  /// Whether [kept] is of [row] and states another place than the one this [way] has now.
+  static bool _isNewPlace(Connection kept, Machine row, Way way) =>
+      way.open != null &&
+      kept.found == row.id &&
+      kept.address != null &&
+      kept.scheme == schemeOf(way.address) &&
+      !leadsTo(kept, way.address);
+
   void _open(Way way) {
     final open = way.open;
     if (open == null) return;
@@ -317,6 +329,14 @@ class _SearchViewState extends State<SearchView> {
           icon: Icons.bookmark_outlined,
           onPressed: () => widget.onChoose(kept),
         ),
+      if (widget.onMoved case final moved? when kept != null)
+        for (final way in ways)
+          if (_isNewPlace(kept, row, way))
+            ShellMenuItem(
+              label: 'Give ${kept.name} the address ${showHidden(way.address)}',
+              icon: Icons.sync,
+              onPressed: () => moved(kept, way),
+            ),
       if (widget.onKeep case final keep?)
         for (final way in ways)
           if (way.open != null)
