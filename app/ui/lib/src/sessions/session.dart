@@ -379,6 +379,12 @@ class TerminalSession extends Session {
   }
 }
 
+/// Where a pointer move that was not made yet goes.
+class _Move {
+  _Move(this.to);
+  (int, int) to;
+}
+
 /// The screen of another machine.
 class DesktopSession extends Session {
   DesktopSession._(super.core, super.request, super.kept, super.once)
@@ -419,6 +425,8 @@ class DesktopSession extends Session {
 
   @override
   void _opened() {
+    _buttons = 0;
+    _move = null;
     _held.clear();
     ownPointer.forget();
     _locks = null;
@@ -494,8 +502,37 @@ class DesktopSession extends Session {
   @override
   void _watched() => _held.clear();
 
-  void pointer(int x, int y, int buttons) =>
-      unawaited(act((session) => session.pointer(x, y, buttons)));
+  /// The buttons of the last that was asked of the pointer.
+  int _buttons = 0;
+
+  /// The move that waits for its turn; null once it is made, or something else was asked after it.
+  _Move? _move;
+
+  /// Moves the pointer. While a move waits, a later one with the same buttons takes its place; what presses or lets go a
+  /// button is always made.
+  void pointer(int x, int y, int buttons) {
+    final moves = buttons == _buttons;
+    _buttons = buttons;
+    if (moves && _move != null) {
+      _move!.to = (x, y);
+      return;
+    }
+    final move = _Move((x, y));
+    unawaited(
+      act((session) {
+        if (identical(_move, move)) _move = null;
+        return session.pointer(move.to.$1, move.to.$2, buttons);
+      }),
+    );
+    if (moves) _move = move;
+  }
+
+  // What is asked after a move stays after it.
+  @override
+  Future<void> act(Future<void> Function(CoreSession session) what) {
+    _move = null;
+    return super.act(what);
+  }
 
   /// Asks for the whole picture again.
   void refresh() => unawaited(act((session) => session.refresh()));
