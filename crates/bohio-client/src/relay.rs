@@ -72,7 +72,6 @@ impl State {
 enum Next {
     Message(Vec<u8>),
     Finish,
-    Idle,
     Done,
 }
 
@@ -210,23 +209,32 @@ impl Relay {
         true
     }
 
-    fn next_outbound(&self, wait: Duration) -> Next {
+    fn next_outbound(&self) -> Next {
         let mut state = self.lock();
-        if let Some(message) = state.outbound.pop_front() {
-            state.outbound_bytes -= message.len();
-            self.changed.notify_all();
-            return Next::Message(message);
+        loop {
+            if let Some(message) = state.outbound.pop_front() {
+                state.outbound_bytes -= message.len();
+                self.changed.notify_all();
+                return Next::Message(message);
+            }
+            if state.finish_requested && !state.finish_sent {
+                state.finish_sent = true;
+                return Next::Finish;
+            }
+            // A peer that finished and left the stream open is still read from, so this side's sending goes on.
+            if state.closed.is_some() || !(state.inbound_end.is_none() || state.half_open()) {
+                return Next::Done;
+            }
+            state = self.wait(state, None).0;
         }
-        if state.finish_requested && !state.finish_sent {
-            state.finish_sent = true;
-            return Next::Finish;
+    }
+
+    /// Waits until the relay was closed or its stream has ended.
+    fn until_over(&self) {
+        let mut state = self.lock();
+        while state.closed.is_none() && (state.inbound_end.is_none() || state.half_open()) {
+            state = self.wait(state, None).0;
         }
-        // A peer that finished and left the stream open is still read from, so this side's sending goes on.
-        if state.closed.is_some() || !(state.inbound_end.is_none() || state.half_open()) {
-            return Next::Done;
-        }
-        drop(self.wait(state, Some(Instant::now() + wait)));
-        Next::Idle
     }
 
     /// What the writer closes the stream with when it is done, if the relay was closed with a reason.
@@ -404,23 +412,29 @@ where
     }
     {
         let relay = Arc::clone(&relay);
-        scope.spawn(move || write_side(&relay, &*stream, poll));
+        scope.spawn(move || {
+            write_side(&relay, &*stream);
+            // The reader may wait on the stream without a limit, and nothing else tells it that the relay was closed.
+            relay.until_over();
+            stream.wake();
+        });
     }
     relay
 }
 
-/// Moves what the stream receives into the relay.
+/// Moves what the stream receives into the relay. A stream that cannot be woken is asked every `poll` whether to go on.
 fn read_side<C: LinkStream + ?Sized>(
     relay: &Relay,
     stream: &C,
     poll: Duration,
     ended: impl Fn(&C) -> Option<StreamEnd>,
 ) {
+    let limit = (!stream.can_wake()).then_some(poll);
     loop {
         if relay.is_closed_by_user() {
             return;
         }
-        match stream.receive(Some(poll)) {
+        match stream.receive(limit) {
             Ok(Some(message)) => {
                 if !relay.push_inbound(message) {
                     return;
@@ -465,9 +479,9 @@ fn after_finish<C: LinkStream + ?Sized>(
 }
 
 /// Moves what the relay's writer queued onto the stream.
-fn write_side<C: LinkStream + ?Sized>(relay: &Relay, stream: &C, poll: Duration) {
+fn write_side<C: LinkStream + ?Sized>(relay: &Relay, stream: &C) {
     loop {
-        match relay.next_outbound(poll) {
+        match relay.next_outbound() {
             Next::Message(message) => loop {
                 match stream.send(&message) {
                     Ok(()) => break,
@@ -484,7 +498,6 @@ fn write_side<C: LinkStream + ?Sized>(relay: &Relay, stream: &C, poll: Duration)
                     return relay.fail_outbound(failure);
                 }
             }
-            Next::Idle => {}
             Next::Done => {
                 if let Some((reason, text)) = relay.take_close_with() {
                     stream.close_with(reason, &text);
