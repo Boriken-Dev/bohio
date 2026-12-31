@@ -222,7 +222,7 @@ impl Link {
         self.ask(&Asking::write(writing), within)
     }
 
-    /// The vaults the peer lets this machine know of. A peer of an earlier build answers refused.
+    /// The vaults the peer lets this machine know of.
     ///
     /// # Errors
     ///

@@ -1,8 +1,7 @@
 //! The kinds: a provider of secrets, and what its host lends it.
 //!
-//! The kinds' names are here and nowhere else. Slot order is the interface: a new slot is appended as a later
-//! generation with a default body. Every call blocks; a host calls from a thread of its own, never from an async
-//! worker.
+//! The kinds' names are here and nowhere else. Slot order is the interface, and a slot not every provider has gets a
+//! default body. Every call blocks; a host calls from a thread of its own, never from an async worker.
 
 use guatiao::Value;
 use guatiao::library::ProviderError;
@@ -30,7 +29,6 @@ pub trait Host: Send + Sync {
     /// Makes one HTTP exchange and answers a [`Fetched`](crate::Fetched) as a value, in memory that is wiped. What is
     /// sent and allowed is as [`Fetch`] says; a server that cannot be reached, the time limit and the size limit are
     /// faults told apart by [`error`](crate::error). The default: unsupported, from a host that offers no network.
-    #[guatiao(since = 1)]
     #[sensitive]
     fn fetch(&self, fetch: Fetch) -> Result<Value, ProviderError> {
         let _ = fetch;
@@ -126,7 +124,6 @@ pub trait SecretProvider: Send + Sync {
     /// The places its items sit in (folders, organisations, collections), beneath the one asked, each with what
     /// it is and, when cheap, how many items sit directly in it: so an empty folder shows and a tree is drawn
     /// without listing every item. The default: unsupported, for a provider whose items sit nowhere.
-    #[guatiao(since = 1)]
     fn places(&self, request: Placing, host: &dyn Host) -> Result<Placed, ProviderError> {
         let _ = (request, host);
         Err(unsupported("this provider keeps no places"))
@@ -136,7 +133,6 @@ pub trait SecretProvider: Send + Sync {
     /// keys cannot be read out (a token, a remote signer). An algorithm the key does not have, and one whose hash
     /// is SHA-1, is answered `refused`. The default: unsupported, for a provider whose keys are read; its host
     /// signs with the key's field instead.
-    #[guatiao(since = 2)]
     fn sign(&self, request: Signing, host: &dyn Host) -> Result<Signed, ProviderError> {
         let _ = (request, host);
         Err(unsupported("this provider does not sign"))
@@ -145,7 +141,6 @@ pub trait SecretProvider: Send + Sync {
     /// The vaults it reaches: what each is called, whether it can be read, what the caller may do there and, where the
     /// provider can be sure, which vault it is wherever it is kept. Asked without opening anything and without a person. The
     /// default: unsupported, for a provider that is one vault and knows no more of it than `state` says.
-    #[guatiao(since = 3)]
     fn vaults(&self, request: Vaulting, host: &dyn Host) -> Result<Vaulted, ProviderError> {
         let _ = (request, host);
         Err(unsupported("this provider does not tell its vaults"))

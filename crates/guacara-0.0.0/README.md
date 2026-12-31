@@ -58,7 +58,7 @@ cargo add guacara --git https://github.com/Boriken-Dev/guacara
 | `ssh-agent` | `guacara::ssh_agent`: the SSH agent protocol over those keys; implies `sign` | a host that serves an SSH agent | off |
 | `peers` | `guacara::peers`: that agent, reads and changes for paired machines; implies `ssh-agent` | a host that serves other machines | off |
 | `serve` | `guacara::serve`: letting programs of this computer in, a person asked, and serving them, paired machines and SSH clients from a host's own settings; implies `peers` (`sysinfo`) | a program that shares its vaults | off |
-| `near` | `guacara::near`: telling the local network that this machine shares vaults, and hearing which others do (mDNS); implies `peers` (`mdns-sd`, `sysinfo`) | a host that finds machines to pair with | off |
+| `near` | `guacara::near`: telling the local network that this machine shares vaults, and hearing which others do (mDNS; `batey`, `mdns-sd`, `sysinfo`) | a host that finds machines to pair with | off |
 
 A default build depends on `guacara-api`, `guatiao` and `tracing` only.
 

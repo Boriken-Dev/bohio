@@ -24,16 +24,13 @@ pub const KINDS: &[guatiao::library::kind::Describe];  // both kinds, for kind_d
 
 | Kind | `NAME` | `OBJECT` | `FLOOR_HASH` |
 | --- | --- | --- | --- |
-| `dyn SecretProvider` | `guacara_secrets` | no | 3050769312 |
-| `dyn Host` | `guacara_host` | yes | 557659212 |
+| `dyn SecretProvider` | `guacara_secrets` | no | 1338228883 |
+| `dyn Host` | `guacara_host` | yes | 1691643206 |
 
-**Generation 0 is frozen.** A kind grows only by appending slots with a default body and `#[guatiao(since = N)]`,
-and a model only by adding fields that default; any other change to a signature or a slot's place changes the floor
-hash and every built provider is refused at load. A later generation has a hash of its own (`Kind::GENERATIONS`),
-pinned by `tests/contract.rs`: `guacara_host` generation 1 (`fetch`) is 1691643206; `guacara_secrets` generation 1
-(`places`) is 599644807 and generation 2 (`sign`) 2914243595. A
-host or provider built before a generation runs that slot's default body. The hash covers the spelling of signatures, not the fields of the models; the
-models' required keys are pinned by `tests/contract.rs` too.
+**Each kind is one generation until a release.** A new slot is appended with a default body, so a provider without it
+compiles unchanged. Any change to a slot changes the floor hash, and a provider built before it is refused at load
+with that reason: build both sides from one revision. The hash covers the spelling of signatures, not the fields of
+the models, which grow by fields that default; `tests/contract.rs` pins the hashes and the models' required keys.
 
 `include/guacara.kinds.json` is the kinds' description and `include/guacara.schemas.json` holds each model's schema
 by name (for script SDKs); the contract test compares both with this build, and
@@ -318,8 +315,8 @@ page a `Listing` asks for from infos in the order of their ids, starting after `
 ## What a provider says of its settings (`guacara_api::SettingUse`)
 
 ```rust
-pub enum SettingUse { MachineId, MachineAddress, MachineCertificate, MachineIdentity, InstallationId, DemonstrationItems }   // non_exhaustive; Copy
-SettingUse::KEY == "x-guacara-use";   SettingUse::{MACHINE_ID, MACHINE_ADDRESS, MACHINE_CERTIFICATE, MACHINE_IDENTITY, INSTALLATION_ID, DEMONSTRATION_ITEMS}: &str
+pub enum SettingUse { MachineId, MachineAddress, MachineCertificate, MachineIdentity, InstallationId, MakesStore, DemonstrationItems }   // non_exhaustive; Copy
+SettingUse::KEY == "x-guacara-use";   SettingUse::{MACHINE_ID, MACHINE_ADDRESS, MACHINE_CERTIFICATE, MACHINE_IDENTITY, INSTALLATION_ID, MAKES_STORE, DEMONSTRATION_ITEMS}: &str
 SettingUse::word(self) -> &'static str
 SettingUse::find(self, schema: &Value) -> Option<String>   // the name of the top-level setting said to be for this
 ```
@@ -327,8 +324,8 @@ SettingUse::find(self, schema: &Value) -> Option<String>   // the name of the to
 A host never compares a provider's id. A provider writes `#[schema(annotate("x-guacara-use", SettingUse::MACHINE_ID))]` on
 a setting a host can do more for than draw a field: the id and the address of the paired machine it asks (a host offers
 the machines it is paired with in place of both), the file of this machine's identity (a host fills in its own), the
-UUID a server knows this installation by (a host keeps one and fills it in where it is left out), the
-items themselves (it keeps nothing: for demonstrations, which a release does not offer). A provider that writes none is
+UUID a server knows this installation by (a host keeps one and fills it in where it is left out), whether it makes its
+store where there is none (a host turns it on for one a person adds), the items themselves (it keeps nothing: for demonstrations, which a release does not offer). A provider that writes none is
 drawn from its schema like any other.
 
 A provider whose settings hold a secret marks each setting that decides who receives it, and whether it goes in the

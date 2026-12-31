@@ -9,10 +9,10 @@ with the source at <https://github.com/Boriken-Dev/coqui-transport>.
 | `tokio` | `asynch::{AsyncChannel, AsyncConnector, AsyncListener, BoxFuture, StreamChannel, StreamChannelBuilder, StreamChannelParts, StreamChannelSettings}`, `asynch::prelude::StreamChannelSettingsSetters`, `Duplex` as `AsyncRead`/`AsyncWrite`, `AsyncConnector for tcp::Connector`, `AsyncListener for tokio::net::TcpListener`; on `tokio` with `io-util`, `net`, `sync`, `time` | async transports | off |
 | `process` | module `process`: `Launch`, `Exit`, `ErrorOutput`, `ProcessSettings`, `ProcessParts`, `ProcessBuilder`, `Process`, `Control`, `Diagnostics`, `Connector`, `RunSettings`, `RunSettingsSetters`, `Output`, `Limit`; `zeroize`, `rustix` (Unix) and `win32job` (Windows) | spawned child processes, programs run to their end | off |
 
-MSRV Rust 1.89. A default build depends on `coqui-builder` (by revision, with its `derive` feature: the settings types' description, fill, setters and builders, and `NonDefault`) and nothing beyond `std`. Version `0.0.0-alpha.0`, not published; the API may change in
+MSRV Rust 1.89. A default build depends on `coqui-builder` (by revision, with its `derive` feature: the settings types' description, fill, setters and builders, and `NonDefault`) and, on Unix, `libc` for its error numbers. Version `0.0.0-alpha.0`, not published; the API may change in
 any release before 1.0. The default build compiles for `wasm32-unknown-unknown`; `--features tokio` does not (tokio's `net`).
 
-Imports: the root holds `Channel`, `Datagrams`, `Delivery`, `Failure`, `Capabilities`, `Carrier`, `Connector`, `Listener`, `NonDefault`,
+Imports: the root holds `Channel`, `Datagrams`, `Delivery`, `Failure`, `Capabilities`, `Carrier`, `Connector`, `Listener`, `ListenFault`, `NonDefault`,
 `Duplex`, `Halves`, `Interrupt`, `Split`, `StreamChannel`, `StreamChannelBuilder`, `StreamChannelParts`, `StreamChannelSettings`. Public modules: `prelude`, `frame` (with `frame::versioned`), `memory`, `mux`, `stdio`,
 `tcp`, `asynch` (feature `tokio`), `process` (feature `process`).
 
@@ -127,9 +127,27 @@ pub trait Connector { type Connection; type Error: core::error::Error;
     fn connect(&self, timeout: Duration) -> Result<Self::Connection, Self::Error>; }
 pub trait Listener { type Connection; type Error: core::error::Error;
     fn accept(&self) -> Result<Self::Connection, Self::Error>; }
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ListenFault { Connection, Resources, Listener }           // all there are: not non_exhaustive
+impl ListenFault { pub fn of(error: &std::io::Error) -> Self; }    // whose failure an error of accepting is
 ```
 
 Kept apart from channels: a transport implements only what it has. A connection is not an authenticated peer.
+
+What a host does when a listener gave no connection:
+
+| `ListenFault` | What it is | The host |
+| --- | --- | --- |
+| `Connection` | one connection was refused, broke or went away | goes on, at once |
+| `Resources` | no descriptor or memory left; the connection stays queued | waits, then goes on |
+| `Listener` | the listener's own failure | ends: it takes nothing more |
+
+`of` reads an error of `accept`, not of binding or of a connection already taken. By kind: aborted, reset, interrupted, timed
+out and would-block (nothing waiting on a non-blocking listener) are `Connection`; out of memory is `Resources`. By number:
+on Linux and Android `ENETDOWN`, `EPROTO`, `ENOPROTOOPT`, `EHOSTDOWN`, `ENONET`, `EHOSTUNREACH`, `EOPNOTSUPP`, `ENETUNREACH`
+(pending errors of the new socket, accept(2)) and `EPERM` (a firewall rule) are `Connection`; on other Unix systems `EPROTO`
+is. `EMFILE`, `ENFILE`, `ENOBUFS` and Windows `WSAEMFILE`, `WSAENOBUFS` are `Resources`. Anything else is `Listener`.
 
 ## Streams (crate root)
 
@@ -267,7 +285,6 @@ impl Frame { pub fn new(kind, channel, sequence, payload: impl Into<Vec<u8>>) ->
              pub fn decode(bytes: &[u8]) -> Result<Frame, DecodeError>; }              // checks: length, version, checksum, kind, payload
 pub enum DecodeError { Short, Version(u8), Checksum, Kind(u8), Payload }               // non_exhaustive, Copy, Error
 pub fn crc32c(bytes: &[u8]) -> u32;                                                    // check value of "123456789": 0xE3069283
-pub mod tagged { pub const MESSAGE: u8 = 0; pub const DATAGRAM: u8 = 1; }             // the legacy wrapper's one-byte tag
 
 // mux
 pub struct Mux;  pub struct MuxChannel;  // must_use, Debug; dropping the last handle (a Mux or any MuxChannel) closes everything
@@ -278,19 +295,18 @@ impl Mux {
     pub const DEFAULT_RECEIVED_BYTES: usize;  /* 16 MiB */  pub const DEFAULT_UNOPENED_BYTES: usize;  /* 64 KiB */  pub const DEFAULT_MAX_DAMAGED: usize;  /* 8 */
     pub fn start<T: Channel + 'static>(carrier: T) -> io::Result<Mux>;               // default settings; two threads
     pub fn single<T: Channel + 'static>(carrier: T) -> io::Result<MuxChannel>;        // channels = 1, then channel 0 (a frame for another number is a breach)
-    pub fn legacy<T: Channel + 'static>(carrier: T) -> io::Result<MuxChannel>;        // the explicit wrapper: Framing::Tagged, one tag byte, both ends wrap
     pub fn channel(&self, number: u16) -> Result<MuxChannel, OpenError>;              // a number is taken once, never reused
     pub fn counters(&self) -> Counters;  pub fn close(&self);                         // close: every channel, queue written, carrier closed once, threads ended, all within send_limit; repeatable
 }
 impl MuxChannel { pub const fn number(&self) -> u16;  pub fn counters(&self) -> Counters; }                                // implements Channel, with datagrams() = Some, Delivery::OverStream
 pub struct Counters { pub corrupt: u64, pub lost_datagrams: u64 }                      // non_exhaustive; frames dropped for a bad checksum; gaps in the datagram count
 pub enum OpenError { Number, InUse, Closed }                                          // non_exhaustive, Copy, Error
-pub enum Framing { Versioned, Tagged }  pub enum DatagramDrop { Oldest, Newest }      // non_exhaustive, Leaf: lowercase names in text
+pub enum DatagramDrop { Oldest, Newest }                                             // non_exhaustive, Leaf: lowercase names in text
 // Derived by coqui_builder::Builder from MuxParts<T: Channel + 'static> (settings + input `carrier`); the setters are inherent methods of MuxBuilder<T>.
 impl<T> MuxBuilder<T> { pub fn new() -> Self;  pub fn carrier(self, T) -> Self;
-    pub fn framing / channels / max_message / pending / queued_bytes / received_bytes / unopened_bytes / max_damaged / send_limit / max_datagram / datagram_queue / datagram_pending / datagram_drop(..) -> Self;
+    pub fn channels / max_message / pending / queued_bytes / received_bytes / unopened_bytes / max_damaged / send_limit / max_datagram / datagram_queue / datagram_pending / datagram_drop(..) -> Self;
     pub fn fill(self, Partial<MuxSettings>) -> Self;  pub fn non_defaults(&self) -> Vec<NonDefault>;  pub fn build(self) -> Result<Mux, BuildError<io::Error>>; }
-#[non_exhaustive] pub struct MuxSettings { pub framing, pub channels: usize, pub max_message: usize, pub pending: usize, pub queued_bytes: usize,
+#[non_exhaustive] pub struct MuxSettings { pub channels: usize, pub max_message: usize, pub pending: usize, pub queued_bytes: usize,
     pub received_bytes: usize, pub unopened_bytes: usize, pub max_damaged: usize,
     pub send_limit: Duration, pub max_datagram: usize, pub datagram_queue: usize, pub datagram_pending: usize, pub datagram_drop: DatagramDrop }   // Describe; Default = the DEFAULT_ constants
 ```
@@ -320,9 +336,6 @@ raise it above that. Each `MuxChannel` is a `Channel`: `send` queues (the queue 
 - **A breach ends everything** with `Failure::Protocol` and closes the carrier: a frame shorter than 12 bytes, another version, an unknown kind,
   a close with a payload, a channel number not below `channels`. A message over `max_message` that the carrier admitted fails only its
   channel; one over the carrier's own bound ends the carrier and so the multiplexer. A panic in either thread ends it with `Failure::Cancelled`.
-- **`Mux::legacy`**: for an operator who controls both ends of a legacy-codec link: one byte before every message and datagram (`0`, `1`),
-  one channel, no sequence, checksum or close frame: closing the channel (or its failing) flushes and closes the carrier, which is how the peer learns.
-  Both ends MUST wrap; an unwrapped peer is misread by one byte.
 
 ## Adapters
 

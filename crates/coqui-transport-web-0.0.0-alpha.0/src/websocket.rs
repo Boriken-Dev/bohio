@@ -35,11 +35,14 @@ use coqui_transport::{Capabilities, Carrier, Datagrams, Delivery};
 
 use crate::fallback::Kind;
 use crate::frame::{self, WS_DATAGRAMS_PROTOCOL, WsPart};
-use crate::pump::{Abandon, Admission, Cancel, Feed, Inbox, Limits, Reading, bind_failure, inbox};
+use crate::pump::{
+    Abandon, Admission, Cancel, Feed, Inbox, Limits, ListenError, Reading, bind_failure,
+    first_pending, inbox, origin_allowed,
+};
 #[cfg(feature = "webrtc")]
 use crate::webrtc::{Climb, Plan, Port, Settings};
 use coqui_builder::{Builder, Describe, NonDefault};
-use coqui_transport::Failure;
+use coqui_transport::{Failure, ListenFault};
 
 /// How often a listener looks for a connection.
 const POLL: Duration = Duration::from_millis(10);
@@ -2058,7 +2061,7 @@ pub struct Listener {
     tls: Option<Arc<ServerConfig>>,
     limits: Limits,
     frames: Frames,
-    origins: Vec<alloc::string::String>,
+    origins: Option<Vec<alloc::string::String>>,
     settings: ListenerSettings,
     admission: Option<Admission>,
     #[cfg(feature = "webrtc")]
@@ -2132,10 +2135,10 @@ pub struct ListenerSettings {
     /// The bounds of channels this listener accepts.
     #[map(default = ListenerSettings::default().limits)]
     pub limits: Limits,
-    /// Refuses a browser whose `Origin` is not listed. A request with no `Origin` is not a browser and is unaffected. An empty
-    /// list checks nothing; identity still has to be proven afterwards.
-    #[map(default = ListenerSettings::default().origins)]
-    pub origins: Vec<alloc::string::String>,
+    /// The origins whose pages may connect. `None`, the default, allows any; a list allows the origins in it and a request that
+    /// names none, as one from outside a browser does, so an empty list refuses every request that names an origin. Identity
+    /// still has to be proven afterwards.
+    pub origins: Option<Vec<alloc::string::String>>,
     /// Serves plain WebSocket beyond loopback, such as on `0.0.0.0` for a trusted network: unencrypted and unauthenticated, so
     /// anyone on the path reads and changes it. Off by default, and it changes nothing with TLS.
     #[map(default = ListenerSettings::default().plain_beyond_loopback)]
@@ -2245,25 +2248,32 @@ impl Listener {
         self.socket.local_addr().map_err(|e| io_failure(&e))
     }
 
-    /// Waits for one connection and completes its handshake within the handshake limit.
+    /// Waits for one connection and completes its handshake within the handshake limit. A source admission refuses is passed
+    /// over and the wait goes on.
     ///
     /// # Errors
     ///
     /// [`Failure::Timeout`] when no connection arrived within `timeout`, or a handshake took too long;
-    /// [`Failure::Permission`] for a refused origin; otherwise why the handshake failed.
+    /// [`Failure::Permission`] for a refused origin; otherwise why the handshake or the listener failed. With no descriptor or
+    /// memory for a connection it pauses briefly before it says so; [`next`](Self::next) tells that apart from the rest.
     pub fn accept(&self, timeout: Option<Duration>) -> Result<Channel, Failure> {
-        self.next(timeout)?.handshake()
+        first_pending(timeout, |left| self.next(left))?.handshake()
     }
 
     /// Waits for one connection and returns it before its handshake, so a server can run handshakes on threads of its
-    /// own and one slow peer cannot hold the others up. A source [`admission`](ListenerBuilder::admission) denies never appears.
+    /// own and one slow peer cannot hold the others up. `None` when no connection came within `timeout`.
     ///
     /// # Errors
     ///
-    /// [`Failure::Timeout`] when no connection arrived within `timeout`.
-    pub fn next(&self, timeout: Option<Duration>) -> Result<Pending, Failure> {
-        let (tcp, peer) = self.next_socket(timeout)?;
-        Ok(Pending {
+    /// A [`ListenError`], whose [`fault`](ListenError::fault) says what to do. [`ListenFault::Connection`]: one connection was
+    /// not taken (a source [`admission`](ListenerBuilder::admission) refuses, as [`Failure::Permission`], or one that broke
+    /// before it was taken), so ask again. [`ListenFault::Resources`]: no descriptor or memory for it; it stays queued, so
+    /// wait, then ask again. [`ListenFault::Listener`]: the listener takes nothing more.
+    pub fn next(&self, timeout: Option<Duration>) -> Result<Option<Pending>, ListenError> {
+        let Some((tcp, peer)) = self.next_socket(timeout)? else {
+            return Ok(None);
+        };
+        Ok(Some(Pending {
             tcp,
             peer,
             cancel: Arc::default(),
@@ -2273,10 +2283,13 @@ impl Listener {
             origins: self.origins.clone(),
             #[cfg(feature = "webrtc")]
             webrtc: self.webrtc.clone(),
-        })
+        }))
     }
 
-    fn next_socket(&self, timeout: Option<Duration>) -> Result<(TcpStream, SocketAddr), Failure> {
+    fn next_socket(
+        &self,
+        timeout: Option<Duration>,
+    ) -> Result<Option<(TcpStream, SocketAddr)>, ListenError> {
         let deadline = timeout.map(|limit| Instant::now() + limit);
         loop {
             match self.socket.accept() {
@@ -2286,16 +2299,22 @@ impl Listener {
                         .as_ref()
                         .is_none_or(|admit| admit.admits(source))
                     {
-                        return Ok((tcp, source));
+                        return Ok(Some((tcp, source)));
                     }
+                    return Err(ListenError::REFUSED);
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                        return Err(Failure::Timeout);
+                        return Ok(None);
                     }
                     thread::sleep(POLL);
                 }
-                Err(error) => return Err(io_failure(&error)),
+                Err(error) => {
+                    return Err(ListenError {
+                        fault: ListenFault::of(&error),
+                        failure: io_failure(&error),
+                    });
+                }
             }
         }
     }
@@ -2309,7 +2328,7 @@ pub struct Pending {
     tls: Option<Arc<ServerConfig>>,
     limits: Limits,
     frames: Frames,
-    origins: Vec<alloc::string::String>,
+    origins: Option<Vec<alloc::string::String>>,
     #[cfg(feature = "webrtc")]
     webrtc: Option<Port>,
 }
@@ -2451,13 +2470,12 @@ impl Pending {
                         HeaderValue::from_static(WS_DATAGRAMS_PROTOCOL),
                     );
                 }
-                let origin = request.headers().get("origin").map(HeaderValue::to_str);
-                let allowed = origins.is_empty()
-                    || match origin {
-                        None => true,
-                        Some(Ok(origin)) => origins.iter().any(|allowed| allowed == origin),
-                        Some(Err(_)) => false,
-                    };
+                let allowed = match request.headers().get("origin").map(HeaderValue::to_str) {
+                    None => true,
+                    Some(Ok(origin)) => origin_allowed(origins.as_deref(), origin),
+                    // No list holds an origin that is not text.
+                    Some(Err(_)) => origins.is_none(),
+                };
                 if allowed {
                     Ok(response)
                 } else {
@@ -2532,6 +2550,24 @@ impl Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listener_that_can_take_nothing_more_says_it_ended() {
+        let address = SocketAddr::from(([127, 0, 0, 1], 0));
+        let mut listener = Listener::builder(address, ServerTls::Plain)
+            .build()
+            .unwrap();
+        // A socket bound and not listening refuses `accept`, as one whose listening ended does.
+        let socket =
+            socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+        socket.bind(&address.into()).unwrap();
+        socket.set_nonblocking(true).unwrap();
+        listener.socket = socket.into();
+        let wait = Some(Duration::from_secs(5));
+        let error = listener.next(wait).unwrap_err();
+        assert_eq!(error.fault, ListenFault::Listener, "{error}");
+        assert_eq!(listener.accept(wait).map(|_| ()), Err(error.failure));
+    }
 
     #[test]
     fn only_a_rejected_certificate_reads_as_one() {

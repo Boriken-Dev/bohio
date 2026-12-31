@@ -5,7 +5,7 @@ extern crate alloc;
 
 use core::fmt;
 use core::time::Duration;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -199,13 +199,21 @@ impl FileStore {
             Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
             _ => PathBuf::from("."),
         };
-        Some(if !directory.is_dir() {
-            Closed::NoDirectory
-        } else if self.create {
-            Closed::NotMade
-        } else {
-            Closed::NoFile
-        })
+        // One folder may be made with the file. More that is missing is a disk that is not there, not a new place.
+        let can_be_made = |dir: &Path| match dir.parent() {
+            Some(above) if above.as_os_str().is_empty() => true,
+            Some(above) => above.is_dir(),
+            None => false,
+        };
+        Some(
+            if !directory.is_dir() && !(self.create && can_be_made(&directory)) {
+                Closed::NoDirectory
+            } else if self.create {
+                Closed::NotMade
+            } else {
+                Closed::NoFile
+            },
+        )
     }
 
     /// The file open, opening it with the key when the instance has one and was not locked by hand; or why not.

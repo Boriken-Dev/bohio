@@ -28,8 +28,7 @@ pub struct RemoteSettings { pub address: String, pub peer: String /* sha256:... 
   says that it may have been done. `state` is always unlocked: the locks are
   the other machine's, and an item behind one answers `Unavailable` ("locked at the other machine").
 - `vaults`: the other side's, each `name` what its items' ids begin with, with what this machine may do with all of it. One
-  behind a lock there is `Unavailable`; one of which this machine was given single items has no `id` and no act. An earlier build
-  on the other side answers `Refused`.
+  behind a lock there is `Unavailable`; one of which this machine was given single items has no `id` and no act.
 - An item's id is `<their instance>/<their item>`, so a reference escapes the slash: `secret:desk/vault%2Fgithub#password`.
 - `Refused`: not granted, not confirmed, or the machine at `address` is not `peer`. `Unreachable`: not there, the link
   ended, or no answer within 150 seconds (or the caller's `deadline_ms`).

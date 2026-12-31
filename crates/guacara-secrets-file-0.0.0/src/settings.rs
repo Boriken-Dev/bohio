@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use guacara_api::SettingUse;
 use guacara_api::guatiao::{FromValue, Schema, Secret, ToValue};
 
 /// What an instance of the file provider is built from.
@@ -15,11 +16,12 @@ pub struct FileSettings {
         format = "new-file-path"
     )]
     pub path: PathBuf,
-    /// Whether the instance offers `set_up` to make the file when it is not there. Default false: a missing file
-    /// makes the instance unavailable.
+    /// Whether the instance offers `set_up` to make the file when it is not there, and its folder when that alone is missing.
+    /// Default false: a missing file makes the instance unavailable.
     #[schema(
         title = "Offer to make the file",
-        description = "Turn this on for a new vault: when the file is not there you are asked for a password and it is made."
+        description = "Turn this on for a new vault: when the file is not there you are asked for a password and it is made.",
+        annotate("x-guacara-use", SettingUse::MAKES_STORE)
     )]
     #[map(default)]
     pub create: bool,

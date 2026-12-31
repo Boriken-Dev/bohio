@@ -1,6 +1,6 @@
-# cabuya/. at 958a0b4f9a3c65eb849e90abfbd1a59344fa03fa, with what it inherits written out.
+# cabuya/. at 3a14c251fb7bb125a6e805ab30acce9545238caf, with what it inherits written out.
 bin = [{ name = "cabuya", path = "src/bin/cabuya/main.rs", required-features = ["cli"] }]
-test = [{ name = "cli", required-features = ["cli"] }, { name = "pairing", required-features = ["sealed"] }, { name = "interop", required-features = ["sealed", "forward"] }, { name = "asked", required-features = ["sealed"] }, { name = "shared", required-features = ["sealed"] }, { name = "session_limit", required-features = ["sealed"] }, { name = "storage", required-features = ["sealed"] }, { name = "packed", required-features = ["pack"] }, { name = "started", required-features = ["stdio"], harness = false }]
+test = [{ name = "cli", required-features = ["cli"] }, { name = "pairing", required-features = ["sealed"] }, { name = "asked", required-features = ["sealed"] }, { name = "shared", required-features = ["sealed"] }, { name = "session_limit", required-features = ["sealed"] }, { name = "storage", required-features = ["sealed"] }, { name = "packed", required-features = ["pack"] }, { name = "started", required-features = ["stdio"], harness = false }]
 [package]
 name = "cabuya"
 description = "A proven link between two peers, and named streams over it: any protocol, no agent library"
@@ -39,7 +39,7 @@ cli = ["sealed", "forward", "places", "tcp", "pipe", "websocket", "webtransport"
 serde_json = "1"
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
+rev = "294c3784e8f802c70fc050b250d6da5024b13b16"
 default-features = false
 [dependencies.miniz_oxide]
 version = "0.9"
@@ -48,7 +48,7 @@ features = ["with-alloc"]
 optional = true
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2"
+rev = "02f191f389a6f92e4cd000c18f2393216843b556"
 optional = true
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
@@ -56,12 +56,12 @@ rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 optional = true
 [dependencies.coqui-peer-webcrypto]
 git = "https://github.com/Boriken-Dev/coqui-peer-webcrypto"
-rev = "e96bb073884deedf5fb5d23642c6a806d818b50c"
+rev = "3df628d16a81f1c84d8e8b280db8f4f1cee847c7"
 features = ["pin"]
 optional = true
 [dependencies.coqui-peer-noise]
 git = "https://github.com/Boriken-Dev/coqui-peer-noise"
-rev = "64b75740ad3f2a138584d0e427b259f9c918e07a"
+rev = "3d856489fb5e0742ea237bd56348a28073bbfd8d"
 features = ["pin"]
 optional = true
 [dependencies.guamo]
@@ -70,20 +70,20 @@ rev = "0bc9afc725172314c0cb9cab02890a4f084b4047"
 optional = true
 [dependencies.coqui-transport-pipe]
 git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
-rev = "6828cf7f8ef78bbf00eb308152dc44daa6d9a8b8"
+rev = "73dd923ff72140a09eac79bb6a684701579797e7"
 features = ["channel"]
 optional = true
 [dependencies.coqui-transport-serial]
 git = "https://github.com/Boriken-Dev/coqui-transport-serial"
-rev = "b5e8011628857576e1cc3f602e157c25d874fa30"
+rev = "21a0fc17a0264addf329513d1c834313b6dfdb45"
 optional = true
 [dependencies.coqui-transport-web]
 git = "https://github.com/Boriken-Dev/coqui-transport-web"
-rev = "796ef0bba925861dd892b2920183240efb863c48"
+rev = "d29a684b99e2131c36bd650d2e6e1ced017d9a49"
 optional = true
 [dependencies.coqui-peer-tls]
 git = "https://github.com/Boriken-Dev/coqui-peer-tls"
-rev = "54284147fd7202742c5091e471a7851e5bf5cb94"
+rev = "f49e881ecbf1845ff141d29b209048bfffd3544f"
 features = ["platform-roots"]
 optional = true
 [dependencies.rustls]
@@ -117,15 +117,6 @@ proptest = "1"
 version = "0.9"
 default-features = false
 features = ["with-alloc"]
-[dev-dependencies.coqui-transport-previous]
-package = "coqui-transport"
-git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "2601da58de9cac8f635060e4746864e9b238c6c5"
-default-features = false
-[dev-dependencies.agentic-peer]
-package = "coqui-agentic-peer"
-git = "https://github.com/Boriken-Dev/agentic-peer"
-rev = "f45938e8cede85a2a2e00afedea1b4944f7c8a67"
 [lints]
 [lints.rust]
 missing_docs = "warn"

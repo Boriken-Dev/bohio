@@ -17,7 +17,7 @@ Development documentation lives with the source at <https://github.com/Boriken-D
 | `ssh-agent` | `guacara::ssh_agent`: the SSH agent protocol over those keys, on a Unix socket or a Windows named pipe (`ssh-agent-lib`, `ssh-encoding`, `coqui-transport-pipe`); implies `sign` | off |
 | `peers` | `guacara::peers`: what paired machines may use, served over `guacara-link`; implies `ssh-agent` and `share` | off |
 | `serve` | `guacara::serve`: letting programs in and serving, over a `Keeper` the host gives; implies `peers` (`sysinfo`) | off |
-| `near` | `guacara::near`: announcing on the local network and hearing who does (mDNS); implies `peers` (`mdns-sd`, `sysinfo`) | off |
+| `near` | `guacara::near`: announcing on the local network and hearing who does (mDNS; `batey`, `mdns-sd`, `sysinfo`) | off |
 | `share` | `Builder::shares`: an instance that is locked here is read through the desktop app of this user (`guacara-link`) | off |
 
 MSRV 1.89, edition 2024. A default build depends on `guacara-api`, `guatiao` (feature `load`) and `tracing`. The crate

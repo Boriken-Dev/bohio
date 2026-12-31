@@ -35,14 +35,40 @@ use crate::endpoint::CertificatePin;
 use crate::fallback::Kind;
 use crate::frame::{self, Decoder};
 use crate::pump::{
-    Abandon, Admission, Cancel, Feed, Inbox, Limits, Reading, Refused, bind_failure, inbox,
+    Abandon, Admission, Cancel, Feed, Inbox, Limits, ListenError, Reading, Refused, bind_failure,
+    first_pending, inbox, origin_allowed,
 };
 #[cfg(feature = "webrtc")]
 use crate::webrtc::Port;
 use coqui_builder::{Describe, NonDefault};
-use coqui_transport::Failure;
+use coqui_transport::{Failure, ListenFault};
 
 const READ_CHUNK: usize = 16 * 1024;
+
+/// What a peer may send on one stream ahead of its reader: 100 Mbit/s over a round trip of 100 ms, which is quinn's default.
+const STREAM_WINDOW: u32 = 1_250_000;
+
+/// What a peer may send ahead of the readers of all its streams, so what a connection holds of them whatever their number. The
+/// channel's stream must only ever wait for its own window. quinn announces a window again once an eighth of it was read, so
+/// the peer's view of this one is up to 187,500 bytes behind: with [`STREAM_WINDOW`] that leaves 62,500 for HTTP/3's streams.
+const CONNECTION_WINDOW: u32 = 1_500_000;
+
+/// The bidirectional streams a client has open at once: its CONNECT request and the channel's stream, both for the whole
+/// session. One counts until both its directions ended.
+const CLIENT_BIDIRECTIONAL: u32 = 2;
+
+/// A server opens none: HTTP/3 has no use for one (RFC 9114 section 6.1), and the channel's stream is its client's.
+const SERVER_BIDIRECTIONAL: u32 = 0;
+
+/// The unidirectional streams either end has open at once: HTTP/3's control stream and QPACK's two for the whole session, and
+/// room for streams of reserved types (RFC 9114 section 6.2.3), which end as they are refused.
+const UNIDIRECTIONAL: u32 = 8;
+
+/// Bytes of datagrams held until they are read, the oldest going first: about 200 of the size a common path carries.
+const DATAGRAM_BUFFER: usize = 256 * 1024;
+
+/// Bytes held of a connection whose handshake has not been started: a few times the packets a client opens with.
+const UNSTARTED_BUFFER: u64 = 64 * 1024;
 
 fn runtime() -> Result<Arc<Runtime>, Failure> {
     Builder::new_multi_thread()
@@ -209,6 +235,8 @@ impl Channel {
                     .collect()
             });
         let connection = Arc::new(connection);
+        let refusing = Arc::clone(&connection);
+        handle.spawn(async move { refuse_streams(&refusing).await });
         // Through a port, a finished handshake is what keeps a relay from being replaced, and the connection's end is what ends it.
         #[cfg(feature = "webrtc")]
         if let Some(port) = &port {
@@ -311,6 +339,17 @@ impl Datagrams for QuicDatagrams {
 
     fn delivery(&self) -> Delivery {
         Delivery::Unreliable
+    }
+}
+
+/// Refuses every unidirectional stream the peer opens in the session, and returns why the connection ended. No channel reads one,
+/// and unread it would keep its part of [`CONNECTION_WINDOW`]: dropped, it asks the peer to stop and gives back what was sent.
+async fn refuse_streams(connection: &Connection) -> ConnectionError {
+    loop {
+        match connection.accept_uni().await {
+            Ok(stream) => drop(stream),
+            Err(ended) => return ended,
+        }
     }
 }
 
@@ -574,10 +613,18 @@ impl Mtu {
         Ok(())
     }
 
-    /// The QUIC transport configuration for these sizes, otherwise quinn's defaults, which are wtransport's too.
-    fn transport(&self) -> quinn::TransportConfig {
+    /// The QUIC transport configuration for these sizes and for a peer that opens `bidirectional` streams at once. What it does
+    /// not set is quinn's default, which is wtransport's too.
+    fn transport(&self, bidirectional: u32) -> quinn::TransportConfig {
         let mut transport = quinn::TransportConfig::default();
-        transport.initial_mtu(self.initial).min_mtu(self.min);
+        transport
+            .stream_receive_window(STREAM_WINDOW.into())
+            .receive_window(CONNECTION_WINDOW.into())
+            .max_concurrent_bidi_streams(bidirectional.into())
+            .max_concurrent_uni_streams(UNIDIRECTIONAL.into())
+            .datagram_receive_buffer_size(Some(DATAGRAM_BUFFER))
+            .initial_mtu(self.initial)
+            .min_mtu(self.min);
         if self.discovery {
             let mut search = quinn::MtuDiscoveryConfig::default();
             search.upper_bound(self.upper_bound);
@@ -795,7 +842,7 @@ impl Dialer {
         };
         config
             .quic_config_mut()
-            .transport_config(Arc::new(self.mtu.transport()));
+            .transport_config(Arc::new(self.mtu.transport(SERVER_BIDIRECTIONAL)));
         if let Some(address) = address {
             config.set_dns_resolver(Resolved(address));
         }
@@ -1069,7 +1116,7 @@ pub struct Listener {
     address: SocketAddr,
     limits: Limits,
     mtu: Mtu,
-    origins: Vec<alloc::string::String>,
+    origins: Option<Vec<alloc::string::String>>,
     admission: Option<Admission>,
     runtime: Arc<Runtime>,
     #[cfg(feature = "webrtc")]
@@ -1138,10 +1185,10 @@ pub struct ListenerSettings {
     /// The bounds of channels this listener accepts.
     #[map(default = ListenerSettings::default().limits)]
     pub limits: Limits,
-    /// Refuses a browser whose `Origin` is not listed. A request with no `Origin` is not a browser and is unaffected. An empty
-    /// list checks nothing; identity still has to be proven afterwards.
-    #[map(default = ListenerSettings::default().origins)]
-    pub origins: Vec<alloc::string::String>,
+    /// The origins whose pages may connect. `None`, the default, allows any; a list allows the origins in it and a request that
+    /// names none, as one from outside a browser does, so an empty list refuses every request that names an origin. Identity
+    /// still has to be proven afterwards.
+    pub origins: Option<Vec<alloc::string::String>>,
     /// The UDP payload sizes this listener's connections use and whether they search for a larger one. See [`Mtu`].
     #[map(default = ListenerSettings::default().mtu)]
     pub mtu: Mtu,
@@ -1236,7 +1283,8 @@ impl Listener {
             .build();
         config
             .quic_config_mut()
-            .transport_config(Arc::new(mtu.transport()));
+            .transport_config(Arc::new(mtu.transport(CLIENT_BIDIRECTIONAL)))
+            .incoming_buffer_size(UNSTARTED_BUFFER);
         let (endpoint, quic) = std::net::UdpSocket::bind(address)
             .and_then(|socket| server_endpoint(&runtime, socket, &config))
             .map_err(|error| match error.kind() {
@@ -1251,7 +1299,7 @@ impl Listener {
             address,
             limits: Limits::default(),
             mtu: Mtu::default(),
-            origins: Vec::new(),
+            origins: None,
             admission: None,
             runtime,
             #[cfg(feature = "webrtc")]
@@ -1280,7 +1328,8 @@ impl Listener {
         config.quic_config_mut().validation_token_config(tokens);
         config
             .quic_config_mut()
-            .transport_config(Arc::new(mtu.transport()));
+            .transport_config(Arc::new(mtu.transport(CLIENT_BIDIRECTIONAL)))
+            .incoming_buffer_size(UNSTARTED_BUFFER);
         let (endpoint, quic) = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
             .and_then(|socket| server_endpoint(&runtime, socket, &config))
             .map_err(|_| Failure::Unsupported)?;
@@ -1292,7 +1341,7 @@ impl Listener {
             address: port.local_addr(),
             limits: Limits::default(),
             mtu: Mtu::default(),
-            origins: Vec::new(),
+            origins: None,
             admission: None,
             runtime,
             port: Some(port.clone()),
@@ -1335,36 +1384,50 @@ impl Listener {
         self.address
     }
 
-    /// Waits for one session and its first stream, within the handshake limit once a session arrives.
+    /// Waits for one session and its first stream, within the handshake limit once a session arrives. A source admission
+    /// refuses is passed over and the wait goes on.
     ///
     /// # Errors
     ///
     /// [`Failure::Timeout`] when no session arrived within `timeout` or a handshake took too long;
-    /// [`Failure::Permission`] for a refused origin; otherwise why the session failed.
+    /// [`Failure::Permission`] for a refused origin; otherwise why the session or the listener failed.
     pub fn accept(&self, timeout: Option<Duration>) -> Result<Channel, Failure> {
-        self.next(timeout)?.handshake()
+        first_pending(timeout, |left| self.next(left))?.handshake()
     }
 
     /// Waits for one session from a validated source and returns it before its handshake, so a server can run handshakes on
     /// threads of its own. UDP sources are forgeable, so a source is sent to retry first, and only then judged by admission.
+    /// `None` when none came within `timeout`.
     ///
     /// # Errors
     ///
-    /// [`Failure::Timeout`] when none arrived within `timeout`.
-    pub fn next(&self, timeout: Option<Duration>) -> Result<Pending, Failure> {
+    /// A [`ListenError`], whose [`fault`](ListenError::fault) says what to do. [`ListenFault::Connection`]: a source admission
+    /// refuses, as [`Failure::Permission`], so ask again. [`ListenFault::Listener`]: the endpoint ended, as it does for good
+    /// when its UDP socket fails, so the listener takes nothing more. The system's error is not to be had by then, so no
+    /// [`ListenFault::Resources`] is told here. On a [`Binding::Port`] the public socket is the port's, whose failures the
+    /// listener does not see: it then only answers `None`.
+    pub fn next(&self, timeout: Option<Duration>) -> Result<Option<Pending>, ListenError> {
         let deadline = timeout.map(|limit| std::time::Instant::now() + limit);
         loop {
             let incoming = match deadline {
                 Some(deadline) => {
                     let left = deadline.saturating_duration_since(std::time::Instant::now());
-                    self.runtime
-                        .block_on(bounded(left, self.endpoint.accept()))
-                        .map_err(|_| Failure::Timeout)?
+                    let waited = self.runtime.block_on(bounded(left, self.endpoint.accept()));
+                    let Ok(incoming) = waited else {
+                        return Ok(None);
+                    };
+                    incoming
                 }
                 None => self.runtime.block_on(self.endpoint.accept()),
-            }
-            // The listener holds its endpoint open, so it ends only with the runtime.
-            .ok_or(Failure::PathLost)?;
+            };
+            // quinn ends an endpoint's driver on a receive error of its socket, keeps the error to its log, and from then on
+            // answers no connection.
+            let Some(incoming) = incoming else {
+                return Err(ListenError {
+                    fault: ListenFault::Listener,
+                    failure: Failure::PathLost,
+                });
+            };
             if !incoming.remote_address_validated() {
                 // Only a source already validated cannot be sent to retry, and this one was not.
                 let _ = incoming.retry();
@@ -1374,10 +1437,10 @@ impl Listener {
             let source = self.source(seen);
             if !self.admits(source) {
                 incoming.refuse();
-                continue;
+                return Err(ListenError::REFUSED);
             }
             let local = self.local_of(&incoming);
-            return Ok(Pending {
+            return Ok(Some(Pending {
                 incoming,
                 peer: source.unwrap_or(seen),
                 local,
@@ -1392,7 +1455,7 @@ impl Listener {
                 runtime: Arc::clone(&self.runtime),
                 #[cfg(feature = "webrtc")]
                 port: self.port.clone(),
-            });
+            }));
         }
     }
 }
@@ -1406,7 +1469,7 @@ pub struct Pending {
     cancel: Arc<Abandon>,
     stop: Arc<Notify>,
     limits: Limits,
-    origins: Vec<alloc::string::String>,
+    origins: Option<Vec<alloc::string::String>>,
     runtime: Arc<Runtime>,
     #[cfg(feature = "webrtc")]
     port: Option<Port>,
@@ -1498,8 +1561,7 @@ impl Pending {
                 () = &mut stopped => return Err(Failure::Cancelled),
             };
             if let Some(origin) = request.origin()
-                && !origins.is_empty()
-                && !origins.iter().any(|allowed| allowed == origin)
+                && !origin_allowed(origins.as_deref(), origin)
             {
                 request.forbidden().await;
                 return Err(Failure::Permission);
@@ -1510,6 +1572,7 @@ impl Pending {
             };
             let streams = tokio::select! {
                 streams = connection.accept_bi() => streams,
+                ended = refuse_streams(&connection) => Err(ended),
                 () = &mut stopped => {
                     connection.close(VarInt::from_u32(0), b"");
                     return Err(Failure::Cancelled);
@@ -1544,6 +1607,21 @@ impl Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listener_whose_endpoint_closed_says_it_ended() {
+        let address = SocketAddr::from(([127, 0, 0, 1], 0));
+        let listener = Listener::builder(address, unserved()).build().unwrap();
+        listener.endpoint.close(quinn::VarInt::from_u32(0), b"");
+        let ended = ListenError {
+            fault: ListenFault::Listener,
+            failure: Failure::PathLost,
+        };
+        for wait in [Some(Duration::from_secs(5)), None] {
+            assert_eq!(listener.next(wait).map(|_| ()), Err(ended), "{wait:?}");
+        }
+        assert_eq!(listener.accept(None).map(|_| ()), Err(Failure::PathLost));
+    }
 
     #[test]
     fn a_certificate_alert_reads_as_one_and_no_other_alert_does() {

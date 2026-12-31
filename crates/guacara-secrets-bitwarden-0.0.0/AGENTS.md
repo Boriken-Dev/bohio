@@ -7,7 +7,7 @@ Development documentation lives with the source at <https://github.com/Boriken-D
 No Cargo features. MSRV 1.89, edition 2024. Depends on `guacara-api`, `guatiao-serde` (to read the server's JSON) and
 RustCrypto crates (AES-256-CBC, HMAC-SHA256, PBKDF2, HKDF, Argon2id, RSA-OAEP, SHA-1/256/512). The crate forbids
 `unsafe`, opens no socket and starts no process: every exchange with the server goes through the `Host` the caller
-passes (`fetch`, the `guacara_host` kind's generation 1).
+passes (`fetch` of the `guacara_host` kind).
 
 ```rust
 #[derive(Provider)]   // id "bitwarden", name "Bitwarden", config = BitwardenSettings

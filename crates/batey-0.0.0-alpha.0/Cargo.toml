@@ -1,4 +1,4 @@
-# batey/. at b53c492cf4291b9c6acc6318c9be6b50f3cd788d, with what it inherits written out.
+# batey/. at 32ed533bd012bdcb18b1014ba15533fda77eff1c, with what it inherits written out.
 [package]
 name = "batey"
 description = "Sharing a store between programs and machines: who may do what, asking a person, and a list that changes"
@@ -19,13 +19,13 @@ place = ["dep:coqui-transport-pipe"]
 [dependencies]
 [dependencies.coqui-access]
 git = "https://github.com/Boriken-Dev/coqui-access"
-rev = "0b5a8d1f158f5b12e287941f40c72b8e8a90eb39"
+rev = "9fde5fa8de7cf2fe4d221813007737faa60d1bb4"
 [dependencies.coqui-access-acl]
 git = "https://github.com/Boriken-Dev/coqui-access"
-rev = "0b5a8d1f158f5b12e287941f40c72b8e8a90eb39"
+rev = "9fde5fa8de7cf2fe4d221813007737faa60d1bb4"
 [dependencies.coqui-transport-pipe]
 git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
-rev = "6828cf7f8ef78bbf00eb308152dc44daa6d9a8b8"
+rev = "73dd923ff72140a09eac79bb6a684701579797e7"
 optional = true
 [dependencies.mdns-sd]
 version = "0.23"

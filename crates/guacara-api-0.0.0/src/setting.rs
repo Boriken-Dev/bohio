@@ -36,6 +36,9 @@ pub enum SettingUse {
     /// The id this installation of the host gives a server, a UUID and no secret: a host makes one, keeps it and fills it in
     /// where the settings have none, so that the server sees one device and not a new one at every start.
     InstallationId,
+    /// Whether the provider makes its store where there is none yet, off when absent: a host turns it on for a store a person
+    /// adds, who may turn it off again.
+    MakesStore,
     /// The items themselves, written into the settings: the provider keeps nothing, and is for demonstrations.
     DemonstrationItems,
 }
@@ -53,6 +56,8 @@ impl SettingUse {
     pub const MACHINE_IDENTITY: &str = "machine_identity";
     /// The word of [`SettingUse::InstallationId`].
     pub const INSTALLATION_ID: &str = "installation_id";
+    /// The word of [`SettingUse::MakesStore`].
+    pub const MAKES_STORE: &str = "makes_store";
     /// The word of [`SettingUse::DemonstrationItems`].
     pub const DEMONSTRATION_ITEMS: &str = "demonstration_items";
 
@@ -65,6 +70,7 @@ impl SettingUse {
             Self::MachineCertificate => Self::MACHINE_CERTIFICATE,
             Self::MachineIdentity => Self::MACHINE_IDENTITY,
             Self::InstallationId => Self::INSTALLATION_ID,
+            Self::MakesStore => Self::MAKES_STORE,
             Self::DemonstrationItems => Self::DEMONSTRATION_ITEMS,
         }
     }

@@ -1,4 +1,4 @@
-# coqui-transport-web/. at 796ef0bba925861dd892b2920183240efb863c48, with what it inherits written out.
+# coqui-transport-web/. at d29a684b99e2131c36bd650d2e6e1ced017d9a49, with what it inherits written out.
 example = [{ name = "echo", required-features = ["websocket", "webtransport"] }, { name = "ladder", required-features = ["webrtc"] }]
 test = [{ name = "ladder", required-features = ["webrtc"] }, { name = "ladder_idle", required-features = ["webrtc"] }, { name = "ladder_peers", required-features = ["webrtc"] }]
 [package]
@@ -33,7 +33,7 @@ rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 features = ["derive"]
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
+rev = "294c3784e8f802c70fc050b250d6da5024b13b16"
 default-features = false
 [dependencies.tungstenite]
 version = "0.30"

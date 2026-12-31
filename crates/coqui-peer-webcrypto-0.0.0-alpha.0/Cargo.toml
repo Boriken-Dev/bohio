@@ -1,4 +1,4 @@
-# coqui-peer-webcrypto/. at e96bb073884deedf5fb5d23642c6a806d818b50c, with what it inherits written out.
+# coqui-peer-webcrypto/. at 3df628d16a81f1c84d8e8b280db8f4f1cee847c7, with what it inherits written out.
 test = [{ name = "pair", required-features = ["pin"] }]
 [package]
 name = "coqui-peer-webcrypto"
@@ -24,7 +24,7 @@ pin = ["coqui-peer/pin"]
 [dependencies]
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2"
+rev = "02f191f389a6f92e4cd000c18f2393216843b556"
 [dependencies.p256]
 version = "0.14"
 default-features = false
@@ -67,7 +67,7 @@ tempfile = "3"
 toml = "=1.1.8"
 [dev-dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2"
+rev = "02f191f389a6f92e4cd000c18f2393216843b556"
 features = ["folder"]
 [dev-dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"

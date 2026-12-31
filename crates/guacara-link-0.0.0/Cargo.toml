@@ -1,4 +1,4 @@
-# guacara/crates/guacara-link at d1223b3cd64585896a4887da81ae7ad78f187e28, with what it inherits written out.
+# guacara/crates/guacara-link at f354cd53f63bf9cbd29f7fd6661f0783383b38fb, with what it inherits written out.
 [package]
 name = "guacara-link"
 description = "The paired link between two Guácaras: who may connect, and the SSH agent protocol and questions about secrets over it"
@@ -19,24 +19,24 @@ serial = ["cabuya/serial"]
 path = "crates/guacara-api"
 [dependencies.batey]
 git = "https://github.com/Boriken-Dev/batey"
-rev = "b53c492cf4291b9c6acc6318c9be6b50f3cd788d"
+rev = "32ed533bd012bdcb18b1014ba15533fda77eff1c"
 features = ["place"]
 [dependencies.cabuya]
 git = "https://github.com/Boriken-Dev/cabuya"
-rev = "958a0b4f9a3c65eb849e90abfbd1a59344fa03fa"
+rev = "3a14c251fb7bb125a6e805ab30acce9545238caf"
 default-features = false
 features = ["sealed", "places", "tcp", "pipe"]
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
+rev = "294c3784e8f802c70fc050b250d6da5024b13b16"
 default-features = false
 [dependencies.coqui-transport-pipe]
 git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
-rev = "6828cf7f8ef78bbf00eb308152dc44daa6d9a8b8"
+rev = "73dd923ff72140a09eac79bb6a684701579797e7"
 features = ["channel"]
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2"
+rev = "02f191f389a6f92e4cd000c18f2393216843b556"
 features = ["folder"]
 [dependencies.anycfg]
 git = "https://github.com/jose-pr/anycfg-rs"

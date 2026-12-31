@@ -1,4 +1,4 @@
-# coqui-transport/. at c8b3829786393f89f34b892d223a394d9af1e7d1, with what it inherits written out.
+# coqui-transport/. at 294c3784e8f802c70fc050b250d6da5024b13b16, with what it inherits written out.
 test = [{ name = "asynch", required-features = ["tokio"] }, { name = "stdio", harness = false }, { name = "process", harness = false, required-features = ["process"] }, { name = "process_settings", required-features = ["process"] }]
 example = [{ name = "async_tcp", required-features = ["tokio"] }]
 [package]
@@ -42,6 +42,9 @@ optional = true
 [target]
 [target."cfg(unix)"]
 [target."cfg(unix)".dependencies]
+[target."cfg(unix)".dependencies.libc]
+version = "0.2"
+default-features = false
 [target."cfg(unix)".dependencies.rustix]
 version = "1"
 default-features = false

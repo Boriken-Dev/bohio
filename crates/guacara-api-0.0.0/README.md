@@ -95,9 +95,8 @@ the description other languages generate their kinds from, and `include/guacara.
 schema by name, for script SDKs. A change to a kind or a model changes them: regenerate both with
 `GUACARA_WRITE_KINDS=1 cargo test -p guacara-api --features testing --test contract`.
 
-Generation 0 is frozen: a kind grows only by appending slots with a default body and `#[guatiao(since = N)]`, and a
-model only by adding fields that default. Each later generation's hash is pinned beside the floor hash: the host
-kind's generation 1 adds `fetch`, an HTTP exchange made by the host.
+Each kind is one generation until a release: a new slot is appended with a default body, and a model grows by fields
+that default. A provider built before a slot changed is refused at load, with that reason.
 
 ### Releasing
 

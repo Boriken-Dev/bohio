@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-source-remote at 79c9a64b01e60d3d44edd3fdc5939d329a4fec40, with what it inherits written out.
+# guatiao/crates/guatiao-source-remote at 59714ff29dde2e8a1213852ddb50d562cb200518, with what it inherits written out.
 bin = [{ name = "guatiao-remote-server", path = "src/bin/guatiao-remote-server.rs" }]
 example = [{ name = "datagram_echo", required-features = ["webtransport"] }]
 [package]
@@ -54,7 +54,7 @@ git = "https://github.com/jose-pr/anycfg-rs"
 rev = "840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1"
 [dependencies.coqui-peer-psk]
 git = "https://github.com/Boriken-Dev/coqui-peer-psk"
-rev = "99161ea6b42a7a2d4e97f0c9f4fe753e5bb1b256"
+rev = "4d2dbefd2e5b3593e4e529c2c76ccabafa703b57"
 optional = true
 [dependencies.sha2]
 version = "0.10"
@@ -69,11 +69,11 @@ optional = true
 features = ["serde"]
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2"
+rev = "02f191f389a6f92e4cd000c18f2393216843b556"
 optional = true
 [dependencies.coqui-peer-tls]
 git = "https://github.com/Boriken-Dev/coqui-peer-tls"
-rev = "54284147fd7202742c5091e471a7851e5bf5cb94"
+rev = "f49e881ecbf1845ff141d29b209048bfffd3544f"
 optional = true
 features = ["generate", "serde", "acl"]
 [dependencies.rustls]
@@ -96,7 +96,7 @@ version = "0.9"
 optional = true
 [dependencies.coqui-transport-web]
 git = "https://github.com/Boriken-Dev/coqui-transport-web"
-rev = "796ef0bba925861dd892b2920183240efb863c48"
+rev = "d29a684b99e2131c36bd650d2e6e1ced017d9a49"
 optional = true
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
@@ -107,7 +107,7 @@ version = "2.5"
 optional = true
 [dependencies.cabuya]
 git = "https://github.com/Boriken-Dev/cabuya"
-rev = "958a0b4f9a3c65eb849e90abfbd1a59344fa03fa"
+rev = "3a14c251fb7bb125a6e805ab30acce9545238caf"
 default-features = false
 features = ["places"]
 optional = true
@@ -146,10 +146,10 @@ path = "../../examples/shelf_kind"
 path = "../../examples/shelf_kind/born"
 [dev-dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2"
+rev = "02f191f389a6f92e4cd000c18f2393216843b556"
 [dev-dependencies.coqui-peer-tls]
 git = "https://github.com/Boriken-Dev/coqui-peer-tls"
-rev = "54284147fd7202742c5091e471a7851e5bf5cb94"
+rev = "f49e881ecbf1845ff141d29b209048bfffd3544f"
 features = ["generate"]
 [dev-dependencies.rustls]
 version = "0.23"

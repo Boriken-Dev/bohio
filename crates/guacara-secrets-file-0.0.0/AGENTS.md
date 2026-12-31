@@ -35,7 +35,7 @@ base64. It touches no file.
 - **State.** `describe` says it lists, looks, writes, locks, acts and keeps places (`can_place`,
   `can_write_places`). `state` answers:
   - open: unlocked, with the actions `add_password`, `change_password` and `remove_password` and `locks_in`;
-  - the file's directory is not there: unavailable;
+  - the file's directory is not there: unavailable, unless `create` is set and the directory above it is there;
   - the file is not there and `create` is set: locked, `takes_secret` false, with the action `set_up`; `unlock`
     answers `Locked` and every item call answers `Locked`;
   - the file is not there and `create` is not set: unavailable;
@@ -75,7 +75,7 @@ Each takes a Guatiao map, described by the action's form. An action with an item
 
 | Action | Offered | Input | Answers |
 | --- | --- | --- | --- |
-| `set_up` | the file is not there and `create` is set | `password` | done, and the instance is open; `Conflict` when the file is there |
+| `set_up` | the file is not there and `create` is set | `password` | done, and the instance is open, the file's directory made too where it alone was missing; `Conflict` when the file is there |
 | `add_password` | open | `label`, `password` | done; `Conflict` when a slot has the label |
 | `change_password` | open | `current`, `password` | done; `Refused` when `current` opens no password slot |
 | `remove_password` | open | `label` | done; `Missing` for an unknown label; `Refused` for the last password |

@@ -217,6 +217,26 @@ pub(crate) fn act(
 }
 
 impl FileStore {
+    /// Makes the file's folder where it is missing, its owner's alone where the system has modes.
+    fn make_folder(&self) -> Result<(), ProviderError> {
+        let Some(folder) = self.path.parent() else {
+            return Ok(());
+        };
+        if folder.as_os_str().is_empty() || folder.is_dir() {
+            return Ok(());
+        }
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        match builder.create(folder) {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                Err(fault(&SealedError::Io(error)))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Makes the file with one password, and opens it.
     pub(crate) fn set_up(
         &self,
@@ -225,6 +245,7 @@ impl FileStore {
     ) -> Result<Acted, ProviderError> {
         let input: SetUp = input(request, "set_up takes a password")?;
         let new = password(&input.password)?;
+        self.make_folder()?;
         match create_within(
             &self.path,
             NewSlot::password(PASSPHRASE, new),

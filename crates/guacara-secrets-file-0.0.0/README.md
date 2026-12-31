@@ -77,7 +77,7 @@ assert_eq!(read.fields[0].value.expose(), "ghp_example");
 | field | default | what |
 | --- | --- | --- |
 | `path` | required | the sealed file |
-| `create` | false | whether `set_up` is offered to make the file when it is not there; without it a missing file makes the instance unavailable |
+| `create` | false | whether `set_up` is offered to make the file, and its directory where that alone is missing, when it is not there; without it a missing file makes the instance unavailable |
 | `locks_after_secs` | none | how long after it was opened the instance locks itself |
 | `key` | none | a 32-byte key in base64 that opens a key slot of the file (sensitive; may be a `secret:` reference) |
 

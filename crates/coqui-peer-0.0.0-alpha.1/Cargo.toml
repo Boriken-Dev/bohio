@@ -1,4 +1,4 @@
-# coqui-peer/. at 5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2, with what it inherits written out.
+# coqui-peer/. at 02f191f389a6f92e4cd000c18f2393216843b556, with what it inherits written out.
 [package]
 name = "coqui-peer"
 version = "0.0.0-alpha.1"
@@ -79,7 +79,7 @@ features = ["getrandom"]
 optional = true
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
+rev = "294c3784e8f802c70fc050b250d6da5024b13b16"
 optional = true
 [target]
 [target."cfg(target_os = \"android\")"]

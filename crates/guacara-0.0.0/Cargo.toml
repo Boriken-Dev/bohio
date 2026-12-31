@@ -1,4 +1,4 @@
-# guacara/crates/guacara at d1223b3cd64585896a4887da81ae7ad78f187e28, with what it inherits written out.
+# guacara/crates/guacara at f354cd53f63bf9cbd29f7fd6661f0783383b38fb, with what it inherits written out.
 test = [{ name = "cache_file", required-features = ["cache-file", "config-file"] }, { name = "mcp_caller", required-features = ["mcp"] }, { name = "inject", required-features = ["inject"] }, { name = "sign", required-features = ["sign"] }, { name = "ssh_agent", required-features = ["ssh-agent"] }, { name = "peers", required-features = ["peers"] }, { name = "onward", required-features = ["peers"] }, { name = "serve", required-features = ["serve"] }, { name = "rest", required-features = ["rest"] }, { name = "share", required-features = ["peers"] }, { name = "config", required-features = ["config-file"] }]
 [package]
 name = "guacara"
@@ -26,7 +26,7 @@ sign = ["dep:ssh-key", "dep:signature", "dep:rsa"]
 ssh-agent = ["sign", "dep:ssh-agent-lib", "dep:ssh-encoding", "dep:coqui-transport-pipe", "dep:zeroize"]
 peers = ["ssh-agent", "share", "dep:batey"]
 serve = ["peers", "dep:sysinfo"]
-near = ["peers", "batey/near", "dep:sysinfo"]
+near = ["dep:batey", "batey/near", "dep:sysinfo"]
 rest = ["serve", "mcp", "dep:axum", "dep:tokio", "dep:coqui-access-kit", "dep:zeroize"]
 share = ["dep:guacara-link"]
 mcp = ["inject", "dep:guatiao-serde"]
@@ -36,7 +36,7 @@ config-file = ["dep:anycfg", "dep:guatiao-serde"]
 path = "crates/guacara-api"
 [dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "79c9a64b01e60d3d44edd3fdc5939d329a4fec40"
+rev = "59714ff29dde2e8a1213852ddb50d562cb200518"
 features = ["provider", "load"]
 [dependencies.tracing]
 version = "0.1"
@@ -49,7 +49,7 @@ features = ["std", "job-object", "creation-flags", "kill-on-drop", "process-grou
 optional = true
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
+rev = "294c3784e8f802c70fc050b250d6da5024b13b16"
 default-features = false
 features = ["process"]
 [dependencies.guacara-link]
@@ -57,7 +57,7 @@ path = "crates/guacara-link"
 optional = true
 [dependencies.batey]
 git = "https://github.com/Boriken-Dev/batey"
-rev = "b53c492cf4291b9c6acc6318c9be6b50f3cd788d"
+rev = "32ed533bd012bdcb18b1014ba15533fda77eff1c"
 optional = true
 [dependencies.axum]
 version = "0.8"
@@ -71,7 +71,7 @@ features = ["net", "rt-multi-thread", "sync", "time"]
 optional = true
 [dependencies.coqui-access-kit]
 git = "https://github.com/Boriken-Dev/coqui-access"
-rev = "0b5a8d1f158f5b12e287941f40c72b8e8a90eb39"
+rev = "9fde5fa8de7cf2fe4d221813007737faa60d1bb4"
 optional = true
 [dependencies.sysinfo]
 version = "0.38"
@@ -98,7 +98,7 @@ features = ["edit"]
 optional = true
 [dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "79c9a64b01e60d3d44edd3fdc5939d329a4fec40"
+rev = "59714ff29dde2e8a1213852ddb50d562cb200518"
 features = ["anycfg", "toml", "json"]
 optional = true
 [dependencies.getrandom]
@@ -140,7 +140,7 @@ features = ["alloc"]
 optional = true
 [dependencies.coqui-transport-pipe]
 git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
-rev = "6828cf7f8ef78bbf00eb308152dc44daa6d9a8b8"
+rev = "73dd923ff72140a09eac79bb6a684701579797e7"
 features = ["channel"]
 optional = true
 [dependencies.rsa]
@@ -160,7 +160,7 @@ path = "providers/secrets/remote"
 path = "../../providers/secrets/memory/plugin"
 [dev-dependencies.cabuya]
 git = "https://github.com/Boriken-Dev/cabuya"
-rev = "958a0b4f9a3c65eb849e90abfbd1a59344fa03fa"
+rev = "3a14c251fb7bb125a6e805ab30acce9545238caf"
 default-features = false
 features = ["sealed"]
 [dev-dependencies.rcgen]
@@ -177,7 +177,7 @@ default-features = false
 features = ["alloc"]
 [dev-dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "79c9a64b01e60d3d44edd3fdc5939d329a4fec40"
+rev = "59714ff29dde2e8a1213852ddb50d562cb200518"
 features = ["toml", "json"]
 [dev-dependencies.ssh-key]
 version = "0.7"
