@@ -62,7 +62,8 @@ impl core::fmt::Debug for AccessProbe<'_> {
     }
 }
 
-/// The files source a call names, for a grant as it is now: the default source when the call names none.
+/// The files source a call names, for a grant as it is now: the default source when the call names none. It is asked for calls
+/// that use one.
 #[derive(Clone, Copy)]
 pub struct FilesProbe<'a>(pub &'a dyn Fn(&Grant, Option<&str>) -> fs::Picked);
 
@@ -145,7 +146,18 @@ fn answer(
         Some(current) => (current.0)()?,
         None => context.filesystem.grant.clone(),
     };
-    let picked = context.files.map(|probe| (probe.0)(&grant, source));
+    let uses_files = !matches!(
+        call,
+        Call::Hello { .. }
+            | Call::Info
+            | Call::Stats
+            | Call::Which { .. }
+            | Call::Sessions
+            | Call::EndSession { .. }
+    );
+    // Opening a source may read its secret, and every call after this one waits for it.
+    let picked = context.files.filter(|_| uses_files);
+    let picked = picked.map(|probe| (probe.0)(&grant, source));
     let filesystem = fs::Context {
         grant: &grant,
         source: picked

@@ -641,12 +641,22 @@ impl Sources {
         self.state.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Takes over what `other` holds: its sources, their order and the way it reads secrets. The handle stays the same, so
+    /// Takes over what `other` holds: its sources, their order and, where one of them needs a secret, the way it reads them. The handle stays the same, so
     /// what already holds it (the node's grants, its desktop state) sees the new sources.
     pub(crate) fn absorb(&self, other: Sources) {
         let mut theirs = other.state.write().unwrap_or_else(PoisonError::into_inner);
         let taken = std::mem::replace(&mut *theirs, State::empty());
         drop(theirs);
+        if !taken.read.is_empty() {
+            let held = other.secrets.lock().unwrap_or_else(PoisonError::into_inner);
+            let reader = Arc::clone(&held.0);
+            drop(held);
+            self.secrets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .0 = reader;
+            self.deferring.store(false, Ordering::Release);
+        }
         let mut ours = self.state_mut();
         let previous = std::mem::replace(&mut *ours, taken);
         drop(ours);

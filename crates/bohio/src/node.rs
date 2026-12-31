@@ -1568,11 +1568,11 @@ fn stream_served(shared: &Shared, stream: &dyn LinkStream, accepted: &Open) {
                 ErrorBody::new(ErrorCode::Internal, "the host cannot read its peer grants")
             })
         };
-        let picked = fs::pick(
-            &shared.sources,
-            &grant,
-            fs::requested_source(accepted.protocol.as_str(), metadata).as_deref(),
-        );
+        // Opening a source may read its secret from a store that takes its time.
+        let picked = match fs::requested_source(accepted.protocol.as_str(), metadata) {
+            Some(name) => fs::pick(&shared.sources, &grant, name.as_deref()),
+            None => fs::Picked::unused(),
+        };
         let files = fs::Context {
             source: picked.by_ref(),
             grant: &grant,

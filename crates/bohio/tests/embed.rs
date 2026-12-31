@@ -221,6 +221,125 @@ fn a_node_built_from_memory_serves_bohio_info_exec_and_read() {
     assert_ne!(refused.code, Some(0), "an exec the grant lacks ran");
 }
 
+/// A files source that needs a password, and serves nothing.
+mod vault {
+    use std::sync::Mutex;
+
+    use bohio::secret::{Secret, SecretError, SecretResolver};
+    use bohio_api::guatiao::library::{Object, ProviderError};
+    use bohio_api::guatiao::{FromValue, Provider, Schema, ToValue};
+    use bohio_api::model::SourceInfo;
+    use bohio_api::{Directory, FilesSource, unavailable};
+
+    #[derive(ToValue, FromValue, Schema, Debug, Clone)]
+    #[map(crate = ::bohio_api::guatiao)]
+    pub struct Config {
+        #[schema(sensitive)]
+        password: String,
+    }
+
+    #[derive(Default, Provider)]
+    #[provider(
+        FilesSource,
+        id = "vault_files",
+        name = "vault files",
+        crate = ::bohio_api::guatiao,
+        config = Config
+    )]
+    pub struct Files;
+
+    impl TryFrom<Config> for Files {
+        type Error = ProviderError;
+
+        fn try_from(_config: Config) -> Result<Self, Self::Error> {
+            Ok(Self)
+        }
+    }
+
+    impl FilesSource for Files {
+        fn describe(&self) -> Result<SourceInfo, ProviderError> {
+            Ok(SourceInfo::new("vault_files", &[], &[]))
+        }
+
+        fn open_dir(&self, _path: &str) -> Result<Object<dyn Directory>, ProviderError> {
+            Err(unavailable("it holds nothing"))
+        }
+    }
+
+    bohio_api::guatiao::local_providers!(id = "vault-test", version = "0", providers = [Files]);
+
+    /// How often the password was read.
+    #[derive(Default)]
+    pub struct Store(Mutex<usize>);
+
+    impl Store {
+        pub fn taken(&self) -> usize {
+            std::mem::take(&mut self.0.lock().unwrap())
+        }
+    }
+
+    impl SecretResolver for Store {
+        fn resolve(&self, _reference: &str, _max_bytes: usize) -> Result<Secret, SecretError> {
+            *self.0.lock().unwrap() += 1;
+            Ok(Secret::new("open"))
+        }
+    }
+}
+
+#[test]
+fn what_uses_no_files_does_not_read_the_secret_of_the_files_source() {
+    use bohio::access::Sources;
+    use bohio::config::{AccessConfig, SourceTables};
+
+    #[derive(serde::Deserialize)]
+    struct Whole {
+        source: SourceTables,
+    }
+    let tables = "[source.vault]\nprovider = \"vault_files\"\npassword = \"credential:it\"\n";
+    let tables = toml::from_str::<Whole>(tables).expect("a source table");
+    let store = Arc::new(vault::Store::default());
+    let sources = Sources::unconfigured();
+    sources
+        .register_library("vault-test", vault::library)
+        .expect("the provider registers");
+    sources.set_secrets(store.clone(), 64).unwrap();
+    let access = AccessConfig {
+        fs: Some(vec!["vault".to_owned()]),
+        ..AccessConfig::default()
+    };
+    sources
+        .reconfigure(&tables.source, &access)
+        .expect("the source is built");
+    let node = Running::with(NodeConfig::default(), |node| node.with_sources(sources));
+    let dir = tempfile::tempdir().expect("a directory");
+    let config = client_config(dir.path(), "peer");
+    let peer = id_of(&config);
+    node.keys.accept(peer);
+    node.grants.set(
+        peer,
+        Grant::allowing([Permission::Info, Permission::Exec, Permission::FsRead])
+            .with_fs_roots([dir.path()]),
+    );
+    let (config, server) = (config.to_string_lossy().into_owned(), node.id.to_string());
+    let remote = |action: &[&str]| {
+        let mut args = vec!["remote", node.endpoint.as_str(), "--config", &config];
+        args.extend(["--server", server.as_str()]);
+        args.extend_from_slice(action);
+        run(&args)
+    };
+    store.taken();
+
+    let info = remote(&["info"]);
+    assert_eq!(info.code, Some(0), "{}", info.stderr);
+    let echo = remote(&["exec", "--", &helper(), "echo", "hi"]);
+    assert_eq!(echo.code, Some(0), "{}", echo.stderr);
+    assert_eq!(store.taken(), 0);
+
+    let read = remote(&["read", &dir.path().join("any").to_string_lossy()]);
+    assert_ne!(read.code, Some(0), "it holds nothing");
+    assert_eq!(store.taken(), 1);
+}
+
 /// A node whose desktop is the testing provider's, named `link`.
 #[cfg(feature = "gui")]
 fn with_a_desktop(link: &str) -> Running {

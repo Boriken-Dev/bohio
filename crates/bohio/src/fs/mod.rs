@@ -152,6 +152,16 @@ pub struct Picked {
 }
 
 impl Picked {
+    /// For a stream that uses no files source: nothing is opened.
+    #[must_use]
+    pub fn unused() -> Self {
+        Self {
+            source: absent(),
+            posix: false,
+            refused: None,
+        }
+    }
+
     /// The reference the engines take.
     #[must_use]
     pub fn by_ref(&self) -> FilesRef<'_> {
@@ -163,11 +173,12 @@ impl Picked {
     }
 }
 
-/// The name of the files source a stream's open asks for, when it names one.
+/// The name of the files source a stream's open asks for, `None` inside when it names none and gets the default one, or `None`
+/// for a stream that uses no files source.
 #[must_use]
-pub fn requested_source(protocol: &str, metadata: &[u8]) -> Option<String> {
+pub fn requested_source(protocol: &str, metadata: &[u8]) -> Option<Option<String>> {
     use bohio_proto::protocol;
-    match protocol {
+    Some(match protocol {
         protocol::READ => bohio_proto::fs::ReadRequest::from_metadata(metadata)
             .ok()
             .and_then(|request| request.source),
@@ -183,8 +194,8 @@ pub fn requested_source(protocol: &str, metadata: &[u8]) -> Option<String> {
         protocol::SEARCH => bohio_proto::search::SearchRequest::from_metadata(metadata)
             .ok()
             .and_then(|request| request.source),
-        _ => None,
-    }
+        _ => return None,
+    })
 }
 
 /// The files source `name` of `sources` (the default one when `None`) for a request of `grant`.

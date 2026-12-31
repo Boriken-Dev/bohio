@@ -331,6 +331,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A node reads the secret of its files source for file streams and file calls only. It read it for every stream and every call, so commands
+  waited for a slow store that they did not need.
+- `Node::with_sources` takes over how the given sources read their secrets. A source that needs one refused every opening.
 - A client of the node's local control endpoint says when the endpoint refuses it because the node runs with more rights, as one started elevated on Windows does. It said that no node answers.
 - A stream at rest wakes no thread of its relay: a client and a node look for nothing every `[link] poll_interval` there any more.
 - On Unix the exit of a command that ended by itself is sent without a look at every process of the system first, which took tens of milliseconds on a busy host.
