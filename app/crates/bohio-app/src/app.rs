@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError, sync_channel};
@@ -21,7 +22,7 @@ use cabuya::auth::Identity;
 use coqui_peer::PeerId;
 use guatiao::{Bytes, Map, Secret, Timestamp, ToValue, TryAsRef};
 
-use crate::address;
+use crate::address::{self, Place};
 use crate::behind::{self, Behind};
 use crate::desktop::{self, Command, Desktop, Said};
 use crate::gate;
@@ -33,6 +34,7 @@ use crate::model::{
 use crate::questions::{Person, Questions};
 use crate::queue::Queue;
 use crate::reach::Check;
+use crate::relay::{self, Hop, Relayed, Via};
 use crate::saved;
 use crate::search;
 use crate::sound::{self, Speakers};
@@ -258,7 +260,13 @@ impl BohioApp {
         if let Some(surface) = surface {
             request.surface = surface;
         }
-        self.begin(request, Some((kept, &resolved)))
+        let of = Of {
+            shelf: &shelf,
+            connection: kept,
+            resolved: &resolved,
+            kept: true,
+        };
+        self.begin(request, Some(of))
     }
 
     /// Begins to open `connection`, which is not kept, with all it would inherit, and answers the session's number.
@@ -269,8 +277,16 @@ impl BohioApp {
     /// As [`BohioApp::open`], and [`Error::BadRequest`] too when this version cannot open it.
     pub fn open_once(&self, connection: &bohio_app_collection::Connection) -> Result<u64, Error> {
         let contents = self.collection()?.contents().map_err(no_collection)?;
-        let resolved = Shelf::from(contents).resolve(connection);
-        self.open(saved::request(&resolved).map_err(Error::BadRequest)?)
+        let shelf = Shelf::from(contents);
+        let resolved = shelf.resolve(connection);
+        let request = saved::request(&resolved).map_err(Error::BadRequest)?;
+        let of = Of {
+            shelf: &shelf,
+            connection,
+            resolved: &resolved,
+            kept: false,
+        };
+        self.begin(request, Some(of))
     }
 
     /// A connection, not kept yet, that opens what `request` does.
@@ -292,29 +308,63 @@ impl BohioApp {
         self.begin(request, None)
     }
 
-    fn begin(
+    /// The history of the machine `job` opens, `kept` being its connection when it has one.
+    fn memory(&self, job: &Job, kept: Option<&bohio_app_collection::Connection>) -> Option<Memory> {
+        let collection = self.collection.as_ref().ok()?;
+        Some(Memory::new(collection, &job.scheme, &job.address, kept))
+    }
+
+    /// The passwords of the connection `kept`, for the machine `job` opens.
+    fn keeper(
         &self,
-        request: Open,
-        kept: Option<(&bohio_app_collection::Connection, &Resolved)>,
-    ) -> Result<u64, Error> {
+        job: &Job,
+        kept: &bohio_app_collection::Connection,
+        resolved: &Resolved,
+    ) -> Option<Keeper> {
+        let (vaults, collection) = (self.maker.vaults.as_ref()?, self.collection.as_ref().ok()?);
+        let named = (kept.id.as_str(), kept.name.as_str());
+        Some(Keeper::of_connection(
+            vaults,
+            collection,
+            named,
+            resolved,
+            &job.address,
+        ))
+    }
+
+    fn begin(&self, request: Open, of: Option<Of<'_>>) -> Result<u64, Error> {
         let (view_only, play_sound) = (request.view_only, request.play_sound);
-        let job = Job::new(request, self.identity.clone())?;
-        let memory = self.collection.as_ref().ok().map(|collection| {
-            let kept = kept.map(|(kept, _)| kept);
-            Memory::new(collection, &job.scheme, &job.address, kept)
-        });
-        let keeper = kept.and_then(|(kept, resolved)| {
-            let (vaults, collection) =
-                (self.maker.vaults.as_ref()?, self.collection.as_ref().ok()?);
-            let named = (kept.id.as_str(), kept.name.as_str());
-            Some(Keeper::of_connection(
-                vaults,
-                collection,
-                named,
-                resolved,
-                &job.address,
-            ))
-        });
+        let mut job = Job::new(request, self.identity.clone())?;
+        let relays = match &of {
+            Some(of) => relay::chain(
+                of.shelf,
+                &of.connection.id,
+                of.resolved,
+                &job,
+                &self.identity,
+            )
+            .map_err(Error::BadRequest)?,
+            None => Vec::new(),
+        };
+        let relays: Vec<Via> = relays
+            .into_iter()
+            .map(|hop| {
+                let Hop {
+                    kept,
+                    resolved,
+                    job,
+                } = hop;
+                let relay = Arc::new(Relayed {
+                    memory: self.memory(&job, Some(&kept)),
+                    keeper: self.keeper(&job, &kept, &resolved),
+                    name: kept.name,
+                });
+                Via { relay, job }
+            })
+            .collect();
+        let kept = of.filter(|of| of.kept);
+        let memory = self.memory(&job, kept.as_ref().map(|of| of.connection));
+        let keeper = kept.and_then(|of| self.keeper(&job, of.connection, of.resolved));
         let session = self.maker.number(&self.sessions, memory, keeper);
         {
             let mut state = lock(&session.state);
@@ -324,10 +374,17 @@ impl BohioApp {
         let sessions = Arc::clone(&self.sessions);
         let started = spawn("bohio-app-session", move || {
             session.remember(Memory::begun);
-            let (over, held) = match session.run(&job) {
+            // Let go of after what goes through them.
+            let mut carried = Vec::new();
+            let ran = relay::open(&session, relays, &mut job).and_then(|opened| {
+                carried = opened;
+                session.run(&job)
+            });
+            let (over, held) = match ran {
                 Ok((over, held)) => (over, Some(held)),
                 Err(over) => (session.said_no().unwrap_or(over), None),
             };
+            let over = relay::blame(&carried, over);
             lock(&sessions).remove(&session.id);
             session.tell_ended(over);
             // Ending it can wait for the other side, which nobody need hear of.
@@ -335,6 +392,7 @@ impl BohioApp {
                 terminal.finish();
             }
             drop(held);
+            drop(carried);
         });
         if let Err(error) = started {
             lock(&self.sessions).remove(&id);
@@ -640,32 +698,43 @@ fn offer<T>(queue: &SyncSender<T>, input: T) -> Result<(), Error> {
     })
 }
 
-/// A request that was read and found to make sense.
-struct Job {
-    /// Where it is, with no account.
-    address: String,
-    /// The protocol.
-    scheme: String,
-    way: Way,
+/// The connection a request was read from.
+struct Of<'a> {
+    shelf: &'a Shelf,
+    connection: &'a bohio_app_collection::Connection,
+    resolved: &'a Resolved,
+    /// Whether it is kept: the history and the vaults are then its own.
+    kept: bool,
 }
 
-enum Way {
+/// A request that was read and found to make sense.
+pub(crate) struct Job {
+    /// Where it is, with no account.
+    pub(crate) address: String,
+    /// The protocol.
+    pub(crate) scheme: String,
+    pub(crate) way: Way,
+}
+
+pub(crate) enum Way {
     /// To a node, or to a machine that one leads to.
     Node(Box<ToNode>),
     /// To a machine without Bohío.
     Here(Box<Target>),
 }
 
-struct ToNode {
+pub(crate) struct ToNode {
     /// The node's address as the person wrote it.
-    address: String,
+    pub(crate) address: String,
     /// The address with its carrier and port, which the node is known by.
-    known_as: String,
-    expected: Option<PeerId>,
+    pub(crate) known_as: String,
+    /// Where it is dialled: `known_as`, or the port of the relay that leads there.
+    pub(crate) dial: String,
+    pub(crate) expected: Option<PeerId>,
     /// The machine it leads to, when that is meant and not the node.
-    machine: Option<Behind>,
+    pub(crate) machine: Option<Behind>,
     show: Show,
-    identity: Identity,
+    pub(crate) identity: Identity,
 }
 
 /// What outlasts a session until it is let go.
@@ -681,7 +750,45 @@ enum Show {
 }
 
 impl Job {
-    fn new(request: Open, identity: Identity) -> Result<Self, Error> {
+    /// The host and the port it is at.
+    pub(crate) fn place(&self) -> Result<Place, String> {
+        match &self.way {
+            Way::Here(_) => address::place(&self.address),
+            Way::Node(to) => address::place(&to.known_as),
+        }
+    }
+
+    /// Whether what this opens can be reached through a relay.
+    pub(crate) fn may_go_through(&self) -> Result<(), String> {
+        match &self.way {
+            Way::Here(target) => target.may_go_through_a_relay(),
+            Way::Node(to) => {
+                let carrier = address::split(&to.known_as)?.0;
+                // The others are UDP, or check a certificate against the name that is dialled.
+                if matches!(carrier.as_str(), "tcp" | "ws") {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "a node at a {carrier}:// address is not reached through a relay: tcp:// and ws:// are"
+                    ))
+                }
+            }
+        }
+    }
+
+    /// Has it dialled at `at`; who it is stays as it was.
+    pub(crate) fn through(&mut self, at: SocketAddr) -> Result<(), String> {
+        match &mut self.way {
+            Way::Here(target) => target.through(at),
+            Way::Node(to) => {
+                let (carrier, _, _, path) = address::split(&to.known_as)?;
+                to.dial = address::join(&carrier, "127.0.0.1", Some(at.port()), &path);
+                Ok(())
+            }
+        }
+    }
+
+    pub(crate) fn new(request: Open, identity: Identity) -> Result<Self, Error> {
         if let Some(scheme) = address::own_scheme(&request.address) {
             let (target, address) = Target::new(&scheme, request).map_err(Error::BadRequest)?;
             return Ok(Self {
@@ -729,6 +836,7 @@ impl Job {
             scheme: saved::SCHEME.to_owned(),
             way: Way::Node(Box::new(ToNode {
                 address: node,
+                dial: known_as.clone(),
                 known_as,
                 expected,
                 machine,
@@ -907,9 +1015,10 @@ impl Session {
         if state.closing {
             return Err(Error::NoQuestion);
         }
-        let question = state.questions.answer(number, reply);
-        let question = question.ok_or(Error::NoQuestion)?;
-        if let (Some(keeper), Some((vault, values))) = (&self.keeper, keep) {
+        let answered = state.questions.answer(number, reply);
+        let (question, from) = answered.ok_or(Error::NoQuestion)?;
+        let (memory, keeper) = self.holds(from.as_deref());
+        if let (Some(keeper), Some((vault, values))) = (keeper, keep) {
             keeper.note(&question, &vault, &values);
         }
         let shown = question.identity;
@@ -923,10 +1032,12 @@ impl Session {
         });
         drop(state);
         self.changed.notify_all();
-        if let (Some(shown), true, Some(memory)) = (trusted, always, &self.memory) {
+        if let (Some(shown), true, Some(memory)) = (trusted, always, memory) {
             match memory.trust(&shown) {
                 Ok(()) => {
-                    lock(&self.state).known = Some((shown.machine, shown.fingerprint));
+                    if from.is_none() {
+                        lock(&self.state).known = Some((shown.machine, shown.fingerprint));
+                    }
                 }
                 Err(error) => self.said(Said::Wrong(format!(
                     "that {} is trusted could not be kept: {error}",
@@ -1160,16 +1271,35 @@ impl Session {
         }
     }
 
+    /// What is remembered and kept for the relay `from`, or for the machine that is opened.
+    fn holds<'a>(&'a self, from: Option<&'a Relayed>) -> (Option<&'a Memory>, Option<&'a Keeper>) {
+        match from {
+            Some(relay) => (relay.memory.as_ref(), relay.keeper.as_ref()),
+            None => (self.memory.as_ref(), self.keeper.as_ref()),
+        }
+    }
+
     /// Puts `question` to the person, unless what the collection remembers answers it. `None` when the session is over.
     pub(crate) fn put(&self, question: Question) -> Option<u64> {
+        self.put_for(question, None)
+    }
+
+    /// As [`Session::put`], for the relay `from` when it is one that asks.
+    pub(crate) fn put_for(&self, question: Question, from: Option<&Arc<Relayed>>) -> Option<u64> {
+        let question = match from {
+            Some(relay) => relay.told(question),
+            None => question,
+        };
         let question = question.plain();
-        let memory = self.memory.as_ref();
+        let (memory, keeper) = self.holds(from.map(Arc::as_ref));
         let shown = question.identity.as_ref();
         let known = shown.and_then(|shown| Some((shown, memory?.trusted(&shown.machine)?)));
         let answer = known.map(|(shown, known)| {
             if known.fingerprint == shown.fingerprint {
-                let is = (shown.machine.clone(), shown.fingerprint.clone());
-                lock(&self.state).known.get_or_insert(is);
+                if from.is_none() {
+                    let is = (shown.machine.clone(), shown.fingerprint.clone());
+                    lock(&self.state).known.get_or_insert(is);
+                }
                 (Reply::trusting(&known.fingerprint, false), None)
             } else {
                 (Reply::declined(), Some(another_key(shown, &known)))
@@ -1177,19 +1307,20 @@ impl Session {
         });
         // It would be given a password.
         let answer = answer.or_else(|| {
-            let words = shown.is_none().then(|| self.keyless()).flatten()?;
+            let unshown = shown.is_none() && from.is_none();
+            let words = unshown.then(|| self.keyless()).flatten()?;
             Some((Reply::declined(), Some(words)))
         });
         let mut state = lock(&self.state);
         if state.closing || state.told {
             return None;
         }
-        state.identified |= shown.is_some();
+        state.identified |= shown.is_some() && from.is_none();
         let keepable = shown.is_some() && memory.is_some();
         // Nothing is given to a machine that is not trusted.
-        let keeper = self.keeper.as_ref().filter(|_| state.distrusted.is_none());
+        let keeper = keeper.filter(|_| state.distrusted.is_none());
         let known = keeper.is_some_and(|keeper| keeper.may_know(&question));
-        let number = state.questions.put(question.clone());
+        let number = state.questions.put(question.clone(), from.cloned());
         match answer {
             Some((reply, distrusted)) => {
                 state.questions.answer(number, reply);
@@ -1199,7 +1330,7 @@ impl Session {
             }
             None if known => {
                 drop(state);
-                self.look_up(number, question);
+                self.look_up(number, question, from.cloned());
             }
             None => self.queue.push(Event::Asked {
                 session: self.id,
@@ -1213,13 +1344,13 @@ impl Session {
     }
 
     /// Looks for the answer to `question` in the vaults; the person is asked when it is not there.
-    fn look_up(&self, number: u64, question: Question) {
+    fn look_up(&self, number: u64, question: Question, from: Option<Arc<Relayed>>) {
         let session = self.me.clone();
         let looked = spawn("app-vault", move || {
             if let Some(session) = session.upgrade()
-                && let Some(keeper) = &session.keeper
+                && let Some(keeper) = session.holds(from.as_deref()).1
             {
-                vault::look_up(&session, keeper, number, &question);
+                vault::look_up(&session, keeper, number, &question, from.clone());
             }
         });
         if looked.is_err() {
@@ -1257,13 +1388,25 @@ impl Session {
 
     /// What was typed let the person in, so what is to be kept is.
     pub(crate) fn let_in(&self) {
+        self.keep_typed(None);
+    }
+
+    /// The relay `relay` let the person in.
+    pub(crate) fn let_in_relay(&self, relay: &Arc<Relayed>) {
+        if relay.keeper.as_ref().is_some_and(Keeper::settle) {
+            self.keep_typed(Some(Arc::clone(relay)));
+        }
+    }
+
+    fn keep_typed(&self, from: Option<Arc<Relayed>>) {
         // Held while it is kept: a session that ends at once would take what was typed with it.
-        let Some(session) = self.me.upgrade().filter(|me| me.keeper.is_some()) else {
+        let holds = |me: &Arc<Self>| me.holds(from.as_deref()).1.is_some();
+        let Some(session) = self.me.upgrade().filter(holds) else {
             return;
         };
         let kept = spawn("app-vault", move || {
-            if let Some(keeper) = &session.keeper {
-                vault::keep_typed(&session, keeper);
+            if let Some(keeper) = session.holds(from.as_deref()).1 {
+                vault::keep_typed(&session, keeper, from.clone());
             }
         });
         if let Err(error) = kept {
@@ -1344,13 +1487,29 @@ impl Session {
 
     /// Whether the node with the id `node` is the one the person means; `false` when the session ends meanwhile.
     pub(crate) fn ask(&self, node: PeerId, known_as: &str) -> bool {
+        self.ask_for(node, known_as, None)
+    }
+
+    /// As [`Session::ask`], for the relay `from` when it is the one that shows itself.
+    pub(crate) fn ask_for(
+        &self,
+        node: PeerId,
+        known_as: &str,
+        from: Option<&Arc<Relayed>>,
+    ) -> bool {
         let shown = Shown::new(known_as, "bohio", &node.to_string());
-        self.trusts(&Question::identity("Is this the machine you mean?", shown))
+        let question = Question::identity("Is this the machine you mean?", shown);
+        self.trusts_for(&question, from)
     }
 
     /// Whether the person trusts whom `question` shows; `false` when the session ends meanwhile.
     fn trusts(&self, question: &Question) -> bool {
-        let Some(number) = self.put(question.clone()) else {
+        self.trusts_for(question, None)
+    }
+
+    /// As [`Session::trusts`], for the relay `from` when it is one that shows itself.
+    pub(crate) fn trusts_for(&self, question: &Question, from: Option<&Arc<Relayed>>) -> bool {
+        let Some(number) = self.put_for(question.clone(), from) else {
             return false;
         };
         let outcome = loop {
@@ -1391,7 +1550,7 @@ impl Session {
     }
 
     /// The end of a session whose machine is not the one that was meant.
-    fn said_no(&self) -> Option<Over> {
+    pub(crate) fn said_no(&self) -> Option<Over> {
         let words = self.distrusted()?;
         Some(Over::new(Ending::NotTrusted, words))
     }
@@ -1562,8 +1721,8 @@ impl Session {
         needs: &'static str,
         first: impl Fn(&Connection, Option<Duration>) -> Result<T, bohio_client::Error>,
     ) -> Result<(Connection, T), Over> {
-        let endpoint = address::endpoint(&to.known_as)
-            .map_err(|words| Over::new(Ending::Unreachable, words))?;
+        let endpoint =
+            address::endpoint(&to.dial).map_err(|words| Over::new(Ending::Unreachable, words))?;
         if self.closing() {
             return Err(Over::new(Ending::Closed, ""));
         }

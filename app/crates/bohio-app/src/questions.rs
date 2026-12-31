@@ -12,6 +12,7 @@ use guatiao::library::{Object, ProviderError};
 
 use crate::app::Session;
 use crate::model::Reply;
+use crate::relay::Relayed;
 
 /// The questions of one session.
 #[derive(Default)]
@@ -25,11 +26,13 @@ struct Standing {
     until: Option<Instant>,
     outcome: Option<&'static str>,
     values: Map,
+    /// The relay that asks, when it is not the machine that is opened.
+    from: Option<Arc<Relayed>>,
 }
 
 impl Questions {
-    /// Puts `question` and answers its number.
-    pub(crate) fn put(&mut self, question: Question) -> u64 {
+    /// Puts `question`, of the relay `from` or of the machine that is opened, and answers its number.
+    pub(crate) fn put(&mut self, question: Question, from: Option<Arc<Relayed>>) -> u64 {
         self.last += 1;
         let until = question
             .time_ms
@@ -39,13 +42,18 @@ impl Questions {
             until,
             outcome: None,
             values: Map::new(),
+            from,
         };
         self.standing.insert(self.last, standing);
         self.last
     }
 
-    /// Takes `reply`, and answers the question it is to; `None` when that one is not waiting.
-    pub(crate) fn answer(&mut self, id: u64, reply: Reply) -> Option<Question> {
+    /// Takes `reply`, and answers the question it is to and whose it is; `None` when that one is not waiting.
+    pub(crate) fn answer(
+        &mut self,
+        id: u64,
+        reply: Reply,
+    ) -> Option<(Question, Option<Arc<Relayed>>)> {
         let asked = self.standing.get_mut(&id)?;
         if asked.outcome.is_some() || asked.until.is_some_and(|until| until <= Instant::now()) {
             return None;
@@ -59,7 +67,7 @@ impl Questions {
             }
             None => word::DECLINED,
         });
-        Some(asked.question.clone())
+        Some((asked.question.clone(), asked.from.clone()))
     }
 
     /// The question `id`, while nobody has answered it.
@@ -112,10 +120,7 @@ impl Asker for Person {
 
 impl Person {
     pub(crate) fn put(&self, question: Question) -> Put {
-        Put {
-            id: self.0.put(question),
-            session: Arc::clone(&self.0),
-        }
+        Put::new(&self.0, self.0.put(question))
     }
 }
 
@@ -124,6 +129,15 @@ pub(crate) struct Put {
     session: Arc<Session>,
     /// `None` when the session was over by then.
     id: Option<u64>,
+}
+
+impl Put {
+    pub(crate) fn new(session: &Arc<Session>, id: Option<u64>) -> Self {
+        Self {
+            session: Arc::clone(session),
+            id,
+        }
+    }
 }
 
 impl Asked for Put {

@@ -11,6 +11,8 @@ crates by path, so a change of theirs is seen here at once: build and test here 
   desktop, discovery, power. A new way to reach a machine is a provider in
   `../providers` and one entry in `crates/bohio-app/src/here.rs`; the app has no code for
   it, since a provider describes its settings and the app draws the form.
+- A connection with `via` is opened through that relay by `crates/bohio-app/src/relay.rs`; a provider can be reached so
+  when it has the setting `connect_to`.
 - `crates/bohio-app-collection` is what the person keeps, in columns of a coqui-db database. It holds references to secrets, never a
   secret.
 - `crates/bohio-app/describes` is the interface between core and app: Guatiao kinds and models, written from the Rust types.

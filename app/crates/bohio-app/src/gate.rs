@@ -48,6 +48,8 @@ const LOOK: Duration = Duration::from_millis(250);
 const NOT_NOW: &str = "that machine cannot be opened now";
 /// The same, of one that another node leads this app to.
 const NOT_PASSED_ON: &str = "that machine is reached through another app, and is not passed on";
+/// Of one whose connection goes through a relay.
+const NOT_THROUGH: &str = "that machine is reached through a relay, and is not shared";
 /// How many streams a minute one app may open on a machine: many short commands, or small pieces of files.
 const OPENS_PER_MINUTE: u32 = 6000;
 
@@ -205,6 +207,9 @@ impl Gate {
         }
         // The one there was opens the machine as it was.
         before = made.remove(id);
+        if saved::through(resolved).is_some() {
+            return Err(NOT_THROUGH.to_owned());
+        }
         let request = saved::request(resolved)?;
         let (target, address) = Target::new(&resolved.scheme, request)?;
         let kind = resolved.scheme.clone();
@@ -288,6 +293,9 @@ impl Gate {
             tracing::warn!(%why, "an app cannot open a machine");
             NoWay::Away(NOT_NOW.to_owned())
         };
+        if saved::through(resolved).is_some() {
+            return Err(NoWay::Away(NOT_THROUGH.to_owned()));
+        }
         let open = saved::request(resolved).map_err(away)?;
         // An app would reach the node before the machine, and not what was shared with it.
         if address::behind(&open.address).map_err(away)?.1.is_some() {

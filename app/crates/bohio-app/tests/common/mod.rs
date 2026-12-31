@@ -141,6 +141,14 @@ impl TestNode {
         self.keys.accept(peer);
         self.grants.set(peer, Grant::allowing(allow));
     }
+
+    /// Lets `app` have it connect to what `rules` match, and nothing else.
+    pub fn admit_forwarding(&self, app: &App, rules: &[String]) {
+        let peer = app.core.client_id();
+        self.keys.accept(peer);
+        let grant = Grant::allowing([Permission::ForwardConnect]).with_connect(rules.to_vec());
+        self.grants.set(peer, grant);
+    }
 }
 
 impl Drop for TestNode {

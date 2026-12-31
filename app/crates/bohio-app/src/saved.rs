@@ -106,7 +106,17 @@ pub fn request_of(resolved: &Resolved) -> Result<Open, Error> {
     request(resolved).map_err(Error::BadRequest)
 }
 
-/// What `resolved` opens.
+fn stated(asked: &Option<Stated<String>>) -> Option<&str> {
+    let asked = asked.as_ref().map(|asked| asked.value.as_str());
+    asked.filter(|asked| !asked.is_empty())
+}
+
+/// The connection `resolved` goes through, if any. What opens one goes through it or nowhere.
+pub(crate) fn through(resolved: &Resolved) -> Option<&str> {
+    stated(&resolved.via)
+}
+
+/// What `resolved` opens, but for the relay it goes through.
 ///
 /// # Errors
 ///
@@ -120,16 +130,8 @@ pub(crate) fn request(resolved: &Resolved) -> Result<Open, String> {
         ));
     }
     // Going another way than the one asked for would show a machine where nobody meant it to.
-    let stated = |asked: &Option<Stated<String>>| {
-        let asked = asked.as_ref().map(|asked| asked.value.clone());
-        asked.filter(|asked| !asked.is_empty())
-    };
-    let refused = |what| Err(format!("this version of Bohío does not open one {what}"));
-    if stated(&resolved.via).is_some() {
-        return refused("through a relay");
-    }
-    if stated(&resolved.driver).is_some_and(|id| !here::opened_by(&resolved.scheme, &id)) {
-        return refused("with another provider");
+    if stated(&resolved.driver).is_some_and(|id| !here::opened_by(&resolved.scheme, id)) {
+        return Err("this version of Bohío does not open one with another provider".to_owned());
     }
     if own {
         return request_here(resolved);
@@ -398,7 +400,6 @@ mod tests {
             opens(&wrong).expect_err("it is refused")
         };
         assert!(refused(|c| c.scheme = "gopher".to_owned()).contains("gopher"));
-        assert!(refused(|c| c.via = Some("gate".to_owned())).contains("relay"));
         assert!(refused(|c| c.address = None).contains("address"));
         assert!(
             refused(|c| drop(c.options.insert("shel".to_owned(), Value::from("sh"))))

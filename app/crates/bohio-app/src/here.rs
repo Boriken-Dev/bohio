@@ -1,6 +1,7 @@
 //! Machines this program reaches itself, with the providers it carries: they need no Bohío.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use bohio_api::model::{DesktopOpen, EnvVar, ProgramSpec, TerminalOpen};
@@ -99,6 +100,9 @@ enum Place {
 
 /// A shell of this computer.
 pub(crate) const LOCAL: &str = "shell";
+
+/// The setting a provider that dials the machine itself has for where to dial in place of it.
+const CONNECT_TO: &str = "connect_to";
 
 const PROTOCOLS: [Protocol; 16] = [
     Protocol {
@@ -287,6 +291,10 @@ impl Protocol {
 
     /// Whether the setting `name` is part of where the machine is, which the address says.
     fn is_place(&self, name: &str) -> bool {
+        // Only the app says it, when a relay leads there.
+        if name == CONNECT_TO {
+            return true;
+        }
         match &self.place {
             Place::Host {
                 host,
@@ -750,6 +758,34 @@ impl Target {
         (open.env, open.cwd, open.program) = (env, None, None);
         let started = started.to_value().map_err(|why| why.to_string())?;
         Ok(Some((offer, started)))
+    }
+
+    /// Whether it can be reached through a relay: its provider has to dial it itself.
+    pub(crate) fn may_go_through_a_relay(&self) -> Result<(), String> {
+        let schema = match &self.what {
+            What::Terminal(offer, _) => offer.config_schema(),
+            What::Screen(offer, _) => offer.config_schema(),
+        };
+        if schema
+            .and_then(SchemaRef::new)
+            .and_then(|schema| schema.find(CONNECT_TO))
+            .is_some()
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "this version of Bohío does not open {} connections through a relay",
+                self.scheme
+            ))
+        }
+    }
+
+    /// Has its provider dial `at`; what it is called and proven by stays as it was.
+    pub(crate) fn through(&mut self, at: SocketAddr) -> Result<(), String> {
+        let settings = TryAsMut::<Map>::try_as_mut(&mut self.settings);
+        let settings = settings.ok_or("its settings do not read")?;
+        settings.set(CONNECT_TO, Value::from(at.to_string().as_str()));
+        Ok(())
     }
 
     /// Opens it. `asker` is asked what only the person knows.

@@ -45,3 +45,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   another one is chosen in the system's dialog, where there is one that names a file.
 - Import from PuTTY, mRemoteNG, Remmina, `.rdp` files and this app's own export. Passwords are never taken over.
 - `bohio-app-cli`: the same connections in a console, and a gateway without a window.
+- A connection may go through a relay, another kept connection: a Bohío node that allows `forward.connect` for the machine, or an
+  ssh machine. The relay only carries the bytes, what is asked about it goes under its own name, and nothing is ever tried
+  directly instead. It serves nodes (`tcp`, `ws`), ssh, telnet and the serial lines of its kind, VNC and RDP.

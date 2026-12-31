@@ -1,14 +1,14 @@
 //! A machine reached with ssh, in the test's own process: it takes one password, and its shell says back what it is told.
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use russh::keys::{Algorithm, HashAlg, PrivateKey};
 use russh::server::{Auth, ChannelOpenHandle, Handler, Msg, Session};
-use russh::{Channel, ChannelId, MethodKind};
-use tokio::net::TcpListener;
+use russh::{Channel, ChannelId, ChannelOpenFailure, MethodKind};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 
 use super::sftp::{Files, Sftp};
@@ -29,6 +29,10 @@ pub struct FakeSsh {
     pub typed: Arc<Mutex<Vec<u8>>>,
     /// The shells that were begun, and those of them that ended.
     pub shells: Arc<(AtomicUsize, AtomicUsize)>,
+    /// Where it was asked to carry a connection to, as `HOST:PORT`.
+    pub carried: Arc<Mutex<Vec<String>>>,
+    /// Set for it to carry none.
+    pub forbids: Arc<AtomicBool>,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -56,12 +60,15 @@ impl FakeSsh {
         let files = Files::default();
         let shells: Arc<(AtomicUsize, AtomicUsize)> = Arc::default();
         let typed: Arc<Mutex<Vec<u8>>> = Arc::default();
+        let carried: Arc<Mutex<Vec<String>>> = Arc::default();
+        let forbids: Arc<AtomicBool> = Arc::default();
         let (stop, stopped) = oneshot::channel::<()>();
         let (ready, address) = std::sync::mpsc::channel();
         let thread = std::thread::spawn({
             let (tried, files) = (Arc::clone(&tried), Arc::clone(&files));
             let counted = Arc::clone(&shells);
             let typed = Arc::clone(&typed);
+            let (carried, forbids) = (Arc::clone(&carried), Arc::clone(&forbids));
             move || {
                 let runtime = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(2)
@@ -79,8 +86,12 @@ impl FakeSsh {
                             let files = Arc::clone(&files);
                             let counted = Arc::clone(&counted);
                             let typed = Arc::clone(&typed);
+                            let carried = Arc::clone(&carried);
+                            let forbids = Arc::clone(&forbids);
                             tokio::spawn(async move {
                                 let served = Served {
+                                    carried,
+                                    forbids,
                                     tried,
                                     files,
                                     shells: Vec::new(),
@@ -111,6 +122,8 @@ impl FakeSsh {
             files,
             typed,
             shells,
+            carried,
+            forbids,
             stop: Some(stop),
             thread: Some(thread),
         }
@@ -140,6 +153,8 @@ struct Served {
     counted: Arc<(AtomicUsize, AtomicUsize)>,
     channel: Option<Channel<Msg>>,
     typed: Arc<Mutex<Vec<u8>>>,
+    carried: Arc<Mutex<Vec<String>>>,
+    forbids: Arc<AtomicBool>,
 }
 
 impl Handler for Served {
@@ -165,6 +180,37 @@ impl Handler for Served {
     ) -> Result<(), Self::Error> {
         self.channel = Some(channel);
         reply.accept().await;
+        Ok(())
+    }
+
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        host: &str,
+        port: u32,
+        _: &str,
+        _: u32,
+        reply: ChannelOpenHandle,
+        _: &mut Session,
+    ) -> Result<(), Self::Error> {
+        self.carried.lock().unwrap().push(format!("{host}:{port}"));
+        let there = match u16::try_from(port) {
+            Ok(port) if !self.forbids.load(Ordering::SeqCst) => {
+                TcpStream::connect((host, port)).await.ok()
+            }
+            _ => None,
+        };
+        let Some(mut there) = there else {
+            reply
+                .reject(ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+            return Ok(());
+        };
+        reply.accept().await;
+        tokio::spawn(async move {
+            let mut stream = channel.into_stream();
+            let _ = tokio::io::copy_bidirectional(&mut stream, &mut there).await;
+        });
         Ok(())
     }
 

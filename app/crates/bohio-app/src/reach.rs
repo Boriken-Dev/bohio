@@ -41,7 +41,10 @@ impl Check {
             let resolved = shelf.connection(&id).ok_or("it is not kept any more");
             let place = resolved
                 .map_err(str::to_owned)
-                .and_then(|resolved| saved::request(&resolved))
+                .and_then(|resolved| match saved::through(&resolved) {
+                    Some(_) => Err("it goes through a relay: only opening it tells".to_owned()),
+                    None => saved::request(&resolved),
+                })
                 .and_then(|open| address::place(&open.address));
             match place {
                 Err(why) => check.unchecked.push((id, why)),

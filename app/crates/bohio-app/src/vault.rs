@@ -24,6 +24,7 @@ use zeroize::Zeroizing;
 
 use crate::app::{Session, setup};
 use crate::model::Reply;
+use crate::relay::Relayed;
 
 mod manage;
 
@@ -568,8 +569,9 @@ fn write(
         .map_err(|error| error.to_string())
 }
 
-/// Asks the person of a session what a vault needs to open, for so many milliseconds when there is a limit.
-struct Unlocks(Weak<Session>, Option<u64>);
+/// Asks the person of a session what a vault needs to open, for so many milliseconds when there is a limit, and for
+/// the relay the password is of when it is one.
+struct Unlocks(Weak<Session>, Option<u64>, Option<Arc<Relayed>>);
 
 impl Asker for Unlocks {
     fn ask(&self, ask: Ask) -> Asked {
@@ -594,7 +596,7 @@ impl Asker for Unlocks {
         };
         let mut question = question.detail(&format!("The vault {} is locked", ask.instance));
         question.time_ms = self.1;
-        let Some(number) = session.put(question) else {
+        let Some(number) = session.put_for(question, self.2.as_ref()) else {
             return Asked::Cancelled;
         };
         let outcome = loop {
@@ -619,12 +621,18 @@ impl Asker for Unlocks {
 
 /// Answers the question `number` of `session` from the vaults, or has the person asked. It may wait for a vault, so it runs
 /// on a thread of its own.
-pub(crate) fn look_up(session: &Arc<Session>, keeper: &Keeper, number: u64, question: &Question) {
+pub(crate) fn look_up(
+    session: &Arc<Session>,
+    keeper: &Keeper,
+    number: u64,
+    question: &Question,
+    from: Option<Arc<Relayed>>,
+) {
     let Some((purpose, field)) = asks_for(question) else {
         return session.hand_over(number, Vec::new());
     };
     let library = match keeper.vaults.library() {
-        Ok(library) => library.with_asker(Unlocks(Arc::downgrade(session), question.time_ms)),
+        Ok(library) => library.with_asker(Unlocks(Arc::downgrade(session), question.time_ms, from)),
         Err(why) => {
             session.notice(format!("the vaults cannot be read: {why}"));
             return session.hand_over(number, Vec::new());
@@ -655,19 +663,19 @@ pub(crate) fn kept_password(
         .vaults
         .library()
         .map_err(|why| format!("the vaults cannot be read: {why}"))?
-        .with_asker(Unlocks(Arc::downgrade(session), None));
+        .with_asker(Unlocks(Arc::downgrade(session), None, None));
     let reference = keeper.references.get("password");
     keeper.read(&library, reference.ok_or("no password is kept for it")?)
 }
 
 /// Keeps what was typed in `session` and let the person in.
-pub(crate) fn keep_typed(session: &Arc<Session>, keeper: &Keeper) {
+pub(crate) fn keep_typed(session: &Arc<Session>, keeper: &Keeper, from: Option<Arc<Relayed>>) {
     let typed = std::mem::take(&mut *lock(&keeper.typed));
     if typed.is_empty() {
         return;
     }
     let library = match keeper.vaults.library() {
-        Ok(library) => library.with_asker(Unlocks(Arc::downgrade(session), None)),
+        Ok(library) => library.with_asker(Unlocks(Arc::downgrade(session), None, from)),
         Err(why) => return session.notice(format!("the password was not kept: {why}")),
     };
     for typed in &typed {
