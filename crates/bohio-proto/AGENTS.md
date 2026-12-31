@@ -239,6 +239,25 @@ pub struct Left { pub id: String, pub why: Why }   pub struct Complete { pub unt
 pub fn is_id(text: &str) -> bool;   pub const MAX_ID: usize = 256;  MAX_TEXT = 512;  MAX_ENTRIES = 64;  MAX_ROWS = 64;  MAX_MACHINES = 65_536;  MAX_LIST_BYTES = 16 MiB;
 ```
 
+How a gateway's machines are reached, changed by who has the right to (`bohio-machine-change/1`, `gateway::change`): the peer sends one `Act`,
+the gateway answers with one `Outcome`.
+
+```rust
+pub const KEPT: &str;                       // stands in a value for a credential the gateway keeps; sent back it leaves it as it is
+#[non_exhaustive] pub enum Act { Kinds, Read(Which), Change(Change), Add(Add), Remove(Remove), Try(Try), Access(Which), Grant(Grant) }   // encode() / decode(&[u8]); tags 0x01 0x02 0x03 0x04 0x06 0x07 0x08 0x09
+#[non_exhaustive] pub enum Outcome { Kinds(Vec<Kind>), Kept(Box<Kept>), Done(Done), Tried(Vec<Tried>), Access(Vec<Holder>), Again(Vec<Again>), Invalid(Invalid), Error(ErrorBody) }   // encode() / decode(&[u8]); tags 0x01 0x02 0x03 0x04 0x06 0x07 0x08 0x05
+pub struct Which { machine: String }   pub struct Kind { name: String, schema: Document }
+pub struct Kept { machine: String, name: String, group: Vec<String>, kind: Kind, values: Document, revision: Option<String> }
+pub struct Change { machine: String, revision: Option<String>, name: Option<String>, group: Option<Vec<String>>, values: Option<Document> /*whole*/ }   // Default; what is absent stays
+pub struct Add { machine: Option<String>, name: String, group: Vec<String>, kind: String, values: Document }   pub struct Remove { machine: String, revision: Option<String> }
+pub struct Try { machine: Option<String>, kind: Option<String>, values: Document }   pub struct Tried { what: String, why: Option<String> /*None: it worked*/ }
+pub struct Grant { machine: String, who: String, role: Option<String> /*None takes it away*/ }   pub struct Holder { who: String, name: Option<String>, role: String }
+pub struct Done { machine: String, revision: Option<String> }   pub struct Again { at: String, by: Option<String> }   pub struct Invalid { at: String, why: String }
+```
+
+`Again` names credentials to be given once more, because what decides where they are sent changed. `Error` is `denied`, `not_found`,
+`changed` (another `revision` than the act was meant for) or `unsupported`.
+
 `info::Info` gains `vouched: Option<Vouched { by: String, kind: Option<String> }>`: set by a node a gateway made.
 
 ## VS Code server (`bohio_proto::vscode`)
