@@ -76,6 +76,10 @@ impl Editor {
 pub(crate) enum Asked {
     End,
     Help,
+    /// Stop this program until its shell goes on with it.
+    Suspend,
+    /// How much went each way, and for how long.
+    Counts,
 }
 
 /// Takes the escapes out of what is typed in a session.
@@ -102,6 +106,10 @@ impl Escapes {
                         break;
                     }
                     b'?' => asked.push(Asked::Help),
+                    b's' => asked.push(Asked::Counts),
+                    // Windows has no way to suspend a program from its console.
+                    b'z' if cfg!(unix) => asked.push(Asked::Suspend),
+                    b'q' => send.extend(self.key),
                     byte if Some(byte) == self.key => send.push(byte),
                     // Not an escape after all, so both go.
                     byte => {
@@ -145,6 +153,14 @@ mod tests {
         assert_eq!(escapes.feed(b"?c"), (b"c".to_vec(), vec![Asked::Help]));
         assert_eq!(escapes.feed(b"\x1d\x1d"), (vec![0x1d], vec![]));
         assert_eq!(escapes.feed(b"\x1dx"), (vec![0x1d, b'x'], vec![]));
+        assert_eq!(escapes.feed(b"\x1dqa"), (vec![0x1d, b'a'], vec![]));
+        assert_eq!(escapes.feed(b"\x1ds"), (vec![], vec![Asked::Counts]));
+        let suspends = if cfg!(unix) {
+            (vec![], vec![Asked::Suspend])
+        } else {
+            (vec![0x1d, b'z'], vec![])
+        };
+        assert_eq!(escapes.feed(b"\x1dz"), suspends);
         assert_eq!(escapes.feed(b"a\x1d.b"), (b"a".to_vec(), vec![Asked::End]));
         let mut none = Escapes::new(None);
         assert_eq!(none.feed(b"\x1d."), (b"\x1d.".to_vec(), vec![]));

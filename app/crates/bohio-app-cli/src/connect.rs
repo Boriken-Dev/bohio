@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -267,6 +267,7 @@ fn pass(
     aside: &Aside,
     asked: &Sender<Asked>,
     escaped: &AtomicBool,
+    sent: &AtomicU64,
 ) {
     let mut escapes = Escapes::new(escape);
     while let Some(typed) = read() {
@@ -279,6 +280,7 @@ fn pass(
         if !write(session, &send) {
             return;
         }
+        sent.fetch_add(send.len() as u64, Ordering::SeqCst);
         for each in asks {
             if each == Asked::End {
                 escaped.store(true, Ordering::SeqCst);
@@ -388,6 +390,9 @@ impl Run<'_> {
         let mut ending: Option<Instant> = None;
         let mut interrupted = false;
         let mut output = Output::new(self.console);
+        let sent = Arc::new(AtomicU64::new(0));
+        let mut received = 0_u64;
+        let mut opened = Instant::now();
         let ended = loop {
             if !interrupted && world.stop.load(Ordering::SeqCst) {
                 interrupted = true;
@@ -400,8 +405,17 @@ impl Run<'_> {
                 break None;
             }
             for each in asked.try_iter() {
-                if each == Asked::Help {
-                    help(&mut *world.err, self.escape)?;
+                match each {
+                    Asked::Help => help(&mut *world.err, self.escape)?,
+                    Asked::Counts => {
+                        let sent = sent.load(Ordering::SeqCst);
+                        let words = counts(sent, received, opened.elapsed());
+                        write!(world.err, "\r\n{words}\r\n")?;
+                        world.err.flush()?;
+                    }
+                    Asked::Suspend => suspend(&mut raw)?,
+                    // The input thread has ended the session already.
+                    Asked::End => {}
                 }
             }
             if went.opened && self.console {
@@ -439,6 +453,7 @@ impl Run<'_> {
                     }
                     Event::Opened { .. } => {
                         went.opened = true;
+                        opened = Instant::now();
                         let Some(session) = session.clone() else {
                             continue;
                         };
@@ -458,16 +473,18 @@ impl Run<'_> {
                         let escape = self.escape.filter(|_| self.console);
                         let (aside, asks) = (Arc::clone(&aside), asks.clone());
                         let escaped = Arc::clone(&escaped);
+                        let sent = Arc::clone(&sent);
                         thread::Builder::new()
                             .name("app-input".to_owned())
                             .spawn(move || {
                                 let read = source.reader();
-                                pass(&session, read, escape, &aside, &asks, &escaped);
+                                pass(&session, read, escape, &aside, &asks, &escaped, &sent);
                             })?;
                     }
                     Event::Output { data, .. } => {
                         let data = data.as_ref();
                         output.print(&mut *world.out, data)?;
+                        received += data.len() as u64;
                         if let Some(session) = &session {
                             session.output_read(data.len());
                         }
@@ -632,14 +649,55 @@ fn key_name(key: u8) -> String {
     format!("Ctrl-{}", char::from(key + b'@').to_ascii_lowercase())
 }
 
+/// How much went each way in the `open` time of a session.
+fn counts(sent: u64, received: u64, open: Duration) -> String {
+    let seconds = open.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    format!("{sent} bytes sent, {received} bytes received, in {hours}:{minutes:02}:{seconds:02}")
+}
+
+/// Gives the terminal back to the shell, stops, and takes it again once the shell goes on with this program.
+#[cfg(unix)]
+fn suspend(raw: &mut Option<Raw>) -> io::Result<()> {
+    drop(raw.take());
+    signal_hook::low_level::raise(signal_hook::consts::SIGTSTP)?;
+    *raw = Some(Raw::session()?);
+    Ok(())
+}
+
+#[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "it fails where there is one")]
+fn suspend(_: &mut Option<Raw>) -> io::Result<()> {
+    Ok(())
+}
+
 fn help(err: &mut dyn Write, escape: Option<u8>) -> io::Result<()> {
     let Some(key) = escape else {
         return Ok(());
     };
     let key = key_name(key);
+    write!(err, "\r\n{key} then .    ends the session\r\n")?;
+    if cfg!(unix) {
+        write!(err, "{key} then z    suspends this program\r\n")?;
+    }
     write!(
         err,
-        "\r\n{key} then .    ends the session\r\n{key} twice     sends {key}\r\n{key} then ?    shows this\r\n"
+        "{key} then s    counts the bytes each way and the time\r\n\
+         {key} then q    sends {key}, as {key} twice does\r\n\
+         {key} then ?    shows this\r\n"
     )?;
     err.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_counts_are_told_with_the_time() {
+        assert_eq!(
+            counts(3, 4096, Duration::from_secs(3 * 3600 + 5 * 60 + 9)),
+            "3 bytes sent, 4096 bytes received, in 3:05:09"
+        );
+    }
 }

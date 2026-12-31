@@ -32,7 +32,8 @@ bohio-app-cli licences
   - A machine that shows a screen opens in the app, which has to be beside this program or on the search path. A kept
     connection is told to it by its id. `--gui` opens anything there; `--terminal` opens a terminal here, where the
     machine has one.
-  - `Ctrl-]` then `.` ends the session, `Ctrl-]` then `?` helps, `Ctrl-]` twice sends it. `--escape` changes the key.
+  - `Ctrl-]` then `.` ends the session, `z` suspends this program (not on Windows), `s` says how many bytes went each way and
+    for how long, `q` or `Ctrl-]` again sends `Ctrl-]`, and `?` lists these. `--escape` changes the key.
   - With input or output that is no terminal, `--terminal` is needed; the bytes then pass through untouched, and the
     session ends when the program on the other side does.
 - What only a person can answer (whether to trust a machine, a user name, a password, keeping it in a vault) is asked on

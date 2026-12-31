@@ -671,6 +671,7 @@ dependencies = [
  "rand 0.10.5",
  "russh",
  "russh-sftp",
+ "signal-hook",
  "tempfile",
  "tokio",
  "tracing",
