@@ -2923,6 +2923,16 @@ fn every_command_prints_json_that_docs_cli_json_describes() {
     );
     let ended = object(ask(&["end", &session]), "remote end");
     assert_eq!(ended["ended"], session);
+    // The host's own shell, whatever system this client is of.
+    let detached = object(ask(&["shell", "--detach"]), "remote shell --detach");
+    let session = detached["session"].as_str().unwrap().to_owned();
+    let sessions = object(ask(&["sessions"]), "remote sessions");
+    assert!(sessions["sessions"].as_array().is_some_and(|all| {
+        all.iter()
+            .any(|one| one["id"] == session && one["kind"] == "shell")
+    }));
+    let ended = object(ask(&["end", &session]), "remote end");
+    assert_eq!(ended["ended"], session);
 
     // A connection, a forward and a read whose payload is the file.
     object(

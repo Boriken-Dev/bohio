@@ -782,7 +782,8 @@ impl Sessions {
         let program = match &request.program {
             shell::Program::Kind { kind } => kind.program().to_owned(),
             shell::Program::Argv { argv } => argv.first().cloned().unwrap_or_default(),
-            _ => String::new(),
+            // The host's default one, whose name the source alone knows.
+            _ => "shell".to_owned(),
         };
         let starting = Starting {
             kind: Kind::Shell,

@@ -1358,7 +1358,7 @@ pub(crate) struct RemoteListenArgs {
 /// `bohio remote ... shell`.
 #[derive(Debug, Args)]
 pub(crate) struct RemoteShellArgs {
-    /// One of the host's shells: sh, bash, zsh, cmd, powershell or pwsh. The host's `sh` or `cmd` by default.
+    /// One of the host's shells: sh, bash, zsh, cmd, powershell or pwsh. The host's own default shell when absent.
     #[arg(long, value_name = "SHELL", value_parser = parse_shell)]
     pub kind: Option<String>,
     /// The shell's working directory on the host.

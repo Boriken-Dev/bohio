@@ -2499,20 +2499,20 @@ fn shell_command(
     args: &RemoteShellArgs,
     client: &Client,
 ) -> Result<ExitCode, String> {
-    let default = if cfg!(windows) {
-        ShellKind::Cmd
-    } else {
-        ShellKind::Sh
+    let mut request = match &args.kind {
+        Some(name) => ShellRequest::kind(
+            ShellKind::KNOWN
+                .into_iter()
+                .find(|kind| kind.program() == name)
+                .ok_or_else(|| {
+                    "a shell is one of sh, bash, zsh, cmd, powershell, pwsh".to_owned()
+                })?,
+        ),
+        // The host knows which shell it has; this computer may be of another system.
+        None => ShellRequest::own(None),
     };
-    let kind = match &args.kind {
-        Some(name) => ShellKind::KNOWN
-            .into_iter()
-            .find(|kind| kind.program() == name)
-            .ok_or_else(|| "a shell is one of sh, bash, zsh, cmd, powershell, pwsh".to_owned())?,
-        None => default,
-    };
-    let mut request = ShellRequest::kind(kind);
     request.cwd.clone_from(&args.cwd);
+    request.session = wanted_session(&args.session);
     terminal_command(
         link,
         request,

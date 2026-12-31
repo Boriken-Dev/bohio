@@ -436,11 +436,11 @@ fn is_own(request: &Request, described: &bohio_api::SourceInfo) -> bool {
         || (request.asks.is_some() && asks_while_opening(described))
 }
 
-/// Whether a `bohio-shell/1` open asks for a console of the stream's own and gets one.
+/// Whether a `bohio-shell/1` open asks for a console of the stream's own and gets one. Nobody answers for a session.
 pub(crate) fn opens_own(metadata: &[u8], grant: &Grant, sources: &Sources) -> bool {
     Request::from_metadata(metadata).is_ok_and(|request| match &request.program {
         Program::Console { source, own }
-            if (*own || request.asks.is_some()) && request.session.is_none() =>
+            if *own || (request.asks.is_some() && request.session.is_none()) =>
         {
             sources.terminal_is(grant, source.as_deref(), |described| {
                 is_own(&request, described)

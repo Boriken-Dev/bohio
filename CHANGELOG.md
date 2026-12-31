@@ -320,6 +320,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `bohio remote HOST shell` without `--kind` opens the host's own default shell. It went by the system of the client, so from Windows a Linux host was asked for `cmd`. `shell --detach` starts a detached session, as documented; its options were taken and ignored.
 - `bohio remote` and `bohio join` say why a host was not reached: its name was not found, nothing answers there, or no answer came in time, for each address that was tried. Before, that and a host that does not trust this side's key were one message.
 - A node starts when `[access]` names a source whose settings hold a secret reference (`password = "file:..."`). It was refused as a source that does not serve the capability, because it is built only once the node can read secrets. A program that embeds a node and gives it no `with_secrets` starts as well; the source then keeps its place and is not available.
 - On Windows `bohio remote ... shell`, `exec --pty` and `console` send the arrows, Home, End and the function keys to the host, a typed Ctrl-Z no longer ends the keyboard, and what a program prints is shown whole when it is not UTF-8.

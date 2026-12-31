@@ -70,6 +70,7 @@ remote sync | object | unchanged,bundled,bundles,singles,deltas,deleted,skipped,
 remote sessions | object | sessions
 remote end | object | ended
 remote exec --detach | object | session
+remote shell --detach | object | session
 remote connect --check | object | connected
 remote exec/started | event | event,pid
 remote exec/stdout | event | event,b64
