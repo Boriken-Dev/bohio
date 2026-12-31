@@ -127,6 +127,11 @@ class SettingsPage extends StatelessWidget {
                   'No machine gets the keys of a shortcut, so choose some that nothing there needs.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                if (kIsWeb)
+                  Text(
+                    _browserKeys(),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 const AboutSettings(),
                 SettingsGroup(
                   title: 'Trusted machines',
@@ -332,4 +337,14 @@ class _TerminalSettings extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Which keys Chrome and Edge keep from a page, and how a screen can be given them.
+String _browserKeys() {
+  final mod = switch (defaultTargetPlatform) {
+    TargetPlatform.iOS || TargetPlatform.macOS => 'Cmd',
+    _ => 'Ctrl',
+  };
+  return 'Chrome and Edge keep $mod+T, $mod+N, $mod+W and $mod+Tab for themselves, also with Shift: $mod+Shift+W closes '
+      'every tab. To send them to a screen, fill the screen and choose "Send this system\'s keys there".';
 }

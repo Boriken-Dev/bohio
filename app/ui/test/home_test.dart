@@ -1531,6 +1531,48 @@ void main() {
     expect(core.asked, isEmpty);
   });
 
+  testWidgets('a refusal to give the clipboard is said as one', (tester) async {
+    final files = TestDesktopFiles();
+    addTearDown(files.dispose);
+    await start(tester);
+    await openTo(tester, 'there', 'Screen');
+    core.isOpen();
+    await tester.pumpAndSettle();
+    files.copy(text: 'held');
+    files.clipboardHeld = true;
+    await tester.tap(find.byTooltip("Put this machine's clipboard there"));
+    await tester.pumpAndSettle();
+    expect(find.text('This machine did not give its clipboard'), findsOne);
+    expect(
+      find.text('This machine has nothing to give from its clipboard'),
+      findsNothing,
+    );
+    expect(core.asked.where((each) => each.contains('clipboard')), isEmpty);
+  });
+
+  testWidgets('a refused copy can be written from a later press', (
+    tester,
+  ) async {
+    final files = TestDesktopFiles();
+    addTearDown(files.dispose);
+    await start(tester);
+    await openTo(tester, 'there', 'Screen');
+    core.isOpen();
+    await tester.pumpAndSettle();
+    files.clipboardHeld = true;
+    await tester.tap(find.byTooltip('Copy what is on its clipboard'));
+    core.copied(text: 'from there');
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('did not take what was copied'), findsOne);
+    expect(files.written, isNull);
+    files.clipboardHeld = false;
+    await tester.tap(find.widgetWithText(TextButton, 'Copy'));
+    await tester.pump();
+    await tester.pump();
+    expect(files.written?.text?.value, 'from there');
+  });
+
   testWidgets('a clipboard is given to the linked screen in front alone', (
     tester,
   ) async {

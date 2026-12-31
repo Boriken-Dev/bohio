@@ -1231,13 +1231,15 @@ class _HomeState extends State<Home> {
       kinds: clipKinds,
       alsoPrivate: true,
     );
-    if (answer case ClipboardRead(:final contents)
-        when contents.kinds.isNotEmpty) {
-      session.giveClipboard(contents);
-    } else {
-      widget.notices.show(
-        'This machine has nothing to give from its clipboard',
-      );
+    switch (answer) {
+      case ClipboardRead(:final contents) when contents.kinds.isNotEmpty:
+        session.giveClipboard(contents);
+      case ClipboardRead() || ClipboardIsPrivate():
+        widget.notices.show(
+          'This machine has nothing to give from its clipboard',
+        );
+      case ClipboardRefused() || ClipboardUnanswered():
+        widget.notices.show('This machine did not give its clipboard');
     }
   }
 
@@ -1253,11 +1255,23 @@ class _HomeState extends State<Home> {
       return;
     }
     final copied = await copyClip(context, clip);
-    widget.notices.show(
-      copied
-          ? 'Copied from ${session.title}'
-          : '${session.title}: this machine did not take what was copied',
-    );
+    if (!mounted) return;
+    switch (copied) {
+      case ClipboardWritten():
+        widget.notices.show('Copied from ${session.title}');
+      case ClipboardWriteRefused():
+        widget.notices.show(
+          '${session.title}: this machine did not take what was copied',
+          action: NoticeAction(
+            label: 'Copy',
+            onPressed: () => unawaited(_takeClipboard(session, clip)),
+          ),
+        );
+      case ClipboardWriteUnavailable():
+        widget.notices.show(
+          '${session.title}: this machine did not take what was copied',
+        );
+    }
   }
 
   Future<bool> _askToClose(BuildContext context) async {

@@ -14,29 +14,35 @@ extension ClipOf on NewsEventsItemCopiedClip {
       (text ?? '').isEmpty && (html ?? '').isEmpty && picture == null;
 }
 
-/// Puts [clip] on this machine's clipboard, or as much of it as the system takes, and answers whether it did.
-Future<bool> copyClip(
-  BuildContext context,
-  NewsEventsItemCopiedClip clip,
-) async {
+ClipboardOffer _offerOf(NewsEventsItemCopiedClip clip) {
   ClipValue<T>? value<T extends Object>(T? it) =>
       it == null ? null : ClipValue(it);
-  final offer = ClipboardOffer(
+  return ClipboardOffer(
     text: value(clip.text),
     html: value(clip.html),
     picture: value(clip.picture),
     isPrivate: clip.private ?? false,
   );
+}
+
+/// Puts [clip] on this machine's clipboard, or as much of it as the system takes.
+///
+/// A refusal comes back as one. Kinds the system cannot take are offered again without them.
+Future<ClipboardWriteAnswer> copyClip(
+  BuildContext context,
+  NewsEventsItemCopiedClip clip,
+) async {
+  final offer = _offerOf(clip);
   final answer = await writeClipboard(context, offer);
-  if (answer is! ClipboardWriteUnavailable) return answer is ClipboardWritten;
+  if (answer is! ClipboardWriteUnavailable) return answer;
   final less = ClipboardOffer(
     text: answer.kinds.contains(ClipKind.text) ? null : offer.text,
     html: answer.kinds.contains(ClipKind.html) ? null : offer.html,
     picture: answer.kinds.contains(ClipKind.picture) ? null : offer.picture,
     isPrivate: offer.isPrivate,
   );
-  if (less.kinds.isEmpty || !context.mounted) return false;
-  return await writeClipboard(context, less) is ClipboardWritten;
+  if (less.kinds.isEmpty || !context.mounted) return answer;
+  return writeClipboard(context, less);
 }
 
 /// Keeps the clipboard of this machine and that of a screen the same: what is copied on one can be pasted on the other.
