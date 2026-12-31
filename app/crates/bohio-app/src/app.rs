@@ -295,7 +295,7 @@ impl BohioApp {
     ///
     /// [`Error::BadRequest`] when its address does not read.
     pub fn connection_of(&self, request: &Open) -> Result<bohio_app_collection::Connection, Error> {
-        saved::connection(request).map_err(Error::BadRequest)
+        crate::connection_of(request)
     }
 
     /// Begins to open `request` and answers the session's number. What becomes of it is among the events, and nothing of it

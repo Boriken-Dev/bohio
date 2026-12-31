@@ -39,8 +39,8 @@ Bohío itself is the library and the program in this repository; this app is one
   [cibucan](https://github.com/Boriken-Dev/cibucan). Where none of them can, the core shows the screen's pictures.
 - `crates/bohio-app-native`: the one native file the app ships, the core and guatiao's C surface.
 - `crates/bohio-app-sound`: the sound of another machine, played here.
-- `crates/bohio-app-cli`: `bohio-app-cli`, the same connections in a console: `list`, `connect`, `serve`, `guests`, `trusted`, `about` and
-  `licences`.
+- `crates/bohio-app-cli`: `bohio-app-cli`, the same connections in a console: `list`, `connect`, `add`, `rename`, `move`, `remove`,
+  `profiles`, `protocols`, `schema`, `serve`, `guests`, `trusted`, `about` and `licences`.
 - `ui`: the app, in Flutter on [caney](https://github.com/Boriken-Dev/caney). `lib/src/core` is written from
   `crates/bohio-app/describes` by `dart run tool/generate.dart`.
 - `ui/packages/desktop_view`: a widget that shows the screen of another machine and takes the keyboard and the pointer for

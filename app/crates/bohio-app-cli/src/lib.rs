@@ -20,6 +20,7 @@ mod places;
 mod profiles;
 mod protocols;
 mod questions;
+mod records;
 mod serve;
 mod text;
 mod trusted;
@@ -105,6 +106,22 @@ pub fn run(cli: &Cli, places: &Places, mut world: World<'_>) -> u8 {
     let done = match &cli.command {
         Command::List(args) => list::list(places, args, &mut world),
         Command::Connect(args) => connect::connect(places, args, &mut world),
+        Command::Add {
+            address,
+            name,
+            inside,
+        } => records::add(
+            places,
+            address,
+            name.as_deref(),
+            inside.as_deref(),
+            &mut world,
+        ),
+        Command::Rename { name, new } => records::rename(places, name, new, &mut world),
+        Command::Move { name, inside } => {
+            records::move_to(places, name, inside.as_deref(), &mut world)
+        }
+        Command::Remove { name, yes } => records::remove(places, name, *yes, &mut world),
         Command::Profiles {
             connection,
             format,

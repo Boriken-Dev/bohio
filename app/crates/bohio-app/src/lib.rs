@@ -60,6 +60,15 @@ pub fn usual_port(scheme: &str) -> Option<u16> {
     here::usual_port(scheme)
 }
 
+/// A connection, not kept yet, that opens what `request` does.
+///
+/// # Errors
+///
+/// [`Error::BadRequest`] when its address does not read.
+pub fn connection_of(request: &model::Open) -> Result<bohio_app_collection::Connection, Error> {
+    saved::connection(request).map_err(Error::BadRequest)
+}
+
 /// What an address a person typed shows when nothing else is said: a screen for a protocol whose machines show one, and
 /// a terminal for any other, a node too.
 #[must_use]

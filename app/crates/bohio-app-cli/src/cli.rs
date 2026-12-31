@@ -35,6 +35,40 @@ pub enum Command {
     List(ListArgs),
     /// A terminal on a machine in this console, or its screen in the app
     Connect(ConnectArgs),
+    /// Keep a connection to an address
+    Add {
+        /// As the app takes it, with no password
+        address: String,
+        /// What to call it; the host's name without one
+        #[arg(long)]
+        name: Option<String>,
+        /// The folder or the host to put it in
+        #[arg(long = "in", value_name = "FOLDER-OR-HOST")]
+        inside: Option<String>,
+    },
+    /// Give what is kept another name
+    Rename {
+        /// Its name or id
+        name: String,
+        /// The new name
+        new: String,
+    },
+    /// Put what is kept in a folder or a host; without one, at the top
+    Move {
+        /// Its name or id
+        name: String,
+        /// The folder or the host
+        #[arg(long = "in", value_name = "FOLDER-OR-HOST")]
+        inside: Option<String>,
+    },
+    /// Remove what is kept; what is in a folder moves out of it, a host's connections go with it
+    Remove {
+        /// Its name or id
+        name: String,
+        /// Do not ask
+        #[arg(long)]
+        yes: bool,
+    },
     /// The kept profiles, the highest priority first
     Profiles {
         /// Only those that give something to this connection, and what

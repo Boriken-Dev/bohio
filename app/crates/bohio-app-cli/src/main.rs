@@ -38,7 +38,7 @@ fn main() -> ExitCode {
     };
     log::start(std::env::var("BOHIO_APP_LOG").ok().as_deref(), usual);
     let mut device = match cli.command {
-        Command::Connect(_) => Device::open(),
+        Command::Connect(_) | Command::Remove { .. } => Device::open(),
         _ => None,
     };
     let beside = std::env::current_exe().ok();

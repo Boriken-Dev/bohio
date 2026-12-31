@@ -8,6 +8,10 @@ on a computer with no screen too. It uses the same core and the same files as th
 ```
 bohio-app-cli list [--tag T]... [--folder NAME-OR-ID] [--resolve] [--format text|json]
 bohio-app-cli connect NAME-OR-ADDRESS [--id ID] [--escape ctrl-X|none] [--terminal | --gui]
+bohio-app-cli add ADDRESS [--name N] [--in FOLDER-OR-HOST]
+bohio-app-cli rename NAME NEW
+bohio-app-cli move NAME [--in FOLDER-OR-HOST]
+bohio-app-cli remove NAME [--yes]
 bohio-app-cli profiles [--for NAME-OR-ID] [--format text|json]
 bohio-app-cli protocols [--format text|json]
 bohio-app-cli schema SCHEME
@@ -22,6 +26,9 @@ bohio-app-cli licences
 
 - `list` shows the kept connections: name, folder, tags, address, and whether a password is kept. `--resolve` adds what
   each will really use and which record says so. A password is never read or shown.
+- `add` keeps a connection to an address; one with a password in it is not taken. `rename`, `move` and `remove` take a
+  name or an id. `move` without `--in` moves to the top. `remove` asks at the terminal, and needs `--yes` where there is
+  none; what is in a folder moves out of it, and a host's connections are removed with it.
 - `profiles` shows the kept profiles, the highest priority first, with what each applies to and gives, and marks one that
   applies to no kept connection. `--for` shows those that give something to that connection, and what.
 - `protocols` says what this program opens by itself: the scheme, whether it shows a screen, a terminal or either, the usual

@@ -4,7 +4,7 @@ mod support;
 
 use std::collections::BTreeMap;
 
-use bohio_app_collection::{Match, Profile, Record, Trusted};
+use bohio_app_collection::{Match, Profile, Record, Shelf, Trusted};
 use coqui_peer::PeerId;
 use guatiao::{Timestamp, Value};
 
@@ -400,4 +400,94 @@ fn profiles_are_told_by_priority_with_what_each_gives() {
         assert!(!said.out.contains("t0ken-low"), "{said:?}");
     }
     assert_eq!(home.binary(&["profiles", "--for", "nope"]).status, 2);
+}
+
+#[test]
+fn a_connection_is_added_renamed_and_moved() {
+    let home = Home::new();
+    for args in [
+        &["add", "ssh://ana:hunter2@box.example"][..],
+        &["add", "gopher://box.example"],
+        &["add", "box.example", "--in", "Nowhere"],
+        &["rename", "x", "y"],
+        &["remove", "x", "--yes"],
+    ] {
+        let said = home.binary(args);
+        assert_eq!(said.status, 2, "{args:?}: {said:?}");
+        assert!(!said.err.contains("hunter2"), "{said:?}");
+    }
+    assert!(home.is_empty(), "nothing was made");
+
+    home.keep(folder("prod", "Prod", None));
+    home.keep(Record::Host(host("front", "front-1", "front.example", None)));
+    let done = |args: &[&str]| {
+        let said = home.binary(args);
+        assert_eq!(said.status, 0, "{args:?}: {said:?}");
+    };
+    let shelf = || Shelf::from(home.collection().contents().expect("read"));
+    let one = |name: &str| {
+        let shelf = shelf();
+        let found = shelf.connections.values().find(|row| row.name == name);
+        found.expect(name).clone()
+    };
+
+    done(&["add", "ssh://ana@box.example:2222"]);
+    let added = one("box.example");
+    assert_eq!((added.scheme.as_str(), added.port), ("ssh", Some(2222)));
+    assert_eq!(added.username.as_deref(), Some("ana"));
+    assert_eq!(added.parent, None);
+    done(&["add", "node.example", "--name", "node", "--in", "Prod"]);
+    let node = one("node");
+    assert_eq!(node.scheme, "bohio");
+    assert_eq!(node.parent.as_deref(), Some("prod"));
+
+    done(&["rename", "box.example", "box"]);
+    done(&["move", "box", "--in", "front-1"]);
+    assert_eq!(one("box").parent.as_deref(), Some("front"));
+    done(&["move", &added.id]);
+    assert_eq!(one("box").parent, None);
+    done(&["move", "front-1", "--in", "prod"]);
+    assert_eq!(shelf().hosts["front"].parent.as_deref(), Some("prod"));
+    assert_eq!(home.binary(&["move", "Prod", "--in", "front-1"]).status, 2);
+    assert_eq!(home.binary(&["move", "Prod", "--in", "Prod"]).status, 1);
+    assert_eq!(home.binary(&["rename", "box", " "]).status, 2);
+
+    done(&["rename", "node", "box"]);
+    let several = home.binary(&["rename", "box", "other"]);
+    assert_eq!(several.status, 2, "{several:?}");
+    assert!(several.err.contains(&added.id), "{several:?}");
+}
+
+#[test]
+fn remove_asks_and_takes_what_the_app_does() {
+    let home = kept();
+    let shelf = || Shelf::from(home.collection().contents().expect("read"));
+
+    // With no terminal it needs `--yes`.
+    let said = home.binary(&["remove", "Prod"]);
+    assert_eq!(said.status, 2, "{said:?}");
+    assert!(said.err.contains("--yes"), "{said:?}");
+
+    let mut no = Person::answering(["no"]);
+    let said = run(&home, &["remove", "Web"], Some(&mut no), typed(""));
+    assert_eq!(said.status, 1, "{said:?}");
+    assert!(no.heard.contains("moves out of it: front-1."), "{}", no.heard);
+    let mut gave_up = Person::default();
+    let said = run(&home, &["remove", "Web"], Some(&mut gave_up), typed(""));
+    assert_eq!(said.status, 130, "{said:?}");
+    assert!(shelf().folders.contains_key("web"));
+
+    let mut yes = Person::answering(["yes"]);
+    let said = run(&home, &["remove", "Web"], Some(&mut yes), typed(""));
+    assert_eq!(said.status, 0, "{said:?}");
+    assert_eq!(shelf().hosts["front"].parent.as_deref(), Some("prod"));
+
+    let mut yes = Person::answering(["y"]);
+    let said = run(&home, &["remove", "front-1"], Some(&mut yes), typed(""));
+    assert_eq!(said.status, 0, "{said:?}");
+    assert!(yes.heard.contains("removed too: shell."), "{}", yes.heard);
+    assert!(!shelf().connections.contains_key("c-shell"));
+
+    assert_eq!(home.binary(&["remove", "c-screen", "--yes"]).status, 0);
+    assert!(shelf().connections.is_empty());
 }
