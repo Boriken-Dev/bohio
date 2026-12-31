@@ -8,7 +8,14 @@ const _to = 'lib/src/core';
 Future<void> main(List<String> arguments) async {
   final check = [if (arguments.contains('--check')) '--check'];
   final runs = [
-    ['$_from/bohio_app.kinds.json', '-o', '$_to/kinds.g.dart'],
+    // The kinds as this program calls them, and as one that reaches them over a link does.
+    [
+      '$_from/bohio_app.kinds.json',
+      '-o',
+      '$_to/kinds.g.dart',
+      '--remote',
+      '$_to/kinds_remote.g.dart',
+    ],
     for (final (name, type) in [
       ('settings', 'Settings'),
       ('open', 'Open'),
