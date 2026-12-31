@@ -1,10 +1,12 @@
-# coqui-serial/. at b93f924b4fd420753d60768f7db83e16dc855c5f, with what it inherits written out.
+# coqui-serial/. at 4e277ff6dded06fba37b10234242c1e0fdb93895, with what it inherits written out.
 [package]
 name = "coqui-serial"
 description = "Serial console transports: a local device and a raw TCP socket, over one line-settings vocabulary and one byte-sink trait"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "MPL-2.0"
+repository = "https://github.com/Boriken-Dev/coqui-serial"
 readme = "README.md"
 exclude = [".*", "*.local.*"]
 [lib]

@@ -86,4 +86,4 @@ takes `default-features = false` and links nothing at all.
 
 ## Licence
 
-MIT OR Apache-2.0, at your option.
+MPL-2.0; see [LICENSE](LICENSE).

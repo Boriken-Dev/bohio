@@ -61,15 +61,8 @@
 
 #![warn(missing_debug_implementations)]
 
-// **`ByteSink` is NOT redeclared here.** It used to be: this transport
-// lived in its own crate (`batey-serial-ws`) and declared a trait
-// character-identical to `coqui_serial::ByteSink` -- same name, same
-// supertraits, same two methods. Anything using both then had to
-// implement both and forward one to the other, which `batey-serial` did.
-//
-// That adapter was the whole cost of the duplication, and folding the
-// transport in here deletes it: three transports, one vocabulary, one
-// sink.
+// `ByteSink` is the crate's own, not redeclared here: three transports, one
+// vocabulary, one sink.
 mod dialect;
 mod encode;
 mod session;

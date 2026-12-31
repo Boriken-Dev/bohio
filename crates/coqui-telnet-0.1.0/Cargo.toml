@@ -1,10 +1,12 @@
-# coqui-telnet/. at e1211bd0df68c51fe97128850098a74b938b64af, with what it inherits written out.
+# coqui-telnet/. at 68d1326aed9f713fb586d33c875036dcaea0de16, with what it inherits written out.
 [package]
 name = "coqui-telnet"
 description = "Telnet (RFC 854) wire format and option negotiation: IAC framing, subnegotiation, and the RFC 1143 option state machine. No I/O and no dependencies"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "MPL-2.0"
+repository = "https://github.com/Boriken-Dev/coqui-telnet"
 readme = "README.md"
 exclude = [".*", "*.local.*"]
 [lib]

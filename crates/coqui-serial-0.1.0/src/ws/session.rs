@@ -66,7 +66,7 @@ impl Default for WsParams {
             authorization: String::new(),
             query: Vec::new(),
             trust: TrustMode::System,
-            who: "batey-serial-ws".to_string(),
+            who: "coqui-serial".to_string(),
         }
     }
 }

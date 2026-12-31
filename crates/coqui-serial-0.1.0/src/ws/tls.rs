@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn custom_ca_reads_the_pem_at_parse_time() {
-        let dir = std::env::temp_dir().join("batey-serial-ws-tls-test");
+        let dir = std::env::temp_dir().join("coqui-serial-ws-tls-test");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("ca.pem");
         std::fs::write(&path, b"pretend certificate bytes").unwrap();

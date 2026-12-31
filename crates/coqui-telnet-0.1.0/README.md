@@ -70,4 +70,4 @@ Skip that and Enter silently does nothing against a real `telnetd`.
 
 ## Licence
 
-MIT OR Apache-2.0, at your option.
+MPL-2.0; see [LICENSE](LICENSE).
