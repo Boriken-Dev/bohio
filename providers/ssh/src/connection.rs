@@ -12,6 +12,8 @@ use std::time::Instant;
 use bohio_api::guatiao::Status;
 use bohio_api::guatiao::library::ProviderError;
 use bohio_api::model::TerminalExit;
+use russh::Channel;
+use russh::client::Msg;
 
 use crate::link::{Link, Rt, lock, refuse, within};
 use crate::reverse::{self, ReverseForward};
@@ -160,11 +162,7 @@ impl Connection {
         max_strangers: usize,
     ) -> Result<TcpStream, ProviderError> {
         let link = &self.link;
-        if link.settings.openssh.is_some() {
-            return Err(ProviderError::unsupported(
-                "a channel to a socket needs the one connection this provider keeps: client = \"openssh\" starts a process for each session",
-            ));
-        }
+        self.kept("a channel to a socket")?;
         let gone = |what: String| refuse(Status::GUATIAO_ERR_GONE, what);
         let channel = within(link, link.settings.operation_timeout, async {
             let conn = link.conn().await?;
@@ -192,16 +190,80 @@ impl Connection {
         }
         let accepted =
             joined.ok_or_else(|| gone("the loopback was reached by others".to_owned()))?;
-        accepted.set_nonblocking(true).map_err(io)?;
-        let handle = link.rt.handle();
+        self.carry(accepted, channel).map_err(io)?;
+        client.set_nodelay(true).map_err(io)?;
+        Ok(client)
+    }
+
+    /// Logs in now, if there is no connection, rather than at the first call that needs the host.
+    ///
+    /// # Errors
+    /// `GONE` when the host cannot be reached, `REFUSED` when an attended source was not answered or let nobody in. With
+    /// `client = "openssh"` the answer is `unsupported`.
+    pub fn connect(&self) -> Result<(), ProviderError> {
+        self.kept("a channel to an address")?;
+        self.link.rt.block_on(self.link.conn()).map(drop)
+    }
+
+    /// Carries `local` to `host:port` as the far host reaches it, over a `direct-tcpip` channel. It returns once the
+    /// channel is open; the connection's runtime then copies both ways until either side ends. The channel does not
+    /// count against `max_channels`.
+    ///
+    /// # Errors
+    /// `GONE` when the host is unreachable or does not open the channel, which drops `local`. With `client = "openssh"`
+    /// the answer is `unsupported`.
+    pub fn forward_tcp(
+        &self,
+        local: TcpStream,
+        host: &str,
+        port: u16,
+    ) -> Result<(), ProviderError> {
+        self.kept("a channel to an address")?;
+        let link = &self.link;
+        let gone = |what: String| refuse(Status::GUATIAO_ERR_GONE, what);
+        let io = |error: std::io::Error| gone(format!("the forwarded connection: {error}"));
+        let from = local.peer_addr().map_err(io)?;
+        let channel = within(link, link.settings.operation_timeout, async {
+            let conn = link.conn().await?;
+            conn.handle
+                .channel_open_direct_tcpip(
+                    host,
+                    u32::from(port),
+                    from.ip().to_string(),
+                    u32::from(from.port()),
+                )
+                .await
+                .map_err(|error| {
+                    gone(format!(
+                        "{}: the host did not open a connection to {host}:{port}: {error}",
+                        link.target()
+                    ))
+                })
+        })??;
+        self.carry(local, channel).map_err(io)
+    }
+
+    /// Refuses `what` of a source that has no connection of its own to open it on.
+    fn kept(&self, what: &str) -> Result<(), ProviderError> {
+        if self.link.settings.openssh.is_none() {
+            return Ok(());
+        }
+        Err(ProviderError::unsupported(&format!(
+            "{what} needs the one connection this provider keeps: client = \"openssh\" starts a process for each session"
+        )))
+    }
+
+    /// Has the connection's runtime copy between `local` and `channel` until either side ends.
+    fn carry(&self, local: TcpStream, channel: Channel<Msg>) -> std::io::Result<()> {
+        local.set_nonblocking(true)?;
+        let handle = self.link.rt.handle();
         let _guard = handle.enter();
-        let local = tokio::net::TcpStream::from_std(accepted).map_err(io)?;
+        let local = tokio::net::TcpStream::from_std(local)?;
         handle.spawn(async move {
             let (mut local, mut remote) = (local, channel.into_stream());
             let _ = tokio::io::copy_bidirectional(&mut local, &mut remote).await;
         });
-        client.set_nodelay(true).map_err(io)?;
-        Ok(client)
+        Ok(())
     }
 
     /// Asks the host to listen on `remote_host:remote_port` (port `0`: the host chooses) and carries each connection

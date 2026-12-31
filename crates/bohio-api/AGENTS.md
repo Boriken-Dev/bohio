@@ -14,7 +14,7 @@ MSRV Rust 1.89. Depends on `guatiao` (a git revision, feature `provider`), re-ex
 
 Imports: the root holds the seven source traits (`TerminalSource`, `DesktopSource`, `PowerSource`, `MediaSource`, `ExecSource`,
 `FilesSource`, `DiscoverySource`), the object kinds (`Terminal`, `Search`, `DesktopSession`, `SoundSession`, `VideoSession`, `BlockReader`, `Process`, `Directory`, `DirReader`, `File`), the models, `wait_for(future)` (a future's end from a plain call, on any thread), `unavailable(msg)` (the
-`ProviderError` a provider answers when its source cannot be used now; `ProviderError::unsupported`, `::not_found` and the rest are guatiao's), and `Interval(pub Duration)`, the type of a provider setting that is a length of time: a number of
+`ProviderError` a provider answers when its source cannot be used now; `ProviderError::unsupported`, `::not_found` and the rest are guatiao's), `connect_to(text) -> Result<(String, u16), ProviderError>` (a provider's `connect_to` setting, `HOST:PORT` with an IPv6 address in brackets and a port above 0, else `BAD_VALUE`: where to dial in place of its `host` and `port`, which stay what the machine is called and proven by), and `Interval(pub Duration)`, the type of a provider setting that is a length of time: a number of
 seconds (`5`) or text with a unit (`500ms`, `30s`, `5m`, `1h`), `Interval::parse`, `.text()`, `.get()`, `from_secs`, `from_millis`. Modules: `terminal`, `desktop`, `clipboard`, `sound`, `video`, `power`, `media`, `exec`, `files`, `discovery`, `interval`, `model`, `pixels`, `vocab`, `contract`,
 `sign_in` and `testing` (features).
 

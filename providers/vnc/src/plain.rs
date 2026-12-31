@@ -17,7 +17,8 @@ use crate::{Tls, VncConfig, sound};
 /// How a VNC server is reached.
 pub(crate) struct Plan {
     host: String,
-    port: u16,
+    /// Where it connects: `connect_to`, or `host` and the port.
+    dialled: (String, u16),
     machine: String,
     tls: Tls,
     shared: bool,
@@ -35,9 +36,13 @@ impl Plan {
     ) -> Result<Session, ProviderError> {
         let machine = machine_at(&config.host, config.port);
         let limit = config.connect_timeout.get();
+        let dialled = match &config.connect_to {
+            Some(text) => bohio_api::connect_to(text)?,
+            None => (config.host.clone(), config.port),
+        };
         let plan = Self {
             host: config.host.clone(),
-            port: config.port,
+            dialled,
             machine: machine.clone(),
             tls: tls.clone(),
             shared: request.shared.unwrap_or(config.shared),
@@ -115,7 +120,8 @@ impl Plan {
     }
 
     async fn reach(&self) -> std::io::Result<TcpStream> {
-        let stream = TcpStream::connect((self.host.as_str(), self.port)).await?;
+        let (host, port) = &self.dialled;
+        let stream = TcpStream::connect((host.as_str(), *port)).await?;
         stream.set_nodelay(true)?;
         Ok(stream)
     }

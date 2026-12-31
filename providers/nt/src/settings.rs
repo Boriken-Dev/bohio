@@ -18,7 +18,7 @@ use bohio_smb::SmbSettings;
 use bohio_winrm::WinrmSettings;
 
 /// The keys of a part's settings that the source gives to every part.
-const ACCOUNT: [&str; 4] = ["host", "user", "domain", "password"];
+const ACCOUNT: [&str; 5] = ["host", "connect_to", "user", "domain", "password"];
 /// The key of every table that turns its part off.
 const ENABLED: &str = "enabled";
 

@@ -84,9 +84,8 @@ impl Session {
             format!("{}:{}", config.host, config.port)
         };
         let gone = |why: std::io::Error| unavailable(&format!("{machine}: {why}"));
-        let places = (config.host.as_str(), config.port)
-            .to_socket_addrs()
-            .map_err(gone)?;
+        let (host, port) = &config.dialled;
+        let places = (host.as_str(), *port).to_socket_addrs().map_err(gone)?;
         let stream = tcp::Connector::new(places)
             .connect(config.connect_timeout.get())
             .map_err(gone)?;

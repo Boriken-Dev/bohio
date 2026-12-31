@@ -66,8 +66,12 @@ println!("{platform:?} {:?} port {}", found.stdout, forward.remote_port());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`open_socket` gives a stream to a unix socket on the host and `trusted_host_key` the key to pin after `host_key_check = "tofu"`;
+`open_socket` gives a stream to a unix socket on the host, `forward_tcp` carries a connection of this machine to an address
+as the host reaches it, and `trusted_host_key` is the key to pin after `host_key_check = "tofu"`;
 `providers/ssh/AGENTS.md` has each call's limits.
+
+`connect_to = "127.0.0.1:2222"` connects somewhere else (a forwarded port, a relay) while the host is still known, and its key
+checked, by `host` and `port`.
 
 ## Development
 

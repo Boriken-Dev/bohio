@@ -38,6 +38,10 @@ pub struct SshSettings {
     #[map(default = 22)]
     #[schema(title = "Port", destination)]
     pub port: u64,
+    /// Where to connect in place of `host` and `port` (`HOST:PORT`): a forwarded port or a relay. The host is still
+    /// called, and its key still looked up, by `host` and `port`. Default none.
+    #[schema(title = "Connect to", destination, advanced)]
+    pub connect_to: Option<String>,
     /// The account to log in as. Default the node's own account name (`USER`, `USERNAME`).
     #[schema(title = "User name")]
     pub user: Option<String>,
@@ -273,6 +277,7 @@ pub(crate) fn display_number(key: &str, text: &str) -> Result<u32, ProviderError
 pub(crate) struct Settings {
     pub host: String,
     pub port: u16,
+    pub connect_to: Option<(String, u16)>,
     pub user: String,
     pub identity: Option<PathBuf>,
     pub agent: bool,
@@ -348,6 +353,7 @@ impl core::fmt::Debug for SshSettings {
         let Self {
             host,
             port,
+            connect_to,
             user,
             identity,
             agent,
@@ -388,6 +394,7 @@ impl core::fmt::Debug for SshSettings {
         f.debug_struct("SshSettings")
             .field("host", host)
             .field("port", port)
+            .field("connect_to", connect_to)
             .field("user", user)
             .field("identity", identity)
             .field("agent", agent)
@@ -433,6 +440,7 @@ impl core::fmt::Debug for Settings {
         let Self {
             host,
             port,
+            connect_to,
             user,
             identity,
             agent,
@@ -471,6 +479,7 @@ impl core::fmt::Debug for Settings {
         f.debug_struct("Settings")
             .field("host", host)
             .field("port", port)
+            .field("connect_to", connect_to)
             .field("user", user)
             .field("identity", identity)
             .field("agent", agent)
@@ -516,6 +525,7 @@ impl SshSettings {
         Self {
             host: host.to_owned(),
             port: 22,
+            connect_to: None,
             user: None,
             identity: None,
             agent: true,
@@ -655,6 +665,7 @@ impl SshSettings {
             "russh" => None,
             "openssh" => {
                 for (key, set) in [
+                    ("connect_to", self.connect_to.is_some()),
                     ("host_key", self.host_key.is_some()),
                     ("password", self.password.is_some()),
                     ("passphrase", self.passphrase.is_some()),
@@ -686,6 +697,11 @@ impl SshSettings {
         Ok(Settings {
             host: host.to_owned(),
             port,
+            connect_to: self
+                .connect_to
+                .as_deref()
+                .map(bohio_api::connect_to)
+                .transpose()?,
             user,
             identity,
             agent: self.agent,
@@ -809,9 +825,12 @@ mod tests {
             .map(|bound| bound.by)
             .collect()
         };
-        let decides: [(&str, Edit); 5] = [
+        let decides: [(&str, Edit); 6] = [
             ("host", |s| s.host = "other.invalid".to_owned()),
             ("port", |s| s.port = 2222),
+            ("connect_to", |s| {
+                s.connect_to = Some("127.0.0.1:1".to_owned());
+            }),
             ("host_key", |s| s.host_key = Some("sha256:00".to_owned())),
             ("known_hosts", |s| s.known_hosts = Some("/tmp/k".to_owned())),
             ("host_key_check", |s| s.host_key_check = "off".to_owned()),

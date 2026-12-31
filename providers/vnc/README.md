@@ -40,6 +40,7 @@ links this crate.
 [source.lab]
 provider = "vnc"
 host = "192.0.2.10"
+# connect_to = "127.0.0.1:5901"             # dialled in place of `host`, which the machine is still known by
 password = "file:/etc/bohio/lab.password"   # left out for a server that asks for none
 fingerprint = "sha256:..."                  # needed where the server shows a key or certificate nothing vouches for
 

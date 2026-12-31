@@ -42,6 +42,7 @@ fn config(port: u16) -> Rfc2217Config {
     Rfc2217Config {
         host: "127.0.0.1".to_owned(),
         port,
+        connect_to: None,
         baud_rate: 9600,
         data_bits: 7,
         parity: "even".to_owned(),
@@ -234,6 +235,7 @@ fn a_raw_line_passes_every_byte_and_nothing_else() {
     let source = SerialTcp::try_from(SerialTcpConfig {
         host: "127.0.0.1".to_owned(),
         port: listener.local_addr().unwrap().port(),
+        connect_to: None,
         connect_timeout: Interval::from_secs(5),
         write_stall: Interval::from_secs(5),
     })

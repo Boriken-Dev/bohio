@@ -63,6 +63,8 @@ terminal = ["native", "switch", "console", "board"]
 `Rfc2217Config` and `SerialTcpConfig` are the settings. There is no login of the provider's own: the far end asks in the terminal.
 What is typed, a password included, can be read and changed by whoever is on the way.
 
+Each of the three takes `connect_to = "HOST:PORT"`, dialled in place of `host` and `port` (a forwarded port, a relay).
+
 ## Development
 
 ```text

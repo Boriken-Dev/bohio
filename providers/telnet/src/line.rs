@@ -22,6 +22,9 @@ pub struct Rfc2217Config {
     #[map(default = 2217)]
     #[schema(title = "Port")]
     pub port: u16,
+    /// Where to connect in place of `host` and `port` (`HOST:PORT`): a forwarded port or a relay. Default none.
+    #[schema(title = "Connect to", advanced)]
+    pub connect_to: Option<String>,
     /// Bits a second. Above 0. Default `115200`.
     #[map(default = 115_200)]
     #[schema(title = "Speed")]
@@ -68,6 +71,9 @@ pub struct SerialTcpConfig {
     #[map(default = 7003)]
     #[schema(title = "Port")]
     pub port: u16,
+    /// Where to connect in place of `host` and `port` (`HOST:PORT`): a forwarded port or a relay. Default none.
+    #[schema(title = "Connect to", advanced)]
+    pub connect_to: Option<String>,
     /// How long to wait for the connection (`10s`, `500ms`; a bare number is seconds). Not zero. Default `10s`.
     #[map(default = Interval::from_secs(10))]
     #[schema(title = "Time to connect", advanced)]
@@ -288,6 +294,7 @@ impl TryFrom<Rfc2217Config> for Rfc2217 {
         let reach = Reach::new(
             &config.host,
             config.port,
+            config.connect_to.as_deref(),
             config.connect_timeout,
             config.write_stall,
         )?;
@@ -332,6 +339,7 @@ impl TryFrom<SerialTcpConfig> for SerialTcp {
             config: Some(Reach::new(
                 &config.host,
                 config.port,
+                config.connect_to.as_deref(),
                 config.connect_timeout,
                 config.write_stall,
             )?),

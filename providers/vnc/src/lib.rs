@@ -37,6 +37,10 @@ pub struct VncConfig {
     #[map(default = 5900)]
     #[schema(title = "Port")]
     pub port: u16,
+    /// Where to connect in place of `host` and `port` (`HOST:PORT`): a forwarded port or a relay. The machine is still
+    /// called, and its key or certificate checked, by `host` and `port`. Default none.
+    #[schema(title = "Connect to", advanced)]
+    pub connect_to: Option<String>,
     /// The account, for a server that has accounts. It is asked for when it is needed and not here.
     #[schema(title = "User name")]
     pub user: Option<String>,
@@ -177,6 +181,9 @@ impl TryFrom<VncConfig> for Vnc {
         .checked()?;
         if config.quality.is_some_and(|quality| quality > 9) {
             return Err(refuse("quality is from 0 to 9"));
+        }
+        if let Some(text) = &config.connect_to {
+            bohio_api::connect_to(text)?;
         }
         let tls = match (config.tls.as_str(), own) {
             (_, Some(own)) => Tls::Against(own),

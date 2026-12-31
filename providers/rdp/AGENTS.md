@@ -14,8 +14,8 @@ Imports: the root holds `Rdp` (the provider, a `DesktopSource`), `RdpConfig` (it
 
 ```rust
 #[non_exhaustive]
-pub struct RdpConfig { pub host: String, pub port: u16, pub user: Option<String>, pub password: Option<Secret<String>>,
-                       pub domain: Option<String>, pub auth: String, pub kdc: Option<String>, pub tls: String,
+pub struct RdpConfig { pub host: String, pub port: u16, pub connect_to: Option<String>, pub user: Option<String>,
+                       pub password: Option<Secret<String>>, pub domain: Option<String>, pub auth: String, pub kdc: Option<String>, pub tls: String,
                        pub ca_file: Option<String>, pub fingerprint: Option<String>, pub width: u16, pub height: u16,
                        pub sound: bool, pub connect_timeout: Interval }
 impl RdpConfig {
@@ -34,6 +34,7 @@ know) and `resize` (until the server opens the channel for it).
 | --- | --- | --- |
 | `host` | required | a name or an address; IPv6 brackets are fine |
 | `port` | `3389` | its TCP port |
+| `connect_to` | none | `HOST:PORT` to connect to in place of `host` and `port` (a forwarded port, a relay); the certificate is still asked about and checked as `host` and `port`. It does not move the Kerberos server |
 | `user` | asked for | `name`, `DOMAIN\name` or `name@domain` |
 | `password` | asked for | the account's password; sensitive |
 | `domain` | none | the account's domain, when `user` does not name it |

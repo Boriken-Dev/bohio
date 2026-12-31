@@ -43,6 +43,10 @@ pub struct RdpConfig {
     #[map(default = 3389)]
     #[schema(title = "Port", destination)]
     pub port: u16,
+    /// Where to connect in place of `host` and `port` (`HOST:PORT`): a forwarded port or a relay. The machine is still
+    /// called, and its certificate checked, by `host` and `port`; a Kerberos server is dialled as `kdc` says. Default none.
+    #[schema(title = "Connect to", destination, advanced)]
+    pub connect_to: Option<String>,
     /// The account: a name, `DOMAIN\name` or `name@domain`. Asked for when absent.
     #[schema(title = "User name")]
     pub user: Option<String>,
@@ -98,6 +102,7 @@ impl RdpConfig {
         Self {
             host: host.to_owned(),
             port: 3389,
+            connect_to: None,
             user: None,
             password: None,
             domain: None,
@@ -123,6 +128,8 @@ pub(crate) fn refuse(message: &str) -> ProviderError {
 pub(crate) struct Settings {
     pub(crate) host: String,
     pub(crate) port: u16,
+    /// Where it connects in place of them.
+    pub(crate) connect_to: Option<(String, u16)>,
     pub(crate) user: Option<String>,
     pub(crate) password: Option<Secret<String>>,
     /// The password shared with other clients of the account, which then stands for `password`.
@@ -196,6 +203,11 @@ impl TryFrom<RdpConfig> for Settings {
         Ok(Self {
             host,
             port: config.port,
+            connect_to: config
+                .connect_to
+                .as_deref()
+                .map(bohio_api::connect_to)
+                .transpose()?,
             user: given(config.user),
             password: config
                 .password

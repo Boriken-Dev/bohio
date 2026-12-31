@@ -37,6 +37,7 @@ links this crate.
 [source.windows]
 provider = "rdp"
 host = "192.0.2.30"
+# connect_to = "127.0.0.1:3390"   # dialled in place of `host`, which the certificate is still checked against
 user = 'OFFICE\bohio'
 password = "file:/etc/bohio/rdp.password"
 fingerprint = "sha256:..."     # or a certificate an authority vouches for

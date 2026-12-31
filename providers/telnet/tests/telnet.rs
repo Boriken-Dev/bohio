@@ -22,6 +22,7 @@ fn config(port: u16) -> TelnetConfig {
     TelnetConfig {
         host: "127.0.0.1".to_owned(),
         port,
+        connect_to: None,
         binary: false,
         connect_timeout: Interval::from_secs(5),
         write_stall: Interval::from_secs(5),
@@ -69,6 +70,15 @@ fn printed(terminal: &Object<dyn Terminal>, count: usize) -> Vec<u8> {
         all.extend_from_slice(&buffer[..taken]);
     }
     all
+}
+
+#[test]
+fn connect_to_is_dialled_in_place_of_the_machine() {
+    let elsewhere = |config: &mut TelnetConfig| {
+        config.connect_to = Some(format!("127.0.0.1:{}", config.port));
+        config.host = "machine.invalid".to_owned();
+    };
+    let (_terminal, _machine) = opened_with(elsewhere, TerminalOpen::default());
 }
 
 #[test]

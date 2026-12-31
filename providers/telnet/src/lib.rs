@@ -30,6 +30,9 @@ pub struct TelnetConfig {
     #[map(default = 23)]
     #[schema(title = "Port")]
     pub port: u16,
+    /// Where to connect in place of `host` and `port` (`HOST:PORT`): a forwarded port or a relay. Default none.
+    #[schema(title = "Connect to", advanced)]
+    pub connect_to: Option<String>,
     /// Ask for all eight bits both ways. A Return is then sent as it is, without the byte telnet puts behind it.
     #[map(default = false)]
     #[schema(title = "All eight bits", advanced)]
@@ -56,6 +59,8 @@ pub(crate) fn not_configured() -> ProviderError {
 pub(crate) struct Reach {
     pub(crate) host: String,
     pub(crate) port: u16,
+    /// Where it connects: `connect_to`, or `host` and `port`.
+    pub(crate) dialled: (String, u16),
     pub(crate) connect_timeout: Interval,
     pub(crate) write_stall: Interval,
 }
@@ -64,6 +69,7 @@ impl Reach {
     fn new(
         host: &str,
         port: u16,
+        connect_to: Option<&str>,
         connect_timeout: Interval,
         write_stall: Interval,
     ) -> Result<Self, ProviderError> {
@@ -83,9 +89,14 @@ impl Reach {
                 )));
             }
         }
+        let dialled = match connect_to {
+            Some(text) => bohio_api::connect_to(text)?,
+            None => (host.to_owned(), port),
+        };
         Ok(Self {
             host: host.to_owned(),
             port,
+            dialled,
             connect_timeout,
             write_stall,
         })
@@ -113,6 +124,7 @@ impl TryFrom<TelnetConfig> for Telnet {
         let reach = Reach::new(
             &config.host,
             config.port,
+            config.connect_to.as_deref(),
             config.connect_timeout,
             config.write_stall,
         )?;

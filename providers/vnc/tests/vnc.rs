@@ -270,6 +270,7 @@ fn config(port: u16) -> VncConfig {
     VncConfig {
         host: "127.0.0.1".to_owned(),
         port,
+        connect_to: None,
         user: None,
         password: None,
         tls: "off".to_owned(),

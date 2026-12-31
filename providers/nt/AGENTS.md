@@ -32,7 +32,7 @@ on by default).
 | `user` | required | a name, `DOMAIN\name` or `name@domain`, for every part |
 | `domain` | none | the account's domain, when `user` does not name it |
 | `password` | none | a **reference** (`file:PATH`, `credential:NAME` or `secret:INSTANCE/ITEM#FIELD`), never the secret. Without one, whoever opens the desktop or a terminal is asked |
-| `rdp` | on | the settings of the `rdp` provider (`providers/rdp/AGENTS.md`) without `host`, `user`, `domain`, `password`; and `enabled` |
+| `rdp` | on | the settings of the `rdp` provider (`providers/rdp/AGENTS.md`) without `host`, `connect_to`, `user`, `domain`, `password`; and `enabled` |
 | `winrm` | on | the same of the `winrm` provider (`providers/winrm/AGENTS.md`); power goes with it |
 | `smb` | on | the same of the `smb` provider (`providers/smb/AGENTS.md`), `share` and `root` among them; `shares`; and `enabled` |
 
@@ -51,7 +51,7 @@ fingerprint = "sha256:..."    # the certificate the machine must have
 ```
 
 - `enabled = false` in a table turns its part off. A table left out leaves its part on with every default.
-- A key a table does not have, or `host`, `user`, `domain` or `password` in one, is refused naming it (`smb.password`).
+- A key a table does not have, or `host`, `connect_to`, `user`, `domain` or `password` in one, is refused naming it (`smb.password`).
 - **Files need a share.** Without `smb.share` or `smb.shares` there are none, and `describe` says so.
 - `smb.shares` makes each share a folder at the top of `/`. It is instead of `share` and `root`. Share names are matched without
   case. The top lists the shares and nothing is made, removed or renamed there (`denied`); a rename from one share to another is

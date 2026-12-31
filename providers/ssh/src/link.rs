@@ -658,15 +658,20 @@ impl Link {
         let timeout = settings.connect_timeout;
         let asking = asking.map(Arc::as_ref);
         let agent = crate::asking::Stood::default();
+        let dialled = settings
+            .connect_to
+            .as_ref()
+            .map_or((settings.host.as_str(), settings.port), |(host, port)| {
+                (host.as_str(), *port)
+            });
         let attempt = crate::asking::within(timeout, asking, &agent, async {
-            let mut handle =
-                client::connect(config, (settings.host.as_str(), settings.port), handler)
-                    .await
-                    .map_err(|error| {
-                        lock(&self.keys.refusal)
-                            .clone()
-                            .unwrap_or_else(|| error.to_string())
-                    })?;
+            let mut handle = client::connect(config, dialled, handler)
+                .await
+                .map_err(|error| {
+                    lock(&self.keys.refusal)
+                        .clone()
+                        .unwrap_or_else(|| error.to_string())
+                })?;
             if let Err(why) = login(&mut handle, settings, &self.keys, asking, &agent).await {
                 // A host that hung up may answer the next time; one that still listens has said no.
                 if let (Some(asking), false) = (asking, handle.is_closed()) {

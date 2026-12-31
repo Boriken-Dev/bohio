@@ -36,6 +36,8 @@ impl Connection {
     pub fn run(&self, command: &str, max_output: usize) -> Result<Captured, ProviderError>;
     pub fn platform(&self) -> Result<Platform, ProviderError>;
     pub fn open_socket(&self, path: &str, max_strangers: usize) -> Result<TcpStream, ProviderError>;
+    pub fn connect(&self) -> Result<(), ProviderError>;   // logs in now, if there is no connection
+    pub fn forward_tcp(&self, local: TcpStream, host: &str, port: u16) -> Result<(), ProviderError>;
     pub fn reverse_forward(&self, remote_host: &str, remote_port: u16, target: &str) -> Result<ReverseForward, ProviderError>;
 }
 pub struct Captured { pub stdout: Vec<u8>, pub truncated: bool, pub exit: Option<TerminalExit> }
@@ -50,11 +52,14 @@ impl ReverseForward { pub fn remote_host(&self) -> &str; pub fn remote_port(&sel
 - `open_socket` opens `direct-streamlocal@openssh.com` to a unix socket on the host and returns one end of a loopback connection the runtime
   relays to the channel. It does not count against `max_channels`. Other connections that reach the loopback listener first are dropped, at
   most `max_strangers` of them before the call fails. A socket the host cannot open is `GONE` naming the path.
+- `forward_tcp` opens `direct-tcpip` to `host:port`, resolved on the host, and returns once the channel is open; the runtime then copies
+  between it and `local` until either side ends. It does not count against `max_channels`. A refusal is `GONE` and drops `local`.
 - `reverse_forward` sends `tcpip-forward` (`remote_port` 0: the host picks, `remote_port()` says which) and carries each connection the host
   accepts to `target` (`HOST:PORT` on this machine). The server must allow TCP forwarding; a refusal is `INTERNAL`. A forward outlives its
   connection: the next use that remakes the connection asks the host for the same port again, and when the host will not give it back the
   forward stays closed with nothing reported. `close()` (not from the runtime's threads) and drop send `cancel-tcpip-forward`.
-- With `client = "openssh"` `open_socket` and `reverse_forward` are `unsupported`: they need the one connection the provider keeps.
+- With `client = "openssh"` `open_socket`, `connect`, `forward_tcp` and `reverse_forward` are `unsupported`: they need the one
+  connection the provider keeps.
 
 ## The provider
 
@@ -64,12 +69,13 @@ Provider id `ssh`. `[source.<name>] provider = "ssh"` and:
 | --- | --- | --- |
 | `host` | required | name or address; refused when it starts with `-`, holds whitespace, a control character or `@` (the system `ssh` would read it as an option or as `user@host`), for both clients |
 | `port` | `22` | 1 to 65535 |
+| `connect_to` | none | `HOST:PORT` to connect to in place of `host` and `port` (a forwarded port, a relay); the host's key is still looked up, asked about and checked under `host:port`. Not with `client = "openssh"` |
 | `user` | `USER` / `USERNAME` | the account on the host; refused when it starts with `-` or holds whitespace or a control character |
 | `identity` | first of `~/.ssh/id_ed25519`, `id_ecdsa`, `id_rsa` that exists | a private key file (`~/` expanded) |
 | `agent` | `true` | try the keys an agent holds first: the OpenSSH agent's pipe `\\.\pipe\openssh-ssh-agent` (or the pipe `SSH_AUTH_SOCK` names) then Pageant on Windows, `SSH_AUTH_SOCK` elsewhere; no agent is not an error |
 | `agent_address` | as `agent` says | where the agent listens: a socket's path, on Windows a pipe of this computer (`\\.\pipe\NAME`), and then no Pageant |
 | `agent_timeout` | `30s` | the agent's time for each answer, not counted in `connect_timeout`: a locked one waits to be opened. An agent that is late is given up, and the key file and the password are tried; not zero |
-| `password`, `passphrase` | none | **references** (`file:PATH`, `credential:NAME` or `secret:INSTANCE/ITEM#FIELD`), never the secret; the node reads them when it builds the source and again when something is opened on it. The schema marks `host`, `port`, `host_key`, `known_hosts` and `host_key_check` as deciding who gets them (`x-destination`) |
+| `password`, `passphrase` | none | **references** (`file:PATH`, `credential:NAME` or `secret:INSTANCE/ITEM#FIELD`), never the secret; the node reads them when it builds the source and again when something is opened on it. The schema marks `host`, `port`, `connect_to`, `host_key`, `known_hosts` and `host_key_check` as deciding who gets them (`x-destination`) |
 | `host_key` | none | `sha256:HEX` of the host's public key blob; a pinned key is the only one accepted (except under `off`) |
 | `known_hosts` | `~/.ssh/known_hosts` | read by `strict` and `tofu` |
 | `host_key_check` | `strict` | `strict` (pinned or in known_hosts), `tofu` (a host with no entry is trusted at first contact and that key is held for the life of the source), `off` (any key) |
@@ -183,7 +189,8 @@ Kerberos and `ProxyJump` apply, and the program's own agent is what logs in. A s
 `BatchMode`, so it asks there for a password or whether to trust a host, and follows the terminal's size. On Windows the system's own
 `ssh.exe` is used where `PATH` has none.
 
-What it cannot do, refused when the source is built: `host_key` (the client keeps `known_hosts`), `password` and `passphrase` (batch
+What it cannot do, refused when the source is built: `connect_to` (the program's own configuration says where it connects),
+`host_key` (the client keeps `known_hosts`), `password` and `passphrase` (batch
 mode never asks), `x11_display` and `x11_forward` (they need channels of one connection). What a session lacks, said in `describe`:
 terminal `resize` (a pty starts at the client's default size, and the new size is not passed on) and exec `signals`. A terminal still
 offers `signals`, but the only one it takes is `interrupt`, written as the control byte (any other is `unsupported`); `kill` ends the ssh

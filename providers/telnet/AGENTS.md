@@ -14,11 +14,13 @@ Imports: the root holds `Telnet`, `Rfc2217`, `SerialTcp` (the providers, each a 
 `registry.register_local("bohio-telnet", bohio_telnet::library)`). A node does not have them built in: it loads `bohio-telnet-plugin`.
 
 ```rust
-pub struct TelnetConfig { pub host: String, pub port: u16, pub binary: bool, pub connect_timeout: Interval, pub write_stall: Interval }
-pub struct Rfc2217Config { pub host: String, pub port: u16, pub baud_rate: u32, pub data_bits: u8, pub parity: String,
-                           pub stop_bits: u8, pub flow_control: String, pub settle_timeout: Interval,
-                           pub connect_timeout: Interval, pub write_stall: Interval }
-pub struct SerialTcpConfig { pub host: String, pub port: u16, pub connect_timeout: Interval, pub write_stall: Interval }
+pub struct TelnetConfig { pub host: String, pub port: u16, pub connect_to: Option<String>, pub binary: bool,
+                          pub connect_timeout: Interval, pub write_stall: Interval }
+pub struct Rfc2217Config { pub host: String, pub port: u16, pub connect_to: Option<String>, pub baud_rate: u32,
+                           pub data_bits: u8, pub parity: String, pub stop_bits: u8, pub flow_control: String,
+                           pub settle_timeout: Interval, pub connect_timeout: Interval, pub write_stall: Interval }
+pub struct SerialTcpConfig { pub host: String, pub port: u16, pub connect_to: Option<String>,
+                             pub connect_timeout: Interval, pub write_stall: Interval }
 impl TryFrom<TelnetConfig> for Telnet            // and likewise for Rfc2217 and SerialTcp; BAD_VALUE names what is wrong
 impl TerminalSource for Telnet                   // offers read, write, resize; lacks signals, exit_status, programs, break
 impl TerminalSource for Rfc2217                  // offers read, write; lacks resize, signals, exit_status, programs, break
@@ -31,6 +33,7 @@ impl TerminalSource for SerialTcp                // as Rfc2217
 | --- | --- | --- |
 | `host` | required | the machine: a name or an address |
 | `port` | `23` | its TCP port; not zero |
+| `connect_to` | none | `HOST:PORT` to connect to in place of `host` and `port` (a forwarded port, a relay); messages still name `host:port` |
 | `binary` | `false` | ask for all eight bits both ways; a Return is then sent as it is, without the byte telnet puts behind it |
 | `connect_timeout` | `"10s"` | how long reaching the machine may take; not zero |
 | `write_stall` | `"5s"` | how long the machine may take nothing of what is typed before the connection is given up; not zero |
@@ -41,6 +44,7 @@ impl TerminalSource for SerialTcp                // as Rfc2217
 | --- | --- | --- |
 | `host` | required | the port server: a name or an address |
 | `port` | `2217` | its TCP port |
+| `connect_to` | none | as `telnet`'s |
 | `baud_rate` | `115200` | the line's speed; not zero |
 | `data_bits` | `8` | 5 to 8 |
 | `parity` | `"none"` | `none`, `odd` or `even` |
@@ -56,6 +60,7 @@ impl TerminalSource for SerialTcp                // as Rfc2217
 | --- | --- | --- |
 | `host` | required | the server: a name or an address |
 | `port` | `7003` | its TCP port |
+| `connect_to` | none | as `telnet`'s |
 | `connect_timeout` | `"10s"` | how long reaching it may take |
 | `write_stall` | `"5s"` | as above |
 

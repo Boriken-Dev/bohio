@@ -259,7 +259,14 @@ impl Plan {
 
     async fn reach(&self, user: &str, password: &str) -> Result<Reached, ProviderError> {
         let host = self.settings.host.as_str();
-        let tcp = TcpStream::connect((host, self.settings.port))
+        let dialled = self
+            .settings
+            .connect_to
+            .as_ref()
+            .map_or((host, self.settings.port), |(host, port)| {
+                (host.as_str(), *port)
+            });
+        let tcp = TcpStream::connect(dialled)
             .await
             .map_err(|why| self.broke(&why))?;
         tcp.set_nodelay(true).map_err(|why| self.broke(&why))?;

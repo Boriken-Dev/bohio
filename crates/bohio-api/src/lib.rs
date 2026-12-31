@@ -78,3 +78,34 @@ use guatiao::library::ProviderError;
 pub fn unavailable(why: &str) -> ProviderError {
     ProviderError::new(Status::GUATIAO_ERR_GONE, why)
 }
+
+/// The host and port of a provider's `connect_to` setting: `HOST:PORT`, an IPv6 address in brackets. It is where
+/// to dial in place of the machine's own `host` and `port`, which stay what it is called and proven by.
+pub fn connect_to(text: &str) -> Result<(String, u16), ProviderError> {
+    let read = text.rsplit_once(':').and_then(|(host, port)| {
+        let host = match host.strip_prefix('[') {
+            Some(bracketed) => bracketed.strip_suffix(']')?,
+            None if host.contains(':') => return None,
+            None => host,
+        };
+        let port = port.parse::<u16>().ok().filter(|port| *port != 0)?;
+        (!host.is_empty()).then(|| (host.to_owned(), port))
+    });
+    read.ok_or_else(|| {
+        let why = format!("`connect_to` is HOST:PORT, not `{text}`");
+        ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &why)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn connect_to_is_a_host_and_a_port() {
+        let read = |text| super::connect_to(text).ok();
+        assert_eq!(read("127.0.0.1:5900"), Some(("127.0.0.1".to_owned(), 5900)));
+        assert_eq!(read("[::1]:22"), Some(("::1".to_owned(), 22)));
+        for text in ["", "host", "host:", ":22", "host:0", "::1:22", "[::1:22"] {
+            assert_eq!(read(text), None, "{text}");
+        }
+    }
+}
