@@ -65,6 +65,8 @@ Behaviour:
 - One display, named `main`. A size in the open request is honoured; `resize` is done or comes later, its sides kept to 200 to 8192.
 - Keys are sent as scan codes, so the machine's keyboard layout decides what they type; key names follow the US layout and a character
   with no key is sent as itself. At most 100 clicks or notches and 64 KiB of text per event; a full queue is `BUSY`.
+  Text goes as characters, whatever the keyboard there. A program slow to take them shows wrong ones (seen in Notepad of Windows 11
+  with 1300 at once, at any pace): long text belongs on the clipboard.
 - The clipboard is text, both ways, and crosses when it is wanted.
 - Sound is 16-bit stereo PCM at 44100, 48000 or 22050 Hz.
 - A server draws through the graphics pipeline channel where it opens it: uncompressed, ClearCodec, planar, alpha and both kinds of
