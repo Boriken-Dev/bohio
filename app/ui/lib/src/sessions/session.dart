@@ -65,6 +65,8 @@ sealed class Session extends ChangeNotifier with Asking {
   String? _node;
   bool _controls = false;
   bool _clipboard = false;
+  bool _breaks = false;
+  bool _viewOnly = false;
   bool _resizes = false;
   bool _disposed = false;
 
@@ -107,7 +109,23 @@ sealed class Session extends ChangeNotifier with Asking {
   bool get controls => _controls;
 
   /// Whether the keyboard and the pointer do something there now.
-  bool get takesInput => _controls && _stage == Stage.open;
+  bool get takesInput => _controls && !_viewOnly && _stage == Stage.open;
+
+  /// Whether the person only watches: nothing typed or clicked is sent.
+  bool get viewOnly => _viewOnly;
+
+  /// Only watches from now on, or not any more.
+  void watch(bool only) {
+    act((session) {
+      session.watch(only);
+      _viewOnly = only;
+    });
+    _watched();
+    notifyListeners();
+  }
+
+  /// Whether a Break can be sent, as to a serial line.
+  bool get breaks => _breaks;
 
   /// Whether the node shares its clipboard.
   bool get clipboard => _clipboard;
@@ -187,6 +205,8 @@ sealed class Session extends ChangeNotifier with Asking {
         _controls = event.controls;
         _clipboard = event.clipboard;
         _resizes = event.resizes ?? false;
+        _breaks = event.breaks ?? false;
+        _viewOnly = event.viewOnly ?? false;
         // Opened again, a node is this one and no other.
         _request = Open(
           address: _request.address,
@@ -194,6 +214,8 @@ sealed class Session extends ChangeNotifier with Asking {
           username: _request.username,
           settings: _request.settings,
           surface: _request.surface,
+          viewOnly: _request.viewOnly,
+          playSound: _request.playSound,
         );
         _opened();
         notifyListeners();
@@ -238,6 +260,7 @@ sealed class Session extends ChangeNotifier with Asking {
   }
 
   void _opened() {}
+  void _watched() {}
   void _ended() {}
   void _printed(List<int> data) {}
   void _painted(NewsEventsItemPicture event) {}
@@ -271,8 +294,29 @@ class TerminalSession extends Session {
   late final screen = TerminalScreen(
     takesInput: false,
     onInput: (bytes) => act((session) => session.write(bytes)),
-    onSize: (columns, rows) => act((session) => session.resize(columns, rows)),
+    onSize: (columns, rows) {
+      _size = (columns, rows);
+      _fit();
+    },
   );
+
+  /// How large it is shown.
+  (int, int)? _size;
+
+  void _fit() {
+    if (_size case (final columns, final rows) when !_viewOnly) {
+      act((session) => session.resize(columns, rows));
+    }
+  }
+
+  /// Sends a Break.
+  void sendBreak() => act((session) => session.sendBreak());
+
+  @override
+  void _watched() {
+    screen.takesInput = takesInput;
+    _fit();
+  }
 
   StreamController<List<int>>? _output;
 
@@ -289,7 +333,7 @@ class TerminalSession extends Session {
     final output = _output = StreamController<List<int>>();
     screen
       ..begin()
-      ..takesInput = true;
+      ..takesInput = !_viewOnly;
     // The screen pauses it while much is unread, and the machine then waits for what is said to be read.
     unawaited(
       screen.addStream(

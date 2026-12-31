@@ -289,13 +289,20 @@ class PlayedCore implements Core {
 
   BigInt get _last => BigInt.from(opened.length);
 
-  void isOpen({bool controls = true, bool resizes = false}) => _news.add(
+  void isOpen({
+    bool controls = true,
+    bool resizes = false,
+    bool breaks = false,
+    bool viewOnly = false,
+  }) => _news.add(
     NewsEventsItemOpened(
       session: _last,
       node: 'the-node',
       controls: controls,
       clipboard: true,
       resizes: resizes,
+      breaks: breaks,
+      viewOnly: viewOnly,
     ),
   );
 
@@ -458,6 +465,10 @@ class PlayedSession implements BohioAppSession {
   void refresh() => _add('refresh');
   @override
   void playSound(bool on) => _add('sound $on');
+  @override
+  void sendBreak() => _add('break');
+  @override
+  void watch(bool only) => _add('watch $only');
   @override
   void readPicture(
     int x,
@@ -1403,6 +1414,42 @@ void main() {
     core.playsSound(false);
     await tester.pumpAndSettle();
     expect(find.byTooltip('Play its sound here'), findsOne);
+  });
+
+  testWidgets('a session that is only watched is sent nothing', (
+    tester,
+  ) async {
+    const only = 'Only watch: send nothing that is typed or clicked';
+    final again = find.byTooltip(RegExp('^View only: nothing you type'));
+    await start(tester);
+    await openTo(tester, 'there', 'Screen');
+    core.isOpen(viewOnly: true);
+    core.paints(4, 2, (x: 0, y: 0, width: 4, height: 2));
+    await tester.pumpAndSettle();
+    core.asked.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    expect(core.asked.where((what) => what.contains('key')), isEmpty);
+    await tester.tap(again);
+    await tester.pumpAndSettle();
+    expect(core.asked, contains('1 watch false'));
+    expect(find.byTooltip(only), findsOne);
+    expect(find.byTooltip('Send a Break'), findsNothing);
+  });
+
+  testWidgets('a serial line is sent a Break', (tester) async {
+    await start(tester);
+    await openTo(tester, 'there', 'Terminal');
+    core.isOpen(breaks: true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Send a Break'));
+    expect(core.asked, contains('1 break'));
+    await tester.tap(
+      find.byTooltip('Only watch: send nothing that is typed or clicked'),
+    );
+    await tester.pumpAndSettle();
+    core.asked.clear();
+    await tester.tap(find.byTooltip('Send a Break'));
+    expect(core.asked, isEmpty);
   });
 
   testWidgets('a screen names its tab, shows its lock and rings', (

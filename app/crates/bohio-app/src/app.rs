@@ -66,6 +66,9 @@ pub enum Error {
     /// The node does not allow it.
     #[error("the node does not allow that")]
     NotAllowed,
+    /// The person only watches.
+    #[error("nothing is sent while the session is view only")]
+    ViewOnly,
     /// The question was answered, withdrawn or never put.
     #[error("no such question is waiting")]
     NoQuestion,
@@ -294,6 +297,7 @@ impl BohioApp {
         request: Open,
         kept: Option<(&bohio_app_collection::Connection, &Resolved)>,
     ) -> Result<u64, Error> {
+        let (view_only, play_sound) = (request.view_only, request.play_sound);
         let job = Job::new(request, self.identity.clone())?;
         let memory = self.collection.as_ref().ok().map(|collection| {
             let kept = kept.map(|(kept, _)| kept);
@@ -312,6 +316,10 @@ impl BohioApp {
             ))
         });
         let session = self.maker.number(&self.sessions, memory, keeper);
+        {
+            let mut state = lock(&session.state);
+            (state.view_only, state.play_sound) = (view_only, play_sound);
+        }
         let id = session.id;
         let sessions = Arc::clone(&self.sessions);
         let started = spawn("bohio-app-session", move || {
@@ -842,6 +850,10 @@ struct State {
     /// serves its screen may have a port that the address does not say.
     known: Option<(String, String)>,
     live: Option<Live>,
+    /// The person only watches.
+    view_only: bool,
+    /// Its sound is played as soon as it is open.
+    play_sound: bool,
 }
 
 /// What an open session is acted on through.
@@ -929,9 +941,11 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// [`Error::NotNow`] when no terminal is open, [`Error::Busy`] when the node does not read.
+    /// [`Error::NotNow`] when no terminal is open, [`Error::ViewOnly`] while it is only watched, [`Error::Busy`] when the
+    /// node does not read.
     pub fn write(&self, data: &[u8]) -> Result<(), Error> {
         let input = self.terminal()?;
+        self.acts()?;
         if data.is_empty() {
             return Ok(());
         }
@@ -948,7 +962,43 @@ impl Session {
             let words = "a terminal has at least one column and one row";
             return Err(Error::BadRequest(words.to_owned()));
         }
-        offer(&self.terminal()?, Input::Resized(columns, rows))
+        let input = self.terminal()?;
+        self.acts()?;
+        offer(&input, Input::Resized(columns, rows))
+    }
+
+    /// Sends a Break, where [`Event::Opened`] says that one can be sent.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::write`].
+    pub fn send_break(&self) -> Result<(), Error> {
+        let input = self.terminal()?;
+        self.acts()?;
+        offer(&input, Input::Break)
+    }
+
+    /// Only watches from now on, or not any more. While it does nothing that is typed or clicked is sent, and no size or
+    /// clipboard; every key and button that is down is let go first.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Busy`] when what is down cannot be let go: it goes on as it was.
+    pub fn watch(&self, only: bool) -> Result<(), Error> {
+        let mut state = lock(&self.state);
+        if let (true, Some(Live::Desktop { commands, .. })) = (only, &state.live) {
+            offer(commands, Command::LetGo)?;
+        }
+        state.view_only = only;
+        Ok(())
+    }
+
+    /// That what the person does is sent.
+    fn acts(&self) -> Result<(), Error> {
+        if lock(&self.state).view_only {
+            return Err(Error::ViewOnly);
+        }
+        Ok(())
     }
 
     /// Says that `bytes` more of the terminal's output were read. With a megabyte of it unread the machine is not read
@@ -989,6 +1039,7 @@ impl Session {
         if !desktop.clipboard() {
             return Err(Error::NotAllowed);
         }
+        self.acts()?;
         offer(&commands, Command::Clipboard(clip))
     }
 
@@ -1039,6 +1090,7 @@ impl Session {
         if !desktop.resizes() {
             return Err(Error::NotAllowed);
         }
+        self.acts()?;
         offer(&commands, Command::Resize(width, height))
     }
 
@@ -1093,6 +1145,7 @@ impl Session {
         if !desktop.controls() {
             return Err(Error::NotAllowed);
         }
+        self.acts()?;
         offer(&commands, command)
     }
 
@@ -1345,11 +1398,14 @@ impl Session {
 
     /// Tells that the session is open; `false` when this side has ended it.
     fn opened(&self, live: Live, node: Option<PeerId>) -> bool {
-        let (controls, clipboard, resizes) = match &live {
-            Live::Terminal { .. } => (true, false, false),
-            Live::Desktop { desktop, .. } => {
-                (desktop.controls(), desktop.clipboard(), desktop.resizes())
-            }
+        let (controls, clipboard, resizes, breaks) = match &live {
+            Live::Terminal { terminal, .. } => (true, false, false, terminal.breaks()),
+            Live::Desktop { desktop, .. } => (
+                desktop.controls(),
+                desktop.clipboard(),
+                desktop.resizes(),
+                false,
+            ),
         };
         let mut state = lock(&self.state);
         if state.closing {
@@ -1370,7 +1426,13 @@ impl Session {
             controls,
             clipboard,
             resizes,
+            breaks,
+            view_only: state.view_only,
         });
+        if let (true, Some(Live::Desktop { commands, .. })) = (state.play_sound, &state.live) {
+            // The queue is new, so there is room.
+            let _ = commands.try_send(Command::Sound(true));
+        }
         drop(state);
         self.let_in();
         true

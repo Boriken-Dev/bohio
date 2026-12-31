@@ -57,7 +57,7 @@ impl From<Error> for ProviderError {
             Error::BadRequest(_) => Self::bad_value(&words),
             Error::NoSession(_) | Error::NoQuestion => Self::not_found(&words),
             Error::NotNow => Self::gone(&words),
-            Error::NotAllowed | Error::Key(_) => Self::refused(&words),
+            Error::NotAllowed | Error::ViewOnly | Error::Key(_) => Self::refused(&words),
             Error::Busy => Self::busy(&words),
             Error::NoCollection(_) | Error::NotServed(_) => Self::refused(&words),
             Error::Thread(_) => Self::internal(&words),
@@ -191,6 +191,14 @@ impl Session for Handle {
 
     fn resize(&self, columns: u16, rows: u16) -> Result<(), ProviderError> {
         Ok(self.0.resize(columns, rows)?)
+    }
+
+    fn send_break(&self) -> Result<(), ProviderError> {
+        Ok(self.0.send_break()?)
+    }
+
+    fn watch(&self, only: bool) -> Result<(), ProviderError> {
+        Ok(self.0.watch(only)?)
     }
 
     fn output_read(&self, bytes: u32) -> Result<(), ProviderError> {

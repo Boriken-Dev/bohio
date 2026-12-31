@@ -27,6 +27,7 @@ mod hands;
 mod here;
 pub mod kinds;
 mod link;
+mod local;
 mod made;
 pub mod model;
 mod provider;

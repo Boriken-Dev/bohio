@@ -15,6 +15,9 @@ use crate::model::{Forms, Open, Surface};
 pub(crate) const SCHEME: &str = "bohio";
 /// The setting that says what to open there.
 const SHOW: &str = "show";
+/// Those that say how it begins.
+const VIEW_ONLY: &str = "view_only";
+const PLAY_SOUND: &str = "play_sound";
 
 /// What a connection to a node is set to, beside its address.
 #[derive(ToValue, FromValue, Schema, Form, Debug, Clone, PartialEq, Eq, Default)]
@@ -29,6 +32,12 @@ pub struct NodeOptions {
     /// The id the node must prove. Without one the person is asked whether to trust the node.
     #[schema(title = "Id of the machine")]
     pub node: Option<String>,
+    /// Nothing that is typed or clicked here is sent, until that is switched off in the session.
+    #[schema(title = "View only")]
+    pub view_only: Option<bool>,
+    /// The sound of its screen is played here from the start, where it has any.
+    #[schema(title = "Play its sound")]
+    pub play_sound: Option<bool>,
 }
 
 /// What a link to a node runs over.
@@ -127,7 +136,7 @@ pub(crate) fn request(resolved: &Resolved) -> Result<Open, String> {
     }
     let mut options = Map::new();
     for (name, option) in &resolved.options {
-        if ["carrier", "node", SHOW].contains(&name.as_str()) {
+        if ["carrier", "node", SHOW, VIEW_ONLY, PLAY_SOUND].contains(&name.as_str()) {
             options.set(name, option.value.clone());
         } else if option.by.kind == Kind::Connection {
             return Err(format!("a connection to a node has no setting {name}"));
@@ -148,13 +157,17 @@ pub(crate) fn request(resolved: &Resolved) -> Result<Open, String> {
     );
     let mut open = Open::new(address, options.show.unwrap_or_else(|| here::usual(SCHEME)));
     open.node = options.node;
+    open.view_only = options.view_only == Some(true);
+    open.play_sound = options.play_sound == Some(true);
     Ok(open)
 }
 
 /// What `resolved` opens, a machine without Bohío.
 fn request_here(resolved: &Resolved) -> Result<Open, String> {
     let scheme = &resolved.scheme;
-    let settings = resolved.options.iter().filter(|(name, _)| *name != SHOW);
+    let ours = [SHOW, VIEW_ONLY, PLAY_SOUND];
+    let settings = resolved.options.iter();
+    let settings = settings.filter(|(name, _)| !ours.contains(&name.as_str()));
     let settings = settings.map(|(name, option)| {
         let stated = option.by.kind == Kind::Connection;
         (name, &option.value, stated)
@@ -167,6 +180,7 @@ fn request_here(resolved: &Resolved) -> Result<Open, String> {
             address::join(scheme, &host.value, port, path)
         }
         None if !path.is_empty() => format!("{scheme}://{path}"),
+        None if scheme == here::LOCAL => format!("{scheme}:///"),
         None => return Err("the connection has no address".to_owned()),
     };
     let surface = match resolved.options.get(SHOW) {
@@ -177,6 +191,13 @@ fn request_here(resolved: &Resolved) -> Result<Open, String> {
     let mut open = Open::new(address, surface);
     open.username = resolved.username.as_ref().map(|user| user.value.clone());
     open.settings = settings;
+    let begins = |name: &str| match resolved.options.get(name) {
+        Some(said) => bool::from_value(&said.value)
+            .map_err(|error| format!("the settings of the connection do not read: {error}")),
+        None => Ok(false),
+    };
+    open.view_only = begins(VIEW_ONLY)?;
+    open.play_sound = begins(PLAY_SOUND)?;
     Ok(open)
 }
 
@@ -200,6 +221,11 @@ fn connection_here(scheme: &str, open: &Open) -> Result<Connection, String> {
     if open.surface != here::usual(scheme) {
         let show = open.surface.to_value().map_err(|error| error.to_string())?;
         connection.options.insert(SHOW.to_owned(), show);
+    }
+    for (name, on) in [(VIEW_ONLY, open.view_only), (PLAY_SOUND, open.play_sound)] {
+        if on {
+            connection.options.insert(name.to_owned(), on.into());
+        }
     }
     Ok(connection)
 }
@@ -227,6 +253,8 @@ pub(crate) fn connection(open: &Open) -> Result<Connection, String> {
             .find(|known| name_of(*known) == carrier && *known != Carrier::Tcp),
         node: open.node.clone(),
         show: Some(open.surface.clone()),
+        view_only: open.view_only.then_some(true),
+        play_sound: open.play_sound.then_some(true),
     };
     let options = options.to_value().map_err(|error| error.to_string())?;
     let options = Map::try_from(options).map_err(|_| "the settings are no table".to_owned())?;

@@ -5,6 +5,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use bohio_api::model::{TerminalExit, UNNAMED_SIGNAL};
+use bohio_api::vocab;
 use bohio_client::Error;
 use bohio_client::connect::Connection;
 use bohio_client::shell::{Event as ShellEvent, Shell};
@@ -23,6 +24,9 @@ pub(crate) const START: Duration = Duration::from_secs(20);
 const LOOK: Duration = Duration::from_millis(100);
 /// How much of what it printed is taken at once.
 const CHUNK: usize = 64 * 1024;
+
+/// How long a Break is held.
+const BREAK: Duration = Duration::from_millis(250);
 
 /// The shell that is the one everybody on the node shares.
 const CONSOLE: &str = "console";
@@ -86,6 +90,7 @@ impl What {
 pub(crate) enum Input {
     Typed(Vec<u8>),
     Resized(u16, u16),
+    Break,
 }
 
 /// An open terminal.
@@ -108,6 +113,14 @@ impl Tty {
         Self::Here {
             here,
             closed: AtomicBool::new(false),
+        }
+    }
+
+    /// Whether it takes a Break.
+    pub(crate) fn breaks(&self) -> bool {
+        match self {
+            Self::Node { shell, .. } => shell.serves(bohio_proto::line::BREAK),
+            Self::Here { here, .. } => here.breaks,
         }
     }
 
@@ -140,6 +153,15 @@ impl Tty {
                     .terminal
                     .write(&bytes)
                     .is_ok_and(|taken| taken == bytes.len() as u64),
+                (Self::Node { shell, .. }, Input::Break) => {
+                    shell.send_break(BREAK).map(drop).unwrap_or_else(unsent);
+                    true
+                }
+                (Self::Here { here, .. }, Input::Break) => {
+                    let held = here.terminal.send_break(BREAK.as_millis() as u64);
+                    held.unwrap_or_else(unsent);
+                    true
+                }
                 // A serial line has no size, which is no reason to stop typing.
                 (Self::Here { here, .. }, Input::Resized(columns, rows)) => {
                     match here.terminal.resize(columns, rows) {
@@ -184,7 +206,15 @@ impl Tty {
                         Ok(0) => {}
                         Ok(taken) => match usize::try_from(taken) {
                             Ok(taken) => print(&buffer[..taken.min(CHUNK)]),
-                            Err(_) => return exited(here.terminal.exit().ok().flatten()),
+                            Err(_) => {
+                                let why = here.terminal.ending().ok().flatten();
+                                return match why.map(bohio_api::model::Ending::plain) {
+                                    Some(why) if why.why != vocab::ending::EXITED => {
+                                        crate::desktop::ending(&why.why, why.text)
+                                    }
+                                    _ => exited(here.terminal.exit().ok().flatten()),
+                                };
+                            }
                         },
                         Err(error) => {
                             return Over::new(Ending::Lost, error.message().to_string());
@@ -195,6 +225,10 @@ impl Tty {
             }
         }
     }
+}
+
+fn unsent(error: impl std::fmt::Display) {
+    tracing::warn!(%error, "a Break was not sent");
 }
 
 /// What a node has to say, as a person may be shown it.
@@ -236,6 +270,9 @@ fn ending(exit: Exit) -> Over {
         Exit {
             timed_out: true, ..
         } => Over::new(Ending::ByNode, "the node ended the shell at its time limit"),
+        Exit {
+            ended: Some(ended), ..
+        } if ended.why != vocab::ending::EXITED => crate::desktop::ending(&ended.why, ended.text),
         Exit { killed: true, .. } => Over::new(Ending::ByNode, "the node ended the shell"),
         Exit {
             signal: Some(signal),

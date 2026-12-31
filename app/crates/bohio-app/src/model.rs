@@ -70,6 +70,12 @@ pub struct Open {
     pub settings: BTreeMap<String, Value>,
     /// What to open there.
     pub surface: Surface,
+    /// Nothing that is typed or clicked is sent there, until [`Session::watch`](crate::Session::watch) says otherwise.
+    #[map(default)]
+    pub view_only: bool,
+    /// Play the machine's sound here from the start, where it has any.
+    #[map(default)]
+    pub play_sound: bool,
 }
 
 impl Open {
@@ -82,6 +88,8 @@ impl Open {
             username: None,
             settings: BTreeMap::new(),
             surface,
+            view_only: false,
+            play_sound: false,
         }
     }
 
@@ -218,6 +226,12 @@ pub enum Event {
         /// Whether the size of its screen can be asked for.
         #[map(default)]
         resizes: bool,
+        /// Whether a Break can be sent, as to a serial line.
+        #[map(default)]
+        breaks: bool,
+        /// Whether nothing that is typed or clicked here is sent.
+        #[map(default)]
+        view_only: bool,
     },
     /// The terminal printed.
     Output {

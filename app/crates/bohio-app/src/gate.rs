@@ -332,9 +332,9 @@ fn announced(served: &Served) -> Option<Announced> {
     Some(what)
 }
 
-/// Whether this program can lead to a connection of `scheme`.
+/// Whether this program can lead to a connection of `scheme`. It never leads to a shell of this computer.
 fn can_lead(scheme: &str) -> bool {
-    scheme == saved::SCHEME || here::opens(scheme)
+    scheme == saved::SCHEME || (here::opens(scheme) && scheme != here::LOCAL)
 }
 
 /// What is said of the connection `id` for the app `guest`, with what is said of all it is in.

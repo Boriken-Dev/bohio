@@ -169,6 +169,15 @@ pub fn options_of(path: &str) -> Result<(String, Vec<(String, String)>), String>
     Ok((whole.path_as_written().to_owned(), options))
 }
 
+/// The path in what follows an address, `path`, with what is escaped in it as what it stands for.
+///
+/// # Errors
+///
+/// Why it does not read, for a person.
+pub fn path_of(path: &str) -> Result<String, String> {
+    Ok(after_a_host(path)?.path().into_owned())
+}
+
 /// The options in what follows an address, `path`, as the values `schema` describes, by their names.
 ///
 /// # Errors

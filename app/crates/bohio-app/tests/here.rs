@@ -100,6 +100,7 @@ fn a_person_says_which_machine_and_the_password_and_has_a_terminal() {
     sign_in(&mut opened, 3);
     assert_eq!(opened.heard.node, None, "it is no node");
     assert!(opened.heard.controls && !opened.heard.clipboard);
+    assert!(!opened.heard.breaks && !opened.heard.view_only);
     assert_eq!(*server.tried.lock().unwrap(), ["wrong", PASSWORD]);
 
     opened.until("its size", |heard| heard.output.contains("vt220 100x40"));
@@ -115,6 +116,19 @@ fn a_person_says_which_machine_and_the_password_and_has_a_terminal() {
     let kept = app.core.collection().unwrap();
     assert!(kept.all_trusted().unwrap().is_empty(), "only this time");
     assert!(kept.history().unwrap().is_empty(), "it was opened once");
+}
+
+#[test]
+fn a_terminal_whose_machine_is_gone_says_that_and_not_that_it_ended() {
+    let mut server = FakeSsh::start();
+    let app = App::new();
+    let mut opened = app.begin(request(&app, &server));
+    trusted(&mut opened, false);
+    sign_in(&mut opened, 2);
+    server.end();
+    let (ending, words) = opened.ended();
+    assert_eq!(ending, Ending::Lost, "{words}");
+    assert!(words.contains("connection"), "{words}");
 }
 
 #[test]
@@ -238,12 +252,58 @@ fn an_address_that_makes_no_sense_is_refused_before_anything_is_touched() {
     assert!(refused("serial://").contains("names no"));
     assert!(refused("serial://ana@COM3").contains("no account"));
     assert!(refused("telnet://ana@attic").contains("no account"));
+    assert!(refused("shell://attic").contains("of this computer"));
+    assert!(refused("shell://ana@/").contains("of this computer"));
     assert!(refused("adb://ana@R5CX").contains("serial alone"));
     assert!(refused("adb+shell://R5CX/sdcard").contains("serial alone"));
     assert!(refused("adb://R5CX?serial=x").contains("part of the address"));
     assert!(refused("gopher://attic").contains("ssh, telnet, serial"));
     let screen = app.core.open(Open::new("ssh://attic", desktop(None)));
     assert!(screen.unwrap_err().to_string().contains("only a terminal"));
+}
+
+/// A shell every system has, which reads `exit 7`.
+const SHELL: &str = if cfg!(windows) { "cmd" } else { "sh" };
+
+#[test]
+fn a_shell_of_this_computer_is_opened_in_a_folder_and_tells_how_it_ended() {
+    let app = App::new();
+    let place = app.settings.key_file.with_file_name("a folder");
+    std::fs::create_dir_all(&place).expect("a folder");
+    let slashes = place.to_str().expect("a path").replace('\\', "/");
+    let address = format!(
+        "shell:///{}?program={SHELL}&env.BOHIO_TEST=seen",
+        slashes.trim_start_matches('/').replace(' ', "%20")
+    );
+    let open = Open::new(&address, terminal_here());
+    let connection = app.core.connection_of(&open).expect("it reads");
+    assert_eq!(
+        (connection.scheme.as_str(), connection.address),
+        ("shell", None)
+    );
+
+    let mut opened = app.begin(open);
+    opened.until("it opens", |heard| heard.opened);
+    let say = if cfg!(windows) {
+        "echo [%BOHIO_TEST%] & cd"
+    } else {
+        "echo [$BOHIO_TEST]; pwd"
+    };
+    opened.type_in(&format!("{say}\r"));
+    opened.until("what it was given", |heard| heard.output.contains("[seen]"));
+    opened.until("its folder", |heard| heard.output.contains("a folder"));
+    opened.type_in("exit 7\r");
+    opened.until("it ends", |heard| heard.ended.is_some());
+    let ended = opened.heard.ended.clone().unwrap();
+    assert_eq!((ended.0, ended.1), (Ending::Exited, Some(7)));
+
+    let gone = format!(
+        "{}/gone?program={SHELL}",
+        address.split('?').next().unwrap()
+    );
+    let (ending, words) = app.begin(Open::new(gone, terminal_here())).ended();
+    assert_eq!(ending, Ending::Failed);
+    assert!(words.contains("directory does not exist"), "{words}");
 }
 
 #[test]

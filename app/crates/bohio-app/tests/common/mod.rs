@@ -320,6 +320,8 @@ pub struct Heard {
     pub controls: bool,
     pub clipboard: bool,
     pub resizes: bool,
+    pub breaks: bool,
+    pub view_only: bool,
     /// How often it said that something else was copied there.
     pub clipboard_changes: usize,
     pub bells: usize,
@@ -377,9 +379,12 @@ impl Opened<'_> {
                     controls,
                     clipboard,
                     resizes,
+                    breaks,
+                    view_only,
                     ..
                 } => {
                     heard.opened = true;
+                    (heard.breaks, heard.view_only) = (breaks, view_only);
                     heard.node = node;
                     (heard.controls, heard.clipboard) = (controls, clipboard);
                     heard.resizes = resizes;

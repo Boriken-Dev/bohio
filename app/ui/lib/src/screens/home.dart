@@ -785,6 +785,29 @@ class _HomeState extends State<Home> {
   List<Widget> _tools(Session session) {
     final fit = _fits[session.tab] ?? DesktopFit.whole;
     return [
+      if (session.stage == Stage.open)
+        ToolButton(
+          icon: session.takesInput
+              ? Icons.visibility_outlined
+              : Icons.edit_off_outlined,
+          tooltip: !session.controls
+              ? 'View only: the other machine takes no input from here'
+              : session.viewOnly
+              ? 'View only: nothing you type or click is sent. Click to use it again'
+              : 'Only watch: send nothing that is typed or clicked',
+          selected: !session.takesInput,
+          onPressed: session.controls
+              ? () => session.watch(!session.viewOnly)
+              : null,
+        ),
+      if (session is TerminalSession &&
+          session.stage == Stage.open &&
+          session.breaks)
+        ToolButton(
+          icon: Icons.electrical_services,
+          tooltip: 'Send a Break',
+          onPressed: session.viewOnly ? null : session.sendBreak,
+        ),
       if (session is DesktopSession && session.stage == Stage.open) ...[
         if (session.locks?.caps ?? false)
           const ToolButton(
@@ -816,7 +839,7 @@ class _HomeState extends State<Home> {
             onPressed: () => session.playSound(!session.plays),
           ),
         if (session.clipboard) ...[
-          if (clipboardWatch.available && session.controls)
+          if (clipboardWatch.available && session.takesInput)
             ToolButton(
               icon: Icons.sync_alt,
               tooltip: _link.holds(session)
@@ -828,7 +851,9 @@ class _HomeState extends State<Home> {
           ToolButton(
             icon: Icons.content_paste_go,
             tooltip: "Put this machine's clipboard there",
-            onPressed: () => unawaited(_giveClipboard(session)),
+            onPressed: session.viewOnly
+                ? null
+                : () => unawaited(_giveClipboard(session)),
           ),
           ToolButton(
             icon: Icons.content_copy,
@@ -836,7 +861,7 @@ class _HomeState extends State<Home> {
             onPressed: session.askClipboard,
           ),
         ],
-        if (session.controls && systemKeys.value != SystemKeys.unavailable)
+        if (session.takesInput && systemKeys.value != SystemKeys.unavailable)
           ToolButton(
             icon: Icons.keyboard_command_key,
             tooltip: systemKeys.value == SystemKeys.held
@@ -845,7 +870,7 @@ class _HomeState extends State<Home> {
             selected: systemKeys.value == SystemKeys.held,
             onPressed: () => _switchKeys(session),
           ),
-        if (session.controls)
+        if (session.takesInput)
           ToolMenu(
             icon: Icons.keyboard_outlined,
             tooltip: 'Send it keys, like Ctrl+Alt+Delete',

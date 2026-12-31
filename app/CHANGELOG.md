@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - The app, for Windows and Linux: terminals and screens of other machines in tabs, panes and windows, and the connections kept
   for them in folders, with hosts and profiles they take settings from.
+- Shells and programs of this computer, `shell:///FOLDER`.
+- View only: nothing that is typed or clicked is sent, from the start for a connection that says so, or switched in the session.
+  A connection may play its sound from the start too, and a serial line is sent a Break.
+- A terminal says why it is over: its program ended, the link was lost, or the other side closed it.
 - Machines with a Bohío node, and machines without one: ssh, telnet, serial lines, VNC, RDP, Android phones over adb, IPMI's
   serial console, the virtual machines of Proxmox VE and the console of a Dell iDRAC9.
 - A Windows machine as one connection, `nt://USER@HOST`: its desktop, or a PowerShell prompt over WinRM. An app that is let in

@@ -207,6 +207,33 @@ fn its_screen_is_asked_to_have_another_size() {
 }
 
 #[test]
+fn one_that_is_only_watched_is_sent_nothing_and_what_was_down_is_let_go() {
+    let server = FakeVnc::start();
+    let app = App::new();
+    let mut open = request(&server);
+    open.view_only = true;
+    let kept = app.core.connection_of(&open).expect("it reads");
+    assert_eq!(kept.options.get("view_only"), Some(&true.into()));
+    let opened = opened(&app, open);
+    let session = &opened.session;
+    assert!(opened.heard.controls && opened.heard.view_only);
+    let refused = [
+        session.key(0x61, 9, true),
+        session.pointer(1, 1, 1),
+        session.set_clipboard(Clip::of_text("mine")),
+        session.resize_screen(16, 9),
+    ];
+    assert_eq!(refused, [const { Err(Error::ViewOnly) }; 4]);
+
+    session.watch(false).expect("it is there");
+    session.key(0x61, 9, true).expect("taken");
+    assert_eq!(next(&server), Done::Key(0x61, true));
+    session.watch(true).expect("it is there");
+    assert_eq!(next(&server), Done::Key(0x61, false));
+    assert_eq!(session.key(0x61, 9, true), Err(Error::ViewOnly));
+}
+
+#[test]
 fn a_machine_that_hangs_up_ends_it() {
     let server = FakeVnc::start();
     let app = App::new();

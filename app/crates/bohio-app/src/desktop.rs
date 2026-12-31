@@ -73,6 +73,8 @@ pub(crate) enum Command {
         at: (i32, i32),
         buttons: u16,
     },
+    /// Let go of every key and button that is down.
+    LetGo,
     Clipboard(Clip),
     AskClipboard,
     Refresh,
@@ -904,6 +906,7 @@ impl<'scope, T: Fn(Said)> Writer<'_, 'scope, T> {
                 let at = on_display(self.desktop.shape(), at);
                 self.hands.pointer(at, buttons, acts);
             }
+            Command::LetGo => acts.extend(self.hands.let_go()),
             Command::Clipboard(clip) => {
                 self.send(acts, ANSWER)?;
                 let given = self.desktop.give(&clip);
@@ -1009,8 +1012,8 @@ fn pointer_of(session: &dyn DesktopSession, turn: &Mutex<()>) -> Option<(Pointer
     None
 }
 
-/// The end of a desktop opened here, which its provider calls `why`.
-fn ending(why: &str, text: Option<String>) -> Over {
+/// The end of a session, which its provider or the node calls `why`.
+pub(crate) fn ending(why: &str, text: Option<String>) -> Over {
     let ending = match why {
         vocab::ending::EXITED => Ending::Exited,
         vocab::ending::CLOSED | vocab::ending::STOPPED => Ending::ByNode,

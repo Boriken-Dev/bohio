@@ -110,6 +110,13 @@ pub trait Session: Send + Sync {
     /// Says how large the terminal is shown.
     fn resize(&self, columns: u16, rows: u16) -> Result<(), ProviderError>;
 
+    /// Sends a Break, where the session said that one can be sent.
+    fn send_break(&self) -> Result<(), ProviderError>;
+
+    /// Only watches from now on, or not any more. While it does nothing that is typed or clicked is sent, and no size or
+    /// clipboard; every key and button that is down is let go first.
+    fn watch(&self, only: bool) -> Result<(), ProviderError>;
+
     /// Says that `bytes` more of the terminal's output were read. With a megabyte of it unread the machine is not read
     /// from until this is said.
     fn output_read(&self, bytes: u32) -> Result<(), ProviderError>;

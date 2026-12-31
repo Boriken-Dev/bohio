@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use bohio_api::model::{DesktopOpen, EnvVar, ProgramSpec, TerminalOpen};
-use bohio_api::{Asker, DesktopSource, Terminal, TerminalSource};
+use bohio_api::{Asker, DesktopSource, Terminal, TerminalSource, vocab};
 use bohio_app_collection::{RecordForm, Typed};
 use guatiao::library::registry::Registry;
 use guatiao::library::{Instance, InstantiateError, Object, Offer, ProviderError};
@@ -57,6 +57,24 @@ struct Shown {
     show: Option<Choice>,
 }
 
+/// How a session begins, beside the provider's own settings.
+#[derive(Schema)]
+#[expect(dead_code, reason = "only described")]
+struct Begins {
+    /// Nothing that is typed or clicked here is sent, until that is switched off in the session.
+    #[schema(title = "View only")]
+    view_only: Option<bool>,
+}
+
+/// The same for a screen.
+#[derive(Schema)]
+#[expect(dead_code, reason = "only described")]
+struct Plays {
+    /// Its sound is played here from the start, where it has any.
+    #[schema(title = "Play its sound")]
+    play_sound: Option<bool>,
+}
+
 /// Where an address says the machine is, by the names the provider's settings have for it.
 enum Place {
     /// On the network, with an account when the protocol itself has one.
@@ -73,9 +91,22 @@ enum Place {
     Device(&'static str),
     /// A phone adb knows, by its serial. Nothing is the only one there is.
     Phone(&'static str),
+    /// This computer, in the folder its path names. Nothing is the person's own.
+    Folder(&'static str),
 }
 
-const PROTOCOLS: [Protocol; 15] = [
+/// A shell of this computer.
+pub(crate) const LOCAL: &str = "shell";
+
+const PROTOCOLS: [Protocol; 16] = [
+    Protocol {
+        scheme: LOCAL,
+        provider: "local-shell",
+        place: Place::Folder("folder"),
+        shows: Shows::Terminal,
+        in_the_clear: false,
+        may_lack_key: false,
+    },
     Protocol {
         scheme: "ssh",
         provider: "ssh",
@@ -266,7 +297,7 @@ impl Protocol {
                     || [*port, *user].contains(&Some(name))
                     || guest.is_some_and(|(of, number)| of == name || number == name)
             }
-            Place::Device(place) | Place::Phone(place) => *place == name,
+            Place::Device(place) | Place::Phone(place) | Place::Folder(place) => *place == name,
         }
     }
 
@@ -303,6 +334,8 @@ pub(crate) fn providers() -> MutexGuard<'static, Registry> {
     static PROVIDERS: OnceLock<Mutex<Registry>> = OnceLock::new();
     let providers = PROVIDERS.get_or_init(|| {
         let mut all = Registry::new("bohio-app", env!("CARGO_PKG_VERSION"));
+        all.register_local("bohio-local", crate::local::library)
+            .expect("the provider of this computer's shell registers");
         all.register_local("bohio-ssh", bohio_ssh::library)
             .expect("the ssh provider registers");
         all.register_local("bohio-telnet", bohio_telnet::library)
@@ -419,11 +452,8 @@ pub(crate) fn forms() -> Result<Vec<(String, RecordForm)>, String> {
     let form = |known: &Protocol| {
         let offer = known.offer(false)?;
         let schema = offer.config_schema().ok_or("it describes no settings")?;
-        let schema = match known.shows {
-            Shows::Either => &with_choice(schema).ok_or("its settings do not read")?,
-            _ => schema,
-        };
-        RecordForm::of_settings(schema, |field| {
+        let schema = with_ours(known.shows, schema).ok_or("its settings do not read")?;
+        RecordForm::of_settings(&schema, |field| {
             known.is_place(field.key()) || field.is_sensitive()
         })
         .map(|form| (known.scheme.to_owned(), form))
@@ -432,18 +462,25 @@ pub(crate) fn forms() -> Result<Vec<(String, RecordForm)>, String> {
     PROTOCOLS.iter().map(form).collect()
 }
 
-/// `schema` with what to open before its own fields.
-fn with_choice(schema: &Value) -> Option<Value> {
+/// `schema` with what the app itself is told between its fields: what to open first, and how that begins last.
+fn with_ours(shows: Shows, schema: &Value) -> Option<Value> {
     const FIELDS: &str = "properties";
-    let choice = Shown::schema().ok()?;
-    let choice = TryAsRef::<Map>::try_as_ref(&choice)?.get(FIELDS)?;
-    let mut fields = TryAsRef::<Map>::try_as_ref(choice)?.clone();
-    let mut schema = schema.clone();
-    let whole = TryAsMut::<Map>::try_as_mut(&mut schema)?;
-    for field in TryAsRef::<Map>::try_as_ref(whole.get(FIELDS)?)?.iter() {
-        fields.set(field.key(), field.value().clone());
+    let mut parts = vec![schema.clone(), Begins::schema().ok()?];
+    if shows != Shows::Terminal {
+        parts.push(Plays::schema().ok()?);
     }
-    whole.set(FIELDS, fields);
+    if shows == Shows::Either {
+        parts.insert(0, Shown::schema().ok()?);
+    }
+    let mut fields = Map::new();
+    for part in &parts {
+        let part = TryAsRef::<Map>::try_as_ref(part)?.get(FIELDS)?;
+        for field in TryAsRef::<Map>::try_as_ref(part)?.iter() {
+            fields.set(field.key(), field.value().clone());
+        }
+    }
+    let mut schema = schema.clone();
+    TryAsMut::<Map>::try_as_mut(&mut schema)?.set(FIELDS, fields);
     Some(schema)
 }
 
@@ -649,6 +686,23 @@ impl Target {
                     format!("{scheme}://{name}")
                 }
             }
+            Place::Folder(folder) => {
+                if typed.address.is_some() || typed_user.is_some() || typed.port.is_some() {
+                    return Err(format!(
+                        "{scheme}:// is a shell of this computer and names no other: {scheme}:///FOLDER"
+                    ));
+                }
+                let name = bohio_app_collection::path_of(follows)?;
+                // `/C:/work` is a folder of a drive.
+                let drive = name.strip_prefix('/').filter(|rest| {
+                    cfg!(windows) && rest.as_bytes().get(1).is_some_and(|colon| *colon == b':')
+                });
+                let name = drive.unwrap_or(&name);
+                if !name.is_empty() && name != "/" {
+                    settings.set(folder, Value::from(name));
+                }
+                format!("{scheme}:///{}", path.trim_start_matches('/'))
+            }
         };
         let what = match offer {
             Source::Terminal(offer) => What::Terminal(offer, terminal(request.surface)?),
@@ -675,8 +729,12 @@ impl Target {
                 let terminal = source
                     .open_asking(open.clone(), asker)
                     .map_err(|why| refusal(&why))?;
+                let offers = source.describe().map(|source| source.offers);
                 Ok(Here::Terminal(HereTerminal {
                     terminal,
+                    breaks: offers.is_ok_and(|all| {
+                        all.iter().any(|one| one == vocab::terminal::BREAK)
+                    }),
                     _source: source,
                 }))
             }
@@ -817,6 +875,8 @@ pub(crate) enum Here {
 pub(crate) struct HereTerminal {
     // The terminal goes first.
     pub(crate) terminal: Object<dyn Terminal>,
+    /// It takes a Break.
+    pub(crate) breaks: bool,
     _source: Instance<dyn TerminalSource>,
 }
 

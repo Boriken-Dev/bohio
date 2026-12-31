@@ -13,7 +13,7 @@ Bohío itself is the library and the program in this repository; this app is one
 
 ## Features
 
-- Terminals over Bohío, ssh, telnet, serial lines, adb and IPMI; screens over Bohío, VNC, RDP, adb, Proxmox VE and the console of a
+- Terminals of this computer, and over Bohío, ssh, telnet, serial lines, adb and IPMI; screens over Bohío, VNC, RDP, adb, Proxmox VE and the console of a
   Dell iDRAC9, with sound where the other side sends it.
 - Connections in folders, with hosts and profiles that they take settings from, a search over all of it, and import from PuTTY,
   mRemoteNG, Remmina and `.rdp` files.
