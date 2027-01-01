@@ -43,7 +43,7 @@ class _Keep extends StatefulWidget {
 class _KeepState extends State<_Keep> {
   late final _board = VaultBoard(widget.vaults);
   final _password = TextEditingController();
-  String? _vault, _said;
+  String? _place, _said;
   var _busy = false;
 
   @override
@@ -59,20 +59,27 @@ class _KeepState extends State<_Keep> {
     super.dispose();
   }
 
-  /// The vault that is chosen: that of the password there is, unless the person says another.
-  String? _chosen(List<VaultRow> rows) {
+  /// The place that is chosen: that of the password there is, unless the person says another.
+  String? _chosen(List<String> places) {
     final before = widget.replaces;
-    final names = rows.map((row) => row.name);
-    return names.where((name) => name == _vault).firstOrNull ??
-        names
-            .where((name) => before?.startsWith('secret:$name/') ?? false)
+    return places.where((place) => place == _place).firstOrNull ??
+        places
+            .where((place) => before?.startsWith(_begins(place)) ?? false)
             .firstOrNull ??
-        names.firstOrNull;
+        places.firstOrNull;
   }
 
-  Future<void> _keep(String vault) async {
+  /// How the reference to what is kept in [place] begins. A slash within an item's name is written as `%2F`.
+  static String _begins(String place) => switch (place.split('/')) {
+    [final vault] => 'secret:$vault/',
+    [final vault, ...final within] => 'secret:$vault/${within.join('%2F')}%2F',
+    [] => 'secret:',
+  };
+
+  Future<void> _keep(String place) async {
     if (_busy || _password.text.isEmpty) return;
     setState(() => _busy = true);
+    final vault = place.split('/').first;
     String? kept, said;
     try {
       var row = await _board.look(vault);
@@ -84,7 +91,7 @@ class _KeepState extends State<_Keep> {
         said = row?.why ?? '$vault is not open';
       } else {
         kept = await widget.vaults.keep(
-          vault,
+          place,
           VaultKeeping(
             title: widget.name,
             account: widget.account,
@@ -108,11 +115,15 @@ class _KeepState extends State<_Keep> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([_board, _password]),
     builder: (context, _) {
-      final rows = [
+      // A vault that leads to others is as many places as it has open.
+      final places = {
         for (final row in _board.rows ?? const <VaultRow>[])
-          if (row.canWrite || row.state != VaultState.unlocked) row,
-      ];
-      final chosen = _chosen(rows);
+          if (row.state != VaultState.unlocked)
+            row.name: row
+          else if (row.canWrite)
+            for (final place in row.places ?? [row.name]) place: row,
+      };
+      final chosen = _chosen([...places.keys]);
       final said = _board.failed ?? _said;
       return ShellDialog(
         title: 'Keep a password for ${widget.name}',
@@ -121,7 +132,7 @@ class _KeepState extends State<_Keep> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: LookTokens.of(context).gap,
           children: [
-            if (_board.rows != null && rows.isEmpty)
+            if (_board.rows != null && places.isEmpty)
               const Text(
                 'There is no vault to keep it in. Add one in the settings.',
               ),
@@ -142,14 +153,15 @@ class _KeepState extends State<_Keep> {
               ),
               RadioGroup<String>(
                 groupValue: chosen,
-                onChanged: (name) => setState(() => _vault = name),
+                onChanged: (place) => setState(() => _place = place),
                 child: Column(
                   children: [
-                    for (final row in rows)
+                    for (final MapEntry(key: place, value: row)
+                        in places.entries)
                       RadioListTile<String>(
-                        value: row.name,
+                        value: place,
                         enabled: !_busy,
-                        title: Text(row.name),
+                        title: Text(place),
                         subtitle: Text(row.providerName),
                       ),
                   ],

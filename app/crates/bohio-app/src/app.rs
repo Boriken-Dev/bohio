@@ -39,7 +39,7 @@ use crate::saved;
 use crate::search;
 use crate::sound::{self, Speakers};
 use crate::terminal::{self, Input, Tty, What};
-use crate::vault::{self, Keeper, Vaults};
+use crate::vault::{self, Keeper, Offered, Vaults};
 use crate::video::Videos;
 
 /// How many inputs may wait for a node that is not reading.
@@ -391,7 +391,14 @@ impl BohioApp {
             .collect();
         let kept = of.filter(|of| of.kept);
         let memory = self.memory(&job, kept.as_ref().map(|of| of.connection));
-        let keeper = kept.and_then(|of| self.keeper(&job, of.connection, of.resolved));
+        let keeper = match kept {
+            Some(of) => self.keeper(&job, of.connection, of.resolved),
+            None => self.maker.vaults.as_ref().and_then(|vaults| {
+                let collection = self.collection.as_ref().ok()?;
+                let (scheme, address) = (&job.scheme, &job.address);
+                Some(Keeper::of_address(vaults, collection, scheme, address))
+            }),
+        };
         let session = self.maker.number(&self.sessions, memory, keeper);
         {
             let mut state = lock(&session.state);
@@ -1034,6 +1041,9 @@ impl Session {
     ///
     /// [`Error::NoQuestion`] when it is not waiting.
     pub fn answer(&self, number: u64, reply: Reply) -> Result<(), Error> {
+        if let Some(reference) = reply.login {
+            return self.give(number, reference);
+        }
         let always = reply.always;
         let keep = reply.keep_in.clone().zip(reply.values.clone());
         let accepted = reply.values.as_ref().and_then(|values| {
@@ -1399,9 +1409,35 @@ impl Session {
                 question,
                 keepable,
                 vaults: Vec::new(),
+                from_vault: false,
             }),
         }
         Some(number)
+    }
+
+    /// Answers the question `number` with the password `reference` names in a vault.
+    fn give(&self, number: u64, reference: String) -> Result<(), Error> {
+        let state = lock(&self.state);
+        if state.closing {
+            return Err(Error::NoQuestion);
+        }
+        let waiting = state.questions.waiting(number).cloned();
+        let question = waiting.ok_or(Error::NoQuestion)?;
+        let from = state.questions.of(number);
+        drop(state);
+        let keeper = self.holds(from.as_deref()).1;
+        if !keeper.is_some_and(|keeper| keeper.may_know(&question)) {
+            let why = "no login of a vault answers this question";
+            return Err(Error::BadRequest(why.to_owned()));
+        }
+        let session = self.me.clone();
+        spawn("app-vault", move || {
+            if let Some(session) = session.upgrade()
+                && let Some(keeper) = session.holds(from.as_deref()).1
+            {
+                vault::give(&session, keeper, number, &question, reference, from.clone());
+            }
+        })
     }
 
     /// Looks for the answer to `question` in the vaults; the person is asked when it is not there.
@@ -1415,12 +1451,12 @@ impl Session {
             }
         });
         if looked.is_err() {
-            self.hand_over(number, Vec::new());
+            self.hand_over(number, Offered::default());
         }
     }
 
-    /// Asks the person the question `number`, if it still waits. What they type can be kept in `vaults`.
-    pub(crate) fn hand_over(&self, number: u64, vaults: Vec<String>) {
+    /// Asks the person the question `number`, if it still waits, with what the vaults can do about it.
+    pub(crate) fn hand_over(&self, number: u64, offered: Offered) {
         let state = lock(&self.state);
         if state.told || state.closing {
             return;
@@ -1431,7 +1467,8 @@ impl Session {
                 number,
                 question: question.clone(),
                 keepable: false,
-                vaults,
+                vaults: offered.places,
+                from_vault: offered.from_vault,
             });
         }
     }

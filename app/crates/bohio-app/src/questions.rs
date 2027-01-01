@@ -76,6 +76,11 @@ impl Questions {
         asked.outcome.is_none().then_some(&asked.question)
     }
 
+    /// The relay that asks `id`, when it is not the machine that is opened.
+    pub(crate) fn of(&self, id: u64) -> Option<Arc<Relayed>> {
+        self.standing.get(&id)?.from.clone()
+    }
+
     /// How `id` ended, or until when to wait for that.
     pub(crate) fn outcome(&mut self, id: u64) -> Result<&'static str, Option<Instant>> {
         let Some(asked) = self.standing.get_mut(&id) else {

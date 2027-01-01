@@ -576,7 +576,7 @@
     },
     {
       "name": "bohio_app_vaults",
-      "floor_hash": 145353943,
+      "floor_hash": 2183355119,
       "object": true,
       "doc": "The `[vault.NAME]` tables of `bohio-app.cfg` and what they reach. No answer holds a secret. A call may wait for a\nvault that is far away.",
       "slots": [
@@ -734,7 +734,7 @@
           "answer": {
             "type": "text"
           },
-          "doc": "Keeps a password in a vault that is open, and answers the reference to it."
+          "doc": "Keeps a password in a vault that is open, or in a place its row names, and answers the reference to it."
         },
         {
           "name": "lock",
@@ -760,6 +760,21 @@
             "type": "value"
           },
           "doc": "What [`Vaults::list`] answers with no vault asked how it stands, for what can be shown at once. A row's state is\n`unknown`, or `broken` with why."
+        },
+        {
+          "name": "logins",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The logins of an open vault that hold a password."
         }
       ]
     },

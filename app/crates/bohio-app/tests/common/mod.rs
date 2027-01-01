@@ -364,6 +364,7 @@ pub struct Heard {
     pub asked: Vec<(u64, Question)>,
     /// The vaults the answer to the last question can be kept in.
     pub vaults: Vec<String>,
+    pub from_vault: bool,
     pub withdrawn: Vec<u64>,
     /// The id the node proved.
     pub node: Option<String>,
@@ -390,9 +391,11 @@ impl Opened<'_> {
                     question,
                     keepable,
                     vaults,
+                    from_vault,
                     ..
                 } => {
                     heard.vaults = vaults;
+                    heard.from_vault = from_vault;
                     assert_eq!(keepable, question.identity.is_some());
                     heard.asked.push((number, question));
                 }

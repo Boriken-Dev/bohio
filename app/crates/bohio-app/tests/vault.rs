@@ -269,6 +269,57 @@ fn a_kept_password_that_is_wrong_is_tried_once() {
 }
 
 #[test]
+fn a_login_that_is_chosen_answers_and_is_the_connections_from_then_on() {
+    let server = FakeSsh::start();
+    let (app, _folder) = app_with(PASSWORD);
+    let id = keep(&app, &server, None);
+    let mut opened = open(&app, &id);
+    trust(&mut opened);
+    let (number, _) = asked(&mut opened, 2);
+    assert!(opened.heard.from_vault);
+    answer(&opened, number, Reply::from_vault("secret:home/nothing"));
+    let (number, _) = asked(&mut opened, 3);
+    answer(&opened, number, typed("secret", MASTER));
+    // What is not there is said, and the person is asked again.
+    let (number, _) = asked(&mut opened, 4);
+    assert!(kept(&app, &id).secrets.is_empty());
+    let chosen = "secret:home/box#password";
+    answer(&opened, number, Reply::from_vault(chosen));
+    opened.until("it opens", |heard| heard.opened);
+    opened.until("it is kept", |_| !kept(&app, &id).secrets.is_empty());
+    assert_eq!(kept(&app, &id).secrets["password"], chosen);
+    assert_eq!(tried(&server), [PASSWORD]);
+}
+
+#[test]
+fn a_login_can_be_chosen_for_an_address_that_is_not_kept() {
+    let server = FakeSsh::start();
+    let (app, _folder) = app_with(PASSWORD);
+    let id = keep(&app, &server, None);
+    let mut connection = kept(&app, &id);
+    connection.id = "another".to_owned();
+    let session = app.core.open_once(&connection).expect("it begins");
+    let mut opened = Opened {
+        app: &app,
+        id: session,
+        session: app.core.session(session).expect("the session"),
+        heard: Heard::default(),
+    };
+    trust(&mut opened);
+    let (number, _) = asked(&mut opened, 2);
+    assert!(opened.heard.from_vault && opened.heard.vaults.is_empty());
+    answer(
+        &opened,
+        number,
+        Reply::from_vault("secret:home/box#password"),
+    );
+    let (number, _) = asked(&mut opened, 3);
+    answer(&opened, number, typed("secret", MASTER));
+    opened.until("it opens", |heard| heard.opened);
+    assert!(kept(&app, &id).secrets.is_empty());
+}
+
+#[test]
 fn a_password_that_was_typed_is_kept_once_it_is_right() {
     let server = FakeSsh::start();
     let (app, folder) = app_with("something else");
@@ -484,6 +535,20 @@ fn a_vault_is_added_opened_changed_renamed_and_removed() {
     let right = vaults.unlock("home", master(MASTER)).expect("answers");
     assert_eq!(right.outcome, VaultOutcome::Done, "{:?}", right.why);
     assert_eq!(right.vault.state, Unlocked);
+    assert_eq!(right.vault.places, ["home"]);
+
+    let mut keeping = VaultKeeping::default();
+    (keeping.title, keeping.account) = ("The box".to_owned(), Some(USER.to_owned()));
+    keeping.secret = Some(Secret::new(PASSWORD.to_owned()));
+    let reference = vaults.keep("home", &keeping).expect("it is kept");
+    let found = vaults.logins("home").expect("they are listed");
+    assert_eq!(found.logins.len(), 1, "{found:?}");
+    let login = &found.logins[0];
+    assert_eq!(login.reference, reference);
+    assert_eq!(
+        (login.title.as_str(), login.account.as_deref()),
+        ("The box", Some(USER))
+    );
 
     // Another vault and a line written by hand leave it open.
     let new = saving(vaults, None, "work", sealed(&folder, "work.sealed"));

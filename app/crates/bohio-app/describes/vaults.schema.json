@@ -114,6 +114,14 @@
           "type": "boolean",
           "description": "Whether a password can be kept in it."
         },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Where in it one can be kept now, as `keep` and [`Reply::keep_in`] take it: its own name, or `NAME/OTHER` for each open vault that one leads to.",
+          "default": []
+        },
         "locks_in": {
           "type": [
             "integer",
@@ -350,6 +358,62 @@
         }
       },
       "additionalProperties": false
+    },
+    "VaultLogin": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "description": "What a connection names it by."
+        },
+        "title": {
+          "type": "string",
+          "description": "What it is called there."
+        },
+        "account": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The user name it is of."
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What it is for."
+        },
+        "vault": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The vault it is in, where the one that was asked leads to others."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "reference",
+        "title",
+        "hosts"
+      ]
+    },
+    "VaultLogins": {
+      "type": "object",
+      "properties": {
+        "logins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultLogin"
+          },
+          "description": "One each."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "logins"
+      ]
     },
     "VaultActing": {
       "type": "object",

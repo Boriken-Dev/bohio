@@ -15,8 +15,8 @@ use crate::app::{self, BohioApp, Error};
 use crate::kinds::{self, Core, Session};
 use crate::model::{
     Area, Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, Settings,
-    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultProviders,
-    VaultRow, VaultSaving, VaultUnlocking,
+    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultLogins,
+    VaultProviders, VaultRow, VaultSaving, VaultUnlocking,
 };
 use crate::saved;
 use crate::vault::{VaultError, Vaults};
@@ -431,5 +431,9 @@ impl kinds::Vaults for Held {
 
     fn outline(&self) -> Result<VaultList, ProviderError> {
         Ok(self.0.outline()?)
+    }
+
+    fn logins(&self, name: &str) -> Result<VaultLogins, ProviderError> {
+        Ok(self.0.logins(name)?)
     }
 }

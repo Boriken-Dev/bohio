@@ -519,6 +519,10 @@ class _RemoteVaults implements Vaults {
   );
 
   @override
+  Future<VaultLogins> logins(String name) =>
+      _ask((vaults) async => VaultLogins.fromDart(await vaults.logins(name)));
+
+  @override
   Future<String> keep(String name, VaultKeeping keeping) =>
       _ask((vaults) => vaults.keep(name, keeping.toDart()));
 

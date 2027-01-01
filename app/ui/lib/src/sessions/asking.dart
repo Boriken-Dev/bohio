@@ -6,12 +6,13 @@ import 'package:guatiao/guatiao.dart' show GuatiaoException, Value;
 import '../core/core.dart';
 
 /// What only the person knows, to be answered by its [number]; [keepable] when the answer can hold for the next time too,
-/// and a password that is typed can be kept in one of [vaults].
+/// and a password that is typed can be kept in one of [vaults]. [fromVault] when a login of a vault can answer it.
 typedef SessionQuestion = ({
   int number,
   NewsEventsItemAskedQuestion asked,
   bool keepable,
   List<String> vaults,
+  bool fromVault,
 });
 
 /// What the core does for the person and asks them about: a session, or a search.
@@ -36,6 +37,9 @@ mixin Asking on ChangeNotifier {
   /// Answers [question] with [values], by the names of its fields, to be kept in the vault [keepIn] once it is right.
   void fill(Map<String, Object?> values, {String? keepIn}) =>
       _reply(Reply(values: values, keepIn: keepIn));
+
+  /// Answers [question] with the password that [reference] names in a vault.
+  void fillFrom(String reference) => _reply(Reply(login: reference));
 
   /// Leaves [question] without an answer.
   void decline() => _reply(const Reply());
@@ -81,6 +85,7 @@ mixin Asking on ChangeNotifier {
       asked: event.question,
       keepable: event.keepable,
       vaults: event.vaults ?? const [],
+      fromVault: event.fromVault ?? false,
     ));
     notifyListeners();
   }

@@ -7,15 +7,18 @@ use std::path::Path;
 
 use bohio_app_collection::{NotToml, VaultChangeError, VaultFiles, VaultTable};
 use guacara::guacara_api::question::{MAX_TEXT, plain};
-use guacara::guacara_api::{self as api, Caller, LockState, Outcome, Reference, SettingUse};
+use guacara::guacara_api::{
+    self as api, Caller, ItemInfo, Listing, LockState, Outcome, Reference, SettingUse,
+};
 use guacara::{Guacara, InstanceSettings};
 use guatiao::schema::{SchemaRef, UnredactError, inline_refs, redact, unredact};
 use guatiao::{Alloc, FromValue, List, Map, TryAsMut, TryAsRef, Value};
 
 use super::{Built, Item, Vaults, builder, instance, lock};
 use crate::model::{
-    VaultActing, VaultAction, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultOutcome,
-    VaultProvider, VaultProviders, VaultRow, VaultSaving, VaultState, VaultUnlocking,
+    VaultActing, VaultAction, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultLogin,
+    VaultLogins, VaultOutcome, VaultProvider, VaultProviders, VaultRow, VaultSaving, VaultState,
+    VaultUnlocking,
 };
 
 /// What stands where a vault's settings may keep a secret.
@@ -146,6 +149,7 @@ fn unasked(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>)
         takes_secret: false,
         can_lock: false,
         can_write: false,
+        places: Vec::new(),
         locks_in: None,
         actions: Vec::new(),
         fixed,
@@ -171,6 +175,7 @@ fn row(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>) -> 
     row.title = Some(plain(&info.title, MAX_TEXT));
     row.can_lock = info.can_lock;
     row.can_write = info.can_write;
+    row.places = super::places(library, name, &caller);
     match library.state(name, &caller) {
         Ok(stands) => {
             row.state = match stands.state {
@@ -641,7 +646,7 @@ impl Vaults {
         let secret = given.filter(|secret| !secret.expose().is_empty());
         let secret =
             secret.ok_or_else(|| VaultError::BadRequest("there is no password".to_owned()))?;
-        let one = self.one(name)?;
+        let one = self.one(super::instance_of(name))?;
         one.taken().map_err(VaultError::Refused)?;
         let item = Item {
             title: &keeping.title,
@@ -651,6 +656,44 @@ impl Vaults {
         let held = keeping.replaces.as_deref();
         super::write(&one.built.library, caller(true), name, held, &item)
             .map_err(VaultError::Refused)
+    }
+
+    /// The logins of the vault `name` that hold a password.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vaults::vault`]; [`VaultError::Refused`] when it does not list them.
+    pub fn logins(&self, name: &str) -> Result<VaultLogins, VaultError> {
+        let one = self.one(name)?;
+        one.taken().map_err(VaultError::Refused)?;
+        let (library, caller) = (&one.built.library, caller(true));
+        let within: Vec<String> = library
+            .vaults(name, &caller)
+            .map(|told| told.vaults.into_iter().map(|each| each.name).collect())
+            .unwrap_or_default();
+        let mut listing = Listing::default();
+        listing.caller = caller;
+        // Each page may be read from a server anew.
+        listing.limit = Some(1000);
+        let mut found = VaultLogins::default();
+        loop {
+            let page = library.list(name, listing.clone()).map_err(refused)?;
+            if !page.outcome.is_done() {
+                let why = page.why.map(|why| plain(&why, MAX_TEXT));
+                let why = why.unwrap_or_else(|| "the vault did not say what it holds".to_owned());
+                return Err(VaultError::Refused(why));
+            }
+            let logins = page.items.iter();
+            let logins = logins.filter_map(|item| login(name, &within, item));
+            found.logins.extend(logins);
+            match page
+                .next
+                .filter(|next| listing.after.as_ref() != Some(next))
+            {
+                Some(next) => listing.after = Some(next),
+                None => return Ok(found),
+            }
+        }
     }
 
     /// Locks the vault `name` again.
@@ -668,6 +711,33 @@ impl Vaults {
             .map_err(refused)?;
         Ok(one.row())
     }
+}
+
+/// The login that `item` of the vault `name` is; `None` for what holds no password, or what would not be given to a machine.
+fn login(name: &str, within: &[String], item: &ItemInfo) -> Option<VaultLogin> {
+    if item.kind.is_empty() || item.kind == super::SESSION {
+        return None;
+    }
+    let passwords = || {
+        let fields = item.fields.iter();
+        fields.filter(|field| !field.public && field.kind == "password")
+    };
+    let field = passwords()
+        .find(|field| field.main)
+        .or_else(|| passwords().next())?;
+    let reference = Reference::new(name, item.id.as_str()).ok()?;
+    let reference = reference.with_field(field.name.as_str()).ok()?;
+    let within = within.iter().filter(|each| {
+        let rest = item.id.strip_prefix(each.as_str());
+        !each.is_empty() && rest.is_some_and(|rest| rest.starts_with('/'))
+    });
+    Some(VaultLogin {
+        reference: reference.to_string(),
+        title: plain(item.title.as_deref().unwrap_or(&item.id), MAX_TEXT),
+        account: item.username.clone().filter(|user| !user.is_empty()),
+        hosts: item.hosts.clone(),
+        vault: within.max_by_key(|each| each.len()).cloned(),
+    })
 }
 
 fn otherwise(write_whole: bool) -> NotToml {

@@ -142,6 +142,11 @@
                 },
                 "description": "The vaults a password that is typed can be kept in; empty for what cannot be.",
                 "default": []
+              },
+              "from_vault": {
+                "type": "boolean",
+                "description": "Whether a login of a vault can answer it, as [`Reply::login`].",
+                "default": false
               }
             },
             "additionalProperties": false,

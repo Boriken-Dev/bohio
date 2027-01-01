@@ -2886,7 +2886,7 @@ abstract interface class BohioAppVaults {
   /// Does one of the actions a vault's row lists, such as making its store.
   Object? act(String name, Ref acting);
 
-  /// Keeps a password in a vault that is open, and answers the reference to it.
+  /// Keeps a password in a vault that is open, or in a place its row names, and answers the reference to it.
   String keep(String name, Ref keeping);
 
   /// Locks a vault again.
@@ -2895,6 +2895,9 @@ abstract interface class BohioAppVaults {
   /// What [`Vaults::list`] answers with no vault asked how it stands, for what can be shown at once. A row's state is
   /// `unknown`, or `broken` with why.
   Object? outline();
+
+  /// The logins of an open vault that hold a password.
+  Object? logins(String name);
 }
 
 /// A caller's handle on a `bohio_app_vaults` object: a method per slot.
@@ -3095,7 +3098,7 @@ final class BohioAppVaultsRemote extends KindRemote implements BohioAppVaults {
     }
   }
 
-  /// Keeps a password in a vault that is open, and answers the reference to it.
+  /// Keeps a password in a vault that is open, or in a place its row names, and answers the reference to it.
   @override
   String keep(String name, Object? keeping) {
     final c = CallScope();
@@ -3158,6 +3161,27 @@ final class BohioAppVaultsRemote extends KindRemote implements BohioAppVaults {
       c.close();
     }
   }
+
+  /// The logins of an open vault that hold a password.
+  @override
+  Value logins(String name) {
+    final c = CallScope();
+    try {
+      final name$ = c.str(name);
+      final out = c.valueOut();
+      final err = c.errorOut();
+      final fn = slot(12)
+          .cast<NativeFunction<_BohioAppVaultsLoginsC>>()
+          .asFunction<_BohioAppVaultsLoginsD>();
+      gateEnter();
+      final status = fn(ctx, name$, out, err);
+      gateLeave();
+      c.check(status, err, 'logins');
+      return c.valueAnswer(out);
+    } finally {
+      c.close();
+    }
+  }
 }
 
 /// The `bohio_app_vaults` kind as data: its slots, and the glue that calls and serves them.
@@ -3165,7 +3189,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
   BohioAppVaultsKind._()
     : super(
         name: 'bohio_app_vaults',
-        floorHash: 145353943,
+        floorHash: 2183355119,
         isObject: true,
         slots: const [
           KindSlot('providers', required: true, fallible: true),
@@ -3180,6 +3204,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
           KindSlot('keep', required: true, fallible: true),
           KindSlot('lock', required: true, fallible: true),
           KindSlot('outline', required: true, fallible: true),
+          KindSlot('logins', required: true, fallible: true),
         ],
       );
 
@@ -3213,6 +3238,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     9 => target is BohioAppVaults,
     10 => target is BohioAppVaults,
     11 => target is BohioAppVaults,
+    12 => target is BohioAppVaults,
     _ => false,
   };
 
@@ -3230,6 +3256,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     9 => <T>[] is List<BohioAppVaults>,
     10 => <T>[] is List<BohioAppVaults>,
     11 => <T>[] is List<BohioAppVaults>,
+    12 => <T>[] is List<BohioAppVaults>,
     _ => false,
   };
 
@@ -3247,6 +3274,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     9 => _serve_BohioAppVaultsKeep.cast(),
     10 => _serve_BohioAppVaultsLock.cast(),
     11 => _serve_BohioAppVaultsOutline.cast(),
+    12 => _serve_BohioAppVaultsLogins.cast(),
     _ => throw RangeError.index(index, slots),
   };
 
@@ -3264,6 +3292,7 @@ final class BohioAppVaultsKind extends Kind<BohioAppVaultsRemote> {
     9 => 'u(p{pz}ppp)',
     10 => 'u(p{pz}pp)',
     11 => 'u(ppp)',
+    12 => 'u(p{pz}pp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -3407,6 +3436,18 @@ typedef _BohioAppVaultsOutlineC = Uint32 Function(
 );
 typedef _BohioAppVaultsOutlineD = int Function(
   Pointer<Void>,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsLoginsC = Uint32 Function(
+  Pointer<Void>,
+  guatiao_str,
+  Pointer<guatiao_value>,
+  Pointer<guatiao_provider_error>,
+);
+typedef _BohioAppVaultsLoginsD = int Function(
+  Pointer<Void>,
+  guatiao_str,
   Pointer<guatiao_value>,
   Pointer<guatiao_provider_error>,
 );
@@ -3703,6 +3744,31 @@ int _serve_BohioAppVaultsOutlineBody(
     final target = s.held<BohioAppVaults>(ctx);
     s.running();
     final result = target.outline();
+    s.valueAnswer(out, result);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_BohioAppVaultsLoginsC>>
+_serve_BohioAppVaultsLogins = Pointer.fromFunction<_BohioAppVaultsLoginsC>(
+  _serve_BohioAppVaultsLoginsBody,
+  100,
+);
+
+int _serve_BohioAppVaultsLoginsBody(
+  Pointer<Void> ctx,
+  guatiao_str name,
+  Pointer<guatiao_value> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('bohio_app_vaults.logins', err);
+  try {
+    final target = s.held<BohioAppVaults>(ctx);
+    final name$ = s.str(name);
+    s.running();
+    final result = target.logins(name$);
     s.valueAnswer(out, result);
   } on Object catch (e) {
     s.fail(e);

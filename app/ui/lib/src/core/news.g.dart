@@ -109,6 +109,7 @@ final class NewsEventsItemAsked extends NewsEventsItem {
     required this.question,
     required this.keepable,
     this.vaults,
+    this.fromVault,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -131,6 +132,7 @@ final class NewsEventsItemAsked extends NewsEventsItem {
       ),
       keepable: g.required(map, 'keepable', path, g.readBool),
       vaults: g.optional(map, 'vaults', path, g.listOf(g.readString)),
+      fromVault: g.optional(map, 'from_vault', path, g.readBool),
     );
   }
 
@@ -149,6 +151,9 @@ final class NewsEventsItemAsked extends NewsEventsItem {
   /// The vaults a password that is typed can be kept in; empty for what cannot be.
   final List<String>? vaults;
 
+  /// Whether a login of a vault can answer it, as [`Reply::login`].
+  final bool? fromVault;
+
   /// This as plain Dart: a map of what is written.
   @override
   Map<String, Object?> toDart() => {
@@ -158,6 +163,7 @@ final class NewsEventsItemAsked extends NewsEventsItem {
     'question': question.toDart(),
     'keepable': keepable,
     'vaults': ?vaults,
+    'from_vault': ?fromVault,
   };
 
   @override
@@ -168,7 +174,8 @@ final class NewsEventsItemAsked extends NewsEventsItem {
           g.equal(number, other.number) &&
           g.equal(question, other.question) &&
           g.equal(keepable, other.keepable) &&
-          g.equal(vaults, other.vaults);
+          g.equal(vaults, other.vaults) &&
+          g.equal(fromVault, other.fromVault);
 
   @override
   int get hashCode => g.hashAll([
@@ -178,6 +185,7 @@ final class NewsEventsItemAsked extends NewsEventsItem {
     question,
     keepable,
     vaults,
+    fromVault,
   ]);
 
   @override
@@ -186,7 +194,8 @@ final class NewsEventsItemAsked extends NewsEventsItem {
       'number: $number, '
       'question: $question, '
       'keepable: $keepable, '
-      'vaults: $vaults)';
+      'vaults: $vaults, '
+      'fromVault: $fromVault)';
 }
 
 /// The question is of no use any more, and its answer would not be taken.

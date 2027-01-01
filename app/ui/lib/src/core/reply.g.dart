@@ -11,6 +11,7 @@ final class Reply {
     this.values,
     this.always,
     this.keepIn,
+    this.login,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -35,6 +36,7 @@ final class Reply {
         path,
         g.nullable(g.readString),
       ),
+      login: g.optional<String?>(map, 'login', path, g.nullable(g.readString)),
     );
   }
 
@@ -47,11 +49,15 @@ final class Reply {
   /// The vault to keep a password in, one of those the question named, once it let the person in.
   final String? keepIn;
 
+  /// In place of values, the reference to a login of a vault whose password answers, where the question said so. A kept connection names it from then on, once it let the person in.
+  final String? login;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'values': ?values,
     'always': ?always,
     'keep_in': ?keepIn,
+    'login': ?login,
   };
 
   /// This as a value.
@@ -63,7 +69,8 @@ final class Reply {
       other is Reply &&
           g.equal(values, other.values) &&
           g.equal(always, other.always) &&
-          g.equal(keepIn, other.keepIn);
+          g.equal(keepIn, other.keepIn) &&
+          g.equal(login, other.login);
 
   @override
   int get hashCode => g.hashAll([
@@ -71,11 +78,13 @@ final class Reply {
     values,
     always,
     keepIn,
+    login,
   ]);
 
   @override
   String toString() =>
       'Reply(values: [sensitive], '
       'always: $always, '
-      'keepIn: $keepIn)';
+      'keepIn: $keepIn, '
+      'login: $login)';
 }

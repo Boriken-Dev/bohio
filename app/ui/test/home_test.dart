@@ -403,6 +403,7 @@ class PlayedCore implements Core {
     Map<String, Object?> question, {
     int? search,
     List<String> vaults = const [],
+    bool fromVault = false,
   }) => _news.add(
     NewsEventsItemAsked(
       session: search == null ? _last : BigInt.from(search),
@@ -410,6 +411,7 @@ class PlayedCore implements Core {
       question: NewsEventsItemAskedQuestion.fromDart(question),
       keepable: question['identity'] != null && nothingKept == null,
       vaults: vaults,
+      fromVault: fromVault,
     ),
   );
 

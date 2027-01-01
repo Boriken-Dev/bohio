@@ -17,7 +17,9 @@ use bohio_api::ask::Question;
 use bohio_api::vocab::ask as word;
 use bohio_app_collection::{Collection, Kind, Record, Resolved, Setup, VaultTable};
 use guacara::guacara_api::question::{MAX_TEXT, plain};
-use guacara::guacara_api::{Caller, Field, Looking, Outcome, Reference, Writing};
+use guacara::guacara_api::{
+    Caller, Field, LockState, Looking, Outcome, Reference, VaultInfo, Writing,
+};
 use guacara::{Ask, Asked, Asker, Guacara, field_of};
 use guatiao::{Map, Secret, ToValue, TryAsRef, Value};
 use zeroize::Zeroizing;
@@ -224,27 +226,67 @@ enum For {
     Named(Vec<String>),
 }
 
-/// A password that was typed and is to be kept once it let the person in.
-struct Typed {
-    vault: String,
+/// What a place to keep a password in, `NAME` or `NAME/OTHER`, names first: the vault of `bohio-app.cfg`, whose name holds
+/// no slash.
+fn instance_of(place: &str) -> &str {
+    place.split_once('/').map_or(place, |(name, _)| name)
+}
+
+/// Where a password can be kept in the vault `name` now: in itself, or in the open vaults it leads to.
+fn places(library: &Guacara, name: &str, caller: &Caller) -> Vec<String> {
+    let Ok(told) = library.vaults(name, caller) else {
+        return Vec::new();
+    };
+    let adds = told.vaults.into_iter().filter(|vault| {
+        let adds = vault.may.iter().any(|may| may == VaultInfo::ADD);
+        adds && (vault.name.is_empty() || vault.state == LockState::Unlocked)
+    });
+    adds.map(|vault| match vault.name.as_str() {
+        "" => name.to_owned(),
+        within => format!("{name}/{within}"),
+    })
+    .collect()
+}
+
+/// A password that was given and is the record's from when it let the person in.
+struct Given {
     purpose: &'static str,
-    account: Option<String>,
-    value: Secret<String>,
+    what: What,
+}
+
+enum What {
+    /// It was typed, and goes in this place.
+    Typed {
+        place: String,
+        account: Option<String>,
+        value: Secret<String>,
+    },
+    /// It is in a vault, where this names it.
+    Chosen(String),
 }
 
 /// What a session of a kept record knows of its passwords.
 pub(crate) struct Keeper {
     vaults: Arc<Vaults>,
     collection: Arc<Collection>,
-    /// The record a reference is kept in.
-    record: (Kind, String),
+    /// The record a reference is kept in, when what is opened is kept.
+    record: Option<(Kind, String)>,
     name: String,
     of: For,
     account: Option<String>,
     references: BTreeMap<String, String>,
     /// The purposes a kept secret was given for already.
     given: Mutex<BTreeSet<&'static str>>,
-    typed: Mutex<Vec<Typed>>,
+    new: Mutex<Vec<Given>>,
+}
+
+/// What a person who is asked can do with the vaults.
+#[derive(Default)]
+pub(crate) struct Offered {
+    /// Where what they type can be kept.
+    pub(crate) places: Vec<String>,
+    /// Whether they can choose a login in place of typing.
+    pub(crate) from_vault: bool,
 }
 
 /// What a question asks for that a vault may hold: what the reference is for, and the field the answer goes in.
@@ -289,6 +331,30 @@ impl Keeper {
         )
     }
 
+    /// For a session that opens `address` with the protocol `scheme`, and is of nothing that is kept: a login can be chosen
+    /// for it, and nothing of it is remembered.
+    pub(crate) fn of_address(
+        vaults: &Arc<Vaults>,
+        collection: &Arc<Collection>,
+        scheme: &str,
+        address: &str,
+    ) -> Self {
+        Self {
+            vaults: Arc::clone(vaults),
+            collection: Arc::clone(collection),
+            record: None,
+            name: address.to_owned(),
+            of: For::Opened {
+                scheme: scheme.to_owned(),
+                address: address.to_owned(),
+            },
+            account: None,
+            references: BTreeMap::new(),
+            given: Mutex::default(),
+            new: Mutex::default(),
+        }
+    }
+
     /// For the search with the source `id` that `resolved` says.
     pub(crate) fn of_source(
         vaults: &Arc<Vaults>,
@@ -314,7 +380,7 @@ impl Keeper {
         Self {
             vaults: Arc::clone(vaults),
             collection: Arc::clone(collection),
-            record: (kind, id.to_owned()),
+            record: Some((kind, id.to_owned())),
             name: name.to_owned(),
             of,
             account: account.filter(|user| !user.is_empty()),
@@ -322,7 +388,7 @@ impl Keeper {
                 .map(|(purpose, said)| (purpose.clone(), said.value.clone()))
                 .collect(),
             given: Mutex::default(),
-            typed: Mutex::default(),
+            new: Mutex::default(),
         }
     }
 
@@ -336,7 +402,7 @@ impl Keeper {
             return false;
         };
         let account = question.account.as_deref().filter(|user| !user.is_empty());
-        if account != self.account.as_deref() {
+        if self.record.is_some() && account != self.account.as_deref() {
             return false;
         }
         match &self.of {
@@ -356,7 +422,7 @@ impl Keeper {
     }
 
     /// Notes what was typed, to be kept once it let the person in.
-    pub(crate) fn note(&self, question: &Question, vault: &str, values: &BTreeMap<String, Value>) {
+    pub(crate) fn note(&self, question: &Question, place: &str, values: &BTreeMap<String, Value>) {
         let Some((purpose, field)) = asks_for(question).filter(|_| self.is_for(question)) else {
             return;
         };
@@ -364,24 +430,31 @@ impl Keeper {
         let Some(typed) = typed.filter(|typed| !typed.is_empty()) else {
             return;
         };
-        self.forget_typed(purpose);
-        lock(&self.typed).push(Typed {
-            vault: vault.to_owned(),
-            purpose,
+        let what = What::Typed {
+            place: place.to_owned(),
             account: self.account.clone(),
             value: Secret::new(typed.to_owned()),
-        });
+        };
+        self.gave(purpose, what);
     }
 
-    fn forget_typed(&self, purpose: &str) {
-        lock(&self.typed).retain(|typed| typed.purpose != purpose);
+    /// Notes what was given for `purpose`, in place of what was before.
+    fn gave(&self, purpose: &'static str, what: What) {
+        self.forget_given(purpose);
+        if self.record.is_some() {
+            lock(&self.new).push(Given { purpose, what });
+        }
     }
 
-    /// The person was let in, so what is kept was right and may be given again. Whether something was typed that is to be
+    fn forget_given(&self, purpose: &str) {
+        lock(&self.new).retain(|given| given.purpose != purpose);
+    }
+
+    /// The person was let in, so what is kept was right and may be given again. Whether something new is to be
     /// kept.
     pub(crate) fn settle(&self) -> bool {
         lock(&self.given).clear();
-        !lock(&self.typed).is_empty()
+        !lock(&self.new).is_empty()
     }
 
     fn caller(&self) -> Caller {
@@ -442,36 +515,48 @@ impl Keeper {
         Ok(field.value.clone())
     }
 
-    /// The vaults a password can be kept in.
-    fn takes(&self, library: &Guacara) -> Vec<String> {
+    /// What a person who is asked can do with the vaults.
+    fn offers(&self, library: &Guacara) -> Offered {
         let mut caller = self.caller();
         caller.attended = false;
-        let names = library.instances(&caller).into_iter().map(|each| each.name);
-        names
-            .filter(|name| {
-                let said = library.describe(name, &caller);
-                said.is_ok_and(|said| said.can_write)
-            })
-            .collect()
+        let all = library.instances(&caller);
+        let from_vault = !all.is_empty();
+        let places = match self.record {
+            Some(_) => all
+                .iter()
+                .flat_map(|each| places(library, &each.name, &caller))
+                .collect(),
+            None => Vec::new(),
+        };
+        Offered { places, from_vault }
     }
 
-    /// Keeps `typed` in its vault and its reference in the record.
-    fn keep(&self, library: &Guacara, typed: &Typed) -> Result<(), String> {
+    /// Keeps what was typed in its place, and the reference to it or to what was chosen in the record.
+    fn keep(&self, library: &Guacara, given: &Given) -> Result<(), String> {
         let (mut record, revision, elsewhere) = self.record()?;
         let secrets = secrets_of(&mut record).ok_or("its record keeps no password")?;
-        // One the record itself names in this vault is replaced, unless another record names it too.
-        let held = secrets.get(typed.purpose);
-        let held = held.filter(|held| !elsewhere.contains(*held)).cloned();
-        let item = Item {
-            title: &self.name,
-            account: typed.account.as_deref(),
-            secret: &typed.value,
+        let held = secrets.get(given.purpose).cloned();
+        let reference = match &given.what {
+            What::Chosen(reference) => reference.clone(),
+            What::Typed {
+                place,
+                account,
+                value,
+            } => {
+                // One the record itself names in this vault is replaced, unless another record names it too.
+                let held = held.as_deref().filter(|held| !elsewhere.contains(*held));
+                let item = Item {
+                    title: &self.name,
+                    account: account.as_deref(),
+                    secret: value,
+                };
+                write(library, self.caller(), place, held, &item)?
+            }
         };
-        let reference = write(library, self.caller(), &typed.vault, held.as_deref(), &item)?;
         if held.as_ref() == Some(&reference) {
             return Ok(());
         }
-        secrets.insert(typed.purpose.to_owned(), reference.clone());
+        secrets.insert(given.purpose.to_owned(), reference.clone());
         let saved = self.collection.save(&record, Some(revision));
         saved.map(drop).map_err(|error| {
             format!("it is in the vault as {reference}, and the connection could not be changed: {error}")
@@ -484,7 +569,7 @@ impl Keeper {
             .collection
             .contents()
             .map_err(|error| error.to_string())?;
-        let (kind, id) = &self.record;
+        let (kind, id) = self.record.as_ref().ok_or("it is not kept")?;
         let (own, mut others): (Vec<_>, Vec<_>) =
             contents
                 .records
@@ -521,23 +606,32 @@ struct Item<'a> {
     secret: &'a Secret<String>,
 }
 
-/// Writes `item` to `vault` and answers the reference to it: `held` when that names something there, which it then takes
+/// Writes `item` to `place` and answers the reference to it: `held` when that names something there, which it then takes
 /// the place of.
 fn write(
     library: &Guacara,
     caller: Caller,
-    vault: &str,
+    place: &str,
     held: Option<&str>,
     item: &Item<'_>,
 ) -> Result<String, String> {
+    // In a vault that leads to others an id begins with the one it is in, and with nothing after that it is a new item there.
+    let vault = instance_of(place);
+    let within = place
+        .split_once('/')
+        .map(|(_, within)| format!("{within}/"));
     let held = held
         .and_then(|held| held.parse::<Reference>().ok())
-        .filter(|held| held.instance() == vault);
+        .filter(|held| held.instance() == vault)
+        .filter(|held| {
+            let within = within.as_deref();
+            within.is_none_or(|within| held.item().starts_with(within))
+        });
     let field = held.as_ref().and_then(Reference::field);
     let field = field.unwrap_or("password");
     let mut writing = Writing::default();
     writing.caller = caller;
-    writing.item = held.as_ref().map(|held| held.item().to_owned());
+    writing.item = held.as_ref().map(|held| held.item().to_owned()).or(within);
     let mut secret = Field::new(field, item.secret.expose().as_str());
     secret.kind = Some("password".to_owned());
     writing.fields.push(secret);
@@ -629,18 +723,18 @@ pub(crate) fn look_up(
     from: Option<Arc<Relayed>>,
 ) {
     let Some((purpose, field)) = asks_for(question) else {
-        return session.hand_over(number, Vec::new());
+        return session.hand_over(number, Offered::default());
     };
     let library = match keeper.vaults.library() {
         Ok(library) => library.with_asker(Unlocks(Arc::downgrade(session), question.time_ms, from)),
         Err(why) => {
             session.notice(format!("the vaults cannot be read: {why}"));
-            return session.hand_over(number, Vec::new());
+            return session.hand_over(number, Offered::default());
         }
     };
     if question.again {
         // What was typed or given before was wrong.
-        keeper.forget_typed(purpose);
+        keeper.forget_given(purpose);
     } else if let Some(reference) = keeper.references.get(purpose)
         && lock(&keeper.given).insert(purpose)
     {
@@ -651,7 +745,40 @@ pub(crate) fn look_up(
             Err(why) => session.notice(format!("the kept password was not used: {why}")),
         }
     }
-    session.hand_over(number, keeper.takes(&library));
+    session.hand_over(number, keeper.offers(&library));
+}
+
+/// Answers the question `number` of `session` with the password `reference` names, which the person chose, or has them
+/// asked again. It may wait for a vault, so it runs on a thread of its own.
+pub(crate) fn give(
+    session: &Arc<Session>,
+    keeper: &Keeper,
+    number: u64,
+    question: &Question,
+    reference: String,
+    from: Option<Arc<Relayed>>,
+) {
+    let Some((purpose, field)) = asks_for(question) else {
+        return session.hand_over(number, Offered::default());
+    };
+    let library = match keeper.vaults.library() {
+        Ok(library) => library.with_asker(Unlocks(Arc::downgrade(session), question.time_ms, from)),
+        Err(why) => {
+            session.notice(format!("the vaults cannot be read: {why}"));
+            return session.hand_over(number, Offered::default());
+        }
+    };
+    let read = keeper.read(&library, &reference);
+    match read.and_then(|secret| secret.to_value().map_err(|error| error.to_string())) {
+        Ok(value) => {
+            keeper.gave(purpose, What::Chosen(reference));
+            session.fill(number, Reply::filled([(field, value)]));
+        }
+        Err(why) => {
+            session.notice(format!("the login was not used: {why}"));
+            session.hand_over(number, keeper.offers(&library));
+        }
+    }
 }
 
 /// The password the record of `keeper` names, which the person of `session` may be asked to unlock.
@@ -668,18 +795,18 @@ pub(crate) fn kept_password(
     keeper.read(&library, reference.ok_or("no password is kept for it")?)
 }
 
-/// Keeps what was typed in `session` and let the person in.
+/// Keeps what was typed or chosen in `session` and let the person in.
 pub(crate) fn keep_typed(session: &Arc<Session>, keeper: &Keeper, from: Option<Arc<Relayed>>) {
-    let typed = std::mem::take(&mut *lock(&keeper.typed));
-    if typed.is_empty() {
+    let new = std::mem::take(&mut *lock(&keeper.new));
+    if new.is_empty() {
         return;
     }
     let library = match keeper.vaults.library() {
         Ok(library) => library.with_asker(Unlocks(Arc::downgrade(session), None, from)),
         Err(why) => return session.notice(format!("the password was not kept: {why}")),
     };
-    for typed in &typed {
-        if let Err(why) = keeper.keep(&library, typed) {
+    for given in &new {
+        if let Err(why) = keeper.keep(&library, given) {
             session.notice(format!("the password was not kept: {why}"));
         }
     }
@@ -688,7 +815,7 @@ pub(crate) fn keep_typed(session: &Arc<Session>, keeper: &Keeper, from: Option<A
 #[cfg(test)]
 mod tests {
     use guacara::guacara_api::{
-        Answer, Host, ItemInfo, Looked, ProviderInfo, Read, Reading, SecretProvider,
+        Answer, Host, ItemInfo, Looked, ProviderInfo, Read, Reading, SecretProvider, Written,
     };
     use guatiao::library::{ProviderError, Registry};
     use guatiao::{FromValue, Provider, Schema};
@@ -706,13 +833,13 @@ mod tests {
         Keeper {
             vaults: Arc::new(Vaults::new(None)),
             collection,
-            record: (Kind::Connection, "c".to_owned()),
+            record: Some((Kind::Connection, "c".to_owned())),
             name: "c".to_owned(),
             of,
             account: Some("ana".to_owned()),
             references: BTreeMap::new(),
             given: Mutex::default(),
-            typed: Mutex::default(),
+            new: Mutex::default(),
         }
     }
 
@@ -799,6 +926,11 @@ mod tests {
             Read::of(vec![Field::new("password", "held")]).to_answer()
         }
 
+        fn write(&self, writing: Writing, _: &dyn Host) -> Result<Value, ProviderError> {
+            let item = writing.item.unwrap_or_default();
+            Written::done(Some(format!("{item}new")), None).to_answer()
+        }
+
         fn look(&self, looking: Looking, _: &dyn Host) -> Result<Looked, ProviderError> {
             if self.0.kind == AWAY {
                 return Err(ProviderError::refused("it is away"));
@@ -815,23 +947,45 @@ mod tests {
     #[test]
     fn what_a_vault_does_not_say_the_kind_of_is_not_given() {
         let keeper = keeper(For::Named(Vec::new()));
-        let read = |kind: &str| {
-            let mut registry = Registry::new("bohio-app", "0");
-            registry.register_local("told", library).unwrap();
-            let mut settings = guacara::Settings::default();
-            let mut instance = guacara::InstanceSettings {
-                provider: "told".to_owned(),
-                ..Default::default()
-            };
-            instance.settings.set("kind", Value::from(kind));
-            settings.instances.insert("home".to_owned(), instance);
-            let builder = Guacara::builder().registry(registry).settings(settings);
-            keeper.read(&builder.build().unwrap(), "secret:home/box#password")
-        };
+        let read = |kind: &str| keeper.read(&told(kind), "secret:home/box#password");
         assert_eq!(read("login").unwrap().expose(), "held");
         for kind in ["", AWAY, SESSION] {
             assert!(!read(kind).unwrap_err().contains("held"), "{kind}");
         }
+    }
+
+    #[test]
+    fn a_new_password_goes_in_the_vault_its_place_names() {
+        let item = Item {
+            title: "box",
+            account: None,
+            secret: &Secret::new("held".to_owned()),
+        };
+        let kept = |place: &str, held: Option<&str>| {
+            write(&told("login"), Caller::new("test"), place, held, &item).unwrap()
+        };
+        assert_eq!(kept("home", None), "secret:home/new#password");
+        let inner = "secret:home/work%2Fnew#password";
+        assert_eq!(kept("home/work", None), inner);
+        // One of another vault there is not the one it takes the place of.
+        assert_eq!(kept("home/work", Some("secret:home/attic/box")), inner);
+        let held = "secret:home/work%2Fbox#password";
+        assert_eq!(kept("home/work", Some(held)), held);
+    }
+
+    /// A library with the vault `home`, whose items are of `kind`.
+    fn told(kind: &str) -> Guacara {
+        let mut registry = Registry::new("bohio-app", "0");
+        registry.register_local("told", library).unwrap();
+        let mut settings = guacara::Settings::default();
+        let mut instance = guacara::InstanceSettings {
+            provider: "told".to_owned(),
+            ..Default::default()
+        };
+        instance.settings.set("kind", Value::from(kind));
+        settings.instances.insert("home".to_owned(), instance);
+        let builder = Guacara::builder().registry(registry).settings(settings);
+        builder.build().unwrap()
     }
 
     #[test]

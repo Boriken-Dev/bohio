@@ -10,6 +10,7 @@ import '../core/core.dart';
 import '../sessions/secret_address.dart';
 import '../sessions/sessions.dart';
 import 'import_dialog.dart';
+import 'choose_login.dart';
 import 'keep_password.dart';
 import 'question_view.dart';
 import 'record_form.dart';
@@ -123,6 +124,11 @@ class RecordActions {
       icon: Icons.password,
       onPressed: () => unawaited(keep(record)),
     ),
+    ShellMenuItem(
+      label: 'Use a login from a vault',
+      icon: Icons.vpn_key_outlined,
+      onPressed: () => unawaited(choose(record)),
+    ),
     for (final name in _secrets(record).keys)
       ShellMenuItem(
         label: 'Stop using its kept ${labelOf(name).toLowerCase()}',
@@ -202,6 +208,22 @@ class RecordActions {
     final now = _shelf[record.id] ?? record;
     await _save(now, {
       'secrets': {..._secrets(now), 'password': kept},
+    });
+  }
+
+  /// Has [record] use a login that a vault holds: its password, and its user name when [record] has none.
+  Future<void> choose(Record record) async {
+    final chosen = await chooseLogin(
+      context,
+      sessions.core.vaults,
+      near: record.toDart()['address'] as String?,
+    );
+    if (chosen == null) return;
+    final now = _shelf[record.id] ?? record;
+    final user = now.toDart()['username'] as String? ?? '';
+    await _save(now, {
+      'secrets': {..._secrets(now), 'password': chosen.reference},
+      if (user.isEmpty && record is! Source) 'username': ?chosen.account,
     });
   }
 

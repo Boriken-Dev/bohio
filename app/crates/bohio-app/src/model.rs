@@ -205,6 +205,9 @@ pub enum Event {
         /// The vaults a password that is typed can be kept in; empty for what cannot be.
         #[map(default)]
         vaults: Vec<String>,
+        /// Whether a login of a vault can answer it, as [`Reply::login`].
+        #[map(default)]
+        from_vault: bool,
     },
     /// The question is of no use any more, and its answer would not be taken.
     Withdrawn {
@@ -442,6 +445,9 @@ pub struct Reply {
     pub always: bool,
     /// The vault to keep a password in, one of those the question named, once it let the person in.
     pub keep_in: Option<String>,
+    /// In place of values, the reference to a login of a vault whose password answers, where the question said so. A kept
+    /// connection names it from then on, once it let the person in.
+    pub login: Option<String>,
 }
 
 impl Reply {
@@ -458,6 +464,16 @@ impl Reply {
             values: Some(values.into_iter().collect()),
             always: false,
             keep_in: None,
+            login: None,
+        }
+    }
+
+    /// The password `reference` names.
+    #[must_use]
+    pub fn from_vault(reference: impl Into<String>) -> Self {
+        Self {
+            login: Some(reference.into()),
+            ..Self::default()
         }
     }
 
@@ -486,6 +502,7 @@ impl std::fmt::Debug for Reply {
             .field("answered", &self.values.is_some())
             .field("always", &self.always)
             .field("keep_in", &self.keep_in)
+            .field("login", &self.login.is_some())
             .finish()
     }
 }
@@ -752,6 +769,10 @@ pub struct VaultRow {
     pub can_lock: bool,
     /// Whether a password can be kept in it.
     pub can_write: bool,
+    /// Where in it one can be kept now, as `keep` and [`Reply::keep_in`] take it: its own name, or `NAME/OTHER` for each
+    /// open vault that one leads to.
+    #[map(default)]
+    pub places: Vec<String>,
     /// In how many seconds it locks itself, when it does.
     pub locks_in: Option<u32>,
     /// What can be done to it now.
@@ -845,6 +866,29 @@ pub struct VaultKeeping {
     pub secret: Option<Secret<String>>,
     /// The reference to the one it takes the place of, when that is in the same vault.
     pub replaces: Option<String>,
+}
+
+/// A login a vault holds, with no password in it.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VaultLogin {
+    /// What a connection names it by.
+    pub reference: String,
+    /// What it is called there.
+    pub title: String,
+    /// The user name it is of.
+    pub account: Option<String>,
+    /// What it is for.
+    pub hosts: Vec<String>,
+    /// The vault it is in, where the one that was asked leads to others.
+    pub vault: Option<String>,
+}
+
+/// The logins of a vault.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Default)]
+pub struct VaultLogins {
+    /// One each.
+    pub logins: Vec<VaultLogin>,
 }
 
 /// Something to do to a vault.

@@ -47,7 +47,7 @@ final class VaultList {
     'file': file,
     'revision': revision,
     'toml': toml,
-    'vaults': [for (final x5 in vaults) x5.toDart()],
+    'vaults': [for (final x6 in vaults) x6.toDart()],
   };
 
   /// This as a value.
@@ -90,6 +90,7 @@ final class VaultRow {
     required this.takesSecret,
     required this.canLock,
     required this.canWrite,
+    this.places,
     this.locksIn,
     required this.actions,
     this.fixed,
@@ -113,6 +114,7 @@ final class VaultRow {
       takesSecret: g.required(map, 'takes_secret', path, g.readBool),
       canLock: g.required(map, 'can_lock', path, g.readBool),
       canWrite: g.required(map, 'can_write', path, g.readBool),
+      places: g.optional(map, 'places', path, g.listOf(g.readString)),
       locksIn: g.optional<int?>(map, 'locks_in', path, g.nullable(g.readInt)),
       actions: g.required(map, 'actions', path, g.listOf(VaultAction.fromDart)),
       fixed: g.optional<String?>(map, 'fixed', path, g.nullable(g.readString)),
@@ -146,6 +148,9 @@ final class VaultRow {
   /// Whether a password can be kept in it.
   final bool canWrite;
 
+  /// Where in it one can be kept now, as `keep` and [`Reply::keep_in`] take it: its own name, or `NAME/OTHER` for each open vault that one leads to.
+  final List<String>? places;
+
   /// In how many seconds it locks itself, when it does.
   final int? locksIn;
 
@@ -166,8 +171,9 @@ final class VaultRow {
     'takes_secret': takesSecret,
     'can_lock': canLock,
     'can_write': canWrite,
+    'places': ?places,
     'locks_in': ?locksIn,
-    'actions': [for (final x3 in actions) x3.toDart()],
+    'actions': [for (final x4 in actions) x4.toDart()],
     'fixed': ?fixed,
   };
 
@@ -187,6 +193,7 @@ final class VaultRow {
           g.equal(takesSecret, other.takesSecret) &&
           g.equal(canLock, other.canLock) &&
           g.equal(canWrite, other.canWrite) &&
+          g.equal(places, other.places) &&
           g.equal(locksIn, other.locksIn) &&
           g.equal(actions, other.actions) &&
           g.equal(fixed, other.fixed);
@@ -203,6 +210,7 @@ final class VaultRow {
     takesSecret,
     canLock,
     canWrite,
+    places,
     locksIn,
     actions,
     fixed,
@@ -219,6 +227,7 @@ final class VaultRow {
       'takesSecret: $takesSecret, '
       'canLock: $canLock, '
       'canWrite: $canWrite, '
+      'places: $places, '
       'locksIn: $locksIn, '
       'actions: $actions, '
       'fixed: $fixed)';
@@ -428,7 +437,7 @@ final class VaultProviders {
 
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
-    'providers': [for (final x7 in providers) x7.toDart()],
+    'providers': [for (final x8 in providers) x8.toDart()],
   };
 
   /// This as a value.
@@ -816,6 +825,139 @@ final class VaultKeeping {
       'account: $account, '
       'secret: [sensitive], '
       'replaces: $replaces)';
+}
+
+final class VaultLogin {
+  const VaultLogin({
+    required this.reference,
+    required this.title,
+    this.account,
+    required this.hosts,
+    this.vault,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory VaultLogin.fromValue(guatiao.Ref value) =>
+      VaultLogin.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory VaultLogin.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return VaultLogin(
+      reference: g.required(map, 'reference', path, g.readString),
+      title: g.required(map, 'title', path, g.readString),
+      account: g.optional<String?>(
+        map,
+        'account',
+        path,
+        g.nullable(g.readString),
+      ),
+      hosts: g.required(map, 'hosts', path, g.listOf(g.readString)),
+      vault: g.optional<String?>(map, 'vault', path, g.nullable(g.readString)),
+    );
+  }
+
+  /// What a connection names it by.
+  final String reference;
+
+  /// What it is called there.
+  final String title;
+
+  /// The user name it is of.
+  final String? account;
+
+  /// What it is for.
+  final List<String> hosts;
+
+  /// The vault it is in, where the one that was asked leads to others.
+  final String? vault;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'reference': reference,
+    'title': title,
+    'account': ?account,
+    'hosts': hosts,
+    'vault': ?vault,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultLogin &&
+          g.equal(reference, other.reference) &&
+          g.equal(title, other.title) &&
+          g.equal(account, other.account) &&
+          g.equal(hosts, other.hosts) &&
+          g.equal(vault, other.vault);
+
+  @override
+  int get hashCode => g.hashAll([
+    VaultLogin,
+    reference,
+    title,
+    account,
+    hosts,
+    vault,
+  ]);
+
+  @override
+  String toString() =>
+      'VaultLogin(reference: $reference, '
+      'title: $title, '
+      'account: $account, '
+      'hosts: $hosts, '
+      'vault: $vault)';
+}
+
+final class VaultLogins {
+  const VaultLogins({
+    required this.logins,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory VaultLogins.fromValue(guatiao.Ref value) =>
+      VaultLogins.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory VaultLogins.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return VaultLogins(
+      logins: g.required(map, 'logins', path, g.listOf(VaultLogin.fromDart)),
+    );
+  }
+
+  /// One each.
+  final List<VaultLogin> logins;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'logins': [for (final x20 in logins) x20.toDart()],
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultLogins &&
+          g.equal(logins, other.logins);
+
+  @override
+  int get hashCode => g.hashAll([
+    VaultLogins,
+    logins,
+  ]);
+
+  @override
+  String toString() =>
+      'VaultLogins(logins: $logins)';
 }
 
 final class VaultActing {

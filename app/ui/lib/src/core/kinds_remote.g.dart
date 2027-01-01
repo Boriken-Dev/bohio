@@ -343,7 +343,7 @@ final class BohioAppVaultsClient extends ObjectClient {
     return result;
   }
 
-  /// Keeps a password in a vault that is open, and answers the reference to it.
+  /// Keeps a password in a vault that is open, or in a place its row names, and answers the reference to it.
   Future<String> keep(String name, Object? keeping) async {
     final result = await invoke('keep', [name, keeping]);
     return result as String;
@@ -359,6 +359,12 @@ final class BohioAppVaultsClient extends ObjectClient {
   /// `unknown`, or `broken` with why.
   Future<Object?> outline() async {
     final result = await invoke('outline', []);
+    return result;
+  }
+
+  /// The logins of an open vault that hold a password.
+  Future<Object?> logins(String name) async {
+    final result = await invoke('logins', [name]);
     return result;
   }
 }

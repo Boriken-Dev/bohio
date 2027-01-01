@@ -23,6 +23,13 @@
         "null"
       ],
       "description": "The vault to keep a password in, one of those the question named, once it let the person in."
+    },
+    "login": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "In place of values, the reference to a login of a vault whose password answers, where the question said so. A kept connection names it from then on, once it let the person in."
     }
   },
   "additionalProperties": false

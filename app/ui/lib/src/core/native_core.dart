@@ -365,6 +365,12 @@ class _NativeVaults implements Vaults {
   );
 
   @override
+  Future<VaultLogins> logins(String name) => _askVaults(
+    _settings,
+    (vaults) => _answer(vaults.logins(name), VaultLogins.fromValue),
+  );
+
+  @override
   Future<String> keep(String name, VaultKeeping keeping) => _askVaults(
     _settings,
     (vaults) => _given(keeping.toDart(), (value) => vaults.keep(name, value)),

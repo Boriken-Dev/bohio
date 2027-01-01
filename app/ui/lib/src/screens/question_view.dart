@@ -6,6 +6,7 @@ import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../sessions/asking.dart';
+import 'choose_login.dart';
 
 /// Asks what [session] needs to know before it goes on: whether a machine is the right one, a password.
 class QuestionView extends StatelessWidget {
@@ -169,6 +170,20 @@ class _FillState extends State<_Fill> {
     widget.session.fill(_model.value(), keepIn: _keepIn);
   }
 
+  Future<void> _choose() async {
+    final session = widget.session;
+    final chosen = await chooseLogin(
+      context,
+      session.core.vaults,
+      near: widget.question.asked.machine,
+    );
+    // It may have been answered, or be of no use any more.
+    if (chosen == null || session.question?.number != widget.question.number) {
+      return;
+    }
+    session.fillFrom(chosen.reference);
+  }
+
   @override
   Widget build(BuildContext context) {
     final look = LookTokens.of(context);
@@ -197,6 +212,12 @@ class _FillState extends State<_Fill> {
               ),
             ),
           ),
+          if (widget.question.fromVault)
+            TextButton.icon(
+              onPressed: _choose,
+              icon: const Icon(Icons.vpn_key_outlined),
+              label: const Text('Use a login from a vault'),
+            ),
           for (final vault in widget.question.vaults)
             CheckboxListTile(
               controlAffinity: ListTileControlAffinity.leading,

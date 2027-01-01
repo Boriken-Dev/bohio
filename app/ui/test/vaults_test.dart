@@ -270,6 +270,77 @@ void main() {
     },
   );
 
+  const box = VaultLogin(
+    reference: 'secret:home/work%2F1#password',
+    title: 'The barn of Ana',
+    account: 'ana',
+    hosts: ['barn'],
+    vault: 'work',
+  );
+
+  /// A vault that leads to others and is open, with two logins.
+  void leads(PlayedCore core) {
+    core.vaults.table['home'] = Played(
+      provider: 'remote',
+      state: VaultState.unlocked,
+      places: ['home/attic', 'home/work'],
+    );
+    core.vaults.holds['home'] = const [
+      VaultLogin(
+        reference: 'secret:home/attic%2F1#password',
+        title: 'Another',
+        hosts: [],
+        vault: 'attic',
+      ),
+      box,
+    ];
+  }
+
+  testWidgets('a login that a vault holds is chosen from the menu', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      settings: false,
+      first: (core) {
+        leads(core);
+        core.kept.put(
+          const Connection(
+            id: 'b',
+            name: 'Barn',
+            scheme: 'ssh',
+            address: 'barn',
+          ),
+        );
+      },
+    );
+    await tap(tester, find.byTooltip('More for Barn'));
+    await tap(tester, find.text('Use a login from a vault'));
+    // The one for this machine is first.
+    final titles = tester.widgetList<ListTile>(inDialog(find.byType(ListTile)));
+    expect((titles.first.title! as Text).data, box.title);
+    expect(titles, hasLength(2));
+    await tester.enterText(inDialog(find.byType(EditableText)), 'another');
+    await tester.pumpAndSettle();
+    expect(inDialog(find.text(box.title)), findsNothing);
+    await tester.enterText(inDialog(find.byType(EditableText)), 'ana barn');
+    await tester.pumpAndSettle();
+    expect(vaults.asked.where((each) => each == 'logins home'), hasLength(1));
+    await tap(tester, inDialog(find.text(box.title)));
+    expect(dialog, findsNothing);
+    final barn = core.kept.records['b']!.record as Connection;
+    expect(barn.secrets?['password'], box.reference);
+    expect(barn.username, 'ana');
+
+    // A new password goes where the one before is.
+    await tap(tester, find.byTooltip('More for Barn'));
+    await tap(tester, find.text('Change its kept password'));
+    await tester.enterText(password, 'one');
+    await tester.pumpAndSettle();
+    await tap(tester, button('Keep it'));
+    expect(vaults.asked, contains('in home/work'));
+  });
+
   testWidgets('a second step is asked in the same dialog', (tester) async {
     await start(
       tester,
@@ -719,6 +790,26 @@ void main() {
     await tester.tap(line);
     await frames(tester);
     expect(row('late'), findsOne);
+  });
+
+  testWidgets('a login that is chosen answers a question', (tester) async {
+    await start(
+      tester,
+      first: leads,
+      opens: (sessions) => sessions.open(
+        const Open(address: 'barn', surface: OpenSurfaceTerminal()),
+      ),
+      settings: false,
+    );
+    core.asks(1, {...asks(), 'machine': 'barn:22'}, fromVault: true);
+    await frames(tester);
+    await tester.tap(find.text('Use a login from a vault'));
+    await frames(tester);
+    await frames(tester);
+    await tester.tap(find.text(box.title));
+    await frames(tester);
+    expect(find.byType(QuestionView), findsNothing);
+    expect(core.asked.last, contains(box.reference));
   });
 
   testWidgets('an address that is not kept leads nowhere', (tester) async {

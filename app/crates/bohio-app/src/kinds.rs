@@ -15,8 +15,8 @@ use bohio_app_collection::{
 
 use crate::model::{
     Clip, Forms, Found, History, News, Open, Protocols, Reply, Served, Serving, Sound,
-    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultProviders,
-    VaultRow, VaultSaving, VaultUnlocking,
+    TrustedMachines, VaultActing, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultLogins,
+    VaultProviders, VaultRow, VaultSaving, VaultUnlocking,
 };
 
 /// The kinds of this module, for `guatiao::library::kind_document`.
@@ -271,7 +271,7 @@ pub trait Vaults: Send + Sync {
     /// Does one of the actions a vault's row lists, such as making its store.
     fn act(&self, name: &str, acting: VaultActing) -> Result<VaultAnswer, ProviderError>;
 
-    /// Keeps a password in a vault that is open, and answers the reference to it.
+    /// Keeps a password in a vault that is open, or in a place its row names, and answers the reference to it.
     fn keep(&self, name: &str, keeping: VaultKeeping) -> Result<String, ProviderError>;
 
     /// Locks a vault again.
@@ -280,4 +280,7 @@ pub trait Vaults: Send + Sync {
     /// What [`Vaults::list`] answers with no vault asked how it stands, for what can be shown at once. A row's state is
     /// `unknown`, or `broken` with why.
     fn outline(&self) -> Result<VaultList, ProviderError>;
+
+    /// The logins of an open vault that hold a password.
+    fn logins(&self, name: &str) -> Result<VaultLogins, ProviderError>;
 }

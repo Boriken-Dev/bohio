@@ -36,6 +36,7 @@ class Played {
     this.fixed,
     Map<String, Object?>? settings,
     this.unlockWith,
+    this.places,
   }) : settings = settings ?? {'path': '/vault'};
 
   String provider;
@@ -45,6 +46,7 @@ class Played {
   int? locksIn;
   List<VaultAction> actions;
   String? fixed, unlockWith;
+  List<String>? places;
   Map<String, Object?> settings;
 }
 
@@ -98,6 +100,7 @@ class PlayedVaults implements Vaults {
       takesSecret: vault.takesSecret,
       canLock: vault.canLock,
       canWrite: true,
+      places: vault.places,
       locksIn: vault.locksIn,
       actions: vault.actions,
       fixed: vault.fixed,
@@ -149,11 +152,21 @@ class PlayedVaults implements Vaults {
     return row(name);
   }
 
+  /// What [logins] finds, by the vault it is in.
+  final holds = <String, List<VaultLogin>>{};
+
+  @override
+  Future<VaultLogins> logins(String name) async {
+    asked.add('logins $name');
+    return VaultLogins(logins: holds[name] ?? const []);
+  }
+
   @override
   Future<String> keep(String name, VaultKeeping keeping) async {
-    if (table[name]!.state != VaultState.unlocked) {
+    if (table[name.split('/').first]!.state != VaultState.unlocked) {
       throw const VaultRefusal('it is locked');
     }
+    if (name.contains('/')) asked.add('in $name');
     asked.add('keep ${keeping.title} ${keeping.account} ${keeping.secret}');
     return keeping.replaces ?? 'secret:$name/${++revision}#password';
   }
