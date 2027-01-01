@@ -172,6 +172,7 @@ impl Known {
             address: format!("{}://{host}:{port}", service.scheme),
             shows: service.shows.clone(),
             name,
+            ..Reachable::default()
         }
     }
 }

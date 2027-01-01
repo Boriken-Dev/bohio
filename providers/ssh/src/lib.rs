@@ -21,6 +21,7 @@ mod connection;
 mod desktop;
 mod files;
 mod forward;
+mod hosts;
 mod known;
 mod link;
 mod openssh;
@@ -46,6 +47,7 @@ use russh::Sig;
 
 use crate::asking::Asking;
 pub use crate::connection::{Captured, Connection, Platform};
+pub use crate::hosts::{HostsConfig, SshHosts};
 use crate::link::{Link, Rt, lock, refuse};
 pub use crate::reverse::ReverseForward;
 use crate::session::{Open, Session};
@@ -665,5 +667,5 @@ impl Terminal for Term {
 bohio_api::guatiao::local_providers!(
     id = "bohio-ssh",
     version = env!("CARGO_PKG_VERSION"),
-    providers = [Ssh]
+    providers = [Ssh, SshHosts]
 );

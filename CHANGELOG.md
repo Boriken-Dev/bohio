@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `bohio-ssh` has a discovery provider, `ssh-config`: the hosts of an OpenSSH client configuration. What a search finds can say how it is
+  opened (`Reachable::settings`).
+- `bohio-proxmox` signs in as an account with its password and, where it has one, its second factor, beside with an API token.
 - The app, in `app/`: terminals and screens of other machines, with a workspace and a changelog of its own.
 - `bohio-rdp` draws through the graphics pipeline of Windows (without H.264) where the server opens it; the setting `graphics = false` turns it off.
 - Seven providers, each with a library a node loads (`bohio-<name>-plugin`): `bohio-telnet` (`telnet`, `rfc2217`, `serial-tcp`), `bohio-ipmi`, `bohio-redfish`, `bohio-proxmox`, `bohio-vnc` (`vnc`, `idrac`), `bohio-rdp` (Rust 1.94) and `bohio-android` (`adb-shell`, `android`, `adb-phones`). The `bohio` program builds none of them in.

@@ -3950,6 +3950,12 @@
             "null"
           ],
           "description": "A name for this way, where there are several."
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "What else the source knows of opening it, by the names of the settings of what opens such an address: a key file, a timeout. No secret, and nothing that decides who is trusted. What opens it takes the ones it knows.",
+          "default": {}
         }
       },
       "additionalProperties": false,
@@ -4020,6 +4026,12 @@
                   "null"
                 ],
                 "description": "A name for this way, where there are several."
+              },
+              "settings": {
+                "type": "object",
+                "additionalProperties": {},
+                "description": "What else the source knows of opening it, by the names of the settings of what opens such an address: a key file, a timeout. No secret, and nothing that decides who is trusted. What opens it takes the ones it knows.",
+                "default": {}
               }
             },
             "additionalProperties": false,
@@ -4112,6 +4124,12 @@
                         "null"
                       ],
                       "description": "A name for this way, where there are several."
+                    },
+                    "settings": {
+                      "type": "object",
+                      "additionalProperties": {},
+                      "description": "What else the source knows of opening it, by the names of the settings of what opens such an address: a key file, a timeout. No secret, and nothing that decides who is trusted. What opens it takes the ones it knows.",
+                      "default": {}
                     }
                   },
                   "additionalProperties": false,

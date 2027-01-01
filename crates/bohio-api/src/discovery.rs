@@ -7,12 +7,13 @@
 //! A search answers as it finds. What it finds is an address and not a session: whoever searched decides what to open. A
 //! machine that cannot be opened now is found too, and says what would help.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use guatiao::library::{Object, ProviderError};
-use guatiao::{FromValue, Schema, ToValue};
+use guatiao::{FromValue, Schema, ToValue, Value};
 
 use crate::ask::Asker;
 use crate::model::{Ending, Notice, SourceInfo};
@@ -59,6 +60,10 @@ pub struct Reachable {
     pub shows: Option<String>,
     /// A name for this way, where there are several.
     pub name: Option<String>,
+    /// What else the source knows of opening it, by the names of the settings of what opens such an address: a key file, a
+    /// timeout. No secret, and nothing that decides who is trusted. What opens it takes the ones it knows.
+    #[map(default)]
+    pub settings: BTreeMap<String, Value>,
 }
 
 /// Something that was found.
@@ -103,7 +108,7 @@ impl Found {
         self.ways.push(Reachable {
             address: address.to_owned(),
             shows: Some(shows.to_owned()),
-            name: None,
+            ..Reachable::default()
         });
         self
     }

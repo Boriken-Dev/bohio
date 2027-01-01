@@ -11,6 +11,15 @@ Imports: the root holds `Ssh` (the provider), `SshSettings` (its settings; `SshS
 `library` (written by `guatiao::local_providers!`: `registry.register_local("bohio-ssh", bohio_ssh::library)`; `bohio` does it with
 feature `ssh`), `Connection`, `Captured`, `Platform` and `ReverseForward` (below).
 
+## The hosts of an ssh configuration
+
+`SshHosts` (provider `ssh-config`, a `DiscoverySource` with `watch`) finds the hosts that an OpenSSH client configuration names.
+`HostsConfig { file: "~/.ssh/config", watch_every: "10s" }`. Each `Host` name without a pattern is a `Found` with one way,
+`ssh://USER@HOSTNAME:PORT`, whose `settings` are this crate's: `identity` (the first `IdentityFile` that is there), `agent`, `agent_address`,
+`connect_timeout`. A host with a `ProxyJump` or `ProxyCommand` is `ssh://USER@NAME:PORT` with `client = "openssh"`, which reads the file
+itself (`ssh_args = ["-F", FILE]` for one that is not the usual). The first value counts, `Include` is followed (wildcards in the last part of a
+path), and a `Match` counts when it is `all` or names hosts alone. `StrictHostKeyChecking` and known hosts files are not taken over.
+
 ## A source that asks its owner
 
 `Ssh::attended(settings: SshSettings, asker: Object<dyn Asker>) -> Result<Ssh, ProviderError>` is for an application that makes the source
