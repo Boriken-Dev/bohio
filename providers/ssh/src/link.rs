@@ -15,7 +15,7 @@ use russh::client::{self, AuthResult, Handle, Msg};
 use russh::keys::{
     Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, load_secret_key,
 };
-use russh::{Channel, ChannelOpenFailure, MethodSet, Preferred};
+use russh::{Channel, ChannelOpenFailure, MethodSet, Preferred, cipher, kex, mac};
 use tokio::runtime::Runtime;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -635,11 +635,12 @@ impl Link {
         let settings = &self.settings;
         let target = self.address();
         let known = Known::read(&settings.known_hosts, &settings.host, settings.port);
-        let kinds = known.unwrap_or_default().first(&Preferred::DEFAULT.key);
+        let offered = offered();
+        let kinds = known.unwrap_or_default().first(&offered.key);
         let config = Arc::new(client::Config {
             preferred: Preferred {
                 key: kinds.into(),
-                ..Preferred::DEFAULT
+                ..offered
             },
             keepalive_interval: settings.keepalive,
             keepalive_max: settings.keepalive_max,
@@ -690,6 +691,41 @@ impl Link {
             Some(Err(why)) => Err(format!("{target}: {why}")),
             Some(Ok(handle)) => Ok(Conn { handle }),
         }
+    }
+}
+
+/// Everything russh speaks. The client's order decides, so what is old or weak comes last and is used only with a server that has
+/// nothing better.
+fn offered() -> Preferred {
+    fn then<T: Clone>(first: &[T], last: &[T]) -> std::borrow::Cow<'static, [T]> {
+        [first, last].concat().into()
+    }
+    let usual = Preferred::DEFAULT;
+    Preferred {
+        kex: then(
+            &usual.kex,
+            &[
+                kex::ECDH_SHA2_NISTP256,
+                kex::ECDH_SHA2_NISTP384,
+                kex::ECDH_SHA2_NISTP521,
+                kex::DH_GEX_SHA1,
+                kex::DH_G14_SHA1,
+                kex::DH_G1_SHA1,
+            ],
+        ),
+        key: then(&usual.key, &[Algorithm::Dsa]),
+        cipher: then(
+            &usual.cipher,
+            &[
+                cipher::AES_128_GCM,
+                cipher::AES_256_CBC,
+                cipher::AES_192_CBC,
+                cipher::AES_128_CBC,
+                cipher::TRIPLE_DES_CBC,
+            ],
+        ),
+        mac: then(&usual.mac, &[mac::HMAC_SHA1_ETM, mac::HMAC_SHA1]),
+        ..usual
     }
 }
 

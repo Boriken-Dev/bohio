@@ -85,6 +85,8 @@ pub struct Options {
     pub hold_commands: bool,
     /// Never answer a request to open a session channel, as a server that is too slow to does.
     pub stall_opens: bool,
+    /// The one key exchange, cipher and guard of a packet the server knows; `None` for the usual ones.
+    pub only: Option<(russh::kex::Name, russh::cipher::Name, russh::mac::Name)>,
 }
 
 impl Default for Options {
@@ -102,6 +104,7 @@ impl Default for Options {
             refuse_commands: false,
             hold_commands: false,
             stall_opens: false,
+            only: None,
         }
     }
 }
@@ -177,7 +180,14 @@ impl FakeSsh {
         let (shutdown, stop) = oneshot::channel();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
 
+        let mut preferred = russh::Preferred::DEFAULT;
+        if let Some((kex, cipher, mac)) = options.only {
+            preferred.kex = vec![kex].into();
+            preferred.cipher = vec![cipher].into();
+            preferred.mac = vec![mac].into();
+        }
         let config = Arc::new(russh::server::Config {
+            preferred,
             auth_rejection_time: std::time::Duration::from_millis(10),
             auth_rejection_time_initial: Some(std::time::Duration::ZERO),
             keys: vec![host_key.clone()],

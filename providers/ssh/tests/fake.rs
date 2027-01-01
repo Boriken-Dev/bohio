@@ -114,6 +114,26 @@ fn a_program_has_its_output_apart_and_its_exit_status() {
 }
 
 #[test]
+fn a_server_that_knows_only_old_algorithms_is_reached() {
+    need_shell!();
+    use russh::{cipher, kex, mac};
+    for only in [
+        // What the best of OpenSSH 5.5 comes to, then of older and smaller ones.
+        (kex::DH_GEX_SHA256, cipher::AES_128_CTR, mac::HMAC_SHA1),
+        (kex::DH_G14_SHA1, cipher::AES_128_CBC, mac::HMAC_SHA1),
+        (kex::DH_G1_SHA1, cipher::TRIPLE_DES_CBC, mac::HMAC_SHA1),
+        (kex::ECDH_SHA2_NISTP256, cipher::AES_128_GCM, mac::HMAC_SHA1),
+    ] {
+        let server = FakeSsh::start_with(Options {
+            only: Some(only),
+            ..Options::default()
+        });
+        let done = run(&ssh(server.settings()), &["sh", "-c", "echo out"]);
+        assert_eq!(done.stdout, b"out\n", "{only:?}");
+    }
+}
+
+#[test]
 fn a_host_calls_it_from_a_task_of_its_own_runtime() {
     need_shell!();
     let server = FakeSsh::start();

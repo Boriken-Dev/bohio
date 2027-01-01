@@ -70,7 +70,7 @@ guatiao-guamo = { git = "https://github.com/Boriken-Dev/guatiao", rev = "7dd8d3e
 # A hash of a key, shown to a person.
 sha2 = { version = "0.11", default-features = false }
 # A machine reached with ssh, in a test's own process; the version Bohío's provider is built with.
-russh = { version = "0.65", default-features = false, features = ["ring", "rsa"] }
+russh = { version = "0.65", default-features = false, features = ["des", "dsa", "ring", "rsa"] }
 russh-sftp = "4"
 # A machine with a certificate, in a test's own process.
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }

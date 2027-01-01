@@ -110,6 +110,8 @@ Building the source never touches the network or a key file; the first `describe
 ## Behaviour
 
 - Login order: agent keys, then the key file, then the password. The refusal names each way tried and never a secret.
+- Algorithms: everything `russh` speaks, the strong ones first. SHA-1 key exchanges and MACs, CBC ciphers, 3DES and DSA keys come last, so
+  only a server with nothing better gets them. `arcfour`, `hmac-md5` and `umac` are not in `russh`.
 - **Exec**: one exec channel. The command line is `cd -- 'DIR' && exec env [-i] [-u 'K'] -- 'K=V' 'prog' 'arg'...`, every word single-quoted for the host's
   login shell, which must be a POSIX one (a Windows server is not served). The environment is on the line because servers refuse the `env`
   channel request by default. A program word that starts with `-` is made `./WORD` (`exec` and `env` would read it as an option), and under

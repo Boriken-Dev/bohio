@@ -332,6 +332,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `bohio-ssh` reaches old servers, such as those from before OpenSSH 5.9: it offers SHA-1, CBC ciphers, 3DES and DSA host keys too, after
+  everything stronger.
 - A node reads the secret of its files source for file streams and file calls only. It read it for every stream and every call, so commands
   waited for a slow store that they did not need.
 - `Node::with_sources` takes over how the given sources read their secrets. A source that needs one refused every opening.
