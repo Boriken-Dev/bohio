@@ -359,8 +359,17 @@ impl BohioApp {
         ))
     }
 
+    /// What the source `id` signs in with, when `address` is on the server it asks.
+    fn source_at(&self, id: &str, address: &str) -> Option<Resolved> {
+        let contents = self.collection.as_ref().ok()?.contents().ok()?;
+        let source = Shelf::from(contents).source(id)?;
+        let job = search::Job::kept(id, &source, &self.identity).ok()?;
+        job.is_at(address).then_some(source)
+    }
+
     fn begin(&self, request: Open, of: Option<Of<'_>>) -> Result<u64, Error> {
         let (view_only, play_sound) = (request.view_only, request.play_sound);
+        let found_by = request.source.clone();
         let mut job = Job::new(request, self.identity.clone())?;
         let relays = match &of {
             Some(of) => relay::chain(
@@ -396,7 +405,12 @@ impl BohioApp {
             None => self.maker.vaults.as_ref().and_then(|vaults| {
                 let collection = self.collection.as_ref().ok()?;
                 let (scheme, address) = (&job.scheme, &job.address);
-                Some(Keeper::of_address(vaults, collection, scheme, address))
+                let keeper = Keeper::of_address(vaults, collection, scheme, address);
+                let source = found_by.and_then(|id| self.source_at(&id, address));
+                Some(match source {
+                    Some(source) => keeper.signing_in_as(&source),
+                    None => keeper,
+                })
             }),
         };
         let session = self.maker.number(&self.sessions, memory, keeper);
@@ -462,7 +476,7 @@ impl BohioApp {
         let vaults = self.maker.vaults.as_ref();
         let keeper = vaults.map(|vaults| Keeper::of_source(vaults, collection, id, &source));
         self.look(
-            search::Job::kept(&source, &self.identity).map_err(Error::BadRequest)?,
+            search::Job::kept(id, &source, &self.identity).map_err(Error::BadRequest)?,
             watch,
             keeper,
         )

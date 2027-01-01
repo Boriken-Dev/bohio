@@ -857,36 +857,23 @@ const CERTIFICATE: [&str; 3] = ["tls", "ca_file", "fingerprint"];
 
 /// `open`, a way to a machine that was found, with what the source that found it says of the same server: the account and
 /// how its certificate is checked. `said` are the source's settings, and `usual` the port it has when they name none.
-pub(crate) fn as_found(mut open: Open, said: &Map, usual: Option<u16>) -> Open {
-    let Some(known) = crate::address::own_scheme(&open.address)
-        .as_deref()
-        .and_then(Protocol::of)
-    else {
+/// The id of that source becomes `source`.
+pub(crate) fn as_found(
+    mut open: Open,
+    said: &Map,
+    usual: Option<u16>,
+    source: Option<&str>,
+) -> Open {
+    let Some((known, typed)) = at_server(&open.address, said, usual) else {
         return open;
     };
-    let Place::Host {
-        usual: port, user, ..
-    } = &known.place
-    else {
+    open.source = source.map(str::to_owned);
+    let Place::Host { user, .. } = &known.place else {
         return open;
     };
-    let Ok(typed) = Typed::read(&open.address) else {
-        return open;
-    };
-    let text = |name: &str| said.get(name).and_then(TryAsRef::<str>::try_as_ref);
-    let there = said.get("port").and_then(|port| u16::try_from(port).ok());
-    let same = text("host").is_some_and(|host| {
-        let host = host.trim_matches(['[', ']']);
-        typed
-            .address
-            .as_deref()
-            .is_some_and(|name| name.eq_ignore_ascii_case(host))
-    }) && Some(typed.port.unwrap_or(*port)) == there.or(usual);
-    if !same {
-        return open;
-    }
     if user.is_some() && typed.username.is_none() && open.username.is_none() {
-        open.username = text("user").map(str::to_owned);
+        let user = said.get("user").and_then(TryAsRef::<str>::try_as_ref);
+        open.username = user.map(str::to_owned);
     }
     let stated = CERTIFICATE.iter().filter_map(|name| {
         let value = said.get(name)?;
@@ -898,6 +885,28 @@ pub(crate) fn as_found(mut open: Open, said: &Map, usual: Option<u16>) -> Open {
         open.settings.extend(settings);
     }
     open
+}
+
+/// Whether `address` is on the server that a source with the settings `said` asks, as [`at_server`] reads it.
+pub(crate) fn is_at_server(address: &str, said: &Map, usual: Option<u16>) -> bool {
+    at_server(address, said, usual).is_some()
+}
+
+/// How `address` is opened and what it says, when it is on the server that a source with the settings `said` asks, whose port is
+/// `usual` when they name none.
+fn at_server(address: &str, said: &Map, usual: Option<u16>) -> Option<(&'static Protocol, Typed)> {
+    let scheme = crate::address::own_scheme(address)?;
+    let known = Protocol::of(&scheme)?;
+    let Place::Host { usual: port, .. } = &known.place else {
+        return None;
+    };
+    let typed = Typed::read(address).ok()?;
+    let host = said.get("host").and_then(TryAsRef::<str>::try_as_ref)?;
+    let there = said.get("port").and_then(|port| u16::try_from(port).ok());
+    let host = host.trim_matches(['[', ']']);
+    let same = typed.address.as_deref()?.eq_ignore_ascii_case(host)
+        && Some(typed.port.unwrap_or(*port)) == there.or(usual);
+    same.then_some((known, typed))
 }
 
 /// The terminal `surface` asks for.

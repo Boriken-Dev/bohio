@@ -11,7 +11,7 @@ use bohio_app::model::{
     VaultState, VaultUnlocking,
 };
 use bohio_app::{CoreProvider, Error, VaultError, Vaults as Managed};
-use bohio_app_collection::{Connection, Profile, Record};
+use bohio_app_collection::{Connection, Profile, Record, Source};
 use guacara::guacara_api::{Acting, Caller, Field, Writing};
 use guacara::{Guacara, InstanceSettings, Settings as Vaults};
 use guatiao::library::Registry;
@@ -71,8 +71,8 @@ fn app_with(password: &str) -> (App, tempfile::TempDir) {
     (app, folder)
 }
 
-/// Keeps the connection to `server`, with a reference to its password when there is one.
-fn keep(app: &App, server: &FakeSsh, reference: Option<&str>) -> String {
+/// What opens a shell of `server`.
+fn at(app: &App, server: &FakeSsh) -> Open {
     let nothing = |name: &str| {
         let path = app.settings.key_file.with_file_name(name);
         Value::from(path.to_str().expect("a path"))
@@ -89,6 +89,12 @@ fn keep(app: &App, server: &FakeSsh, reference: Option<&str>) -> String {
     ] {
         open.settings.insert(name.to_owned(), value);
     }
+    open
+}
+
+/// Keeps the connection to `server`, with a reference to its password when there is one.
+fn keep(app: &App, server: &FakeSsh, reference: Option<&str>) -> String {
+    let open = at(app, server);
     let mut connection = app.core.connection_of(&open).expect("it reads");
     connection.name = "The box".to_owned();
     if let Some(reference) = reference {
@@ -317,6 +323,51 @@ fn a_login_can_be_chosen_for_an_address_that_is_not_kept() {
     answer(&opened, number, typed("secret", MASTER));
     opened.until("it opens", |heard| heard.opened);
     assert!(kept(&app, &id).secrets.is_empty());
+}
+
+#[test]
+fn a_machine_that_a_source_found_on_its_server_opens_with_the_sources_login() {
+    // At its own server the person is asked only for what opens the vault, and at another for the password.
+    for (away, field, text) in [(0, "secret", MASTER), (1, "password", PASSWORD)] {
+        let server = FakeSsh::start();
+        let (app, _folder) = app_with(PASSWORD);
+        let place: std::net::SocketAddr = server.address.to_string().parse().expect("an address");
+        let mut source = Source::default();
+        source.id = "rack".to_owned();
+        source.name = "The rack".to_owned();
+        source.provider = "proxmox".to_owned();
+        source.username = Some(USER.to_owned());
+        let password = "secret:home/box#password".to_owned();
+        source.secrets.insert("password".to_owned(), password);
+        let options = [
+            ("host", Value::from(place.ip().to_string().as_str())),
+            ("port", Value::from(i64::from(place.port()) - away)),
+        ];
+        for (name, value) in options {
+            source.options.insert(name.to_owned(), value);
+        }
+        let collection = app.core.collection().expect("a collection");
+        collection
+            .save(&Record::Source(source), None)
+            .expect("it is kept");
+
+        let mut request = at(&app, &server);
+        request.source = Some("rack".to_owned());
+        let session = app.core.open(request).expect("it begins");
+        let mut opened = Opened {
+            app: &app,
+            id: session,
+            session: app.core.session(session).expect("the session"),
+            heard: Heard::default(),
+        };
+        trust(&mut opened);
+        let (number, question) = asked(&mut opened, 2);
+        // What opens a vault is asked of no machine.
+        assert_eq!(question.machine.is_none(), away == 0, "{question:?}");
+        answer(&opened, number, typed(field, text));
+        opened.until("it opens", |heard| heard.opened);
+        assert_eq!(tried(&server), [PASSWORD]);
+    }
 }
 
 #[test]

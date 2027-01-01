@@ -97,6 +97,7 @@ IconData iconOf(Record record, {bool open = false}) => switch (record) {
 IconData iconOfSeeker(String provider) => switch (provider) {
   'bohio' => Icons.device_hub_outlined,
   'mdns' => Icons.lan_outlined,
+  'ssh-config' => Icons.terminal,
   'adb-phones' => Icons.phone_android,
   'proxmox' => Icons.hub_outlined,
   'redfish' => Icons.dns_outlined,

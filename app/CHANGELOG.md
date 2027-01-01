@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A login that a vault already holds can be chosen where a password is asked, and in the form and the menu of a connection, a host, a folder
   or a profile: what is in a host or a folder uses its password. A password is kept in
   a vault of the Guácara app too, in the one the person picks.
+- A Proxmox VE cluster is signed in to with an account and its password (`root@pam`), and its second factor, or with an API token. What the
+  source signs in with, a login of a vault too, also opens the machines it finds there.
+- The hosts of `~/.ssh/config`, or of another file like it, are looked for as machines on the network are, and open as it says: with their
+  account, key file and port, and through another host (`ProxyJump`, `ProxyCommand`) with the system's own `ssh`.
 - On a phone or tablet, its keyboard can be brought up over a remote screen.
 - A machine that was found is kept in the folder of what it is part of, and one that moved can be given its new address.
 - A connection's relay is chosen from the kept connections by its name.

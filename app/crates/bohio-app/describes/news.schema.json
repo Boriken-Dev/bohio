@@ -677,6 +677,13 @@
                               "description": "The settings of what opens a machine without Bohío.",
                               "default": {}
                             },
+                            "source": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The id of the kept source that found it there. What that source signs in with opens it, as long as it is the same server."
+                            },
                             "surface": {
                               "type": "object",
                               "x-variant-tag": "surface",

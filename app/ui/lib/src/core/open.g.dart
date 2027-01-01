@@ -12,6 +12,7 @@ final class Open {
     this.node,
     this.username,
     this.settings,
+    this.source,
     required this.surface,
     this.viewOnly,
     this.playSound,
@@ -35,6 +36,12 @@ final class Open {
         g.nullable(g.readString),
       ),
       settings: g.optional(map, 'settings', path, g.mapOf(g.readAny)),
+      source: g.optional<String?>(
+        map,
+        'source',
+        path,
+        g.nullable(g.readString),
+      ),
       surface: g.required(map, 'surface', path, OpenSurface.fromDart),
       viewOnly: g.optional(map, 'view_only', path, g.readBool),
       playSound: g.optional(map, 'play_sound', path, g.readBool),
@@ -53,6 +60,9 @@ final class Open {
   /// The settings of what opens a machine without Bohío.
   final Map<String, Object?>? settings;
 
+  /// The id of the kept source that found it there. What that source signs in with opens it, as long as it is the same server.
+  final String? source;
+
   /// What to open there.
   final OpenSurface surface;
 
@@ -68,6 +78,7 @@ final class Open {
     'node': ?node,
     'username': ?username,
     'settings': ?settings,
+    'source': ?source,
     'surface': surface.toDart(),
     'view_only': ?viewOnly,
     'play_sound': ?playSound,
@@ -84,6 +95,7 @@ final class Open {
           g.equal(node, other.node) &&
           g.equal(username, other.username) &&
           g.equal(settings, other.settings) &&
+          g.equal(source, other.source) &&
           g.equal(surface, other.surface) &&
           g.equal(viewOnly, other.viewOnly) &&
           g.equal(playSound, other.playSound);
@@ -95,6 +107,7 @@ final class Open {
     node,
     username,
     settings,
+    source,
     surface,
     viewOnly,
     playSound,
@@ -106,6 +119,7 @@ final class Open {
       'node: $node, '
       'username: $username, '
       'settings: [any value], '
+      'source: $source, '
       'surface: $surface, '
       'viewOnly: $viewOnly, '
       'playSound: $playSound)';

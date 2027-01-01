@@ -309,6 +309,25 @@ fn asks_for(question: &Question) -> Option<(&'static str, String)> {
     secret.then(|| (purpose, only.key().to_owned()))
 }
 
+/// Whether `machine`, a host and its port, is the server of `address`, which may say more after it: a node and a number.
+fn is_server_of(machine: &str, scheme: &str, address: &str) -> bool {
+    let rest = address
+        .strip_prefix(scheme)
+        .and_then(|rest| rest.strip_prefix("://")?.strip_prefix(machine));
+    !machine.is_empty() && rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The account `resolved` names, and the references it signs in with, by what each is for.
+fn account_of(resolved: &Resolved) -> (Option<String>, BTreeMap<String, String>) {
+    let account = resolved.username.as_ref().map(|user| user.value.clone());
+    let secrets = resolved.secrets.iter();
+    let references = secrets.map(|(purpose, said)| (purpose.clone(), said.value.clone()));
+    (
+        account.filter(|user| !user.is_empty()),
+        references.collect(),
+    )
+}
+
 impl Keeper {
     /// For the session that opens the connection `id` as `resolved` says, at `address`.
     pub(crate) fn of_connection(
@@ -355,6 +374,12 @@ impl Keeper {
         }
     }
 
+    /// The same, with what the source `resolved` signs in with, for a machine it found on its own server.
+    pub(crate) fn signing_in_as(mut self, resolved: &Resolved) -> Self {
+        (self.account, self.references) = account_of(resolved);
+        self
+    }
+
     /// For the search with the source `id` that `resolved` says.
     pub(crate) fn of_source(
         vaults: &Arc<Vaults>,
@@ -375,18 +400,15 @@ impl Keeper {
         resolved: &Resolved,
         of: For,
     ) -> Self {
-        let account = resolved.username.as_ref().map(|user| user.value.clone());
-        let secrets = resolved.secrets.iter();
+        let (account, references) = account_of(resolved);
         Self {
             vaults: Arc::clone(vaults),
             collection: Arc::clone(collection),
             record: Some((kind, id.to_owned())),
             name: name.to_owned(),
             of,
-            account: account.filter(|user| !user.is_empty()),
-            references: secrets
-                .map(|(purpose, said)| (purpose.clone(), said.value.clone()))
-                .collect(),
+            account,
+            references,
             given: Mutex::default(),
             new: Mutex::default(),
         }
@@ -402,12 +424,13 @@ impl Keeper {
             return false;
         };
         let account = question.account.as_deref().filter(|user| !user.is_empty());
-        if self.record.is_some() && account != self.account.as_deref() {
+        let bound = self.record.is_some() || !self.references.is_empty();
+        if bound && account != self.account.as_deref() {
             return false;
         }
         match &self.of {
             For::Opened { scheme, address } => {
-                machine == address || format!("{scheme}://{machine}") == *address
+                machine == address || is_server_of(machine, scheme, address)
             }
             For::Named(named) => {
                 let host = machine.rsplit_once(':').map_or(machine, |(host, _)| host);
@@ -821,6 +844,20 @@ mod tests {
     use guatiao::{FromValue, Provider, Schema};
 
     use super::*;
+
+    #[test]
+    fn a_server_is_that_of_every_machine_behind_it_and_of_no_other() {
+        let address = "vnc+pve://pve.lan:8006/one/100";
+        assert!(is_server_of("pve.lan:8006", "vnc+pve", address));
+        for (machine, scheme) in [
+            ("pve.lan:80", "vnc+pve"),
+            ("pve.lan", "vnc+pve"),
+            ("", "vnc+pve"),
+            ("pve.lan:8006", "vnc"),
+        ] {
+            assert!(!is_server_of(machine, scheme, address), "{machine}");
+        }
+    }
 
     fn keeper(of: For) -> Keeper {
         let folder = tempfile::tempdir().unwrap();

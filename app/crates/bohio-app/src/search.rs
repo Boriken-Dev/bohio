@@ -21,7 +21,7 @@ use crate::model::{Ending, Event, Machine, Open, Seeker, Surface, Way};
 use crate::questions::Person;
 
 /// What looks for machines, by the ids of the providers.
-const SEEKERS: [&str; 4] = ["mdns", "adb-phones", "proxmox", "redfish"];
+const SEEKERS: [&str; 5] = ["mdns", "ssh-config", "adb-phones", "proxmox", "redfish"];
 
 /// The setting for an account's name, which a source keeps as a record does.
 const USER: &str = "user";
@@ -87,6 +87,8 @@ pub(crate) struct Offered {
     settings: Value,
     /// The id of this program, which is not to be found.
     own: String,
+    /// The id of the source, when it is kept.
+    source: Option<String>,
 }
 
 impl Job {
@@ -96,11 +98,12 @@ impl Job {
             offer: offer(provider)?,
             settings: Map::new().into(),
             own: identity.peer_id().to_string(),
+            source: None,
         })))
     }
 
-    /// A search with a source the person keeps, and what its settings come to; `identity` is this side's.
-    pub(crate) fn kept(source: &Resolved, identity: &Identity) -> Result<Self, String> {
+    /// A search with the source `id` the person keeps, and what its settings come to; `identity` is this side's.
+    pub(crate) fn kept(id: &str, source: &Resolved, identity: &Identity) -> Result<Self, String> {
         let stated = source.options.iter().map(|(name, option)| {
             let stated = option.by.kind == Kind::Source;
             (name, &option.value, stated)
@@ -129,7 +132,17 @@ impl Job {
             offer,
             settings: settings.into(),
             own: identity.peer_id().to_string(),
+            source: Some(id.to_owned()),
         })))
+    }
+
+    /// Whether `address` is on the server this one asks.
+    pub(crate) fn is_at(&self, address: &str) -> bool {
+        let Self::Offered(with) = self else {
+            return false;
+        };
+        <&Map>::try_from(&with.settings)
+            .is_ok_and(|said| here::is_at_server(address, said, with.usual()))
     }
 
     /// The id of the provider.
@@ -208,20 +221,25 @@ impl Offered {
         Ok((source, search))
     }
 
+    /// The port of the server it asks, when its settings name none.
+    fn usual(&self) -> Option<u16> {
+        let schema = self.offer.config_schema().and_then(SchemaRef::new);
+        schema
+            .and_then(|schema| schema.find("port")?.default())
+            .and_then(|port| u16::try_from(port).ok())
+    }
+
     fn machine(&self, found: Found) -> Machine {
         let id = id_of(&found).map(str::to_owned);
         let ways = found.ways.into_iter();
         let mut ways: Vec<Way> = ways.map(|found| way(found, id.as_deref())).collect();
         if let Ok(said) = <&Map>::try_from(&self.settings) {
-            let schema = self.offer.config_schema().and_then(SchemaRef::new);
-            let usual = schema
-                .and_then(|schema| schema.find("port")?.default())
-                .and_then(|port| u16::try_from(port).ok());
+            let (usual, source) = (self.usual(), self.source.as_deref());
             for way in &mut ways {
                 way.open = way
                     .open
                     .take()
-                    .map(|open| here::as_found(open, said, usual));
+                    .map(|open| here::as_found(open, said, usual, source));
             }
         }
         Machine {
@@ -263,7 +281,15 @@ fn way(found: Reachable, id: Option<&str>) -> Way {
         let screen = matches!(surface, Surface::Desktop { .. });
         // One that shows something else there than this program opens with the protocol is none of its ways.
         let same = shown.is_none_or(|shown| (shown == vocab::discovery::DESKTOP) == screen);
-        same.then(|| Open::new(found.address.clone(), surface))
+        same.then(|| {
+            let mut open = Open::new(found.address.clone(), surface);
+            let said = found.settings.iter();
+            let said = said.map(|(name, value)| (name, value, false));
+            if let Ok(settings) = here::fitting(&scheme, said) {
+                open.settings = settings;
+            }
+            open
+        })
     });
     Way {
         address: found.address,
@@ -348,6 +374,7 @@ mod tests {
                 .unwrap(),
             settings: Map::new().into(),
             own: "me".to_owned(),
+            source: None,
         }))
     }
 
@@ -425,6 +452,7 @@ mod tests {
             offer: offer("mdns").unwrap(),
             settings: Map::new().into(),
             own: "me".to_owned(),
+            source: None,
         };
         let ways = job.machine(found).ways;
         let opens: Vec<_> = ways
@@ -438,6 +466,42 @@ mod tests {
     }
 
     #[test]
+    fn a_host_of_the_ssh_configuration_opens_as_it_says() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("config");
+        let text = "Host attic\n User ana\n HostName 10.0.0.5\n IdentityFile /keys/attic\n\
+                    Host inner\n ProxyJump attic\n";
+        std::fs::write(&file, text).unwrap();
+        let mut said = Map::new();
+        said.set("file", Value::from(file.to_str().unwrap()));
+        let job = Offered {
+            offer: offer("ssh-config").unwrap(),
+            settings: said.into(),
+            own: "me".to_owned(),
+            source: None,
+        };
+        let source = job.offer.instantiate(&job.settings).unwrap();
+        let nobody = Asker::into_object(bohio_api::ask::Nobody);
+        let search = source.search(SearchWanted::default(), nobody).unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut opens = Vec::new();
+        while opens.len() < 2 {
+            assert!(Instant::now() < until, "{opens:?}");
+            for found in search.next(100).unwrap().found {
+                opens.extend(job.machine(found).ways.remove(0).open);
+            }
+        }
+        assert_eq!(opens[0].address, "ssh://ana@10.0.0.5");
+        assert_eq!(opens[0].settings["identity"], "/keys/attic".into());
+        // Only the system's own ssh goes through another host as the file says.
+        assert_eq!(opens[1].address, "ssh://inner");
+        assert_eq!(opens[1].settings["client"], "openssh".into());
+        let file = file.to_str().unwrap().to_owned();
+        let args = vec!["-F".to_owned(), file].to_value().unwrap();
+        assert_eq!(opens[1].settings["ssh_args"], args);
+    }
+
+    #[test]
     fn what_leads_to_other_machines_is_a_source_to_look_with_and_not_opened() {
         let mut found =
             Found::new("hut", "Hut").way("tcp://hut.local:7630", vocab::discovery::MACHINES);
@@ -447,6 +511,7 @@ mod tests {
             offer: offer("mdns").unwrap(),
             settings: Map::new().into(),
             own: "me".to_owned(),
+            source: None,
         };
         let machine = job.machine(found);
         assert_eq!(machine.tags, ["quiet"]);
@@ -470,6 +535,7 @@ mod tests {
             offer: offer("proxmox").unwrap(),
             settings: said.into(),
             own: "me".to_owned(),
+            source: None,
         };
         let found = Found::new("vm/100", "attic")
             .way(

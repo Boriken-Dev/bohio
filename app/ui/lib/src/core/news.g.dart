@@ -36,7 +36,7 @@ final class News {
 
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
-    'events': [for (final x36 in events) x36.toDart()],
+    'events': [for (final x37 in events) x37.toDart()],
   };
 
   /// This as a value.
@@ -1909,7 +1909,7 @@ final class NewsEventsItemFoundMachine {
     'detail': ?detail,
     'state': ?state,
     'tags': ?tags,
-    if (ways case final v?) 'ways': [for (final x32 in v) x32.toDart()],
+    if (ways case final v?) 'ways': [for (final x33 in v) x33.toDart()],
     'advice': ?advice,
   };
 
@@ -2044,6 +2044,7 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
     this.node,
     this.username,
     this.settings,
+    this.source,
     required this.surface,
     this.viewOnly,
     this.playSound,
@@ -2067,6 +2068,12 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
         g.nullable(g.readString),
       ),
       settings: g.optional(map, 'settings', path, g.mapOf(g.readAny)),
+      source: g.optional<String?>(
+        map,
+        'source',
+        path,
+        g.nullable(g.readString),
+      ),
       surface: g.required(
         map,
         'surface',
@@ -2090,6 +2097,9 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
   /// The settings of what opens a machine without Bohío.
   final Map<String, Object?>? settings;
 
+  /// The id of the kept source that found it there. What that source signs in with opens it, as long as it is the same server.
+  final String? source;
+
   /// What to open there.
   final NewsEventsItemFoundMachineWaysItemOpenSurface surface;
 
@@ -2105,6 +2115,7 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
     'node': ?node,
     'username': ?username,
     'settings': ?settings,
+    'source': ?source,
     'surface': surface.toDart(),
     'view_only': ?viewOnly,
     'play_sound': ?playSound,
@@ -2121,6 +2132,7 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
           g.equal(node, other.node) &&
           g.equal(username, other.username) &&
           g.equal(settings, other.settings) &&
+          g.equal(source, other.source) &&
           g.equal(surface, other.surface) &&
           g.equal(viewOnly, other.viewOnly) &&
           g.equal(playSound, other.playSound);
@@ -2132,6 +2144,7 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
     node,
     username,
     settings,
+    source,
     surface,
     viewOnly,
     playSound,
@@ -2143,6 +2156,7 @@ final class NewsEventsItemFoundMachineWaysItemOpen {
       'node: $node, '
       'username: $username, '
       'settings: [any value], '
+      'source: $source, '
       'surface: $surface, '
       'viewOnly: $viewOnly, '
       'playSound: $playSound)';

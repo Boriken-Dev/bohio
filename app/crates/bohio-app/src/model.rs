@@ -68,6 +68,8 @@ pub struct Open {
     /// The settings of what opens a machine without Bohío.
     #[map(default)]
     pub settings: BTreeMap<String, Value>,
+    /// The id of the kept source that found it there. What that source signs in with opens it, as long as it is the same server.
+    pub source: Option<String>,
     /// What to open there.
     pub surface: Surface,
     /// Nothing that is typed or clicked is sent there, until [`Session::watch`](crate::Session::watch) says otherwise.
@@ -87,6 +89,7 @@ impl Open {
             node: None,
             username: None,
             settings: BTreeMap::new(),
+            source: None,
             surface,
             view_only: false,
             play_sound: false,
