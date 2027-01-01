@@ -200,7 +200,8 @@ impl Door {
         let url = api.console(&self.node, self.kind, self.vmid, &answer)?;
         let mut socket = socket::open(&self.access, url, MESSAGE).await?;
         let gone = |why: &str| Failure::Gone(format!("{machine}: {why}"));
-        let user = answer.user.as_deref().unwrap_or(&self.access.token.user);
+        let signed_in = self.access.login.name();
+        let user = answer.user.as_deref().unwrap_or(&signed_in);
         let ticket = answer.ticket.as_ref().ok_or_else(|| gone("no ticket"))?;
         let hello = format!("{user}:{}\n", ticket.expose());
         let greeting = async {

@@ -1,17 +1,20 @@
 //! The API: signing in, one request and its bounded answer, and what the answers mean.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use bohio_api::guatiao::library::{Object, ProviderError};
-use bohio_api::guatiao::{Alloc, FromValue, Map, TryAsRef, Value};
+use bohio_api::guatiao::{Alloc, FromValue, Map, Secret, TryAsRef, Value};
 use bohio_api::{Asker, unavailable};
 use coqui_syshttp::tls::Tls;
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Method, StatusCode, Url};
 
-use crate::asking::{Asking, Token};
+use crate::asking::{Asking, Login};
 use crate::trust::{look, tls};
 use crate::{Reach, is_node_name};
+
+const FORM: &str = "application/x-www-form-urlencoded";
 
 /// The most an answer holds. A cluster's lists are far below it.
 const ANSWER_LIMIT: usize = 8 * 1024 * 1024;
@@ -22,10 +25,13 @@ const WORDS_LIMIT: usize = 300;
 /// The most entries of one list that are looked at.
 pub(crate) const LIST_LIMIT: usize = 10_000;
 
-/// How many times a token that was asked for may be turned down.
+/// How many times what was asked for may be turned down.
 const TRIES: usize = 3;
 
-/// What a request needs the token to be allowed.
+/// How old an account's ticket becomes before it is exchanged for a new one. The node takes it for two hours.
+const TICKET_AGE: Duration = Duration::from_secs(60 * 60);
+
+/// What a request needs the account to be allowed.
 #[derive(Clone, Copy)]
 pub(crate) enum Right {
     Audit,
@@ -45,8 +51,8 @@ impl Right {
 
 /// Why a request came to nothing. The words name no secret.
 pub(crate) enum Failure {
-    /// The node did not take the token.
-    Token(String),
+    /// The node did not take the password or the token.
+    Login(String),
     /// The node or a person said no.
     Refused(String),
     /// Not reached, or what came is no answer.
@@ -56,7 +62,7 @@ pub(crate) enum Failure {
 impl Failure {
     pub(crate) fn words(&self) -> &str {
         match self {
-            Self::Token(words) | Self::Refused(words) | Self::Gone(words) => words,
+            Self::Login(words) | Self::Refused(words) | Self::Gone(words) => words,
         }
     }
 }
@@ -64,7 +70,7 @@ impl Failure {
 impl From<Failure> for ProviderError {
     fn from(failure: Failure) -> Self {
         match failure {
-            Failure::Token(words) | Failure::Refused(words) => Self::refused(&words),
+            Failure::Login(words) | Failure::Refused(words) => Self::refused(&words),
             Failure::Gone(words) => unavailable(&words),
         }
     }
@@ -76,31 +82,106 @@ impl From<ProviderError> for Failure {
     }
 }
 
-/// What every connection to one cluster needs, once its certificate and the token were settled.
+/// What shows a node who asks.
+enum Pass {
+    Token,
+    /// What an account was given for its password, and what a request that changes something carries beside it.
+    Ticket {
+        ticket: Secret<String>,
+        against_forgery: String,
+        since: Instant,
+    },
+}
+
+/// What every connection to one cluster needs, once its certificate and who signs in were settled.
 #[derive(Clone)]
 pub(crate) struct Access {
     pub(crate) reach: Reach,
     /// The node that was trusted, or none.
     pub(crate) tls: Arc<Tls>,
-    pub(crate) token: Token,
+    pub(crate) login: Login,
+    pass: Arc<Mutex<Pass>>,
 }
 
 impl Access {
-    /// The `Authorization` header, which nothing prints.
-    pub(crate) fn authorization(&self) -> Result<HeaderValue, Failure> {
-        let words = format!(
-            "PVEAPIToken={}={}",
-            self.token.user,
-            self.token.secret.expose()
-        );
-        let mut header = HeaderValue::from_str(&words)
-            .map_err(|_| Failure::Token("the token does not fit in a header".to_owned()))?;
-        header.set_sensitive(true);
-        Ok(header)
+    /// The headers that say who asks. Nothing prints them.
+    pub(crate) fn headers(&self) -> Result<HeaderMap, Failure> {
+        let mut headers = HeaderMap::new();
+        let mut put = |name: HeaderName, words: &str| {
+            let mut value = HeaderValue::from_str(words)
+                .map_err(|_| Failure::Login("what signs in does not fit in a header".to_owned()))?;
+            value.set_sensitive(true);
+            headers.insert(name, value);
+            Ok::<_, Failure>(())
+        };
+        match &*self.pass.lock().unwrap_or_else(PoisonError::into_inner) {
+            Pass::Token => put(
+                AUTHORIZATION,
+                &format!(
+                    "PVEAPIToken={}={}",
+                    self.login.user,
+                    self.login.secret.expose()
+                ),
+            )?,
+            Pass::Ticket {
+                ticket,
+                against_forgery,
+                ..
+            } => {
+                put(COOKIE, &form(&[("PVEAuthCookie", ticket.expose())]))?;
+                put(
+                    HeaderName::from_static("csrfpreventiontoken"),
+                    against_forgery,
+                )?;
+            }
+        }
+        Ok(headers)
+    }
+
+    fn take(&self, given: TicketAnswer) -> bool {
+        let (Some(ticket), Some(against_forgery)) = (given.ticket, given.against_forgery) else {
+            return false;
+        };
+        *self.pass.lock().unwrap_or_else(PoisonError::into_inner) = Pass::Ticket {
+            ticket,
+            against_forgery,
+            since: Instant::now(),
+        };
+        true
+    }
+
+    /// The ticket, when it is time for a new one. Whoever gets it here is the one who exchanges it.
+    fn aged(&self) -> Option<Secret<String>> {
+        match &mut *self.pass.lock().unwrap_or_else(PoisonError::into_inner) {
+            Pass::Ticket { ticket, since, .. } if since.elapsed() > TICKET_AGE => {
+                *since = Instant::now();
+                Some(ticket.clone())
+            }
+            _ => None,
+        }
     }
 }
 
-/// Settles the certificate, before anything secret is sent, and then the token.
+/// `fields` as a form's body, or a cookie whose value needs escaping.
+fn form(fields: &[(&str, &str)]) -> String {
+    let mut url = Url::parse("form:/").expect("a constant address");
+    url.query_pairs_mut().extend_pairs(fields);
+    url.query().unwrap_or_default().to_owned()
+}
+
+/// What an account gets for its password. With a second factor the first ticket opens nothing but the question for it.
+#[derive(FromValue)]
+#[map(crate = ::bohio_api::guatiao)]
+struct TicketAnswer {
+    ticket: Option<Secret<String>>,
+    #[map(rename = "CSRFPreventionToken")]
+    against_forgery: Option<String>,
+    /// `1` when a second factor is wanted.
+    #[map(rename = "NeedTFA")]
+    second_factor: Option<Value>,
+}
+
+/// Settles the certificate, before anything secret is sent, and then who signs in.
 pub(crate) async fn sign_in(reach: &Reach, asker: Object<dyn Asker>) -> Result<Access, Failure> {
     let asking = Asking::new(asker, reach);
     let shown = look(reach).await?;
@@ -112,12 +193,19 @@ pub(crate) async fn sign_in(reach: &Reach, asker: Object<dyn Asker>) -> Result<A
         let access = Access {
             reach: reach.clone(),
             tls: Arc::clone(&tls),
-            token: asking.token(reach, tries > 1)?,
+            login: asking.login(reach, tries > 1)?,
+            pass: Arc::new(Mutex::new(Pass::Token)),
         };
-        // Any token the node knows may ask for the version.
-        match Api::new(&access)?.check().await {
+        let api = Api::new(&access)?;
+        let entered = if access.login.is_token() {
+            // Any token the node knows may ask for the version.
+            api.check().await
+        } else {
+            api.enter(&asking).await
+        };
+        match entered {
             Ok(()) => return Ok(access),
-            Err(Failure::Token(_)) if asked && tries < TRIES => {}
+            Err(Failure::Login(_)) if asked && tries < TRIES => {}
             Err(why) => return Err(why),
         }
     }
@@ -238,9 +326,8 @@ impl Kind {
 pub(crate) struct Api {
     http: reqwest::Client,
     base: Url,
-    authorization: HeaderValue,
+    access: Access,
     machine: String,
-    secret: bohio_api::guatiao::Secret<String>,
 }
 
 impl Api {
@@ -269,8 +356,7 @@ impl Api {
         Ok(Self {
             http,
             base,
-            authorization: access.authorization()?,
-            secret: access.token.secret.clone(),
+            access: access.clone(),
             machine,
         })
     }
@@ -301,6 +387,70 @@ impl Api {
         self.gone(cause)
     }
 
+    /// Signs in with the account's password, and with its second factor where the node wants one.
+    async fn enter(&self, asking: &Asking) -> Result<(), Failure> {
+        let (user, secret) = (self.access.login.name(), &self.access.login.secret);
+        let mut given = self
+            .ticket(&[("username", &user), ("password", secret.expose())])
+            .await?;
+        if given.second_factor.as_ref().and_then(number) == Some(1) {
+            let challenge = given
+                .ticket
+                .take()
+                .ok_or_else(|| self.gone("its answer is not the API's"))?;
+            let mut tries = 0;
+            given = loop {
+                tries += 1;
+                let code = asking.code(&user, tries > 1)?;
+                // A recovery key is written in groups, and a code is digits.
+                let kind = if code.expose().contains('-') {
+                    "recovery"
+                } else {
+                    "totp"
+                };
+                let answer = format!("{kind}:{}", code.expose());
+                let said = self
+                    .ticket(&[
+                        ("username", &user),
+                        ("tfa-challenge", challenge.expose()),
+                        ("password", &answer),
+                    ])
+                    .await;
+                match said {
+                    Ok(given) => break given,
+                    Err(Failure::Login(_)) if tries < TRIES => {}
+                    // The password was right: it is not asked for again.
+                    Err(why) => return Err(Failure::Refused(why.words().to_owned())),
+                }
+            };
+        }
+        if self.access.take(given) {
+            return Ok(());
+        }
+        Err(self.gone("it gave no ticket"))
+    }
+
+    async fn ticket(&self, fields: &[(&str, &str)]) -> Result<TicketAnswer, Failure> {
+        let url = self.url(&["access", "ticket"])?;
+        let request = self
+            .http
+            .request(Method::POST, url)
+            .header(CONTENT_TYPE, FORM)
+            .body(form(fields));
+        self.data(&self.answer(request, Right::Audit).await?)
+    }
+
+    /// Exchanges an account's ticket before the node takes it no more. Where that fails the old one is used as long as it lasts.
+    async fn renew(&self) {
+        if let Some(old) = self.access.aged() {
+            let user = self.access.login.name();
+            let fields = [("username", user.as_str()), ("password", old.expose())];
+            if let Ok(given) = self.ticket(&fields).await {
+                self.access.take(given);
+            }
+        }
+    }
+
     async fn request(
         &self,
         method: Method,
@@ -308,15 +458,22 @@ impl Api {
         form: Option<&'static str>,
         right: Right,
     ) -> Result<Vec<u8>, Failure> {
+        self.renew().await;
         let mut request = self
             .http
             .request(method, self.url(segments)?)
-            .header(AUTHORIZATION, self.authorization.clone());
+            .headers(self.access.headers()?);
         if let Some(form) = form {
-            request = request
-                .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(form);
+            request = request.header(CONTENT_TYPE, FORM).body(form);
         }
+        self.answer(request, right).await
+    }
+
+    async fn answer(
+        &self,
+        request: reqwest::RequestBuilder,
+        right: Right,
+    ) -> Result<Vec<u8>, Failure> {
         let mut response = request.send().await.map_err(|why| self.broke(why))?;
         let status = response.status();
         let mut body = Vec::new();
@@ -345,13 +502,18 @@ impl Api {
         };
         Err(match status {
             StatusCode::UNAUTHORIZED => {
-                Failure::Token(format!("{} {}", self.machine, and("refused the API token")))
+                let what = if self.access.login.is_token() {
+                    "refused the API token"
+                } else {
+                    "refused the user name or the password"
+                };
+                Failure::Login(format!("{} {}", self.machine, and(what)))
             }
             StatusCode::FORBIDDEN => Failure::Refused(format!(
                 "{} {}",
                 self.machine,
                 and(&format!(
-                    "refused this: the token lacks the right {}",
+                    "refused this: the account or token lacks the right {}",
                     right.name()
                 ))
             )),
@@ -367,7 +529,7 @@ impl Api {
                 String::from_value(map.get("message")?).ok()
             })
             .unwrap_or_default();
-        if said.contains(self.secret.expose().as_str()) {
+        if said.contains(self.access.login.secret.expose().as_str()) {
             return String::new();
         }
         printable(&said, WORDS_LIMIT)
@@ -427,13 +589,13 @@ impl Api {
             .map(drop)
     }
 
-    /// The cluster's nodes. A token that may see nothing is answered with none, not with a refusal.
+    /// The cluster's nodes. Who may see nothing is answered with none, not with a refusal.
     pub(crate) async fn nodes(&self) -> Result<Vec<NodeEntry>, Failure> {
         let mut nodes: Vec<NodeEntry> = self.list(&["nodes"], Right::Audit).await?;
         nodes.retain(|entry| entry.node.as_deref().is_some_and(is_node_name));
         if nodes.is_empty() {
             return Err(Failure::Refused(format!(
-                "{} shows the token no node: it lacks the right to see them (VM.Audit on /vms, Sys.Audit on /nodes)",
+                "{} shows no node: the account or token lacks the right to see them (VM.Audit on /vms, Sys.Audit on /nodes)",
                 self.machine
             )));
         }
@@ -456,7 +618,7 @@ impl Api {
             }
         }
         Err(Failure::Refused(format!(
-            "{}: node {node} shows no machine {vmid}. It is elsewhere, or the token lacks the right VM.Audit",
+            "{}: node {node} shows no machine {vmid}. It is elsewhere, or the account or token lacks the right VM.Audit",
             self.machine
         )))
     }

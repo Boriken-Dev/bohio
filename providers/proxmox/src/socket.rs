@@ -2,7 +2,7 @@
 
 use coqui_syshttp::stream::TlsStream;
 use reqwest::Url;
-use reqwest::header::{AUTHORIZATION, HeaderValue, SEC_WEBSOCKET_PROTOCOL};
+use reqwest::header::{HeaderValue, SEC_WEBSOCKET_PROTOCOL};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Error;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -22,9 +22,7 @@ pub(crate) async fn open(access: &Access, url: Url, largest: usize) -> Result<So
         .as_str()
         .into_client_request()
         .map_err(|_| gone("no address for the console"))?;
-    request
-        .headers_mut()
-        .insert(AUTHORIZATION, access.authorization()?);
+    request.headers_mut().extend(access.headers()?);
     // pveproxy takes no WebSocket that names none.
     request
         .headers_mut()

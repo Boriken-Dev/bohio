@@ -7,7 +7,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/Boriken-Dev/bohio/test.yml)](https://github.com/Boriken-Dev/bohio/actions/workflows/test.yml)
 
 Providers for [Bohío](https://github.com/Boriken-Dev/bohio): **the machines of a Proxmox VE cluster**: discovery, screens,
-serial ports and power, through the cluster's API with an API token.
+serial ports and power, through the cluster's API, with an account or an API token.
 Documentation: <https://boriken-dev.github.io/bohio/rust/bohio_proxmox/>.
 
 ## Features
@@ -41,7 +41,7 @@ links this crate.
 [source.vm-screen]
 provider = "proxmox-screen"
 host = "pve.example"
-user = "bohio@pve!node"        # an API token's name
+user = "bohio@pve!node"        # an API token's name, or an account: "root@pam"
 secret = "file:/etc/bohio/pve.token"
 tls = "ca"                     # the cluster's own authority
 ca_file = "/etc/bohio/pve-root-ca.pem"

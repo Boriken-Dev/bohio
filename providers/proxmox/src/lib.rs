@@ -4,9 +4,9 @@
 //! `proxmox-serial` is the terminal of a machine's serial port or of a container, and `proxmox-power` turns either on
 //! and off.
 //!
-//! They sign in with an API token and nothing else: `user` is its name, `USER@REALM!NAME`, and `secret` its value.
-//! What the settings do not name is asked for, except by the power source, which has nobody to ask. What a token may
-//! not do is refused with the name of the right it lacks: `VM.Audit` to see machines, `VM.Console` for a screen or a
+//! They sign in as an account, `user` being `USER@REALM` and `secret` its password, or with an API token, `user` being its name,
+//! `USER@REALM!NAME`, and `secret` its value. What the settings do not name is asked for, and so is the code of an account with a
+//! second factor, except by the power source, which has nobody to ask. What an account may not do is refused with the name of the right it lacks: `VM.Audit` to see machines, `VM.Console` for a screen or a
 //! terminal, `VM.PowerMgmt` for power.
 //!
 //! A node has a certificate of the cluster's own authority. One that nobody knows is asked about before anything secret
@@ -47,11 +47,12 @@ pub struct Cluster {
     #[map(default = 8006)]
     #[schema(title = "Port", destination)]
     pub port: u16,
-    /// The name of the API token, `USER@REALM!NAME`. It is asked for when it is not here.
-    #[schema(title = "Name of the API token")]
+    /// The account, such as `root@pam`, or the name of an API token, `USER@REALM!NAME`. Without a realm it is one of `pam`. It is
+    /// asked for when it is not here.
+    #[schema(title = "User name")]
     pub user: Option<String>,
-    /// The token's value. It is asked for when it is not here.
-    #[schema(title = "Token", sensitive)]
+    /// The account's password, or the token's value. It is asked for when it is not here.
+    #[schema(title = "Password", sensitive)]
     pub secret: Option<Secret<String>>,
     /// What the certificate is checked against: `system`, the authorities this system trusts; `ca`, the ones in `ca_file`, which is
     /// where a cluster's own authority goes (`/etc/pve/pve-root-ca.pem`); `insecure`, nothing. Default `system`.
@@ -93,7 +94,7 @@ impl Cluster {
             .strip_prefix('[')
             .and_then(|host| host.strip_suffix(']'))
             .unwrap_or(&self.host);
-        // Anything that ends the host in a URL would send the token elsewhere.
+        // Anything that ends the host in a URL would send the secret elsewhere.
         let odd = |c: char| c.is_whitespace() || c.is_control() || "/\\?#@%[]".contains(c);
         let six = host.contains(':') && host.parse::<std::net::Ipv6Addr>().is_err();
         if host.is_empty() || host.chars().any(odd) || six {
@@ -119,8 +120,10 @@ impl Cluster {
             }
         }
         let user = self.user.as_deref().filter(|user| !user.is_empty());
-        if user.is_some_and(|user| !is_token_name(user)) {
-            return Err(refuse("user is the name of an API token, USER@REALM!NAME"));
+        if user.is_some_and(|user| !is_user(user)) {
+            return Err(refuse(
+                "user is an account, such as root@pam, or the name of an API token, USER@REALM!NAME",
+            ));
         }
         let secret = self
             .secret
@@ -128,10 +131,10 @@ impl Cluster {
             .filter(|secret| !secret.expose().is_empty());
         if secret
             .as_ref()
-            .is_some_and(|secret| !is_token_value(secret.expose()))
+            .is_some_and(|secret| !is_secret(user.unwrap_or_default(), secret.expose()))
         {
             return Err(refuse(
-                "secret is the value of an API token, as it was given",
+                "secret is an account's password or the value of an API token, as it was given",
             ));
         }
         Ok(Reach {
@@ -158,8 +161,29 @@ impl Cluster {
     }
 }
 
+/// Whether `user` names an API token, and not an account.
+pub(crate) fn is_token(user: &str) -> bool {
+    user.contains('!')
+}
+
+/// Whether somebody can sign in as `user`: an account or a token.
+pub(crate) fn is_user(user: &str) -> bool {
+    if is_token(user) {
+        return is_token_name(user);
+    }
+    (1..=256).contains(&user.len()) && !user.contains(char::is_control) && !user.starts_with('@')
+}
+
+/// Whether `secret` can be what `user` signs in with.
+pub(crate) fn is_secret(user: &str, secret: &str) -> bool {
+    if is_token(user) {
+        return is_token_value(secret);
+    }
+    secret.len() <= 4096 && !secret.contains(char::is_control)
+}
+
 /// `USER@REALM!NAME`, in what a header takes and a `=` does not end.
-pub(crate) fn is_token_name(name: &str) -> bool {
+fn is_token_name(name: &str) -> bool {
     name.len() <= 256
         && name.bytes().all(|b| b.is_ascii_graphic() && b != b'=')
         && name
@@ -167,7 +191,7 @@ pub(crate) fn is_token_name(name: &str) -> bool {
             .is_some_and(|(user, token)| user.contains('@') && !token.is_empty())
 }
 
-pub(crate) fn is_token_value(value: &str) -> bool {
+fn is_token_value(value: &str) -> bool {
     value.len() <= 256 && value.bytes().all(|b| b.is_ascii_graphic())
 }
 

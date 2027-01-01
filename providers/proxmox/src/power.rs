@@ -17,7 +17,7 @@ const SOONEST: Duration = Duration::from_millis(50);
 const SLOWEST: Duration = Duration::from_secs(1);
 
 /// `[source.<name>]` of the power of one machine or container. `host`, `node` and `vmid` are needed, and since this
-/// source asks nobody, so are the token and, for a certificate that no authority vouches for, `fingerprint`, `ca_file`
+/// source asks nobody, so are who signs in and, for a certificate that no authority vouches for, `fingerprint`, `ca_file`
 /// or `tls`.
 #[derive(ToValue, FromValue, Schema, Debug, Clone)]
 #[map(crate = ::bohio_api::guatiao)]

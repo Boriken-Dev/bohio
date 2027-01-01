@@ -124,7 +124,7 @@ async fn search_for(
             Err(why) => finder.end(Ending {
                 why: match why {
                     Failure::Gone(_) => ending::LOST,
-                    Failure::Token(_) | Failure::Refused(_) => ending::REFUSED,
+                    Failure::Login(_) | Failure::Refused(_) => ending::REFUSED,
                 }
                 .to_owned(),
                 text: Some(why.words().to_owned()),
@@ -215,7 +215,7 @@ impl Told {
                         self.tell(&node, row, finder);
                     }
                 }
-                Err(why @ Failure::Token(_)) => return Err(why),
+                Err(why @ Failure::Login(_)) => return Err(why),
                 Err(why) => {
                     all_answered = false;
                     let state = if offline { "offline" } else { "unknown" };
@@ -247,7 +247,7 @@ impl Told {
         if blind && !self.blind {
             finder.notice(warning(
                 "nothing_seen",
-                "No machine or container is visible. The token may lack the right VM.Audit",
+                "No machine or container is visible. The account or token may lack the right VM.Audit",
             ));
         }
         self.blind = blind;
@@ -335,7 +335,7 @@ async fn rows(api: &Api, machine: &str, node: &str) -> Result<Vec<Found>, Failur
                 Kind::Qemu if !guest.is_running() => false,
                 Kind::Qemu => match api.pending(node, vmid).await {
                     Ok(entries) => has_serial(&entries),
-                    Err(why @ Failure::Token(_)) => return Err(why),
+                    Err(why @ Failure::Login(_)) => return Err(why),
                     // The machine is still listed; only whether it has a port is not known.
                     Err(_) => false,
                 },

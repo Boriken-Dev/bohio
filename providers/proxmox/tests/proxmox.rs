@@ -18,7 +18,10 @@ use bohio_proxmox::{
     Cluster, Discovery, DiscoveryConfig, Power, PowerConfig, Screen, ScreenConfig, Serial,
     SerialConfig,
 };
-use fake::{Beta, Fake, HEIGHT, Heard, Manner, PASSWORD, SECRET, USER, WAIT, WIDTH, cluster};
+use fake::{
+    ACCOUNT, Beta, CODE, Fake, HEIGHT, Heard, ITS_PASSWORD, Manner, PASSWORD, SECRET, USER, WAIT,
+    WIDTH, cluster,
+};
 
 fn nobody() -> Object<dyn Asker> {
     Asker::into_object(ask::Nobody)
@@ -321,7 +324,46 @@ fn a_token_the_settings_lack_is_asked_for() {
     assert_eq!(questions.asked().len(), 3);
 
     let text = ended(&searched(&source, nobody()), "refused");
-    assert!(text.contains("wants an API token"), "{text}");
+    assert!(text.contains("wants a user name and a password"), "{text}");
+}
+
+#[test]
+fn an_account_signs_in_with_its_password_and_its_second_factor() {
+    let fake = Fake::start(Manner {
+        beta: Beta::Gone,
+        ..Manner::default()
+    });
+    let mut settings = cluster(&fake);
+    // Without a realm it is one of the system's own.
+    settings.user = Some("ana".to_owned());
+    settings.secret = Some(Secret::new(ITS_PASSWORD.to_owned()));
+    let seen = searched(&discovery(settings.clone()), nobody());
+    ended(&seen, "exited");
+    assert!(seen.found.contains_key("vm/100"));
+
+    fake.change(|manner| manner.second_factor = true);
+    let text = ended(&searched(&discovery(settings.clone()), nobody()), "refused");
+    assert!(text.contains("second factor"), "{text}");
+    let codes = std::sync::Mutex::new(["000000", CODE].iter());
+    let (asker, questions) = FakeAsker::answering("ana", move |_| {
+        let code = codes.lock().unwrap().next().expect("one code more");
+        FakeAnswer::Fills(vec![("code", (*code).to_owned())])
+    });
+    let seen = searched(&discovery(settings.clone()), asker);
+    ended(&seen, "exited");
+    assert!(seen.found.contains_key("vm/100"));
+    let asked = questions.asked();
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0].kind, "prompts");
+
+    settings.user = Some(ACCOUNT.to_owned());
+    settings.secret = Some(Secret::new("not-it".to_owned()));
+    let text = ended(&searched(&discovery(settings), nobody()), "refused");
+    assert!(
+        text.contains("refused the user name or the password"),
+        "{text}"
+    );
+    assert!(!text.contains("not-it"), "{text}");
 }
 
 #[test]
@@ -747,7 +789,7 @@ fn settings_are_read_from_values_and_checked() {
         |c| c.cluster.host = "pve.lan@elsewhere".to_owned(),
         |c| c.cluster.port = 0,
         |c| c.cluster.tls = "maybe".to_owned(),
-        |c| c.cluster.user = Some("root@pam".to_owned()),
+        |c| c.cluster.user = Some("root!made-up".to_owned()),
         |c| c.cluster.secret = Some(Secret::new("a\r\nb".to_owned())),
         |c| c.cluster.fingerprint = Some("sha256:12".to_owned()),
         |c| c.node = "../alpha".to_owned(),

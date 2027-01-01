@@ -22,6 +22,13 @@ use tungstenite::{Message, WebSocket};
 
 pub const WAIT: Duration = Duration::from_secs(20);
 pub const USER: &str = "tester@pve!made-up";
+/// An account with a password that a form would choke on, and what the node gives for it.
+pub const ACCOUNT: &str = "ana@pam";
+pub const ITS_PASSWORD: &str = "a b&c=+%/";
+pub const CODE: &str = "123456";
+const TICKET: &str = "PVE:ana@pam:6553F100::c2ln+/==";
+const CHALLENGE: &str = "PVE:!tfa!%7B%22totp%22%3Atrue%7D:6553F100::c2ln";
+const AGAINST_FORGERY: &str = "6553F100:Zm9yZ2U";
 pub const SECRET: &str = "0f8e7d6c-1111-2222-3333-444455556666";
 /// What the screen's VNC asks for, with what a URL or a setting would choke on.
 pub const PASSWORD: &str = "p\"@s&+?w0rd";
@@ -55,6 +62,8 @@ pub struct Manner {
     pub endless: Option<&'static str>,
     /// Requests with this in their line are sent to another host.
     pub moved: Option<&'static str>,
+    /// The account has a second factor.
+    pub second_factor: bool,
     /// The token sees no node.
     pub blind: bool,
     /// What a task ends with; `OK` when `None`.
@@ -280,7 +289,22 @@ fn answer(mut stream: Secured, state: &Mutex<State>, tell: &Sender<Heard>) -> st
             state.manner.clone()
         };
         let has = |part: Option<&str>| part.is_some_and(|part| line.contains(part));
-        if header(&head, "authorization") != format!("PVEAPIToken={USER}={SECRET}") {
+        if line == "POST /access/ticket" {
+            match ticket(&form, manner.second_factor) {
+                Some(data) => respond(&mut stream, "200 OK", &format!(r#"{{"data":{data}}}"#))?,
+                None => respond(
+                    &mut stream,
+                    "401 Unauthorized",
+                    r#"{"data":null,"message":"authentication failure\n"}"#,
+                )?,
+            }
+            continue;
+        }
+        let token = header(&head, "authorization") == format!("PVEAPIToken={USER}={SECRET}");
+        let cookie = header(&head, "cookie").strip_prefix("PVEAuthCookie=");
+        let account = cookie.map(unescaped).as_deref() == Some(TICKET)
+            && (method == "GET" || header(&head, "csrfpreventiontoken") == AGAINST_FORGERY);
+        if !token && !account {
             respond(
                 &mut stream,
                 "401 Unauthorized",
@@ -332,6 +356,36 @@ fn answer(mut stream: Secured, state: &Mutex<State>, tell: &Sender<Heard>) -> st
             )?,
         }
     }
+}
+
+/// What an account gets for what it signs in with.
+fn ticket(form: &str, second_factor: bool) -> Option<String> {
+    let fields: BTreeMap<_, _> = form
+        .split('&')
+        .filter_map(|field| field.split_once('='))
+        .map(|(name, value)| (name, unescaped(value)))
+        .collect();
+    let has = |name: &str, value: &str| fields.get(name).is_some_and(|each| each == value);
+    let given = |ticket: &str, more: &str| {
+        Some(format!(
+            r#"{{"username":"{ACCOUNT}","ticket":"{ticket}","CSRFPreventionToken":"{AGAINST_FORGERY}"{more}}}"#
+        ))
+    };
+    if !has("username", ACCOUNT) {
+        return None;
+    }
+    if has("tfa-challenge", CHALLENGE) {
+        return has("password", &format!("totp:{CODE}"))
+            .then(|| given(TICKET, ""))
+            .flatten();
+    }
+    if !has("password", ITS_PASSWORD) {
+        return None;
+    }
+    if second_factor {
+        return given(CHALLENGE, r#","NeedTFA":1"#);
+    }
+    given(TICKET, "")
 }
 
 /// The `data` of an answer.

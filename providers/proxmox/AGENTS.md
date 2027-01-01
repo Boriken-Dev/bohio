@@ -39,8 +39,8 @@ Keys of every one of the four (in a `[source]` they are not nested):
 | --- | --- | --- |
 | `host` | required | a node of the cluster, or an address for all of them: a name or an address, without a port; IPv6 brackets are fine |
 | `port` | `8006` | the API's port |
-| `user` | asked for | the API token's name, `USER@REALM!NAME` |
-| `secret` | asked for | the token's value; sensitive |
+| `user` | asked for | the account, `USER@REALM` (`root` is `root@pam`), or an API token's name, `USER@REALM!NAME` |
+| `secret` | asked for | the account's password, or the token's value; sensitive |
 | `tls` | `"system"` | what the certificate is checked against: `system`, `ca` (the file `ca_file`, where the cluster's `/etc/pve/pve-root-ca.pem` goes) or `insecure` |
 | `ca_file` | none | the authorities of `tls = "ca"`, a PEM file read up to 1 MiB |
 | `fingerprint` | none | the certificate the node must have, `sha256:HEX`; refused with `tls = "insecure"` |
@@ -58,8 +58,9 @@ Further keys:
 
 Behaviour:
 
-- HTTPS only, with an API token; no password of a user. A certificate that nothing vouches for is asked about before anything secret is
-  sent; with nobody to ask it is refused unless `fingerprint` names it. A token that was asked for is tried up to three times.
+- HTTPS only. An account's password is exchanged for a ticket, renewed every hour; the code of a second factor (TOTP or a recovery key) is
+  asked for, and U2F and WebAuthn are not supported. A token is sent as it is. A certificate that nothing vouches for is asked about before anything secret is
+  sent; with nobody to ask it is refused unless `fingerprint` names it. What was asked for is tried up to three times.
 - The system's proxy is used; redirects are not followed; an answer is at most 8 MiB and a list 10000 entries.
 - A screen or terminal ticket is fetched at each opening, used once and never part of an address.
 
