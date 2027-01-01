@@ -583,7 +583,13 @@ class _HomeState extends State<Home> {
         !context.mounted) {
       return;
     }
-    final filled = await fillIn(context, _sessions.shelf, made!, once: true);
+    final filled = await fillIn(
+      context,
+      _sessions.shelf,
+      _sessions.core.vaults,
+      made!,
+      once: true,
+    );
     if (filled is! Connection || !context.mounted) return;
     await _try(() => _sessions.openOnce(filled));
   }

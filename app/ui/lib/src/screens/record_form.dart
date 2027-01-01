@@ -1,20 +1,23 @@
 import 'dart:async';
 
+import 'package:caney/look.dart';
 import 'package:caney_forms/caney_forms.dart';
 import 'package:guatiao/guatiao.dart' show GuatiaoException;
 import 'package:material_ui/material_ui.dart';
 
 import '../collection/shelf.dart';
 import '../core/core.dart';
+import 'password_row.dart';
 import 'record_actions.dart';
 import 'words.dart';
 
 /// Lets a person fill in [record], a kept one or a new one, and keeps it. Completes with what was kept, or null.
 ///
-/// With [once] it is a connection to open and not to keep, and nothing is kept.
+/// With [once] it is a connection to open and not to keep, and nothing is kept. Its password is asked when it is needed.
 Future<Record?> fillIn(
   BuildContext context,
   Shelf shelf,
+  Vaults vaults,
   Record record, {
   bool once = false,
 }) async {
@@ -29,8 +32,12 @@ Future<Record?> fillIn(
         : record.name,
     leading: Icon(iconOf(record)),
     maxWidth: 640,
-    builder: (_) =>
-        _RecordForm(draft: draft, once: once, onKept: (it) => kept = it),
+    builder: (_) => _RecordForm(
+      draft: draft,
+      vaults: once ? null : vaults,
+      once: once,
+      onKept: (it) => kept = it,
+    ),
   );
   draft.dispose();
   return kept;
@@ -72,7 +79,34 @@ class RecordDraft extends ChangeNotifier {
   /// The record as it stands. What the form does not draw stays as it was.
   Record get filled {
     final value = model.value();
-    return record.changed({for (final field in _fields) field: value[field]});
+    return record.changed({
+      for (final field in _fields) field: value[field],
+      if (passwordChanged) 'secrets': _secretsWith(password),
+    });
+  }
+
+  /// The reference to the password it uses; null for none of its own.
+  late String? password = secretsOf(record)['password'] as String?;
+
+  bool get passwordChanged => password != secretsOf(record)['password'];
+
+  /// Whether nothing else uses the password there is.
+  bool get passwordIsItsOwn => !shelf.all.any(
+    (each) => each.id != record.id && secretsOf(each).values.contains(password),
+  );
+
+  Map<String, Object?> _secretsWith(String? password) => {
+    ...secretsOf(record)..remove('password'),
+    'password': ?password,
+  };
+
+  /// Takes [reference] as its password, and the account of [login] where no user name is said.
+  void usePassword(String? reference, VaultLogin? login) {
+    password = reference;
+    if (login?.account case final account? when !model.holds('username')) {
+      model.setValue('username', account);
+    }
+    notifyListeners();
   }
 
   Future<void> keep(Record filled) => shelf.save(filled, over: _revision);
@@ -187,6 +221,7 @@ class RecordDraft extends ChangeNotifier {
     final bare = filled.changed({
       for (final field in _inheritable)
         if (_fields.contains(field)) field: null,
+      'secrets': _secretsWith(null),
     });
     final asked = ++_asked;
     switch (bare) {
@@ -228,6 +263,8 @@ class RecordDraft extends ChangeNotifier {
         'via': by(_nameOf(via.value), via.by.kind.wire, via.by.id),
       if (driver != null)
         'driver': by(driver.value, driver.by.kind.wire, driver.by.id),
+      if (resolved.secrets['password'] case final kept?)
+        'password': by('', kept.by.kind.wire, kept.by.id),
     };
   }
 
@@ -240,6 +277,9 @@ class RecordDraft extends ChangeNotifier {
             text: field == 'via' ? _nameOf(value) : value,
             from: 'the ${each.kind} ${each.name}',
           ),
+    for (final each in shelf.above(bare))
+      if (secretsOf(each).containsKey('password'))
+        'password': (text: '', from: 'the ${each.kind} ${each.name}'),
   };
 
   /// The name of the relay [id]; empty for none.
@@ -311,11 +351,15 @@ class _Words extends FormWords {
 class _RecordForm extends StatefulWidget {
   const _RecordForm({
     required this.draft,
+    required this.vaults,
     required this.once,
     required this.onKept,
   });
 
   final RecordDraft draft;
+
+  /// Where its password can be kept; null where the form says nothing of one.
+  final Vaults? vaults;
   final bool once;
   final ValueChanged<Record> onKept;
 
@@ -380,6 +424,7 @@ class _RecordFormState extends State<_RecordForm> {
         model: model,
         saveLabel: widget.once ? 'Open' : 'Keep',
         onSave: _keep,
+        ownChanged: () => _draft.passwordChanged,
         // One that is not given is inherited, or the protocol's own.
         unsetChoice: true,
         problems: {'address': ?_unread},
@@ -447,7 +492,37 @@ class _RecordFormState extends State<_RecordForm> {
         child: standard,
       );
     }
-    if (slot.path != 'username' && slot.path != 'via') return standard;
+    if (slot.path == 'username') {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: LookTokens.of(context).gap,
+        children: [_orNone(context, slot, standard), ?_password()],
+      );
+    }
+    return slot.path == 'via' ? _orNone(context, slot, standard) : standard;
+  }
+
+  Widget? _password() {
+    final vaults = widget.vaults;
+    if (vaults == null) return null;
+    final now = _draft.filled.toDart();
+    final name = now['name'] as String? ?? '';
+    final address = (now['address'] ?? _draft.inherited['address']?.text);
+    return PasswordRow(
+      key: const ValueKey('password'),
+      vaults: vaults,
+      reference: _draft.password,
+      onChanged: _draft.usePassword,
+      name: name.isNotEmpty ? name : '${address ?? 'New ${now['kind']}'}',
+      near: address as String?,
+      account:
+          (now['username'] ?? _draft.inherited['username']?.text) as String?,
+      inherited: _draft.inherited['password']?.from,
+      replaceable: _draft.passwordIsItsOwn,
+    );
+  }
+
+  Widget _orNone(BuildContext context, FormFieldSlot slot, Widget standard) {
     final none = slot.model.read(slot.path) == '';
     final from = _draft.inherited[slot.path];
     if (!none && (from == null || from.text.isEmpty)) return standard;

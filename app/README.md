@@ -121,7 +121,8 @@ asked. A connection holds only where its password is, such as
 
 A change made in the settings keeps the rest of the file, its comments and layout included, when it is TOML. A file of another
 format is written whole, and only once the person said so. A vault of the system's file is shown there and changed in that file.
-A login a vault already holds is chosen with "Use a login from a vault", where a password is asked or in the menu of a connection.
+A login a vault already holds is chosen with "Use a login from a vault", where a password is asked, or in the form or
+the menu of a connection, a host or a folder; what is in a host or a folder uses its password.
 Renaming a vault offers to move what named it; removing one leaves its store and what is in it.
 
 - What is kept is given once, to the machine and the account the connection names. Where the machine proves who it is, as over SSH or

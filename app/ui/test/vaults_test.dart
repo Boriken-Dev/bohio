@@ -1,8 +1,10 @@
 // The vaults in the settings, over vaults the test plays.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bohio_app/main.dart';
 import 'package:bohio_app/src/core/core.dart';
+import 'package:bohio_app/src/core/native_core.dart';
 import 'package:bohio_app/src/screens/question_view.dart';
 import 'package:bohio_app/src/screens/settings_page.dart';
 import 'package:bohio_app/src/screens/vault_secret_field.dart';
@@ -17,6 +19,23 @@ import 'home_test.dart' show PlayedCore;
 import 'played_vaults.dart';
 
 void main() {
+  /// The collection of the app's native file, which says what a form is made of.
+  late Collection real;
+  setUpAll(() async {
+    final folder = Directory.systemTemp.createTempSync('bohio-app');
+    File('${folder.path}/bohio-app.cfg').writeAsStringSync('');
+    final core = await NativeCore.start(
+      '${folder.path}/client.key',
+      collection: '${folder.path}/collection.sqlite3',
+      config: '${folder.path}/bohio-app.cfg',
+    );
+    real = await core.collection();
+    addTearDown(() async {
+      await core.close();
+      folder.deleteSync(recursive: true);
+    });
+  });
+
   late PlayedCore core;
   late Sessions sessions;
   late PlayedVaults vaults;
@@ -339,6 +358,50 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, button('Keep it'));
     expect(vaults.asked, contains('in home/work'));
+  });
+
+  testWidgets('the form of a host says which password it uses', (tester) async {
+    await start(
+      tester,
+      settings: false,
+      first: (core) {
+        leads(core);
+        core.kept
+          ..filling = real
+          ..put(
+            const Folder(
+              id: 'f',
+              name: 'Farm',
+              secrets: {'password': 'secret:home/attic%2F1#password'},
+            ),
+          )
+          ..put(
+            const Host(id: 'b', name: 'Barn', address: 'barn', parent: 'f'),
+          );
+      },
+    );
+    Host barn() => core.kept.records['b']!.record as Host;
+    Future<void> edit() async {
+      await tap(tester, find.byTooltip('More for Barn'));
+      await tap(tester, find.text('Edit'));
+    }
+
+    await edit();
+    expect(find.text('A kept one, from the folder Farm'), findsOne);
+    await tap(tester, find.text('Choose a login'));
+    await tap(tester, find.text(box.title));
+    expect(find.text('${box.title} · ana, in home/work'), findsOne);
+    await tap(tester, button('Keep'));
+    expect(barn().secrets, {'password': box.reference});
+    expect(barn().username, 'ana');
+
+    // Opened again, it finds what the login is called.
+    await edit();
+    expect(find.text('${box.title} · ana, in home/work'), findsOne);
+    await tap(tester, find.text('Stop using it'));
+    expect(find.text('A kept one, from the folder Farm'), findsOne);
+    await tap(tester, button('Keep'));
+    expect(barn().secrets?['password'], isNull);
   });
 
   testWidgets('a second step is asked in the same dialog', (tester) async {

@@ -118,7 +118,7 @@ class RecordActions {
         onPressed: () => unawaited(copyWithPassword(connection)),
       ),
     ShellMenuItem(
-      label: _secrets(record).containsKey('password')
+      label: secretsOf(record).containsKey('password')
           ? 'Change its kept password'
           : 'Keep a password for it',
       icon: Icons.password,
@@ -129,7 +129,7 @@ class RecordActions {
       icon: Icons.vpn_key_outlined,
       onPressed: () => unawaited(choose(record)),
     ),
-    for (final name in _secrets(record).keys)
+    for (final name in secretsOf(record).keys)
       ShellMenuItem(
         label: 'Stop using its kept ${labelOf(name).toLowerCase()}',
         icon: Icons.key_off_outlined,
@@ -154,7 +154,7 @@ class RecordActions {
   Future<void> edit(Record record) => _fill(record);
 
   Future<void> _fill(Record record) async {
-    final kept = await fillIn(context, _shelf, record);
+    final kept = await fillIn(context, _shelf, sessions.core.vaults, record);
     if (kept != null) onSelect(kept);
   }
 
@@ -183,18 +183,11 @@ class RecordActions {
     await copyAndSay(context, address!, done: 'Address copied');
   }
 
-  /// The references to secrets that [record] itself holds, by what each is for.
-  Map<String, Object?> _secrets(Record record) =>
-      switch (record.toDart()['secrets']) {
-        final Map<Object?, Object?> secrets => secrets.cast(),
-        _ => const {},
-      };
-
   /// Keeps a password for [record] in a vault. One that another record uses too is left as it is.
   Future<void> keep(Record record) async {
-    final held = _secrets(record)['password'] as String?;
+    final held = secretsOf(record)['password'] as String?;
     final shared = _shelf.all.any(
-      (each) => each.id != record.id && _secrets(each).values.contains(held),
+      (each) => each.id != record.id && secretsOf(each).values.contains(held),
     );
     final kept = await keepPassword(
       context,
@@ -207,7 +200,7 @@ class RecordActions {
     // It may have been changed while the vault was asked.
     final now = _shelf[record.id] ?? record;
     await _save(now, {
-      'secrets': {..._secrets(now), 'password': kept},
+      'secrets': {...secretsOf(now), 'password': kept},
     });
   }
 
@@ -222,7 +215,7 @@ class RecordActions {
     final now = _shelf[record.id] ?? record;
     final user = now.toDart()['username'] as String? ?? '';
     await _save(now, {
-      'secrets': {..._secrets(now), 'password': chosen.reference},
+      'secrets': {...secretsOf(now), 'password': chosen.reference},
       if (user.isEmpty && record is! Source) 'username': ?chosen.account,
     });
   }
@@ -238,7 +231,7 @@ class RecordActions {
     );
     if (sure) {
       await _save(record, {
-        'secrets': {..._secrets(record)}..remove(name),
+        'secrets': {...secretsOf(record)}..remove(name),
       });
     }
   }

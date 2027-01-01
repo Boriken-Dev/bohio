@@ -123,6 +123,13 @@ String matchOf(ContentsRecordsItemRecordProfileMatches? matches) {
   return said.isEmpty ? 'Applies to nothing yet' : 'What is ${said.join(', ')}';
 }
 
+/// The references to secrets that [record] itself holds, by what each is for.
+Map<String, Object?> secretsOf(Record record) =>
+    switch (record.toDart()['secrets']) {
+      final Map<Object?, Object?> secrets => {...secrets.cast()},
+      _ => {},
+    };
+
 /// The words a record is found by, which are its own.
 List<String> tagsOf(Record record) => switch (record) {
   Host(:final tags) || Connection(:final tags) => tags ?? const [],
