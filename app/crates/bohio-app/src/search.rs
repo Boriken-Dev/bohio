@@ -469,7 +469,8 @@ mod tests {
     fn a_host_of_the_ssh_configuration_opens_as_it_says() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("config");
-        let text = "Host attic\n User ana\n HostName 10.0.0.5\n IdentityFile /keys/attic\n\
+        let text = "Host attic\n User ana\n HostName 10.0.0.5\n IdentityFile /keys/attic\n \
+                    ConnectTimeout 7\n\
                     Host inner\n ProxyJump attic\n";
         std::fs::write(&file, text).unwrap();
         let mut said = Map::new();
@@ -493,6 +494,11 @@ mod tests {
         }
         assert_eq!(opens[0].address, "ssh://ana@10.0.0.5");
         assert_eq!(opens[0].settings["identity"], "/keys/attic".into());
+        assert_eq!(opens[0].settings["connect_timeout"], "7s".into());
+        // One that was kept as a number is the same time.
+        let kept = ("connect_timeout".to_owned(), Value::from(7_i64));
+        let taken = here::fitting("ssh", [(&kept.0, &kept.1, true)].into_iter()).unwrap();
+        assert_eq!(taken["connect_timeout"], "7".into());
         // Only the system's own ssh goes through another host as the file says.
         assert_eq!(opens[1].address, "ssh://inner");
         assert_eq!(opens[1].settings["client"], "openssh".into());

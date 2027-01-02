@@ -443,8 +443,9 @@ fn host(name: &str, sections: &[Section], file: Option<&str>) -> Found {
         }
         if let Some(seconds) = one("connecttimeout").and_then(|time| time.parse::<u32>().ok())
             && seconds > 0
+            && let Ok(time) = Interval::from_secs(seconds.into()).to_value()
         {
-            set("connect_timeout", i64::from(seconds).into());
+            set("connect_timeout", time);
         }
     }
     let target = if by_system { name } else { &there };
@@ -558,7 +559,7 @@ mod tests {
         assert_eq!(hosts[1].detail.as_deref(), Some("ana@barn.lan, port 2200"));
         assert_eq!(
             hosts[0].ways[0].settings,
-            BTreeMap::from([("connect_timeout".to_owned(), Value::from(7_i64))])
+            BTreeMap::from([("connect_timeout".to_owned(), Value::from("7s"))])
         );
     }
 

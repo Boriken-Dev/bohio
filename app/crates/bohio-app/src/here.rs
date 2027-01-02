@@ -13,7 +13,7 @@ use guatiao::library::{Instance, InstantiateError, Object, Offer, ProviderError}
 use guatiao::schema::validate::read_text;
 use guatiao::schema::{FieldRef, SchemaRef};
 use guatiao::value::{TryAsMut, TryAsRef};
-use guatiao::{Alloc, FromValue, Map, Schema, Status, ToValue, Value};
+use guatiao::{Alloc, FromValue, Map, Number, Schema, Status, ToValue, Value};
 
 use crate::desktop::Desktop;
 use crate::link::Over;
@@ -532,10 +532,14 @@ pub(crate) fn fit<'a>(
     let schema = schema.and_then(SchemaRef::new);
     let mut fit = BTreeMap::new();
     for (name, value, stated) in settings {
-        // A record from elsewhere may hold a number as its text.
-        let read = |field| match TryAsRef::<str>::try_as_ref(value) {
-            Some(text) => read_text(field, text, Alloc::rust()).map_err(|why| why.to_string()),
-            None => Ok(value.clone()),
+        // A record from elsewhere may hold a number as its text, and a time as a number of seconds.
+        let read = |field: FieldRef<'_>| {
+            let number = TryAsRef::<Number>::try_as_ref(value).map(AsRef::<str>::as_ref);
+            let number = number.filter(|_| field.declared_type() == Some("string"));
+            match TryAsRef::<str>::try_as_ref(value).or(number) {
+                Some(text) => read_text(field, text, Alloc::rust()).map_err(|why| why.to_string()),
+                None => Ok(value.clone()),
+            }
         };
         match setting(of, &is_place, schema, name).and_then(read) {
             Ok(value) => drop(fit.insert(name.clone(), value)),
