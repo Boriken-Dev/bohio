@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `bohio_client::routes`: several routes to one machine (gateways and its own address) by priority, turns, headroom or last use, going on to the next when one gives no link.
 - `bohio_ssh::Ssh::attended` makes an ssh source that asks its owner what it needs to reach the host, for commands and files as for a terminal, over one connection. It is for an application that makes a source for one machine. Its errors keep addresses, accounts and files to themselves, and `Ssh::trouble` tells them to the owner.
 - The settings of the ssh, serial and mDNS providers have titles for a form, and those that tune rather than set up are marked as advanced. No setting changed its name, meaning or default.
+- The ssh provider asks for the account's password as such (`password`, not `prompts`) where the host begins its own questions with it, so a
+  store can answer.
 - The ssh provider gives an agent a time of its own, `agent_timeout` (default `30s`), and can be told where it listens, `agent_address`. An agent that was locked, or waited for a yes, took all of `connect_timeout`: neither the key file nor the password was tried, and the host was blamed.
 - The ssh provider reads `known_hosts` as OpenSSH does: a `@revoked` key is refused, patterns (`*.lan`, `!attic.lan`) and names in capitals are
   matched, one matching line is enough where the file has several, and a host is asked first for the kind of key the file holds for it.

@@ -179,16 +179,23 @@ fn the_hosts_own_questions_are_handed_on_in_its_words() {
             .said
             .as_deref()
             .is_some_and(|said| said.contains("code"));
-        fills("0", if code { CODE } else { PASSWORD })
+        if code {
+            fills("0", CODE)
+        } else {
+            fills("password", PASSWORD)
+        }
     });
     let terminal = open(&ssh(settings), asker).unwrap();
-    assert_eq!(seen.kinds(), [word::PROMPTS, word::PROMPTS]);
+    // What it begins with is the password, which a store may hold.
+    assert_eq!(seen.kinds(), [word::PASSWORD, word::PROMPTS]);
     let fields: Vec<(String, bool)> = seen
         .asked()
         .iter()
-        .map(|question| {
+        .zip(["password", "0"])
+        .map(|(question, name)| {
+            assert_eq!(question.account.as_deref(), Some(USER));
             let schema = SchemaRef::new(question.schema.as_ref().unwrap()).unwrap();
-            let field = schema.find("0").unwrap();
+            let field = schema.find(name).unwrap();
             (field.title().to_owned(), field.is_sensitive())
         })
         .collect();

@@ -313,7 +313,15 @@ async fn password(
     }
 }
 
-/// Hands the host's own questions on, as many as it puts.
+/// Whether a host that begins with the one hidden question `words` asks for the account's password, and not for a code or a new one.
+fn is_password(words: &str) -> bool {
+    let words = words.to_lowercase();
+    let other = ["one-time", "one time", "otp", "new "];
+    words.contains("password") && !other.iter().any(|other| words.contains(other))
+}
+
+/// Hands the host's own questions on, as many as it puts. One that begins with the password is a question for that, which can be
+/// answered from a store.
 async fn answer(
     handle: &mut Handle<Client>,
     asking: &Asking,
@@ -361,7 +369,13 @@ async fn answer(
         // With nothing to fill in there is nothing to ask: what it said goes with the next question.
         let mut answers = Vec::with_capacity(prompts.len());
         if !prompts.is_empty() {
-            let names: Vec<String> = (0..prompts.len()).map(|at| at.to_string()).collect();
+            let plain =
+                !asked && matches!(&prompts[..], [one] if !one.echo && is_password(&one.prompt));
+            let names: Vec<String> = if plain {
+                vec!["password".to_owned()]
+            } else {
+                (0..prompts.len()).map(|at| at.to_string()).collect()
+            };
             let fields: Vec<(&str, &str, bool)> = names
                 .iter()
                 .zip(&prompts)
@@ -370,10 +384,21 @@ async fn answer(
                     (name.as_str(), title, !prompt.echo)
                 })
                 .collect();
-            let question = Question::new(word::PROMPTS, &format!("{machine} asks"))
+            let (kind, title) = if plain {
+                (word::PASSWORD, format!("The password of {user}"))
+            } else {
+                (word::PROMPTS, format!("{machine} asks"))
+            };
+            let again = std::mem::take(&mut again);
+            let beside = match (plain, again) {
+                (true, true) => format!("{machine}. {AGAIN}"),
+                (true, false) => machine.to_owned(),
+                (false, _) => detail.clone(),
+            };
+            let question = Question::new(kind, &title)
                 .at(machine, user)
-                .again(std::mem::take(&mut again))
-                .detail(&detail)
+                .again(again)
+                .detail(&beside)
                 .said(Some(take(said)))
                 .filling(&fields)
                 .map_err(|error| error.message().to_string())?;
@@ -394,5 +419,27 @@ async fn answer(
             .authenticate_keyboard_interactive_respond(answers)
             .await
             .map_err(|error| error.to_string())?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_password;
+
+    #[test]
+    fn only_the_accounts_password_is_taken_for_one() {
+        for words in ["Password: ", "password for ana@attic:", "ana's Password:"] {
+            assert!(is_password(words), "{words}");
+        }
+        let others = [
+            "Code: ",
+            "One-time password (OATH) for `ana':",
+            "New password:",
+            "OTP password",
+            "PIN",
+        ];
+        for words in others {
+            assert!(!is_password(words), "{words}");
+        }
     }
 }
