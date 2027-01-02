@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A login that a vault already holds can be chosen where a password is asked, and in the form and the menu of a connection, a host, a folder
   or a profile: what is in a host or a folder uses its password. A password is kept in
   a vault of the Guácara app too, in the one the person picks.
+- "Sign in with" in the form of a folder, host, connection, profile or source chooses between a saved login, whose user name comes with
+  its password, a user name and a password that are typed, and what is inherited.
+- A kept password is used where an ssh machine asks for it in its own words (keyboard-interactive), as many switches do, and a login
+  answers a question for the user name and the password together. Where a kept password is of another user name, that is said.
 - Two vaults are there without being set up: `local`, a sealed file where new passwords go and that is made when the first one is kept,
   and `system`, this computer's own store with what other programs keep there. The settings choose another vault for new passwords.
 - A password that was typed and was right is not asked for again by the same machine until the app ends or the vaults are locked: one typed

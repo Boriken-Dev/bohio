@@ -353,10 +353,47 @@ pub(crate) struct Offered {
     pub(crate) from_vault: bool,
 }
 
-/// What a question asks for that a vault may hold: what the reference is for, and the field the answer goes in.
-fn asks_for(question: &Question) -> Option<(&'static str, String)> {
+/// What a question asks for that a vault may hold.
+struct Wanted {
+    /// What the reference is for.
+    purpose: &'static str,
+    /// The field the secret goes in.
+    secret: String,
+    /// The field for the account's name, where that is asked too.
+    user: Option<String>,
+}
+
+impl Wanted {
+    /// The answer with `login`, whose account is `known` where the record says it.
+    fn filled(self, login: Login, known: Option<&str>) -> Result<Reply, String> {
+        let secret = login.secret.to_value().map_err(|error| error.to_string())?;
+        // Marked as a secret in memory too.
+        let mut values = vec![(self.secret, secret)];
+        if let Some(field) = self.user {
+            let user = known.or(login.account.as_deref());
+            let user = user.ok_or("its login in the vault says no user name")?;
+            values.push((field, Value::from(user)));
+        }
+        Ok(Reply::filled(values))
+    }
+}
+
+/// What a vault holds to sign in with.
+struct Login {
+    account: Option<String>,
+    secret: Secret<String>,
+}
+
+fn asks_for(question: &Question) -> Option<Wanted> {
     let purpose = match question.kind.as_str() {
-        word::PASSWORD => "password",
+        word::PASSWORD => {
+            let (secret, user) = login_fields(question)?;
+            return Some(Wanted {
+                purpose: "password",
+                secret,
+                user,
+            });
+        }
         word::PASSPHRASE => "passphrase",
         // The words of `prompts` are the far machine's: only a person can tell what it is after.
         _ => return None,
@@ -370,7 +407,11 @@ fn asks_for(question: &Question) -> Option<(&'static str, String)> {
     }
     let secret = TryAsRef::<Map>::try_as_ref(only.value())?.get("x-sensitive")?;
     let secret = bool::try_from(secret).ok()?;
-    secret.then(|| (purpose, only.key().to_owned()))
+    secret.then(|| Wanted {
+        purpose,
+        secret: only.key().to_owned(),
+        user: None,
+    })
 }
 
 /// The fields of a question for the password of an account: the password, and the account's name where that is asked too.
@@ -537,9 +578,11 @@ impl Keeper {
         }
     }
 
-    /// Whether [`look_up`] may have something for `question`.
+    /// Whether [`look_up`] may have something for `question`, or something to say of it.
     pub(crate) fn may_know(&self, question: &Question) -> bool {
-        self.may_hold(question) || self.typed_before(question).is_some()
+        self.may_hold(question)
+            || self.typed_before(question).is_some()
+            || self.of_another(question).is_some()
     }
 
     /// Whether a vault may hold what `question` asks for.
@@ -622,19 +665,23 @@ impl Keeper {
 
     /// Notes what was typed, to be kept once it let the person in.
     pub(crate) fn note(&self, question: &Question, place: &str, values: &BTreeMap<String, Value>) {
-        let Some((purpose, field)) = asks_for(question).filter(|_| self.is_for(question)) else {
+        let Some(wanted) = asks_for(question).filter(|_| self.is_for(question)) else {
             return;
         };
-        let typed = values.get(&field).and_then(TryAsRef::<str>::try_as_ref);
+        let text = |field: &str| TryAsRef::<str>::try_as_ref(values.get(field)?);
+        let typed = text(&wanted.secret);
         let Some(typed) = typed.filter(|typed| !typed.is_empty()) else {
             return;
         };
         let what = What::Typed {
             place: place.to_owned(),
-            account: self.account.clone(),
+            account: self.account.clone().or_else(|| {
+                let user = text(wanted.user.as_deref()?)?.trim();
+                (!user.is_empty()).then(|| user.to_owned())
+            }),
             value: Secret::new(typed.to_owned()),
         };
-        self.gave(purpose, what);
+        self.gave(wanted.purpose, what);
     }
 
     /// Notes what was given for `purpose`, in place of what was before.
@@ -663,8 +710,8 @@ impl Keeper {
         caller
     }
 
-    /// The secret `reference` names; `Err` with words for a person that hold no value.
-    fn read(&self, library: &Guacara, reference: &str) -> Result<Secret<String>, String> {
+    /// The secret `reference` names, and the account it is of; `Err` with words for a person that hold no value.
+    fn read(&self, library: &Guacara, reference: &str) -> Result<Login, String> {
         // What does not read as one may be a password somebody wrote there, so it is not quoted.
         let reference: Reference = reference
             .parse()
@@ -699,22 +746,42 @@ impl Keeper {
         let looked = library
             .look(instance, looking)
             .or_else(|_| library.find(instance, item, &caller));
-        match looked.ok().and_then(|looked| looked.item) {
+        let account = match looked.ok().and_then(|looked| looked.item) {
             Some(item) if item.kind == SESSION => {
                 return Err(format!("{reference} is a session of this computer"));
             }
-            Some(item) if may_be_given(&item) => {}
+            Some(item) if may_be_given(&item) => item.username.filter(|user| !user.is_empty()),
             _ => {
                 return Err(format!(
                     "{reference} is not used: the vault did not say what it is"
                 ));
             }
-        }
+        };
         let field = field_of(&read, &reference).map_err(said)?;
         if field.encoding.is_some() {
             return Err(format!("{reference} is not text, and so no password"));
         }
-        Ok(field.value.clone())
+        Ok(Login {
+            account,
+            secret: field.value.clone(),
+        })
+    }
+
+    /// Why what is kept for `question` is not given: it is of another account. `None` when that is not why.
+    fn of_another(&self, question: &Question) -> Option<String> {
+        let wanted = asks_for(question).filter(|_| question.kind == word::PASSWORD)?;
+        self.references.get(wanted.purpose)?;
+        let asked = question
+            .account
+            .as_deref()
+            .filter(|user| !user.is_empty())?;
+        let why = match self.account.as_deref() {
+            Some(own) if own == asked => return None,
+            Some(own) => format!("it is the one of {own}"),
+            None => "no user name is set beside it".to_owned(),
+        };
+        let asked = plain(asked, MAX_TEXT);
+        Some(format!("the kept password was not used for {asked}: {why}"))
     }
 
     /// What a person who is asked can do with the vaults.
@@ -983,7 +1050,10 @@ pub(crate) fn look_up(
     } else if let Some(reply) = keeper.give_typed(question) {
         return session.fill(number, reply);
     }
-    let Some((purpose, field)) = asks_for(question).filter(|_| keeper.may_hold(question)) else {
+    let Some(wanted) = asks_for(question).filter(|_| keeper.may_hold(question)) else {
+        if let Some(why) = keeper.of_another(question).filter(|_| !question.again) {
+            session.notice(why);
+        }
         return session.hand_over(number, Offered::default());
     };
     let library = match keeper.vaults.library() {
@@ -995,14 +1065,13 @@ pub(crate) fn look_up(
     };
     if question.again {
         // What was typed or given before was wrong.
-        keeper.forget_given(purpose);
-    } else if let Some(reference) = keeper.references.get(purpose)
-        && lock(&keeper.given).insert(purpose)
+        keeper.forget_given(wanted.purpose);
+    } else if let Some(reference) = keeper.references.get(wanted.purpose)
+        && lock(&keeper.given).insert(wanted.purpose)
     {
         let read = keeper.read(&library, reference);
-        // Marked as a secret in memory too.
-        match read.and_then(|secret| secret.to_value().map_err(|error| error.to_string())) {
-            Ok(value) => return session.fill(number, Reply::filled([(field, value)])),
+        match read.and_then(|login| wanted.filled(login, keeper.account.as_deref())) {
+            Ok(reply) => return session.fill(number, reply),
             Err(why) => session.notice(format!("the kept password was not used: {why}")),
         }
     }
@@ -1019,7 +1088,7 @@ pub(crate) fn give(
     reference: String,
     from: Option<Arc<Relayed>>,
 ) {
-    let Some((purpose, field)) = asks_for(question) else {
+    let Some(wanted) = asks_for(question) else {
         return session.hand_over(number, Offered::default());
     };
     let library = match keeper.vaults.library() {
@@ -1029,11 +1098,13 @@ pub(crate) fn give(
             return session.hand_over(number, Offered::default());
         }
     };
+    let purpose = wanted.purpose;
     let read = keeper.read(&library, &reference);
-    match read.and_then(|secret| secret.to_value().map_err(|error| error.to_string())) {
-        Ok(value) => {
+    // The account of the login that was chosen is meant.
+    match read.and_then(|login| wanted.filled(login, None)) {
+        Ok(reply) => {
             keeper.gave(purpose, What::Chosen(reference));
-            session.fill(number, Reply::filled([(field, value)]));
+            session.fill(number, reply);
         }
         Err(why) => {
             session.notice(format!("the login was not used: {why}"));
@@ -1053,7 +1124,8 @@ pub(crate) fn kept_password(
         .map_err(|why| format!("the vaults cannot be read: {why}"))?
         .with_asker(Unlocks(Arc::downgrade(session), None, None));
     let reference = keeper.references.get("password");
-    keeper.read(&library, reference.ok_or("no password is kept for it")?)
+    let login = keeper.read(&library, reference.ok_or("no password is kept for it")?)?;
+    Ok(login.secret)
 }
 
 /// Keeps what was typed or chosen in `session` and let the person in.
@@ -1165,10 +1237,12 @@ mod tests {
         assert!(!knows(password("password", "[::1]:23", "ana", ONE)));
         assert!(!knows(password("password", "[::1]:22", "root", ONE)));
         assert!(!knows(password("password", "[::1]:22", "", ONE)));
-        // What the far machine words itself, and what asks for more or for no secret.
+        // What the far machine words itself, and what asks for two secrets or for none.
         assert!(!knows(password("prompts", "[::1]:22", "ana", ONE)));
         let two = [("username", "User name", false), ONE[0]];
-        assert!(!knows(password("password", "[::1]:22", "ana", &two)));
+        assert!(knows(password("password", "[::1]:22", "ana", &two)));
+        let code = [ONE[0], ("code", "Code", true)];
+        assert!(!knows(password("password", "[::1]:22", "ana", &code)));
         let open = [("password", "Password", false)];
         assert!(!knows(password("password", "[::1]:22", "ana", &open)));
         assert!(!knows(Question::new("password", "?").filling(ONE).unwrap()));
@@ -1234,10 +1308,10 @@ mod tests {
         let keeper = keeper(For::Named(Vec::new()));
         let read = |kind: &str| keeper.read(&told(kind), "secret:home/box#password");
         for kind in ["login", THEIRS] {
-            assert_eq!(read(kind).unwrap().expose(), "held", "{kind}");
+            assert_eq!(read(kind).unwrap().secret.expose(), "held", "{kind}");
         }
         for kind in ["", AWAY, SESSION] {
-            assert!(!read(kind).unwrap_err().contains("held"), "{kind}");
+            assert!(!read(kind).err().unwrap().contains("held"), "{kind}");
         }
     }
 
@@ -1351,6 +1425,38 @@ mod tests {
         assert!(third.give_typed(&asks("root@pam")).is_some());
         drop(third);
         assert!(!another().may_know(&asks("root@pam")));
+    }
+
+    #[test]
+    fn a_login_answers_for_the_user_name_too() {
+        let two = [("username", "User name", false), ONE[0]];
+        let both = password("password", "pve:8006", "", &two);
+        let filled = |own: Option<&str>, known: Option<&str>| {
+            let login = Login {
+                account: own.map(str::to_owned),
+                secret: Secret::new("held".to_owned()),
+            };
+            let values = asks_for(&both).unwrap().filled(login, known)?.values;
+            let values = values.unwrap();
+            let user = TryAsRef::<str>::try_as_ref(&values["username"]).unwrap();
+            Ok::<_, String>(user.to_owned())
+        };
+        assert_eq!(filled(Some("ana"), None).unwrap(), "ana");
+        assert_eq!(filled(Some("ana"), Some("root")).unwrap(), "root");
+        assert!(filled(None, None).is_err());
+    }
+
+    #[test]
+    fn why_a_kept_password_is_not_used_is_said() {
+        let asks = password("password", "attic:22", "root", ONE);
+        let mut keeper = keeper(For::Named(vec!["attic".to_owned()]));
+        assert_eq!(keeper.of_another(&asks), None, "none is kept");
+        let reference = "secret:home/box#password".to_owned();
+        keeper.references.insert("password".to_owned(), reference);
+        let why = keeper.of_another(&asks).unwrap();
+        assert!(why.contains("root") && why.contains("ana"), "{why}");
+        keeper.account = Some("root".to_owned());
+        assert_eq!(keeper.of_another(&asks), None);
     }
 
     #[test]

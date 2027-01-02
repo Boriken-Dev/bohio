@@ -439,11 +439,22 @@ void main() {
       await tap(tester, find.text('Edit'));
     }
 
+    Future<void> turnTo(String from, String to) async {
+      await tap(tester, find.text(from));
+      await tap(tester, find.text(to).last);
+    }
+
+    const inherited = 'The same as the folder Farm';
     await edit();
-    expect(find.text('A kept one, from the folder Farm'), findsOne);
-    await tap(tester, find.text('Choose a login'));
+    expect(find.textContaining('with its kept password'), findsOne);
+    // Thinking better of it leaves it as it was.
+    await turnTo(inherited, 'A saved login');
+    await tap(tester, find.text('Cancel').last);
+    expect(find.text(inherited), findsOne);
+    await turnTo(inherited, 'A saved login');
     await tap(tester, find.text(box.title));
     expect(find.text('${box.title} · ana, in home/work'), findsOne);
+    expect(field('User name'), findsNothing);
     await tap(tester, button('Keep'));
     expect(barn().secrets, {'password': box.reference});
     expect(barn().username, 'ana');
@@ -451,10 +462,13 @@ void main() {
     // Opened again, it finds what the login is called.
     await edit();
     expect(find.text('${box.title} · ana, in home/work'), findsOne);
-    await tap(tester, find.text('Stop using it'));
-    expect(find.text('A kept one, from the folder Farm'), findsOne);
+    await turnTo('A saved login', 'A user name and password typed here');
+    expect(find.text('None: you are asked when you connect'), findsOne);
+    expect(field('User name'), findsOne);
+    await turnTo('A user name and password typed here', inherited);
     await tap(tester, button('Keep'));
     expect(barn().secrets?['password'], isNull);
+    expect(barn().username, isNull);
   });
 
   testWidgets('a second step is asked in the same dialog', (tester) async {

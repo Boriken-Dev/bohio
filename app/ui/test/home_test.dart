@@ -3171,7 +3171,15 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    Future<void> turnTo(String what) async {
+      await press('The same as the folder Home');
+      await tester.tap(find.text(what).last);
+      await tester.pumpAndSettle();
+    }
+
     await edit();
+    expect(find.textContaining('User name root'), findsOne);
+    await turnTo('A user name and password typed here');
     expect(
       find.textContaining('root, from the folder Home', findRichText: true),
       findsOne,

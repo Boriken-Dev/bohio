@@ -1,13 +1,12 @@
 import 'dart:async';
 
-import 'package:caney/look.dart';
 import 'package:caney_forms/caney_forms.dart';
 import 'package:guatiao/guatiao.dart' show GuatiaoException;
 import 'package:material_ui/material_ui.dart';
 
 import '../collection/shelf.dart';
 import '../core/core.dart';
-import 'password_row.dart';
+import 'sign_in_row.dart';
 import 'record_actions.dart';
 import 'words.dart';
 import 'vault_words.dart';
@@ -101,12 +100,19 @@ class RecordDraft extends ChangeNotifier {
     'password': ?password,
   };
 
-  /// Takes [reference] as its password, and the account of [login] where no user name is said.
+  /// Takes [reference] as its password, and the user name of [login] with it.
   void usePassword(String? reference, VaultLogin? login) {
     password = reference;
-    if (login?.account case final account? when !model.holds('username')) {
+    if (login?.account case final account?) {
       model.setValue('username', account);
     }
+    notifyListeners();
+  }
+
+  /// Says neither a user name nor a password, so that both are inherited.
+  void inheritLogin() {
+    password = null;
+    model.remove('username');
     notifyListeners();
   }
 
@@ -494,32 +500,32 @@ class _RecordFormState extends State<_RecordForm> {
       );
     }
     if (slot.path == 'username') {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: LookTokens.of(context).gap,
-        children: [_orNone(context, slot, standard), ?_password()],
-      );
+      return _signIn(_orNone(context, slot, standard));
     }
     return slot.path == 'via' ? _orNone(context, slot, standard) : standard;
   }
 
-  Widget? _password() {
+  Widget _signIn(Widget userName) {
     final vaults = widget.vaults;
-    if (vaults == null) return null;
+    if (vaults == null) return userName;
     final now = _draft.filled.toDart();
     final name = now['name'] as String? ?? '';
     final address = (now['address'] ?? _draft.inherited['address']?.text);
-    return PasswordRow(
-      key: const ValueKey('password'),
+    final account = _draft.inherited['username'];
+    return SignInRow(
+      key: const ValueKey('sign-in-row'),
       vaults: vaults,
       reference: _draft.password,
-      onChanged: _draft.usePassword,
+      account: now['username'] as String?,
+      userName: userName,
+      onPassword: _draft.usePassword,
+      onInherit: _draft.inheritLogin,
       usual: usualPlace(_draft.shelf.choices),
       name: name.isNotEmpty ? name : '${address ?? 'New ${now['kind']}'}',
       near: address as String?,
-      account:
-          (now['username'] ?? _draft.inherited['username']?.text) as String?,
-      inherited: _draft.inherited['password']?.from,
+      inheritedAccount: account?.text,
+      accountFrom: account?.from,
+      passwordFrom: _draft.inherited['password']?.from,
       replaceable: _draft.passwordIsItsOwn,
     );
   }

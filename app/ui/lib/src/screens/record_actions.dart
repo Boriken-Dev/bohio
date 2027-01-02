@@ -206,7 +206,7 @@ class RecordActions {
     });
   }
 
-  /// Has [record] use a login that a vault holds: its password, and its user name when [record] has none.
+  /// Has [record] use a login that a vault holds: its password and its user name.
   Future<void> choose(Record record) async {
     final chosen = await chooseLogin(
       context,
@@ -215,10 +215,9 @@ class RecordActions {
     );
     if (chosen == null) return;
     final now = _shelf[record.id] ?? record;
-    final user = now.toDart()['username'] as String? ?? '';
     await _save(now, {
       'secrets': {...secretsOf(now), 'password': chosen.reference},
-      if (user.isEmpty && record is! Source) 'username': ?chosen.account,
+      'username': ?chosen.account,
     });
   }
 
