@@ -17,8 +17,8 @@ use guatiao::{Alloc, FromValue, List, Map, TryAsMut, TryAsRef, Value};
 use super::{Built, Item, Vaults, builder, instance, lock};
 use crate::model::{
     VaultActing, VaultAction, VaultAnswer, VaultForm, VaultKeeping, VaultList, VaultLogin,
-    VaultLogins, VaultOutcome, VaultProvider, VaultProviders, VaultRow, VaultSaving, VaultState,
-    VaultUnlocking,
+    VaultLogins, VaultOutcome, VaultProvider, VaultProviders, VaultRow, VaultSaving, VaultShut,
+    VaultState, VaultUnlocking,
 };
 
 /// What stands where a vault's settings may keep a secret.
@@ -72,20 +72,28 @@ fn caller(attended: bool) -> Caller {
     caller
 }
 
-/// The tables in use by name, each with the system's file when it comes from there.
-type Tables = BTreeMap<String, (VaultTable, Option<String>)>;
-
-fn tables(files: &VaultFiles) -> Result<Tables, VaultError> {
-    let (system, own) = files.read().map_err(refused)?;
-    let from = files.system.as_deref().map(shown_path);
-    let system = system.vault.into_iter();
-    let mut tables: Tables = system
-        .map(|(name, table)| (name, (table, from.clone())))
-        .collect();
-    let own = own.vault.into_iter();
-    tables.extend(own.map(|(name, table)| (name, (table, None))));
-    Ok(tables)
+/// Where a table comes from.
+#[derive(Clone, PartialEq)]
+enum Origin {
+    /// The file that is written.
+    Written,
+    /// The system's file, which this is.
+    Systems(String),
+    /// No file: it is there from the start.
+    BuiltIn,
 }
+
+impl Origin {
+    fn fixed(&self) -> Option<String> {
+        match self {
+            Self::Systems(file) => Some(file.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// The tables in use by name, each with where it comes from.
+type Tables = BTreeMap<String, (VaultTable, Origin)>;
 
 fn shown_path(file: &Path) -> String {
     file.display().to_string()
@@ -96,12 +104,12 @@ struct One {
     built: Built,
     name: String,
     table: VaultTable,
-    fixed: Option<String>,
+    origin: Origin,
 }
 
 impl One {
     fn row(&self) -> VaultRow {
-        row(&self.built, &self.name, &self.table, self.fixed.clone())
+        row(&self.built, &self.name, &self.table, &self.origin)
     }
 
     /// The row of a vault the library took, else why it did not.
@@ -128,7 +136,7 @@ impl One {
 }
 
 /// What is known of the vault `name` without asking it: its provider, and why its table cannot be used.
-fn unasked(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>) -> VaultRow {
+fn unasked(built: &Built, name: &str, table: &VaultTable, origin: &Origin) -> VaultRow {
     let library = &built.library;
     let provider_name = library
         .providers()
@@ -152,14 +160,15 @@ fn unasked(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>)
         places: Vec::new(),
         locks_in: None,
         actions: Vec::new(),
-        fixed,
+        fixed: origin.fixed(),
+        built_in: *origin == Origin::BuiltIn,
     }
 }
 
 /// How the vault `name` stands; nobody is asked anything for it.
-fn row(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>) -> VaultRow {
+fn row(built: &Built, name: &str, table: &VaultTable, origin: &Origin) -> VaultRow {
     let library = &built.library;
-    let mut row = unasked(built, name, table, fixed);
+    let mut row = unasked(built, name, table, origin);
     if row.why.is_some() {
         return row;
     }
@@ -178,12 +187,7 @@ fn row(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>) -> 
     row.places = super::places(library, name, &caller);
     match library.state(name, &caller) {
         Ok(stands) => {
-            row.state = match stands.state {
-                LockState::Unlocked => VaultState::Unlocked,
-                LockState::Locked => VaultState::Locked,
-                LockState::Unavailable => VaultState::Unavailable,
-                _ => VaultState::Unknown,
-            };
+            row.state = state(&stands.state);
             row.why = stands.why.map(|why| plain(&why, MAX_TEXT));
             row.takes_secret = stands.takes_secret;
             row.locks_in = stands
@@ -205,6 +209,15 @@ fn row(built: &Built, name: &str, table: &VaultTable, fixed: Option<String>) -> 
         }
     }
     row
+}
+
+fn state(state: &LockState) -> VaultState {
+    match state {
+        LockState::Unlocked => VaultState::Unlocked,
+        LockState::Locked => VaultState::Locked,
+        LockState::Unavailable => VaultState::Unavailable,
+        _ => VaultState::Unknown,
+    }
 }
 
 fn outcome(outcome: &Outcome) -> VaultOutcome {
@@ -375,15 +388,31 @@ impl Vaults {
         VaultFiles::find(self.config.as_deref()).map_err(refused)
     }
 
+    fn tables(&self, files: &VaultFiles) -> Result<Tables, VaultError> {
+        let (system, own) = files.read().map_err(refused)?;
+        let said = own.system_vault.or(system.system_vault);
+        let built_in = self.built_in(said, &files.own).into_iter();
+        let mut tables: Tables = built_in
+            .map(|(name, table)| (name.to_owned(), (table, Origin::BuiltIn)))
+            .collect();
+        let from = files.system.as_deref().map(shown_path).unwrap_or_default();
+        let system = system.vault.into_iter();
+        tables.extend(system.map(|(name, table)| (name, (table, Origin::Systems(from.clone())))));
+        let own = own.vault.into_iter();
+        tables.extend(own.map(|(name, table)| (name, (table, Origin::Written))));
+        Ok(tables)
+    }
+
     fn one(&self, name: &str) -> Result<One, VaultError> {
-        let (table, fixed) = tables(&self.files()?)?
+        let (table, origin) = self
+            .tables(&self.files()?)?
             .remove(name)
             .ok_or_else(|| not_there(name))?;
         Ok(One {
             built: self.current().map_err(VaultError::Refused)?,
             name: name.to_owned(),
             table,
-            fixed,
+            origin,
         })
     }
 
@@ -432,17 +461,17 @@ impl Vaults {
 
     fn listed(
         &self,
-        row: fn(&Built, &str, &VaultTable, Option<String>) -> VaultRow,
+        row: fn(&Built, &str, &VaultTable, &Origin) -> VaultRow,
     ) -> Result<VaultList, VaultError> {
         let files = self.files()?;
         // Read before the tables: a change in between is then refused, not overwritten.
         let revision = files.revision().map_err(refused)?;
-        let tables = tables(&files)?;
+        let tables = self.tables(&files)?;
         let toml = files.is_toml().map_err(refused)?;
         let built = self.current().map_err(VaultError::Refused)?;
         let vaults = tables
             .into_iter()
-            .map(|(name, (table, fixed))| row(&built, &name, &table, fixed))
+            .map(|(name, (table, origin))| row(&built, &name, &table, &origin))
             .collect();
         Ok(VaultList {
             file: shown_path(&files.own),
@@ -469,7 +498,8 @@ impl Vaults {
     pub fn settings(&self, name: &str) -> Result<VaultForm, VaultError> {
         let files = self.files()?;
         let revision = files.revision().map_err(refused)?;
-        let (table, fixed) = tables(&files)?
+        let (table, origin) = self
+            .tables(&files)?
             .remove(name)
             .ok_or_else(|| not_there(name))?;
         let toml = files.is_toml().map_err(refused)?;
@@ -491,7 +521,7 @@ impl Vaults {
             unlock_with,
             revision,
             toml,
-            fixed,
+            fixed: origin.fixed(),
         })
     }
 
@@ -506,20 +536,27 @@ impl Vaults {
 
     fn checked(&self, saving: &VaultSaving) -> Result<Checked, VaultError> {
         let name = usable_name(&saving.name)?;
-        let was = saving.was.clone().filter(|was| !was.is_empty());
-        let mut tables = tables(&self.files()?)?;
+        let mut was = saving.was.clone().filter(|was| !was.is_empty());
+        let mut tables = self.tables(&self.files()?)?;
+        let mut built_in = false;
         let stored = match &was {
             None => None,
             Some(was) => match tables.remove(was).ok_or_else(|| not_there(was))? {
-                (table, None) => Some(table),
-                (_, Some(file)) => {
+                (table, Origin::Systems(file)) => {
+                    drop(table);
                     return Err(VaultError::Refused(said(&format!(
                         "{file}: the vault {was:?} is the system's, and is changed in that file"
                     ))));
                 }
+                (table, origin) => {
+                    built_in = origin == Origin::BuiltIn;
+                    Some(table)
+                }
             },
         };
-        if tables.contains_key(&name) {
+        // A new table goes over the built-in one.
+        let taken = tables.get(&name);
+        if taken.is_some_and(|(_, origin)| *origin != Origin::BuiltIn) {
             return Err(VaultError::BadRequest(said(&format!(
                 "there is a vault named {name:?} already"
             ))));
@@ -532,6 +569,10 @@ impl Vaults {
             .check_instance(&name, &settings)
             .map_err(refused)?;
         no_circle(built, was.as_deref(), &name, settings)?;
+        if built_in {
+            // No file has it to be changed: it is written as a new one.
+            was = None;
+        }
         Ok(Checked { was, name, table })
     }
 
@@ -658,7 +699,7 @@ impl Vaults {
             .map_err(VaultError::Refused)
     }
 
-    /// The logins of the vault `name` that hold a password.
+    /// The logins of the vault `name` that hold a password. Of one that leads to others, those of the others that are open.
     ///
     /// # Errors
     ///
@@ -667,21 +708,40 @@ impl Vaults {
         let one = self.one(name)?;
         one.taken().map_err(VaultError::Refused)?;
         let (library, caller) = (&one.built.library, caller(true));
-        let within: Vec<String> = library
-            .vaults(name, &caller)
-            .map(|told| told.vaults.into_iter().map(|each| each.name).collect())
-            .unwrap_or_default();
+        let told = library.vaults(name, &caller).map(|told| told.vaults);
+        let mut told = told.unwrap_or_default();
+        told.retain(|each| !each.name.is_empty());
         let mut listing = Listing::default();
         listing.caller = caller;
         // Each page may be read from a server anew.
         listing.limit = Some(1000);
-        let mut found = VaultLogins::default();
+        let shut = told
+            .iter()
+            .filter(|each| each.state != LockState::Unlocked)
+            .map(|each| VaultShut {
+                name: plain(&each.name, MAX_TEXT),
+                state: state(&each.state),
+            });
+        let mut found = VaultLogins {
+            shut: shut.collect(),
+            ..VaultLogins::default()
+        };
+        let within: Vec<String> = told.into_iter().map(|each| each.name).collect();
         loop {
             let page = library.list(name, listing.clone()).map_err(refused)?;
             if !page.outcome.is_done() {
                 let why = page.why.map(|why| plain(&why, MAX_TEXT));
                 let why = why.unwrap_or_else(|| "the vault did not say what it holds".to_owned());
-                return Err(VaultError::Refused(why));
+                // One of several that is locked ends the listing of them all, after what the open ones hold.
+                let locked = matches!(page.outcome, Outcome::Locked | Outcome::Unavailable);
+                if locked && !found.shut.is_empty() {
+                    return Ok(found);
+                }
+                if found.logins.is_empty() {
+                    return Err(VaultError::Refused(why));
+                }
+                found.why = Some(why);
+                return Ok(found);
             }
             let logins = page.items.iter();
             let logins = logins.filter_map(|item| login(name, &within, item));
@@ -696,12 +756,13 @@ impl Vaults {
         }
     }
 
-    /// Locks the vault `name` again.
+    /// Locks the vault `name` again, and forgets the passwords that were typed.
     ///
     /// # Errors
     ///
     /// As [`Vaults::vault`]; [`VaultError::Refused`] when it did not lock.
     pub fn lock(&self, name: &str) -> Result<VaultRow, VaultError> {
+        lock(&self.typed).clear();
         let one = self.one(name)?;
         one.taken().map_err(VaultError::Refused)?;
         self.forget_tokens(name);
@@ -715,7 +776,7 @@ impl Vaults {
 
 /// The login that `item` of the vault `name` is; `None` for what holds no password, or what would not be given to a machine.
 fn login(name: &str, within: &[String], item: &ItemInfo) -> Option<VaultLogin> {
-    if item.kind.is_empty() || item.kind == super::SESSION {
+    if !super::may_be_given(item) {
         return None;
     }
     let passwords = || {
@@ -737,6 +798,7 @@ fn login(name: &str, within: &[String], item: &ItemInfo) -> Option<VaultLogin> {
         account: item.username.clone().filter(|user| !user.is_empty()),
         hosts: item.hosts.clone(),
         vault: within.max_by_key(|each| each.len()).cloned(),
+        foreign: item.foreign,
     })
 }
 

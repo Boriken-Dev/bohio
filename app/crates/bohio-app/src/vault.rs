@@ -10,15 +10,16 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use bohio_api::ask::Question;
 use bohio_api::vocab::ask as word;
-use bohio_app_collection::{Collection, Kind, Record, Resolved, Setup, VaultTable};
+use bohio_app_collection::{Collection, Kind, Record, Resolved, Setup, VaultFiles, VaultTable};
 use guacara::guacara_api::question::{MAX_TEXT, plain};
 use guacara::guacara_api::{
-    Caller, Field, LockState, Looking, Outcome, Reference, VaultInfo, Writing,
+    Acting, Caller, Field, ItemInfo, LockState, Looking, Outcome, Reference, VaultInfo, Writing,
 };
 use guacara::{Ask, Asked, Asker, Guacara, field_of};
 use guatiao::{Map, Secret, ToValue, TryAsRef, Value};
@@ -43,10 +44,38 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The vault a new password goes in, a file beside `bohio-app.cfg` that is made when it is first needed.
+const LOCAL: &str = "local";
+/// What the file of [`LOCAL`] is called.
+const LOCAL_FILE: &str = "vault.sealed";
+/// The vault that is this computer's own store, and the provider of it.
+const SYSTEM: &str = "system";
+/// The action that makes a vault's store.
+const SET_UP: &str = "set_up";
+/// How often the person is asked for a password a new store takes.
+const TRIES: usize = 3;
+
+/// Whether a password of `item` is given to a machine: never that of a session, nor one of which the vault does not say what it
+/// is. What another program keeps in the system's store says nothing of itself, and the person who names it knows.
+fn may_be_given(item: &ItemInfo) -> bool {
+    item.kind != SESSION && (!item.kind.is_empty() || item.foreign)
+}
+
+/// A password that was typed and let the person in to `machine`.
+struct Typed {
+    machine: String,
+    account: String,
+    value: Secret<String>,
+}
+
 /// The vaults of `bohio-app.cfg`, opened when they are first needed.
 pub struct Vaults {
     /// The file; the system's and the user's when absent.
     config: Option<PathBuf>,
+    /// Whether [`LOCAL`] and [`SYSTEM`] are there without a table. A file that was chosen names all there are.
+    with_built_in: bool,
+    /// What was typed and was right, until a vault is locked or the program ends. The last one is the newest.
+    typed: Mutex<Vec<Typed>>,
     /// The library as it was built. It is kept so that a vault is unlocked once.
     built: Mutex<Option<Built>>,
     /// The tokens of answers that asked for more, by vault and action; an empty action is an unlock.
@@ -77,11 +106,37 @@ impl fmt::Debug for Vaults {
 impl Vaults {
     pub(crate) fn new(config: Option<PathBuf>) -> Self {
         Self {
+            with_built_in: config.is_none(),
             config,
+            typed: Mutex::default(),
             built: Mutex::default(),
             held: Mutex::default(),
             writing: Mutex::default(),
         }
+    }
+
+    /// The vaults that are there without a table, for the file `own`: [`LOCAL`], and [`SYSTEM`] with what other programs keep
+    /// there, where there is such a store and `system` does not turn it off.
+    fn built_in(&self, system: Option<bool>, own: &Path) -> Vec<(&'static str, VaultTable)> {
+        if !self.with_built_in {
+            return Vec::new();
+        }
+        let mut local = VaultTable::default();
+        "file".clone_into(&mut local.provider);
+        let file = own.with_file_name(LOCAL_FILE);
+        local
+            .settings
+            .set("path", Value::from(file.to_string_lossy().as_ref()));
+        local.settings.set("create", Value::from(true));
+        let mut built_in = vec![(LOCAL, local)];
+        let there = cfg!(not(any(target_os = "android", target_os = "ios")));
+        if there && system != Some(false) {
+            let mut store = VaultTable::default();
+            SYSTEM.clone_into(&mut store.provider);
+            store.settings.set("others", Value::from(true));
+            built_in.push((SYSTEM, store));
+        }
+        built_in
     }
 
     /// The library over `bohio-app.cfg` as it stands.
@@ -97,13 +152,18 @@ impl Vaults {
     /// The library brought up to `bohio-app.cfg`. A vault whose table did not change is left as it is, open or not; one
     /// that cannot be used costs the others nothing.
     fn current(&self) -> Result<Built, String> {
-        let setup = match &self.config {
+        let mut setup = match &self.config {
             // Not made yet: the first vault that is kept makes it.
             Some(file) if matches!(file.try_exists(), Ok(false)) => Setup::default(),
             config => {
                 setup(config.as_deref()).map_err(|error| plain(&error.to_string(), MAX_TEXT))?
             }
         };
+        let files = VaultFiles::find(self.config.as_deref())
+            .map_err(|error| plain(&error.to_string(), MAX_TEXT))?;
+        for (name, table) in self.built_in(setup.system_vault, &files.own) {
+            setup.vault.entry(name.to_owned()).or_insert(table);
+        }
         let mut built = lock(&self.built);
         let built = match &mut *built {
             Some(built) if built.libraries == setup.vault_libraries => built,
@@ -278,6 +338,10 @@ pub(crate) struct Keeper {
     /// The purposes a kept secret was given for already.
     given: Mutex<BTreeSet<&'static str>>,
     new: Mutex<Vec<Given>>,
+    /// What was typed for a machine and an account, or given again, and has not let the person in yet.
+    tried: Mutex<Option<Typed>>,
+    /// Whether what is tried was typed for an earlier session.
+    again: AtomicBool,
 }
 
 /// What a person who is asked can do with the vaults.
@@ -309,6 +373,29 @@ fn asks_for(question: &Question) -> Option<(&'static str, String)> {
     secret.then(|| (purpose, only.key().to_owned()))
 }
 
+/// The fields of a question for the password of an account: the password, and the account's name where that is asked too.
+fn login_fields(question: &Question) -> Option<(String, Option<String>)> {
+    if question.kind != word::PASSWORD {
+        return None;
+    }
+    let schema = TryAsRef::<Map>::try_as_ref(question.schema.as_ref()?)?;
+    let fields = TryAsRef::<Map>::try_as_ref(schema.get("properties")?)?;
+    let (mut secret, mut user) = (None, None);
+    for field in fields.iter() {
+        let sensitive = TryAsRef::<Map>::try_as_ref(field.value())
+            .and_then(|schema| bool::try_from(schema.get("x-sensitive")?).ok());
+        let place = match sensitive {
+            Some(true) => &mut secret,
+            _ if field.key() == "username" => &mut user,
+            _ => return None,
+        };
+        if place.replace(field.key().to_owned()).is_some() {
+            return None;
+        }
+    }
+    Some((secret?, user))
+}
+
 /// Whether `machine`, a host and its port, is the server of `address`, which may say more after it: a node and a number.
 fn is_server_of(machine: &str, scheme: &str, address: &str) -> bool {
     let rest = address
@@ -326,6 +413,13 @@ fn account_of(resolved: &Resolved) -> (Option<String>, BTreeMap<String, String>)
         account.filter(|user| !user.is_empty()),
         references.collect(),
     )
+}
+
+impl Drop for Keeper {
+    /// A machine that ended the session without asking again turned it down.
+    fn drop(&mut self) {
+        self.forget_tried();
+    }
 }
 
 impl Keeper {
@@ -371,6 +465,8 @@ impl Keeper {
             references: BTreeMap::new(),
             given: Mutex::default(),
             new: Mutex::default(),
+            tried: Mutex::default(),
+            again: AtomicBool::new(false),
         }
     }
 
@@ -411,6 +507,8 @@ impl Keeper {
             references,
             given: Mutex::default(),
             new: Mutex::default(),
+            tried: Mutex::default(),
+            again: AtomicBool::new(false),
         }
     }
 
@@ -441,7 +539,85 @@ impl Keeper {
 
     /// Whether [`look_up`] may have something for `question`.
     pub(crate) fn may_know(&self, question: &Question) -> bool {
+        self.may_hold(question) || self.typed_before(question).is_some()
+    }
+
+    /// Whether a vault may hold what `question` asks for.
+    pub(crate) fn may_hold(&self, question: &Question) -> bool {
         asks_for(question).is_some() && self.is_for(question)
+    }
+
+    /// What was typed for the machine and the account of `question`, or for the last account there when it asks for one, and was
+    /// right.
+    fn typed_before(&self, question: &Question) -> Option<Typed> {
+        let (_, user) = login_fields(question)?;
+        let machine = question.machine.as_deref()?;
+        let account = question.account.as_deref().unwrap_or_default();
+        let typed = lock(&self.vaults.typed);
+        let found = typed.iter().rev().find(|typed| {
+            let same = typed.account == account || (account.is_empty() && user.is_some());
+            typed.machine == machine && same
+        })?;
+        Some(Typed {
+            machine: found.machine.clone(),
+            account: found.account.clone(),
+            value: found.value.clone(),
+        })
+    }
+
+    /// Notes what was typed, to be given again once it let the person in.
+    pub(crate) fn typed(&self, question: &Question, values: &BTreeMap<String, Value>) {
+        let text = |field: &str| TryAsRef::<str>::try_as_ref(values.get(field)?);
+        let typed = login_fields(question).and_then(|(secret, user)| {
+            let account = question.account.as_deref().filter(|user| !user.is_empty());
+            let account = account.or_else(|| text(user.as_deref()?).map(str::trim));
+            Some(Typed {
+                machine: question.machine.clone()?,
+                account: account.unwrap_or_default().to_owned(),
+                value: Secret::new(text(&secret)?.to_owned()),
+            })
+        });
+        if let Some(typed) = typed {
+            self.again.store(false, Ordering::Relaxed);
+            *lock(&self.tried) = Some(typed);
+        }
+    }
+
+    /// The answer to `question` that was typed before, once.
+    fn give_typed(&self, question: &Question) -> Option<Reply> {
+        let mut tried = lock(&self.tried);
+        if tried.is_some() {
+            return None;
+        }
+        let typed = self.typed_before(question)?;
+        let (secret, user) = login_fields(question)?;
+        // Marked as a secret in memory too.
+        let mut values = vec![(secret, typed.value.to_value().ok()?)];
+        values.extend(user.map(|user| (user, Value::from(typed.account.as_str()))));
+        self.again.store(true, Ordering::Relaxed);
+        *tried = Some(typed);
+        Some(Reply::filled(values))
+    }
+
+    /// What was typed and tried was wrong, or was never said to be right.
+    fn forget_tried(&self) {
+        let tried = lock(&self.tried).take();
+        if let Some(tried) = tried.filter(|_| self.again.load(Ordering::Relaxed)) {
+            lock(&self.vaults.typed).retain(|typed| {
+                typed.machine != tried.machine
+                    || typed.account != tried.account
+                    || typed.value.expose() != tried.value.expose()
+            });
+        }
+    }
+
+    /// The person was let in: what was typed is given to that machine again.
+    pub(crate) fn let_in(&self) {
+        if let Some(tried) = lock(&self.tried).take() {
+            let mut typed = lock(&self.vaults.typed);
+            typed.retain(|typed| typed.machine != tried.machine || typed.account != tried.account);
+            typed.push(tried);
+        }
     }
 
     /// Notes what was typed, to be kept once it let the person in.
@@ -527,7 +703,7 @@ impl Keeper {
             Some(item) if item.kind == SESSION => {
                 return Err(format!("{reference} is a session of this computer"));
             }
-            Some(item) if !item.kind.is_empty() => {}
+            Some(item) if may_be_given(&item) => {}
             _ => {
                 return Err(format!(
                     "{reference} is not used: the vault did not say what it is"
@@ -535,6 +711,9 @@ impl Keeper {
             }
         }
         let field = field_of(&read, &reference).map_err(said)?;
+        if field.encoding.is_some() {
+            return Err(format!("{reference} is not text, and so no password"));
+        }
         Ok(field.value.clone())
     }
 
@@ -544,18 +723,23 @@ impl Keeper {
         caller.attended = false;
         let all = library.instances(&caller);
         let from_vault = !all.is_empty();
-        let places = match self.record {
+        let mut places: Vec<String> = match self.record {
             Some(_) => all
                 .iter()
                 .flat_map(|each| places(library, &each.name, &caller))
                 .collect(),
             None => Vec::new(),
         };
+        // The first is the one that is offered.
+        let chosen = self.collection.choices().ok();
+        let chosen = chosen.and_then(|chosen| chosen.keep_in);
+        let usual = chosen.as_deref().unwrap_or(LOCAL);
+        places.sort_by_key(|place| place != usual);
         Offered { places, from_vault }
     }
 
     /// Keeps what was typed in its place, and the reference to it or to what was chosen in the record.
-    fn keep(&self, library: &Guacara, given: &Given) -> Result<(), String> {
+    fn keep(&self, library: &Guacara, given: &Given, asks: &Unlocks) -> Result<(), String> {
         let (mut record, revision, elsewhere) = self.record()?;
         let secrets = secrets_of(&mut record).ok_or("its record keeps no password")?;
         let held = secrets.get(given.purpose).cloned();
@@ -566,6 +750,7 @@ impl Keeper {
                 account,
                 value,
             } => {
+                asks.make_store(library, instance_of(place), self.caller())?;
                 // One the record itself names in this vault is replaced, unless another record names it too.
                 let held = held.as_deref().filter(|held| !elsewhere.contains(*held));
                 let item = Item {
@@ -688,13 +873,69 @@ fn write(
 
 /// Asks the person of a session what a vault needs to open, for so many milliseconds when there is a limit, and for
 /// the relay the password is of when it is one.
+#[derive(Clone)]
 struct Unlocks(Weak<Session>, Option<u64>, Option<Arc<Relayed>>);
+
+impl Unlocks {
+    /// How the person answered `question`, and what they filled in; `None` when nobody is there any more.
+    fn put(&self, mut question: Question) -> Option<(&'static str, Map)> {
+        let session = self.0.upgrade()?;
+        question.time_ms = self.1;
+        let number = session.put_for(question, self.2.as_ref())?;
+        let outcome = loop {
+            if let Some(outcome) = session.outcome(number, LONGEST_WAIT) {
+                break outcome;
+            }
+        };
+        let values = session.take_answer(number);
+        session.withdraw(number);
+        Some((outcome, values))
+    }
+
+    /// Makes the store of the vault `name` when it is not there yet, with the password the person chooses for it.
+    fn make_store(&self, library: &Guacara, name: &str, caller: Caller) -> Result<(), String> {
+        let said = |error: guacara::Error| plain(&error.to_string(), MAX_TEXT);
+        let mut unattended = caller.clone();
+        unattended.attended = false;
+        let stands = library.state(name, &unattended).map_err(said)?;
+        if stands.state != LockState::Locked || stands.takes_secret {
+            return Ok(());
+        }
+        let mut actions = stands.actions.into_iter();
+        let Some(form) = actions
+            .find(|action| action.name == SET_UP)
+            .and_then(|action| action.form)
+        else {
+            return Ok(());
+        };
+        let mut why = None;
+        for _ in 0..TRIES {
+            let title = format!("Choose a password for the new vault {name}");
+            let detail =
+                "It is made to keep the password you typed, and opens with this one from now on";
+            let detail = why.as_deref().unwrap_or(detail);
+            let mut question = Question::new(word::PASSWORD, &title).detail(detail);
+            question.schema = Some(form.clone());
+            let values = match self.put(question) {
+                Some((word::ANSWERED, values)) => values,
+                _ => return Err(format!("no password was chosen for the vault {name}")),
+            };
+            let mut acting = Acting::default();
+            SET_UP.clone_into(&mut acting.action);
+            acting.input = Some(values.into());
+            acting.caller = caller.clone();
+            let made = library.act(name, acting, &caller).map_err(said)?;
+            if made.outcome.is_done() {
+                return Ok(());
+            }
+            why = made.why.map(|why| plain(&why, MAX_TEXT));
+        }
+        Err(why.unwrap_or_else(|| format!("the vault {name} was not made")))
+    }
+}
 
 impl Asker for Unlocks {
     fn ask(&self, ask: Ask) -> Asked {
-        let Some(session) = self.0.upgrade() else {
-            return Asked::Nobody;
-        };
         let one = Question::new(word::PASSWORD, &ask.title);
         let whole = TryAsRef::<Map>::try_as_ref(&ask.wants)
             .and_then(|schema| TryAsRef::<str>::try_as_ref(schema.get("type")?));
@@ -711,18 +952,10 @@ impl Asker for Unlocks {
             // Nothing this asks for needs a yes.
             _ => return Asked::Nobody,
         };
-        let mut question = question.detail(&format!("The vault {} is locked", ask.instance));
-        question.time_ms = self.1;
-        let Some(number) = session.put_for(question, self.2.as_ref()) else {
+        let question = question.detail(&format!("The vault {} is locked", ask.instance));
+        let Some((outcome, values)) = self.put(question) else {
             return Asked::Cancelled;
         };
-        let outcome = loop {
-            if let Some(outcome) = session.outcome(number, LONGEST_WAIT) {
-                break outcome;
-            }
-        };
-        let values = session.take_answer(number);
-        session.withdraw(number);
         match outcome {
             word::ANSWERED if whole => Asked::Answered(values.into()),
             word::ANSWERED => match values.get(SECRET) {
@@ -745,7 +978,12 @@ pub(crate) fn look_up(
     question: &Question,
     from: Option<Arc<Relayed>>,
 ) {
-    let Some((purpose, field)) = asks_for(question) else {
+    if question.again {
+        keeper.forget_tried();
+    } else if let Some(reply) = keeper.give_typed(question) {
+        return session.fill(number, reply);
+    }
+    let Some((purpose, field)) = asks_for(question).filter(|_| keeper.may_hold(question)) else {
         return session.hand_over(number, Offered::default());
     };
     let library = match keeper.vaults.library() {
@@ -824,12 +1062,13 @@ pub(crate) fn keep_typed(session: &Arc<Session>, keeper: &Keeper, from: Option<A
     if new.is_empty() {
         return;
     }
+    let asks = Unlocks(Arc::downgrade(session), None, from);
     let library = match keeper.vaults.library() {
-        Ok(library) => library.with_asker(Unlocks(Arc::downgrade(session), None, from)),
+        Ok(library) => library.with_asker(asks.clone()),
         Err(why) => return session.notice(format!("the password was not kept: {why}")),
     };
     for given in &new {
-        if let Err(why) = keeper.keep(&library, given) {
+        if let Err(why) = keeper.keep(&library, given, &asks) {
             session.notice(format!("the password was not kept: {why}"));
         }
     }
@@ -877,6 +1116,8 @@ mod tests {
             references: BTreeMap::new(),
             given: Mutex::default(),
             new: Mutex::default(),
+            tried: Mutex::default(),
+            again: AtomicBool::new(false),
         }
     }
 
@@ -934,6 +1175,8 @@ mod tests {
     }
 
     const AWAY: &str = "away";
+    /// Another program's item, of no kind.
+    const THEIRS: &str = "theirs";
 
     #[derive(Default, ToValue, FromValue, Schema)]
     #[map(default)]
@@ -972,6 +1215,11 @@ mod tests {
             if self.0.kind == AWAY {
                 return Err(ProviderError::refused("it is away"));
             }
+            if self.0.kind == THEIRS {
+                let mut info = ItemInfo::new(looking.item, "");
+                info.foreign = true;
+                return Ok(Looked::of(info));
+            }
             Ok(Looked::of(ItemInfo::new(
                 looking.item,
                 self.0.kind.as_str(),
@@ -985,10 +1233,124 @@ mod tests {
     fn what_a_vault_does_not_say_the_kind_of_is_not_given() {
         let keeper = keeper(For::Named(Vec::new()));
         let read = |kind: &str| keeper.read(&told(kind), "secret:home/box#password");
-        assert_eq!(read("login").unwrap().expose(), "held");
+        for kind in ["login", THEIRS] {
+            assert_eq!(read(kind).unwrap().expose(), "held", "{kind}");
+        }
         for kind in ["", AWAY, SESSION] {
             assert!(!read(kind).unwrap_err().contains("held"), "{kind}");
         }
+    }
+
+    /// What the vaults of `text` are with those that are there without a table: by name, whether each is one of these.
+    fn with_built_in(text: &str) -> (Vaults, tempfile::TempDir) {
+        let folder = tempfile::tempdir().unwrap();
+        let config = folder.path().join("bohio-app.cfg");
+        std::fs::write(&config, text).unwrap();
+        let mut vaults = Vaults::new(Some(config));
+        vaults.with_built_in = true;
+        (vaults, folder)
+    }
+
+    fn outlined(vaults: &Vaults) -> Vec<(String, bool)> {
+        let rows = vaults.outline().unwrap().vaults;
+        rows.into_iter()
+            .map(|row| (row.name, row.built_in))
+            .collect()
+    }
+
+    #[test]
+    fn a_local_vault_and_the_systems_are_there_without_a_table() {
+        let named = |names: &[(&str, bool)]| -> Vec<(String, bool)> {
+            let names = names.iter();
+            names
+                .map(|(name, own)| ((*name).to_owned(), *own))
+                .collect()
+        };
+        let (vaults, folder) = with_built_in("");
+        assert_eq!(
+            outlined(&vaults),
+            named(&[("local", true), ("system", true)])
+        );
+        // Its file is made when it is first needed.
+        let local = vaults.vault("local").unwrap();
+        assert_eq!(local.state, crate::model::VaultState::Locked);
+        assert_eq!(local.actions[0].name, SET_UP);
+        assert_eq!(local.places, [LOCAL]);
+        assert!(!folder.path().join(LOCAL_FILE).exists());
+
+        // A change of one is a table of that name, and without it the built-in one is back.
+        let form = vaults.settings("local").unwrap();
+        let saving = crate::model::VaultSaving {
+            was: Some("local".to_owned()),
+            name: "local".to_owned(),
+            provider: form.provider,
+            settings: Some(form.settings),
+            revision: form.revision,
+            ..crate::model::VaultSaving::default()
+        };
+        vaults.save(&saving).unwrap();
+        assert_eq!(outlined(&vaults)[0], ("local".to_owned(), false));
+        let revision = vaults.outline().unwrap().revision;
+        vaults.remove("local", &revision, false).unwrap();
+        assert_eq!(outlined(&vaults)[0], ("local".to_owned(), true));
+
+        let (vaults, _folder) = with_built_in("system_vault = false\n");
+        assert_eq!(outlined(&vaults), named(&[("local", true)]));
+        // A file that was chosen names all there are.
+        let mut vaults = with_built_in("").0;
+        vaults.with_built_in = false;
+        assert!(outlined(&vaults).is_empty());
+    }
+
+    #[test]
+    fn what_was_typed_and_right_answers_the_same_question_again() {
+        let mut first = keeper(For::Named(Vec::new()));
+        first.vaults = Arc::new(Vaults::new(None));
+        let another = || {
+            let mut another = keeper(For::Named(Vec::new()));
+            another.vaults = Arc::clone(&first.vaults);
+            another
+        };
+        let two = [("username", "User name", false), ONE[0]];
+        let asks = |account: &str| password("password", "pve:8006", account, ONE);
+        let typed = |text: &str| -> BTreeMap<String, Value> {
+            let fields = [("username", " root@pam "), ("password", text)];
+            let fields = fields.into_iter();
+            fields
+                .map(|(name, value)| (name.to_owned(), Value::from(value)))
+                .collect()
+        };
+        let both = password("password", "pve:8006", "", &two);
+        first.typed(&both, &typed("held"));
+        assert!(
+            !another().may_know(&asks("root@pam")),
+            "it was not right yet"
+        );
+        first.let_in();
+
+        let second = another();
+        assert!(second.may_know(&asks("root@pam")));
+        assert!(!second.may_know(&asks("ana@pam")));
+        assert!(!second.may_know(&password("password", "other:8006", "root@pam", ONE)));
+        let given = second.give_typed(&both).unwrap().values.unwrap();
+        let text = |name: &str| {
+            TryAsRef::<str>::try_as_ref(&given[name])
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(
+            (text("username"), text("password")),
+            ("root@pam".into(), "held".into())
+        );
+        assert!(second.give_typed(&both).is_none(), "once for a session");
+        second.let_in();
+        drop(second);
+
+        // One that ends without having been right is not given a third time.
+        let third = another();
+        assert!(third.give_typed(&asks("root@pam")).is_some());
+        drop(third);
+        assert!(!another().may_know(&asks("root@pam")));
     }
 
     #[test]

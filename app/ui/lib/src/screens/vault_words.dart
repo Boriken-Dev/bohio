@@ -17,6 +17,12 @@ String standsIn(VaultRow row) => switch (row.state) {
   VaultState.broken => 'Cannot be used',
 };
 
+/// The vault a new password goes in when the person chose none.
+const localVault = 'local';
+
+/// The place of [choices] that a new password is kept in.
+String usualPlace(Choices choices) => choices.keepIn ?? localVault;
+
 String _span(int seconds) => switch (seconds) {
   1 => '1 second',
   < 120 => '$seconds seconds',

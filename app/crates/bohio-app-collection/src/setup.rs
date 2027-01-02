@@ -24,6 +24,8 @@ pub struct Setup {
     /// `[vault.NAME]`: the vaults a password is read from and kept in, by the name a reference (`secret:NAME/ITEM#FIELD`) says.
     #[map(default)]
     pub vault: BTreeMap<String, VaultTable>,
+    /// Whether this computer's own store is a vault, `system`, without a table of its own; it is when nothing is said.
+    pub system_vault: Option<bool>,
     /// Libraries, or folders of them, with providers of vaults that are not built in. A relative one is beside `bohio-app.cfg`.
     #[map(default)]
     pub vault_libraries: Vec<PathBuf>,
@@ -79,6 +81,7 @@ impl Setup {
             let nearer = Self::read(&file)?;
             setup.collection = nearer.collection.or(setup.collection);
             setup.escape = nearer.escape.or(setup.escape);
+            setup.system_vault = nearer.system_vault.or(setup.system_vault);
             setup.vault.extend(nearer.vault);
             setup.vault_libraries.extend(nearer.vault_libraries);
         }

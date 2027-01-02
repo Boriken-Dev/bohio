@@ -10,6 +10,7 @@ import '../core/core.dart';
 import 'password_row.dart';
 import 'record_actions.dart';
 import 'words.dart';
+import 'vault_words.dart';
 
 /// Lets a person fill in [record], a kept one or a new one, and keeps it. Completes with what was kept, or null.
 ///
@@ -513,6 +514,7 @@ class _RecordFormState extends State<_RecordForm> {
       vaults: vaults,
       reference: _draft.password,
       onChanged: _draft.usePassword,
+      usual: usualPlace(_draft.shelf.choices),
       name: name.isNotEmpty ? name : '${address ?? 'New ${now['kind']}'}',
       near: address as String?,
       account:

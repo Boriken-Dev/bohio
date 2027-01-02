@@ -48,6 +48,9 @@ class _ChooseState extends State<_Choose> {
   /// typed is looked for in what it said.
   final _found = <String, List<VaultLogin>>{};
   final _said = <String, String>{};
+
+  /// What the vaults that each leads to did not say, a line for each.
+  final _shut = <String, List<String>>{};
   final _asked = <String>{};
 
   @override
@@ -74,16 +77,25 @@ class _ChooseState extends State<_Choose> {
   }
 
   Future<void> _list(String vault) async {
-    List<VaultLogin>? found;
+    VaultLogins? found;
     String? said;
     try {
-      found = (await widget.vaults.logins(vault)).logins;
+      found = await widget.vaults.logins(vault);
+      said = found.why;
     } on VaultRefusal catch (refusal) {
       said = refusal.words;
     }
     if (!mounted) return;
     setState(() {
-      if (found != null) _found[vault] = found;
+      if (found case VaultLogins(:final logins, :final shut)) {
+        _found[vault] = logins;
+        _shut[vault] = [
+          for (final VaultShut(:name, :state) in shut ?? const <VaultShut>[])
+            state == VaultState.locked
+                ? '$name of $vault is locked. It is opened where it is shared from.'
+                : '$name of $vault cannot be read now.',
+        ];
+      }
       if (said != null) _said[vault] = said;
     });
   }
@@ -91,8 +103,14 @@ class _ChooseState extends State<_Choose> {
   /// What holds every word that is typed: what is for this machine first, then by name.
   List<({VaultRow row, VaultLogin login})> _matches() {
     final words = _query.text.toLowerCase().split(' ');
-    bool near(VaultLogin login) =>
-        widget.host != null && login.hosts.contains(widget.host);
+    bool near(VaultLogin login) => switch (widget.host) {
+      null => false,
+      final host =>
+        login.hosts.contains(host) ||
+            // All another program's item says of its machine is its name.
+            ((login.foreign ?? false) &&
+                login.title.toLowerCase().contains(host.toLowerCase())),
+    };
     bool holds(VaultLogin login) {
       final text = [
         login.title,
@@ -109,6 +127,11 @@ class _ChooseState extends State<_Choose> {
     ]..sort((a, b) {
       final (first, second) = (near(a.login), near(b.login));
       if (first != second) return first ? -1 : 1;
+      final (theirs, others) = (
+        a.login.foreign ?? false,
+        b.login.foreign ?? false,
+      );
+      if (theirs != others) return theirs ? 1 : -1;
       return a.login.title.toLowerCase().compareTo(b.login.title.toLowerCase());
     });
   }
@@ -125,7 +148,7 @@ class _ChooseState extends State<_Choose> {
       ];
       final found = _matches();
       final waits =
-          _asked.length > _found.length + _said.length ||
+          _asked.length > {..._found.keys, ..._said.keys}.length ||
           _board.asked.isNotEmpty ||
           _board.rows == null;
       return ShellDialog(
@@ -165,6 +188,8 @@ class _ChooseState extends State<_Choose> {
                   ),
                 ),
               ),
+            for (final line in _shut.values.expand((lines) => lines))
+              Text(oneLine(line), style: TextStyle(color: look.muted)),
             for (final row in closed)
               Row(
                 spacing: look.gap,
@@ -194,7 +219,8 @@ class _ChooseState extends State<_Choose> {
     final told = [
       ?login.account,
       ...login.hosts.take(2),
-      login.vault ?? row.name,
+      login.vault == null ? row.name : '${row.name}/${login.vault}',
+      if (login.foreign ?? false) 'of another program',
     ];
     return ListTile(
       dense: true,

@@ -21,6 +21,13 @@
       ],
       "description": "Whether the vaults are locked when the system is locked or goes to sleep; absent, they are."
     },
+    "keep_in": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Where a new password is kept when the person says no other place: a vault's name, or `NAME/OTHER`; absent, in `local`."
+    },
     "terminal_size": {
       "type": [
         "integer",

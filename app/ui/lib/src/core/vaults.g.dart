@@ -94,6 +94,7 @@ final class VaultRow {
     this.locksIn,
     required this.actions,
     this.fixed,
+    this.builtIn,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -118,6 +119,7 @@ final class VaultRow {
       locksIn: g.optional<int?>(map, 'locks_in', path, g.nullable(g.readInt)),
       actions: g.required(map, 'actions', path, g.listOf(VaultAction.fromDart)),
       fixed: g.optional<String?>(map, 'fixed', path, g.nullable(g.readString)),
+      builtIn: g.optional(map, 'built_in', path, g.readBool),
     );
   }
 
@@ -160,6 +162,9 @@ final class VaultRow {
   /// The system's file it comes from, when it does: it is then changed there and not here.
   final String? fixed;
 
+  /// Whether it is there without a table. A change of it writes one.
+  final bool? builtIn;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'name': name,
@@ -175,6 +180,7 @@ final class VaultRow {
     'locks_in': ?locksIn,
     'actions': [for (final x4 in actions) x4.toDart()],
     'fixed': ?fixed,
+    'built_in': ?builtIn,
   };
 
   /// This as a value.
@@ -196,7 +202,8 @@ final class VaultRow {
           g.equal(places, other.places) &&
           g.equal(locksIn, other.locksIn) &&
           g.equal(actions, other.actions) &&
-          g.equal(fixed, other.fixed);
+          g.equal(fixed, other.fixed) &&
+          g.equal(builtIn, other.builtIn);
 
   @override
   int get hashCode => g.hashAll([
@@ -214,6 +221,7 @@ final class VaultRow {
     locksIn,
     actions,
     fixed,
+    builtIn,
   ]);
 
   @override
@@ -230,7 +238,8 @@ final class VaultRow {
       'places: $places, '
       'locksIn: $locksIn, '
       'actions: $actions, '
-      'fixed: $fixed)';
+      'fixed: $fixed, '
+      'builtIn: $builtIn)';
 }
 
 enum VaultState {
@@ -834,6 +843,7 @@ final class VaultLogin {
     this.account,
     required this.hosts,
     this.vault,
+    this.foreign,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -855,6 +865,7 @@ final class VaultLogin {
       ),
       hosts: g.required(map, 'hosts', path, g.listOf(g.readString)),
       vault: g.optional<String?>(map, 'vault', path, g.nullable(g.readString)),
+      foreign: g.optional(map, 'foreign', path, g.readBool),
     );
   }
 
@@ -873,6 +884,9 @@ final class VaultLogin {
   /// The vault it is in, where the one that was asked leads to others.
   final String? vault;
 
+  /// Whether another program keeps it there, and nothing says what it is for.
+  final bool? foreign;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'reference': reference,
@@ -880,6 +894,7 @@ final class VaultLogin {
     'account': ?account,
     'hosts': hosts,
     'vault': ?vault,
+    'foreign': ?foreign,
   };
 
   /// This as a value.
@@ -893,7 +908,8 @@ final class VaultLogin {
           g.equal(title, other.title) &&
           g.equal(account, other.account) &&
           g.equal(hosts, other.hosts) &&
-          g.equal(vault, other.vault);
+          g.equal(vault, other.vault) &&
+          g.equal(foreign, other.foreign);
 
   @override
   int get hashCode => g.hashAll([
@@ -903,6 +919,7 @@ final class VaultLogin {
     account,
     hosts,
     vault,
+    foreign,
   ]);
 
   @override
@@ -911,12 +928,70 @@ final class VaultLogin {
       'title: $title, '
       'account: $account, '
       'hosts: $hosts, '
-      'vault: $vault)';
+      'vault: $vault, '
+      'foreign: $foreign)';
+}
+
+final class VaultShut {
+  const VaultShut({
+    required this.name,
+    required this.state,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory VaultShut.fromValue(guatiao.Ref value) =>
+      VaultShut.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory VaultShut.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return VaultShut(
+      name: g.required(map, 'name', path, g.readString),
+      state: g.required(map, 'state', path, VaultState.fromDart),
+    );
+  }
+
+  /// Its name there.
+  final String name;
+
+  /// How it stands.
+  final VaultState state;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'name': name,
+    'state': state.wire,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultShut &&
+          g.equal(name, other.name) &&
+          g.equal(state, other.state);
+
+  @override
+  int get hashCode => g.hashAll([
+    VaultShut,
+    name,
+    state,
+  ]);
+
+  @override
+  String toString() =>
+      'VaultShut(name: $name, '
+      'state: $state)';
 }
 
 final class VaultLogins {
   const VaultLogins({
     required this.logins,
+    this.shut,
+    this.why,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -929,15 +1004,25 @@ final class VaultLogins {
     final map = g.readMap(plain, path);
     return VaultLogins(
       logins: g.required(map, 'logins', path, g.listOf(VaultLogin.fromDart)),
+      shut: g.optional(map, 'shut', path, g.listOf(VaultShut.fromDart)),
+      why: g.optional<String?>(map, 'why', path, g.nullable(g.readString)),
     );
   }
 
   /// One each.
   final List<VaultLogin> logins;
 
+  /// The vaults it leads to whose logins are not among them.
+  final List<VaultShut>? shut;
+
+  /// Why there may be more than these, when it stopped saying.
+  final String? why;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'logins': [for (final x20 in logins) x20.toDart()],
+    if (shut case final v?) 'shut': [for (final x21 in v) x21.toDart()],
+    'why': ?why,
   };
 
   /// This as a value.
@@ -947,17 +1032,23 @@ final class VaultLogins {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is VaultLogins &&
-          g.equal(logins, other.logins);
+          g.equal(logins, other.logins) &&
+          g.equal(shut, other.shut) &&
+          g.equal(why, other.why);
 
   @override
   int get hashCode => g.hashAll([
     VaultLogins,
     logins,
+    shut,
+    why,
   ]);
 
   @override
   String toString() =>
-      'VaultLogins(logins: $logins)';
+      'VaultLogins(logins: $logins, '
+      'shut: $shut, '
+      'why: $why)';
 }
 
 final class VaultActing {

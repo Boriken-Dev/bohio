@@ -421,6 +421,8 @@ pub struct Choices {
     pub unlock: Option<String>,
     /// Whether the vaults are locked when the system is locked or goes to sleep; absent, they are.
     pub lock_with_system: Option<bool>,
+    /// Where a new password is kept when the person says no other place: a vault's name, or `NAME/OTHER`; absent, in `local`.
+    pub keep_in: Option<String>,
     /// How large a terminal's letters are, in logical pixels; absent, as large as the app draws them.
     pub terminal_size: Option<u16>,
     /// Whether Ctrl+V goes to the program in a terminal, instead of pasting; absent, it pastes.
@@ -448,6 +450,7 @@ impl Default for Choices {
             keep_history: true,
             unlock: None,
             lock_with_system: None,
+            keep_in: None,
             terminal_size: None,
             ctrl_v_typed: None,
             lines_unasked: None,

@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A login that a vault already holds can be chosen where a password is asked, and in the form and the menu of a connection, a host, a folder
   or a profile: what is in a host or a folder uses its password. A password is kept in
   a vault of the Guácara app too, in the one the person picks.
+- Two vaults are there without being set up: `local`, a sealed file where new passwords go and that is made when the first one is kept,
+  and `system`, this computer's own store with what other programs keep there. The settings choose another vault for new passwords.
+- A password that was typed and was right is not asked for again by the same machine until the app ends or the vaults are locked: one typed
+  for a Proxmox VE search opens the machines it finds.
 - A Proxmox VE cluster is signed in to with an account and its password (`root@pam`), and its second factor, or with an API token. What the
   source signs in with, a login of a vault too, also opens the machines it finds there.
 - The hosts of `~/.ssh/config`, or of another file like it, are looked for as machines on the network are, and open as it says: with their

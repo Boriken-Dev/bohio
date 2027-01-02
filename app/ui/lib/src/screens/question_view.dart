@@ -135,6 +135,9 @@ class _FillState extends State<_Fill> {
   /// The vault the answer is to be kept in.
   String? _keepIn;
 
+  /// Whether the other vaults are shown beside the usual one.
+  var _others = false;
+
   @override
   void initState() {
     super.initState();
@@ -218,7 +221,10 @@ class _FillState extends State<_Fill> {
               icon: const Icon(Icons.vpn_key_outlined),
               label: const Text('Use a login from a vault'),
             ),
-          for (final vault in widget.question.vaults)
+          // The first is where new passwords go.
+          for (final vault in widget.question.vaults.take(
+            _others ? widget.question.vaults.length : 1,
+          ))
             CheckboxListTile(
               controlAffinity: ListTileControlAffinity.leading,
               contentPadding: EdgeInsets.zero,
@@ -227,6 +233,11 @@ class _FillState extends State<_Fill> {
               value: _keepIn == vault,
               onChanged: (on) =>
                   setState(() => _keepIn = on == true ? vault : null),
+            ),
+          if (!_others && widget.question.vaults.length > 1)
+            TextButton(
+              onPressed: () => setState(() => _others = true),
+              child: const Text('Keep it in another vault'),
             ),
           if (widget.onVaults case final toVaults?
               when password && widget.question.vaults.isEmpty)

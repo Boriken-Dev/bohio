@@ -213,6 +213,12 @@ fn a_vault_that_stays_locked_or_holds_nothing_leaves_it_to_the_person() {
     answer(&opened, number, typed("password", PASSWORD));
     opened.until("it opens", |heard| heard.opened);
     closed(opened);
+    // What was typed would answer again.
+    app.core
+        .vaults()
+        .expect("used")
+        .lock(VAULT)
+        .expect("it locks");
 
     // A password somebody wrote in place of a reference is neither used nor said.
     let id = keep(&app, &server, Some("hunter2"));
@@ -407,6 +413,54 @@ fn a_password_that_was_typed_is_kept_once_it_is_right() {
     next.until("it opens", |heard| heard.opened);
     assert!(next.heard.asked.is_empty(), "{:?}", next.heard);
     drop(folder);
+}
+
+#[test]
+fn a_password_that_was_typed_is_not_asked_for_again_until_a_vault_is_locked() {
+    let server = FakeSsh::start();
+    let (app, _folder) = app_with("something else");
+    let id = keep(&app, &server, None);
+    let mut opened = open(&app, &id);
+    trust(&mut opened);
+    let (number, _) = asked(&mut opened, 2);
+    answer(&opened, number, typed("password", PASSWORD));
+    opened.until("it opens", |heard| heard.opened);
+    closed(opened);
+
+    let mut next = open(&app, &id);
+    next.until("it opens", |heard| heard.opened);
+    assert!(next.heard.asked.is_empty(), "{:?}", next.heard);
+    assert!(kept(&app, &id).secrets.is_empty(), "it is written nowhere");
+    closed(next);
+
+    let vaults = app.core.vaults().expect("they are used");
+    vaults.lock(VAULT).expect("it locks");
+    let mut last = open(&app, &id);
+    asked(&mut last, 1);
+}
+
+#[test]
+fn a_vault_that_is_not_made_yet_is_made_when_a_password_is_to_be_kept() {
+    let server = FakeSsh::start();
+    let (app, folder, file) = managing("");
+    let text = format!(
+        "[vault.{VAULT}]\nprovider = \"file\"\ncreate = true\npath = '{}'\n",
+        folder.path().join("new.sealed").display()
+    );
+    std::fs::write(&file, text).expect("written");
+    let id = keep(&app, &server, None);
+    let mut opened = open(&app, &id);
+    trust(&mut opened);
+    let (number, _) = asked(&mut opened, 2);
+    assert_eq!(opened.heard.vaults, [VAULT]);
+    answer(&opened, number, typed("password", PASSWORD).kept_in(VAULT));
+    let (number, question) = asked(&mut opened, 3);
+    assert!(question.title.contains("new vault home"), "{question:?}");
+    answer(&opened, number, typed("password", MASTER));
+    opened.until("it is kept", |_| !kept(&app, &id).secrets.is_empty());
+    assert!(folder.path().join("new.sealed").exists());
+    let vaults = app.core.vaults().expect("they are used");
+    assert_eq!(names(vaults), [(VAULT.to_owned(), VaultState::Unlocked)]);
 }
 
 #[test]

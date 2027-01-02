@@ -11,6 +11,7 @@ final class Choices {
     this.keepHistory,
     this.unlock,
     this.lockWithSystem,
+    this.keepIn,
     this.terminalSize,
     this.ctrlVTyped,
     this.linesUnasked,
@@ -43,6 +44,12 @@ final class Choices {
         'lock_with_system',
         path,
         g.nullable(g.readBool),
+      ),
+      keepIn: g.optional<String?>(
+        map,
+        'keep_in',
+        path,
+        g.nullable(g.readString),
       ),
       terminalSize: g.optional<int?>(
         map,
@@ -100,6 +107,9 @@ final class Choices {
   /// Whether the vaults are locked when the system is locked or goes to sleep; absent, they are.
   final bool? lockWithSystem;
 
+  /// Where a new password is kept when the person says no other place: a vault's name, or `NAME/OTHER`; absent, in `local`.
+  final String? keepIn;
+
   /// How large a terminal's letters are, in logical pixels; absent, as large as the app draws them.
   final int? terminalSize;
 
@@ -132,6 +142,7 @@ final class Choices {
     'keep_history': ?keepHistory,
     'unlock': ?unlock,
     'lock_with_system': ?lockWithSystem,
+    'keep_in': ?keepIn,
     'terminal_size': ?terminalSize,
     'ctrl_v_typed': ?ctrlVTyped,
     'lines_unasked': ?linesUnasked,
@@ -153,6 +164,7 @@ final class Choices {
           g.equal(keepHistory, other.keepHistory) &&
           g.equal(unlock, other.unlock) &&
           g.equal(lockWithSystem, other.lockWithSystem) &&
+          g.equal(keepIn, other.keepIn) &&
           g.equal(terminalSize, other.terminalSize) &&
           g.equal(ctrlVTyped, other.ctrlVTyped) &&
           g.equal(linesUnasked, other.linesUnasked) &&
@@ -169,6 +181,7 @@ final class Choices {
     keepHistory,
     unlock,
     lockWithSystem,
+    keepIn,
     terminalSize,
     ctrlVTyped,
     linesUnasked,
@@ -185,6 +198,7 @@ final class Choices {
       'Choices(keepHistory: $keepHistory, '
       'unlock: $unlock, '
       'lockWithSystem: $lockWithSystem, '
+      'keepIn: $keepIn, '
       'terminalSize: $terminalSize, '
       'ctrlVTyped: $ctrlVTyped, '
       'linesUnasked: $linesUnasked, '

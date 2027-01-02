@@ -16,6 +16,8 @@ class VaultRowView extends StatelessWidget {
     required this.onAction,
     required this.onEdit,
     required this.onRemove,
+    required this.usual,
+    required this.onUsual,
   });
 
   final VaultRow row;
@@ -25,6 +27,13 @@ class VaultRowView extends StatelessWidget {
 
   final VoidCallback onOpen, onLock, onEdit, onRemove;
   final ValueChanged<VaultAction> onAction;
+
+  /// The place a new password is kept in, and told the one it is to be.
+  final String usual;
+  final ValueChanged<String> onUsual;
+
+  /// Where in this one a password can be kept.
+  List<String> get _places => row.places ?? const [];
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +79,17 @@ class VaultRowView extends StatelessWidget {
               ),
               if (row.why case final why?) Text(sentence(why), style: muted),
             ],
+            if (_places.contains(usual))
+              Text(switch (usual.split('/')) {
+                [_, ...final within] when within.isNotEmpty =>
+                  'New passwords are kept here, in ${within.join('/')}.',
+                _ => 'New passwords are kept here.',
+              }, style: muted),
+            if (row.builtIn ?? false)
+              Text(switch (row.provider) {
+                'system' => 'What this computer keeps for its programs, and what you keep there.',
+                _ => 'A file of this app, opened with a password you choose when it is made.',
+              }, style: muted),
             if (row.fixed case final file?)
               Text(
                 'It is set in the system’s file, $file, and changed there.',
@@ -92,10 +112,21 @@ class VaultRowView extends StatelessWidget {
                 onPressed: () => onAction(action),
                 child: Text(action.title),
               ),
+            for (final place in _places)
+              if (place != usual)
+                TextButton(
+                  onPressed: () => onUsual(place),
+                  child: Text(
+                    place == row.name
+                        ? 'Keep new passwords here'
+                        : 'Keep new passwords in ${place.substring(row.name.length + 1)}',
+                  ),
+                ),
           ],
           if (row.fixed == null) ...[
             TextButton(onPressed: onEdit, child: const Text('Edit')),
-            TextButton(onPressed: onRemove, child: const Text('Remove')),
+            if (!(row.builtIn ?? false))
+              TextButton(onPressed: onRemove, child: const Text('Remove')),
           ],
         ],
       ),

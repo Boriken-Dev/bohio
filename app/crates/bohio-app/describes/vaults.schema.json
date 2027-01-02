@@ -144,6 +144,11 @@
             "null"
           ],
           "description": "The system's file it comes from, when it does: it is then changed there and not here."
+        },
+        "built_in": {
+          "type": "boolean",
+          "description": "Whether it is there without a table. A change of it writes one.",
+          "default": false
         }
       },
       "additionalProperties": false,
@@ -390,6 +395,11 @@
             "null"
           ],
           "description": "The vault it is in, where the one that was asked leads to others."
+        },
+        "foreign": {
+          "type": "boolean",
+          "description": "Whether another program keeps it there, and nothing says what it is for.",
+          "default": false
         }
       },
       "additionalProperties": false,
@@ -397,6 +407,24 @@
         "reference",
         "title",
         "hosts"
+      ]
+    },
+    "VaultShut": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its name there."
+        },
+        "state": {
+          "$ref": "#/$defs/VaultState",
+          "description": "How it stands."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "state"
       ]
     },
     "VaultLogins": {
@@ -408,6 +436,21 @@
             "$ref": "#/$defs/VaultLogin"
           },
           "description": "One each."
+        },
+        "shut": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultShut"
+          },
+          "description": "The vaults it leads to whose logins are not among them.",
+          "default": []
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why there may be more than these, when it stopped saying."
         }
       },
       "additionalProperties": false,

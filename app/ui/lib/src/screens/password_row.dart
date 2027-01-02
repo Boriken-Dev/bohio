@@ -15,6 +15,7 @@ class PasswordRow extends StatefulWidget {
     required this.reference,
     required this.onChanged,
     required this.name,
+    required this.usual,
     this.near,
     this.account,
     this.inherited,
@@ -32,6 +33,9 @@ class PasswordRow extends StatefulWidget {
   /// What the record is called, the address it is at and the account it signs in to.
   final String name;
   final String? near, account;
+
+  /// The place a new password is kept in, unless the person picks another.
+  final String usual;
 
   /// Who gives it one when it has none of its own.
   final String? inherited;
@@ -95,6 +99,7 @@ class _PasswordRowState extends State<PasswordRow> {
       context,
       widget.vaults,
       name: widget.name,
+      usual: widget.usual,
       account: widget.account,
       replaces: widget.replaceable ? widget.reference : null,
     );

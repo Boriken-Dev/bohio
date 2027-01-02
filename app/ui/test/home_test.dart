@@ -1941,6 +1941,10 @@ void main() {
     );
     await tester.enterText(field, 'open-sesame');
     await tester.tap(find.text('Keep it in the vault home'));
+    await tester.pump();
+    expect(find.text('Keep it in the vault work'), findsNothing);
+    await tester.tap(find.text('Keep it in another vault'));
+    await tester.pump();
     await tester.tap(find.text('Keep it in the vault work'));
     await tester.pump();
     await tester.tap(find.text('Go on'));

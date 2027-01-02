@@ -16,6 +16,7 @@ import 'question_view.dart';
 import 'record_form.dart';
 import 'sharing_page.dart';
 import 'words.dart';
+import 'vault_words.dart';
 
 /// What can be done with a record, from its row and from its page.
 class RecordActions {
@@ -193,6 +194,7 @@ class RecordActions {
       context,
       sessions.core.vaults,
       name: record.name,
+      usual: usualPlace(_shelf.choices),
       account: record.toDart()['username'] as String?,
       replaces: shared ? null : held,
     );

@@ -10,30 +10,38 @@ import 'vault_board.dart';
 import 'vault_words.dart';
 
 /// Asks for the password of [name] and keeps it in a vault. Answers the reference to it; null when the person thought
-/// better of it. It takes the place of what [replaces] names in the same vault.
+/// better of it. It takes the place of what [replaces] names in the same vault, and goes in [usual] unless the person picks
+/// another.
 Future<String?> keepPassword(
   BuildContext context,
   Vaults vaults, {
   required String name,
+  required String usual,
   String? account,
   String? replaces,
 }) => showShellDialog<String>(
   context,
   maxWidth: 440,
-  builder: (_) =>
-      _Keep(vaults: vaults, name: name, account: account, replaces: replaces),
+  builder: (_) => _Keep(
+    vaults: vaults,
+    name: name,
+    usual: usual,
+    account: account,
+    replaces: replaces,
+  ),
 );
 
 class _Keep extends StatefulWidget {
   const _Keep({
     required this.vaults,
     required this.name,
+    required this.usual,
     required this.account,
     required this.replaces,
   });
 
   final Vaults vaults;
-  final String name;
+  final String name, usual;
   final String? account, replaces;
 
   @override
@@ -66,6 +74,7 @@ class _KeepState extends State<_Keep> {
         places
             .where((place) => before?.startsWith(_begins(place)) ?? false)
             .firstOrNull ??
+        places.where((place) => place == widget.usual).firstOrNull ??
         places.firstOrNull;
   }
 

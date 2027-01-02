@@ -172,9 +172,10 @@ impl Tables {
     }
 
     fn schema(&self) -> Result<RecordSchema, coqui_db::Error> {
-        RecordSchema::builder("bohio_app_collection", 5)
+        RecordSchema::builder("bohio_app_collection", 6)
             .oldest(4)
             .step(5, Step::add_column("choices", "announce"))
+            .step(6, Step::add_column("choices", "keep_in"))
             .table(&self.folders)
             .table(&self.hosts)
             .table(&self.connections)

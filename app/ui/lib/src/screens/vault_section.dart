@@ -142,7 +142,7 @@ class _VaultSettingsState extends State<VaultSettings> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _board,
+    listenable: Listenable.merge([_board, widget.sessions.shelf]),
     builder: (context, _) {
       final rows = _board.rows;
       return SettingsGroup(
@@ -170,6 +170,14 @@ class _VaultSettingsState extends State<VaultSettings> {
                     unawaited(actOnVault(context, _board, row.name, action)),
                 onEdit: () => unawaited(_change(row.name)),
                 onRemove: () => unawaited(_remove(row.name)),
+                usual: usualPlace(widget.sessions.shelf.choices),
+                onUsual: (place) => tryIt(
+                  context,
+                  () => widget.sessions.shelf.choose(
+                    'keep_in',
+                    place == localVault ? null : place,
+                  ),
+                ),
               ),
           SettingsSwitch(
             title: 'Lock them with the computer',

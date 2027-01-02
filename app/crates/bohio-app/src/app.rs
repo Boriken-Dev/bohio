@@ -1059,7 +1059,7 @@ impl Session {
             return self.give(number, reference);
         }
         let always = reply.always;
-        let keep = reply.keep_in.clone().zip(reply.values.clone());
+        let (place, values) = (reply.keep_in.clone(), reply.values.clone());
         let accepted = reply.values.as_ref().and_then(|values| {
             let accepted = values.get(Question::TRUSTED)?;
             TryAsRef::<str>::try_as_ref(accepted).map(str::to_owned)
@@ -1071,8 +1071,11 @@ impl Session {
         let answered = state.questions.answer(number, reply);
         let (question, from) = answered.ok_or(Error::NoQuestion)?;
         let (memory, keeper) = self.holds(from.as_deref());
-        if let (Some(keeper), Some((vault, values))) = (keeper, keep) {
-            keeper.note(&question, &vault, &values);
+        if let (Some(keeper), Some(values)) = (keeper, values) {
+            keeper.typed(&question, &values);
+            if let Some(vault) = place {
+                keeper.note(&question, &vault, &values);
+            }
         }
         let shown = question.identity;
         let trusted = shown.filter(|shown| {
@@ -1440,7 +1443,7 @@ impl Session {
         let from = state.questions.of(number);
         drop(state);
         let keeper = self.holds(from.as_deref()).1;
-        if !keeper.is_some_and(|keeper| keeper.may_know(&question)) {
+        if !keeper.is_some_and(|keeper| keeper.may_hold(&question)) {
             let why = "no login of a vault answers this question";
             return Err(Error::BadRequest(why.to_owned()));
         }
@@ -1500,11 +1503,13 @@ impl Session {
 
     /// What was typed let the person in, so what is to be kept is.
     pub(crate) fn let_in(&self) {
+        self.keeper.iter().for_each(Keeper::let_in);
         self.keep_typed(None);
     }
 
     /// The relay `relay` let the person in.
     pub(crate) fn let_in_relay(&self, relay: &Arc<Relayed>) {
+        relay.keeper.iter().for_each(Keeper::let_in);
         if relay.keeper.as_ref().is_some_and(Keeper::settle) {
             self.keep_typed(Some(Arc::clone(relay)));
         }
@@ -1536,6 +1541,7 @@ impl Session {
 
     /// As [`Session::let_in`], for one that connects again and again: what is kept may be given at the next.
     pub(crate) fn let_in_again(&self) {
+        self.keeper.iter().for_each(Keeper::let_in);
         if self.keeper.as_ref().is_some_and(Keeper::settle) {
             self.let_in();
         }

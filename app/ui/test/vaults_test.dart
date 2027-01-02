@@ -312,8 +312,61 @@ void main() {
         vault: 'attic',
       ),
       box,
-    ];
+    ].toList();
   }
+
+  testWidgets('a locked vault hides nothing of the open ones beside it', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      settings: false,
+      first: (core) {
+        leads(core);
+        core.vaults.shut['home'] = const [
+          VaultShut(name: 'cellar', state: VaultState.locked),
+        ];
+        core.vaults.holds['home']!.insert(
+          0,
+          const VaultLogin(
+            reference: 'secret:home/attic%2Fother:a#password',
+            title: 'A program of its own',
+            hosts: [],
+            vault: 'attic',
+            foreign: true,
+          ),
+        );
+        core.kept.put(
+          const Connection(id: 'b', name: 'B', scheme: 'ssh', address: 'x'),
+        );
+      },
+    );
+    await tap(tester, find.byTooltip('More for B'));
+    await tap(tester, find.text('Use a login from a vault'));
+    final titles = tester.widgetList<ListTile>(inDialog(find.byType(ListTile)));
+    expect(titles, hasLength(3));
+    expect((titles.last.title! as Text).data, 'A program of its own');
+    expect(inDialog(find.textContaining('cellar of home is locked')), findsOne);
+  });
+
+  testWidgets('the vault for new passwords is chosen in the settings', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      first: (core) {
+        two(core);
+        core.vaults.table['work']!.places = ['work/den'];
+        core.vaults.table['local'] = notMade()..places = ['local'];
+      },
+    );
+    expect(inRow('local', 'New passwords are kept here.'), findsOne);
+    await tap(tester, inRow('work', 'Keep new passwords in den'));
+    expect(core.kept.chosen.keepIn, 'work/den');
+    expect(inRow('work', 'New passwords are kept here, in den.'), findsOne);
+    await tap(tester, inRow('local', 'Keep new passwords here'));
+    expect(core.kept.chosen.keepIn, isNull);
+  });
 
   testWidgets('a login that a vault holds is chosen from the menu', (
     tester,

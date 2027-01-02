@@ -782,6 +782,9 @@ pub struct VaultRow {
     pub actions: Vec<VaultAction>,
     /// The system's file it comes from, when it does: it is then changed there and not here.
     pub fixed: Option<String>,
+    /// Whether it is there without a table. A change of it writes one.
+    #[map(default)]
+    pub built_in: bool,
 }
 
 /// The vaults of `bohio-app.cfg`.
@@ -885,6 +888,19 @@ pub struct VaultLogin {
     pub hosts: Vec<String>,
     /// The vault it is in, where the one that was asked leads to others.
     pub vault: Option<String>,
+    /// Whether another program keeps it there, and nothing says what it is for.
+    #[map(default)]
+    pub foreign: bool,
+}
+
+/// A vault that another one leads to, and that did not say what it holds.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VaultShut {
+    /// Its name there.
+    pub name: String,
+    /// How it stands.
+    pub state: VaultState,
 }
 
 /// The logins of a vault.
@@ -892,6 +908,11 @@ pub struct VaultLogin {
 pub struct VaultLogins {
     /// One each.
     pub logins: Vec<VaultLogin>,
+    /// The vaults it leads to whose logins are not among them.
+    #[map(default)]
+    pub shut: Vec<VaultShut>,
+    /// Why there may be more than these, when it stopped saying.
+    pub why: Option<String>,
 }
 
 /// Something to do to a vault.

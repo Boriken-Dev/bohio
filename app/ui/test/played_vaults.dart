@@ -155,10 +155,13 @@ class PlayedVaults implements Vaults {
   /// What [logins] finds, by the vault it is in.
   final holds = <String, List<VaultLogin>>{};
 
+  /// What the vaults it leads to did not say, by the vault.
+  final shut = <String, List<VaultShut>>{};
+
   @override
   Future<VaultLogins> logins(String name) async {
     asked.add('logins $name');
-    return VaultLogins(logins: holds[name] ?? const []);
+    return VaultLogins(logins: holds[name] ?? const [], shut: shut[name]);
   }
 
   @override

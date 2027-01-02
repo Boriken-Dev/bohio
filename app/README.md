@@ -102,8 +102,16 @@ the one in that folder is read and no other.
 collection = "D:/shared/connections.sqlite3"
 ```
 
-Passwords are kept in vaults, which the app reaches with the library of [Guácara](https://github.com/Boriken-Dev/guacara) and names in
-its own `bohio-app.cfg`. Settings, Vaults adds and changes them there, and the file can be written by hand too:
+Passwords are kept in vaults, which the app reaches with the library of [Guácara](https://github.com/Boriken-Dev/guacara). Two are there
+from the start:
+
+- `local`, a sealed file beside `bohio-app.cfg`, where new passwords go. The person chooses its password when the first one is kept.
+- `system`, this computer's own store (Credential Manager, the Keychain or the Secret Service), with what other programs keep there.
+  It is not there on a phone, and `system_vault = false` in `bohio-app.cfg` leaves it out.
+
+"Keep new passwords here" in Settings, Vaults sends new ones to another vault. More vaults are added and changed there, and
+`bohio-app.cfg` can be written by hand too. A `bohio-app.cfg` that was named with `--config` or `BOHIO_APP_CONFIG`, or is in
+`BOHIO_APP_HOME`, names all the vaults there are:
 
 ```toml
 [vault.home]
@@ -129,6 +137,9 @@ Renaming a vault offers to move what named it; removing one leaves its store and
   TLS, that is after it is trusted; where it proves nothing, as with telnet or VNC without TLS, the password goes to whatever
   answers at the address the connection names.
 - When it is wrong, or the machine asks something in words of its own, the person is asked.
+- A password that was typed and was right answers the same machine and account again, without being written anywhere, until the app
+  ends or a vault is locked, as all are with the computer. So what was typed for a Proxmox VE search opens the machines it found.
+- Of a vault that leads to others, such as `guacara`, the open ones are used while others are locked.
 - A locked vault asks for its password in the session. Without an answer the password of the machine is typed.
 
 ## Machines that other apps use
