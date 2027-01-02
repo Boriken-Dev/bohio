@@ -5,8 +5,8 @@ use std::process::ExitCode;
 use bohio_proto::info::Info;
 
 use super::{
-    CheckArgs, Command, ConfigAction, ConfigOption, HostsArgs, InfoArgs, gui, gui_helper, host,
-    mcp, output, remote, service,
+    CheckArgs, Command, ConfigAction, ConfigOption, HostsArgs, InfoArgs, git, gui, gui_helper,
+    host, mcp, output, remote, service,
 };
 use crate::config::{Environment, Found, discover};
 use crate::info;
@@ -33,6 +33,7 @@ pub(super) fn run(command: &Command, environment: &Environment) -> Result<ExitCo
         Command::Hosts(args) => done(hosts_command(args, environment)),
         Command::Gui(args) => done(gui::approve(args, environment)),
         Command::GuiHelper(args) => done(gui_helper::run(args, environment)),
+        Command::GitRemote(args) => git::helper(args, environment),
         Command::Mcp(args) => mcp::run(args, environment),
     }
 }

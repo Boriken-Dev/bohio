@@ -424,6 +424,7 @@ pub(super) fn run(args: &RemoteArgs, environment: &Environment) -> Result<ExitCo
             Ok(ExitCode::SUCCESS)
         }
         RemoteAction::Exec(exec) => exec_command(&*link, exec, &client),
+        RemoteAction::Git(args) => super::git::run(&*link, args, &client),
         RemoteAction::Read(read) if read.follow || read.follow_name => {
             follow_command(&*link, read, &client)
         }
@@ -2239,7 +2240,7 @@ fn sync_command(
 
 /// The exit status a finished program gives this command: 124 for a deadline, its code, `128` and the signal for one that
 /// ended it, else 1. A program's exit and a shell's are the same three facts.
-fn status_of(code: Option<i32>, signal: Option<i32>, timed_out: bool) -> ExitCode {
+pub(super) fn status_of(code: Option<i32>, signal: Option<i32>, timed_out: bool) -> ExitCode {
     let code = if timed_out {
         124
     } else if let Some(code) = code {

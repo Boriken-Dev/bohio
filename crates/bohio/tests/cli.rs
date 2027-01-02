@@ -1216,6 +1216,8 @@ fn host_with_peer(directory: &Path, name: &str) -> (PathBuf, String) {
             "/srv",
             "--program",
             "git",
+            "--git-read",
+            "/mirrors",
             "--connect",
             "db.lan:5432",
         ],
@@ -1232,7 +1234,15 @@ fn approve_without_add_replaces_the_grant_and_names_what_it_dropped() {
     let done = peer(&["approve", &who, "--allow", "exec"], &[&config]);
     assert_eq!(done.status.code(), Some(0), "{}", text(&done.stderr));
     let warning = text(&done.stderr);
-    for lost in ["info", "fs.read", "/srv", "git", "db.lan:5432", "--add"] {
+    for lost in [
+        "info",
+        "fs.read",
+        "/srv",
+        "git.read",
+        "/mirrors",
+        "db.lan:5432",
+        "--add",
+    ] {
         assert!(
             warning.contains(lost),
             "the warning names `{lost}`: {warning}"
@@ -1256,6 +1266,8 @@ fn approve_add_merges_into_the_grant_and_takes_nothing_away() {
             "exec",
             "--fs-root",
             "/data",
+            "--git-write",
+            "/pushed",
             "--program",
             "make",
             "--connect",
@@ -1279,6 +1291,8 @@ fn approve_add_merges_into_the_grant_and_takes_nothing_away() {
         "forward.connect",
         "/srv",
         "/data",
+        "/mirrors",
+        "/pushed",
         "git",
         "make",
         "db.lan:5432",

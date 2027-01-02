@@ -332,6 +332,26 @@ fn via(from: &Node, to: &Node, action: &[&str]) -> support::procs::Finished {
     support::procs::run(&args)
 }
 
+/// A remote named by a peer's id goes over the link the running node holds, which the host may have made.
+#[test]
+fn git_goes_over_the_link_a_host_dialed() {
+    let root = crate::support::private_dir::private_tempdir();
+    let (folder, work) = (root.path().join("git"), root.path().join("work"));
+    std::fs::create_dir(&folder).expect("made");
+    let grant = format!(
+        "allow = [\"git\"]\ngit = {{ write = [{}] }}\n",
+        toml_list(&folder)
+    );
+    let linked = linked(&grant, "");
+    let (host, controller) = (&linked.pair.host, &linked.pair.controller);
+    let (config, work) = (controller.config(), work.to_string_lossy());
+    support::git::work(&work, "a.txt", b"a");
+    let remote = format!("bohio::{}/a.git", host.id);
+    let pushed = ["-C", &work, "push", "--quiet", &remote, "main"];
+    support::git::ok(Some(&config), &pushed);
+    assert!(folder.join("a.git/HEAD").is_file());
+}
+
 fn toml_list(path: &std::path::Path) -> String {
     format!("'{}'", path.display())
 }

@@ -61,6 +61,7 @@ A stream's `open` carries a protocol token and metadata. A client ignores a toke
 | `bohio-power/1` | one power action or the state of a source | CBOR [`power-request`](#sources-console-power-media-and-infoaccess) | `power` and a source it reaches |
 | `bohio-media/1` | one virtual-media operation or the slots of a source | CBOR [`media-request`](#sources-console-power-media-and-infoaccess) | `media` and a source it reaches |
 | `bohio-vscode/1` | the VS Code server of the host: install it, start it, reach it | CBOR [`vscode-request`](#the-vs-code-server) | `vscode` |
+| `bohio-git/1` | one fetch from or push to a git repository of the host | CBOR [`git-request`](#git-repositories) | `git`, and a folder of its grant that holds the repository |
 | `bohio-machines/1` | the machines the host leads to, and each change to them | CBOR [`machines-request`](#machines-behind-a-host) | `machines` |
 | `bohio-machine/1` | a link of its own to one of those machines | CBOR [`machine-request`](#machines-behind-a-host) | `machines`, and that machine offered to the peer |
 | `bohio-machine-change/1` | one act on how those machines are reached and who may use them | empty | `machines`, and the right to that act at the application |
@@ -961,6 +962,28 @@ Errors are the usual codes: `denied` (no `vscode`, or the license was not accept
 `bad_request` (an upload that cannot be checked, a wrong digest), `not_found` (not installed: prepare it first), `busy` (`[vscode]
 max_servers`), `io` (a failed install or a server that would not start, with its log's last lines).
 
+## Git repositories
+
+`bohio-git/1` has the host serve one of its git repositories, for one fetch or one push. The open's metadata is the request; from there
+on the frames are those of `bohio-exec/1`, uncompressed: standard output and standard input are git's own pack protocol, standard error is
+what the host's git says to a person, and the exit ends the stream.
+
+```cddl
+git-request = { service: "upload-pack" / "receive-pack",   ; the host sends (a clone, a fetch) / the host receives (a push)
+                path: text,                               ; the repository, in the host's own path text
+                ? version: uint }                         ; git's wire protocol, 0 to 2; git's own choice when absent
+```
+
+The path is the repository's own folder (a bare repository, or the `.git` of a work tree). A whole path must lie in a folder the grant
+names; one that does not say where it begins is looked for in each of them, those the peer may push to first. Links are followed and what
+they lead to must lie in the same folder. A push to a path that holds nothing makes an empty bare repository there, in the first folder
+the peer may push to for a path that is not whole. Nothing else of the request reaches the git that is started: a request has no
+arguments, no environment and no working directory.
+
+Errors are the usual codes, as the stream's first frame: `denied` (no `git`, or a push where the peer may only fetch), `outside_root`,
+`not_found` (no repository there, or no git on the host), `bad_request`, `busy`, `unsupported` (`[execution] enabled = false`), `io` (the
+repository could not be made). `vectors/git.json` holds the requests.
+
 ## Machines behind a host
 
 A host can lead to other machines: it is then a gateway. The machine behind an id is a node like any other, and a peer uses it
@@ -1077,7 +1100,7 @@ A client reads `info` and adapts: it takes the path separator from `filesystem.s
 
 A link has two ends and no fixed roles: either side may open streams on it, and either may answer them. Which side dialed (the carrier's direction) decides nothing; a firewalled host can dial out and be controlled over the link it made. Each side hosts what it offers and controls what it opens:
 
-- **What a side offers a peer** is the `offers` of the `link/1` document that side answers: the protocol tokens for which that peer's current grant holds a permission (`bohio/1` for `info`, `fs.read` or `fs.write`; `bohio-exec/1` for `exec`; `bohio-shell/1` for `shell`; `bohio-read/1` and `bohio-hash/1` for `fs.read`; `bohio-write/1` for `fs.write`; `bohio-walk/1` and `bohio-search/1` for `fs.read`; `bohio-connect/1` and `tcp/1` for `forward.connect`; `bohio-listen/1` and `bohio-accept/1` for `forward.listen`; `bohio-gui/1` for `gui.view` or `gui.input`; `bohio-attach/1` for `session`; `bohio-power/1` for `power`; `bohio-media/1` for `media`; `bohio-vscode/1` for `vscode`; `bohio-machines/1` and `bohio-machine/1` for `machines`). A node that grants a peer nothing offers it nothing, and may still open streams on that peer.
+- **What a side offers a peer** is the `offers` of the `link/1` document that side answers: the protocol tokens for which that peer's current grant holds a permission (`bohio/1` for `info`, `fs.read` or `fs.write`; `bohio-exec/1` for `exec`; `bohio-shell/1` for `shell`; `bohio-read/1` and `bohio-hash/1` for `fs.read`; `bohio-write/1` for `fs.write`; `bohio-walk/1` and `bohio-search/1` for `fs.read`; `bohio-connect/1` and `tcp/1` for `forward.connect`; `bohio-listen/1` and `bohio-accept/1` for `forward.listen`; `bohio-gui/1` for `gui.view` or `gui.input`; `bohio-attach/1` for `session`; `bohio-power/1` for `power`; `bohio-media/1` for `media`; `bohio-vscode/1` for `vscode`; `bohio-git/1` for `git`; `bohio-machines/1` and `bohio-machine/1` for `machines`). A node that grants a peer nothing offers it nothing, and may still open streams on that peer.
 - **How a side learns its role** is by opening `link/1` on the link and reading the peer's `offers`. The intersection of those tokens and what the side wants to do is what it can do on that link; opening a token that is not offered is refused (a `Permission` failure), as it always was.
 - **Re-evaluation**: `offers` is computed each time the document is read, and admission is decided at every open and every `[link] recheck`, both from the peer's grants as they are then, so a grant added or removed on a live link changes the next document and ends what it no longer covers. Nothing is pushed to the peer.
 - **Nothing is stated on the wire** beyond `link/1`: there is no request for a role, and what a side asks for is only what it opens. A peer that is only a controller offers nothing and opens streams; a peer that is only a host offers its tokens and opens none; either can do both on one link.
@@ -1144,7 +1167,7 @@ The helper opens `bohio-gui-helper/1` with a `helper-hello`; the node lists the 
 
 ## Vectors
 
-`vectors/control.json`, `exec.json`, `shell.json`, `read.json`, `write.json`, `hash.json`, `walk.json`, `forward.json` (`bohio-connect/1`), `listen.json`, `accept.json`, `attach.json`, `search.json`, `gui.json`, `power.json`, `media.json` and `pair.json` (`bohio-pair/1`, the local pairing stream) hold one entry per message; `vectors/delta.json` holds the [rolling sums, a signature and a stream of steps](#deltas) in its own shape. Each file is:
+`vectors/control.json`, `exec.json`, `git.json`, `shell.json`, `read.json`, `write.json`, `hash.json`, `walk.json`, `forward.json` (`bohio-connect/1`), `listen.json`, `accept.json`, `attach.json`, `search.json`, `gui.json`, `power.json`, `media.json` and `pair.json` (`bohio-pair/1`, the local pairing stream) hold one entry per message; `vectors/delta.json` holds the [rolling sums, a signature and a stream of steps](#deltas) in its own shape. Each file is:
 
 ```json
 { "protocol": "bohio-exec/1", "encoding": "...", "vectors": [ { "name": "stdout", "direction": "host_to_client", "kind": "frame",

@@ -13,6 +13,7 @@ pub mod follow;
 pub mod forward;
 pub mod fs;
 pub mod gateway;
+pub mod git;
 pub mod gui;
 pub mod hash;
 pub mod keep;

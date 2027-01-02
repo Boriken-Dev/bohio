@@ -484,6 +484,16 @@ fn describe(grant: &Grant) -> String {
             .collect();
         text.push_str(&format!(" fs_roots={}", roots.join(",")));
     }
+    for (word, folders) in [
+        ("git_read", grant.git_read()),
+        ("git_write", grant.git_write()),
+    ] {
+        if !folders.is_empty() {
+            let folders = folders.iter().map(|folder| folder.display().to_string());
+            let folders: Vec<String> = folders.collect();
+            text.push_str(&format!(" {word}={}", folders.join(",")));
+        }
+    }
     if grant.restricts_programs() {
         text.push_str(" programs=listed");
         if !grant.env_names().is_empty() {
@@ -540,6 +550,18 @@ fn peer_list(args: &StatusArgs, environment: &Environment) -> Result<(), String>
     Ok(())
 }
 
+/// Whether the peer can write files of a repository that runs its hooks on the peer's pushes.
+fn writes_hooks(grant: &Grant) -> bool {
+    grant.allows(Permission::Git)
+        && grant.allows(Permission::FsWrite)
+        && grant.git_write().iter().any(|folder| {
+            let roots = grant.fs_roots().iter();
+            roots
+                .into_iter()
+                .any(|root| root.starts_with(folder) || folder.starts_with(root))
+        })
+}
+
 fn peer_approve(args: &ApproveArgs, environment: &Environment) -> Result<(), String> {
     let (found, data) = source(&args.config, environment)?;
     let id = parse_id(&args.id)?;
@@ -574,19 +596,26 @@ fn peer_approve(args: &ApproveArgs, environment: &Environment) -> Result<(), Str
     if !args.listen.is_empty() && !permissions.contains(&Permission::ForwardListen) {
         permissions.push(Permission::ForwardListen);
     }
+    let no_git = args.git_read.is_empty() && args.git_write.is_empty();
+    if !no_git && !permissions.contains(&Permission::Git) {
+        permissions.push(Permission::Git);
+    }
     let grant = (!permissions.is_empty()
         || !args.fs_root.is_empty()
         || !args.program.is_empty()
         || !args.connect.is_empty()
-        || !args.listen.is_empty())
-    .then(|| {
-        Grant::allowing(permissions)
-            .with_fs_roots(args.fs_root.iter().cloned())
-            .with_programs(args.program.iter().cloned())
-            .with_env(args.env.iter().cloned())
-            .with_connect(args.connect.iter().cloned())
-            .with_listen(args.listen.iter().cloned())
-    });
+        || !args.listen.is_empty()
+        || !no_git)
+        .then(|| {
+            Grant::allowing(permissions)
+                .with_fs_roots(args.fs_root.iter().cloned())
+                .with_git_read(args.git_read.iter().cloned())
+                .with_git_write(args.git_write.iter().cloned())
+                .with_programs(args.program.iter().cloned())
+                .with_env(args.env.iter().cloned())
+                .with_connect(args.connect.iter().cloned())
+                .with_listen(args.listen.iter().cloned())
+        });
     let approve = if args.add {
         peer::approve_adding
     } else {
@@ -610,6 +639,11 @@ fn peer_approve(args: &ApproveArgs, environment: &Environment) -> Result<(), Str
     })
     .map_err(|error| error.to_string())?
     .grant_for(&id.to_string());
+    if writes_hooks(&held) {
+        eprintln!(
+            "warning: {id} may write files in a folder it may push to: a hook it puts in a repository there runs as this node's account"
+        );
+    }
     let unlisted = args.add && !args.program.is_empty() && !held.restricts_programs();
     if !approved.dropped.is_empty() {
         eprintln!(
@@ -976,9 +1010,15 @@ fn announce(word: &str, bound: &str, certificate: Option<String>) {
 
 /// A grant as `bohio peer list` shows it in JSON.
 fn grant_json(grant: &Grant) -> serde_json::Value {
+    let texts = |folders: &[PathBuf]| -> Vec<String> {
+        let folders = folders.iter();
+        folders.map(|folder| folder.display().to_string()).collect()
+    };
     serde_json::json!({
+        "git_read": texts(grant.git_read()),
+        "git_write": texts(grant.git_write()),
         "allow": grant.permissions().map(Permission::name).collect::<Vec<_>>(),
-        "fs_roots": grant.fs_roots().iter().map(|root| root.display().to_string()).collect::<Vec<_>>(),
+        "fs_roots": texts(grant.fs_roots()),
         "programs": grant.restricts_programs().then_some("listed"),
         "env": grant.env_names(),
         "connect": grant.forward().connect(),

@@ -10,6 +10,7 @@ pub mod exec;
 pub mod forward;
 pub mod fs;
 pub mod gateway;
+pub mod git;
 pub mod gui;
 pub mod hash;
 pub mod info;
@@ -67,6 +68,8 @@ pub mod protocol {
     pub const MEDIA: &str = "bohio-media/1";
     /// The VS Code server of the host: install it, start it, and reach it, one stream for each operation.
     pub const VSCODE: &str = "bohio-vscode/1";
+    /// One fetch from or push to a git repository of the host.
+    pub const GIT: &str = "bohio-git/1";
     /// The machines the host leads to, and each change to them.
     pub const MACHINES: &str = "bohio-machines/1";
     /// One machine the host leads to: one answer, then a link of its own to that machine's node.

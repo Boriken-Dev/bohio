@@ -27,7 +27,7 @@ use bohio_proto::protocol;
 use crate::policy::{Grant, Permission};
 
 /// The protocols a host serves, each with the permissions of which a peer needs at least one to open it.
-pub const PROTOCOLS: [(&str, &[Permission]); 20] = [
+pub const PROTOCOLS: [(&str, &[Permission]); 21] = [
     (
         protocol::CONTROL,
         &[
@@ -53,6 +53,7 @@ pub const PROTOCOLS: [(&str, &[Permission]); 20] = [
     (protocol::POWER, &[Permission::Power]),
     (protocol::MEDIA, &[Permission::Media]),
     (protocol::VSCODE, &[Permission::Vscode]),
+    (protocol::GIT, &[Permission::Git]),
     (protocol::MACHINES, &[Permission::Machines]),
     (protocol::MACHINE, &[Permission::Machines]),
     (protocol::MACHINE_CHANGE, &[Permission::Machines]),
@@ -765,6 +766,7 @@ pub fn covers(grant: &Grant, protocol: &str, metadata: &[u8]) -> bool {
     match protocol {
         protocol::EXEC => crate::exec::covers(grant, metadata),
         protocol::SHELL => crate::shell::covers(grant, metadata),
+        protocol::GIT => crate::git::covers(grant, metadata),
         protocol::READ => crate::fs::covers_read(grant, metadata),
         protocol::WRITE => crate::fs::covers_write(grant, metadata),
         protocol::CONNECT => crate::forward::covers(grant, metadata),

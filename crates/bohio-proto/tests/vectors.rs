@@ -23,6 +23,7 @@ use bohio_proto::fs::{
     Ready as WriteReady, SignatureBatch, Timestamp, Truncated, WriteDone, WriteInput, WriteItem,
     WriteMode, WriteOutput, WriteRequest,
 };
+use bohio_proto::git::{self, GitRequest};
 use bohio_proto::gui::{
     Ack, ApproveInput, ApproveOutput, Button, ButtonAction, ClipboardAsk, ClipboardFetch,
     ClipboardFormat, ClipboardGet, ClipboardHeader, ClipboardHolds, ClipboardPart, ClipboardPut,
@@ -3320,10 +3321,21 @@ fn pair_cases() -> Vec<Case> {
     ]
 }
 
+fn git_cases() -> Vec<Case> {
+    let fetch = GitRequest::new(git::Service::UploadPack, "team/site.git");
+    let mut push = GitRequest::new(git::Service::ReceivePack, "/srv/git/site.git");
+    push.version = Some(2);
+    vec![
+        message("open_fetch", OPEN, "open", "git.GitRequest", &fetch),
+        message("open_push", OPEN, "open", "git.GitRequest", &push),
+    ]
+}
+
 fn files() -> Vec<(&'static str, &'static str, Vec<Case>)> {
     vec![
         ("control.json", "bohio/1", control()),
         ("exec.json", "bohio-exec/1", exec_cases()),
+        ("git.json", "bohio-git/1", git_cases()),
         ("shell.json", "bohio-shell/1", shell_cases()),
         ("read.json", "bohio-read/1", read_cases()),
         ("write.json", "bohio-write/1", write_cases()),
@@ -3362,6 +3374,7 @@ fn decode_error(ty: &str, bytes: &[u8]) -> Result<(), Error> {
         "control.Response" => decode::<Response>(bytes).map(|_| ()),
         "exec.Request" => exec::Request::from_metadata(bytes).map(|_| ()),
         "exec.Output" => exec::Output::decode(bytes).map(|_| ()),
+        "git.GitRequest" => GitRequest::from_metadata(bytes).map(|_| ()),
         "exec.Input" => exec::Input::decode(bytes).map(|_| ()),
         "shell.Request" => shell::Request::from_metadata(bytes).map(|_| ()),
         "shell.Output" => shell::Output::decode(bytes).map(|_| ()),
@@ -3434,6 +3447,7 @@ fn check(entry: &Value) {
         "control.Request" => check_message::<ControlRequest>(entry, &bytes),
         "control.Response" => check_message::<Response>(entry, &bytes),
         "exec.Request" => check_message::<exec::Request>(entry, &bytes),
+        "git.GitRequest" => check_message::<GitRequest>(entry, &bytes),
         "shell.Request" => check_message::<shell::Request>(entry, &bytes),
         "fs.ReadRequest" => check_message::<ReadRequest>(entry, &bytes),
         "fs.WriteRequest" => check_message::<WriteRequest>(entry, &bytes),

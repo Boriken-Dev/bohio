@@ -3,6 +3,7 @@
 #![allow(dead_code, reason = "each test binary uses some of these")]
 
 pub mod embedded;
+pub mod git;
 pub mod private_dir;
 pub mod procs;
 pub mod vscode;
@@ -312,7 +313,8 @@ impl Open for Link {
             self.served_shell.lock().unwrap().push(handle);
             return Ok(Box::new(Plain(channel(client_end))));
         }
-        if protocol_name != protocol::EXEC {
+        let is_git = protocol_name == protocol::GIT;
+        if protocol_name != protocol::EXEC && !is_git {
             let name = protocol_name.to_owned();
             let (grant, files, transfers, info) = (
                 Arc::clone(&self.grant),
@@ -432,7 +434,12 @@ impl Open for Link {
                 path: &path,
                 sources: &sources,
             };
-            let result = exec::serve(Arc::clone(&host), &metadata, &context);
+            let serve = if is_git {
+                bohio::git::serve
+            } else {
+                exec::serve
+            };
+            let result = serve(Arc::clone(&host), &metadata, &context);
             host.close();
             result
         });

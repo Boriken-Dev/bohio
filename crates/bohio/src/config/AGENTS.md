@@ -238,7 +238,7 @@ checks the system file when it exists, as `serve` checks every layer.
 ## Peer grants (`bohio::policy`)
 
 ```rust
-#[non_exhaustive] pub enum Permission { Info, FsRead, FsWrite, Exec, Shell, Admin, ForwardConnect, GuiView, GuiInput, GuiClipboard, GuiSound, ForwardListen, Session, Power, Media, Vscode, Machines }   // Ord; names "info","fs.read","fs.write","exec","shell","admin","forward.connect","gui.view","gui.input","gui.clipboard","gui.sound","forward.listen","session","power","media","vscode","machines"
+#[non_exhaustive] pub enum Permission { Info, FsRead, FsWrite, Exec, Shell, Admin, ForwardConnect, GuiView, GuiInput, GuiClipboard, GuiSound, ForwardListen, Session, Power, Media, Vscode, Machines, Git }   // Ord; names "info","fs.read","fs.write","exec","shell","admin","forward.connect","gui.view","gui.input","gui.clipboard","gui.sound","forward.listen","session","power","media","vscode","machines","git"
 impl Permission { pub const fn name(self) -> &'static str; }
 pub struct Grant;                                                // Default = nothing
 impl Grant { pub fn none() -> Self; pub fn allowing(permissions) -> Self; pub fn with_fs_roots(self, roots) -> Self; pub fn with_programs(self, programs) -> Self; pub fn restricts_programs(&self) -> bool;
@@ -246,6 +246,7 @@ impl Grant { pub fn none() -> Self; pub fn allowing(permissions) -> Self; pub fn
              pub fn permits_program(&self, program: &str) -> bool; pub fn permits_shell_script(&self) -> bool;
              pub fn with_env(self, names) -> Self; pub fn env_names(&self) -> &[String]; pub fn permits_env(&self, env: &bohio_proto::exec::Env) -> bool;
              pub fn with_sources(self, names) -> Self; pub fn with_default_sources(self, names) -> Self; pub fn sources(&self) -> Option<&[String]>; pub fn permits_source(&self, name: &str) -> bool;
+             pub fn with_git_read(self, folders) -> Self; pub fn with_git_write(self, folders) -> Self; pub fn git_read(&self) -> &[PathBuf]; pub fn git_write(&self) -> &[PathBuf];
              pub fn with_connect(self, rules) -> Self; pub fn forward(&self) -> &ForwardGrant; pub fn permits_connect(&self, target: &bohio_proto::forward::Target) -> bool;
              pub fn with_listen(self, rules) -> Self; pub fn permits_listen(&self, bind: &bohio_proto::forward::Bind) -> bool; }   // permits_connect: `forward.connect` and a `connect` rule that matches; permits_listen: `forward.listen` and a `listen` rule that matches
 pub struct ForwardGrant;                                         // `[peer.<id>.forward]`: connect() and listen() -> &[String], the rule texts; an empty list allows nothing
@@ -256,7 +257,7 @@ impl Peers { pub fn grant_for(&self, peer: &str) -> Grant; pub fn table(&self, p
 ```
 
 `[peer."<id>"]` (the id is `sha256:` and 64 hex digits, so it is quoted as a key) with `allow = [..]`, `fs_roots = [..]`, `sources = [..]` (the sources beyond each capability's default the peer may use: `Grant::with_sources`, `with_default_sources`, `permits_source`; absent: the defaults alone), `[peer."<id>".exec]` with
-`programs = [..]` and `env = [..]`, and `[peer."<id>".forward]` with `connect = [RULE..]`. A table, even an empty one, accepts the key. An unknown key or permission is `ConfigError::Parse`. A peer with no table, or
+`programs = [..]` and `env = [..]`, `[peer."<id>".git]` with `read = [DIR..]` and `write = [DIR..]` (the folders of `git`; `write` is fetched from too, none is no repository), and `[peer."<id>".forward]` with `connect = [RULE..]`. A table, even an empty one, accepts the key. An unknown key or permission is `ConfigError::Parse`. A peer with no table, or
 no `allow`, holds nothing. `programs` empty means any program and
 explicit shell scripts; non-empty means only those programs, each named exactly as the peer asks for it, and no shell script
 (a shell runs anything). Under a non-empty list each name is resolved on the host's own `PATH` (a name with a directory

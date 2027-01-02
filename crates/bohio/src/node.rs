@@ -1646,7 +1646,7 @@ fn stream_served(shared: &Shared, stream: &dyn LinkStream, accepted: &Open) {
                     Err(error) => tracing::info!(code = ?error.code, "attach refused"),
                 }
             }
-            protocol::EXEC => {
+            protocol::EXEC | protocol::GIT => {
                 let context = exec::Context {
                     grant: &grant,
                     config: &config.execution,
@@ -1656,9 +1656,15 @@ fn stream_served(shared: &Shared, stream: &dyn LinkStream, accepted: &Open) {
                     path: &shared.path,
                     sources: &shared.sources,
                 };
-                match exec::serve(channel, metadata, &context) {
-                    Ok(exit) => tracing::debug!(code = ?exit.code, "exec ended"),
-                    Err(error) => tracing::info!(code = ?error.code, "exec refused"),
+                let protocol = accepted.protocol.as_str();
+                let served = if protocol == protocol::GIT {
+                    crate::git::serve(channel, metadata, &context)
+                } else {
+                    exec::serve(channel, metadata, &context)
+                };
+                match served {
+                    Ok(exit) => tracing::debug!(%protocol, code = ?exit.code, "program ended"),
+                    Err(error) => tracing::info!(%protocol, code = ?error.code, "program refused"),
                 }
             }
             protocol::SHELL => {

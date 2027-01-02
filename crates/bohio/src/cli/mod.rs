@@ -7,6 +7,7 @@
 
 mod commands;
 mod console;
+mod git;
 mod gui;
 mod gui_helper;
 mod host;
@@ -124,6 +125,9 @@ pub(crate) enum Command {
     Providers(ProvidersArgs),
     /// Serve the agent tools over the Model Context Protocol on standard input and output: files, programs and sessions of the named hosts.
     Mcp(McpArgs),
+    /// What git starts for a remote `bohio::HOST/PATH`, through `git-remote-bohio`.
+    #[command(hide = true)]
+    GitRemote(git::GitRemoteArgs),
     /// List the hosts named in `[remote]`: `bohio remote NAME ...` and a jump list take the name.
     Hosts(HostsArgs),
     /// Answer a peer's request to look at or drive this screen, on the running node (`pending`, `allow`, `deny`).
@@ -223,7 +227,7 @@ pub(crate) enum PeerAction {
     List(StatusArgs),
     /// Accept a peer by id (waiting, paired or new): write its `[peer.<id>]` table to a layer; with `--allow`,
     /// `--fs-root` or `--program`, set its grant.
-    Approve(ApproveArgs),
+    Approve(Box<ApproveArgs>),
     /// Remove a peer's table from every layer that holds it, and its waiting entry; its running streams end
     /// within `[link] recheck`.
     Revoke(RevokeArgs),
@@ -260,6 +264,13 @@ pub(crate) struct ApproveArgs {
     /// A directory file operations are confined to (repeat).
     #[arg(long, value_name = "DIR")]
     pub fs_root: Vec<PathBuf>,
+    /// A directory whose git repositories the peer may fetch from (repeat). Naming one grants `git`.
+    #[arg(long, value_name = "DIR")]
+    pub git_read: Vec<PathBuf>,
+    /// A directory whose git repositories the peer may fetch from and push to (repeat); a push to one that is not there makes
+    /// it. Naming one grants `git`.
+    #[arg(long, value_name = "DIR")]
+    pub git_write: Vec<PathBuf>,
     /// A program the peer may run, as the host finds it on its own PATH (repeat); with none, any.
     #[arg(long, value_name = "NAME")]
     pub program: Vec<String>,
@@ -284,8 +295,8 @@ pub(crate) struct ApproveArgs {
     /// reconnecting after a failure. Written as the table's `endpoint`; the peer's table keeps its other settings.
     #[arg(long, value_name = "ENDPOINT")]
     pub endpoint: Option<String>,
-    /// Add what `--allow`, `--fs-root`, `--program`, `--env`, `--connect` and `--listen` name to the peer's existing grant
-    /// instead of replacing it: nothing it holds is taken away. A peer that may run any program stays that way, since a
+    /// Add what `--allow`, `--fs-root`, `--git-read`, `--git-write`, `--program`, `--env`, `--connect` and `--listen` name to
+    /// the peer's existing grant instead of replacing it: nothing it holds is taken away. A peer that may run any program stays that way, since a
     /// program list narrows; approve without `--add` to set one.
     #[arg(long)]
     pub add: bool,
@@ -680,6 +691,9 @@ pub(crate) enum RemoteAction {
     Search(RemoteSearchArgs),
     /// Make a tree of the host and a local tree the same, moving only what differs: small files in bundles, large ones by delta.
     Sync(RemoteSyncArgs),
+    /// Carry one fetch or push of git between standard input and output and a repository of the host. `git` itself does it for
+    /// a remote `bohio::HOST/PATH`.
+    Git(git::RemoteGitArgs),
     /// Open an interactive shell on the host.
     Shell(RemoteShellArgs),
     /// Have the host connect to a target and bridge it to standard input and output (netcat); `ssh -o ProxyCommand` can

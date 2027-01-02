@@ -87,6 +87,7 @@ const fn least(act: Permission) -> Option<Role> {
         | Permission::Power
         | Permission::Media
         | Permission::Vscode
+        | Permission::Git
         | Permission::Machines => Some(Role::Operator),
     }
 }

@@ -52,7 +52,7 @@ mod delta;
 mod follow;
 mod hash;
 mod ops;
-mod path;
+pub(crate) mod path;
 mod prepare;
 mod read;
 mod search;

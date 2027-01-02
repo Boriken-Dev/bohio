@@ -7,7 +7,7 @@ with the source at <https://github.com/Boriken-Dev/bohio>.
 No Cargo features. MSRV Rust 1.89. Depends on `serde`, `ciborium` and `thiserror`. Version `0.0.0-alpha.0`, not published.
 
 Imports: the root holds `decode`, `decode_with_depth`, `encode`, `DEFAULT_DEPTH`, `Document`, `Error`, `ErrorBody`, `ErrorCode` and
-`PROTOCOL_VERSION`. Public modules: `codec`, `compress`, `control`, `error`, `exec`, `forward`, `fs`, `gateway`, `gui`, `hash`, `info`, `line`, `local`, `media`, `notice`, `power`, `protocol`, `search`, `session`, `shell`, `signal`, `vscode`, `walk`. No `unsafe` code
+`PROTOCOL_VERSION`. Public modules: `codec`, `compress`, `control`, `error`, `exec`, `forward`, `fs`, `gateway`, `git`, `gui`, `hash`, `info`, `line`, `local`, `media`, `notice`, `power`, `protocol`, `search`, `session`, `shell`, `signal`, `vscode`, `walk`. No `unsafe` code
 (`#![forbid(unsafe_code)]`); no I/O; no process-wide state.
 
 ## Protocols (`bohio_proto::protocol`)
@@ -16,7 +16,7 @@ Imports: the root holds `decode`, `decode_with_depth`, `encode`, `DEFAULT_DEPTH`
 pub const CONTROL: &str = "bohio/1";   pub const EXEC: &str = "bohio-exec/1";   pub const SHELL: &str = "bohio-shell/1";
 pub const READ: &str = "bohio-read/1"; pub const WRITE: &str = "bohio-write/1"; pub const HASH: &str = "bohio-hash/1"; pub const WALK: &str = "bohio-walk/1"; pub const SEARCH: &str = "bohio-search/1";
 pub const ATTACH: &str = "bohio-attach/1";   // a detached session's output from an offset, then live
-pub const GUI: &str = "bohio-gui/1"; pub const POWER: &str = "bohio-power/1"; pub const MEDIA: &str = "bohio-media/1"; pub const VSCODE: &str = "bohio-vscode/1"; pub const MACHINES: &str = "bohio-machines/1"; pub const MACHINE: &str = "bohio-machine/1"; pub const MACHINE_CHANGE: &str = "bohio-machine-change/1";
+pub const GUI: &str = "bohio-gui/1"; pub const POWER: &str = "bohio-power/1"; pub const MEDIA: &str = "bohio-media/1"; pub const VSCODE: &str = "bohio-vscode/1"; pub const GIT: &str = "bohio-git/1"; pub const MACHINES: &str = "bohio-machines/1"; pub const MACHINE: &str = "bohio-machine/1"; pub const MACHINE_CHANGE: &str = "bohio-machine-change/1";
 pub const CONNECT: &str = "bohio-connect/1"; pub const TCP: &str = "tcp/1"; pub const LISTEN: &str = "bohio-listen/1"; pub const ACCEPT: &str = "bohio-accept/1";   // `tcp/1` is cabuya's: metadata is the text HOST:PORT, raw bytes at once, no answer
 ```
 
@@ -259,6 +259,16 @@ pub struct Done { machine: String, revision: Option<String> }   pub struct Again
 `changed` (another `revision` than the act was meant for) or `unsupported`.
 
 `info::Info` gains `vouched: Option<Vouched { by: String, kind: Option<String> }>`: set by a node a gateway made.
+
+## Git repositories (`bohio_proto::git`)
+
+```rust
+pub const MAX_VERSION: u8 = 2;
+#[non_exhaustive] pub enum Service { UploadPack, ReceivePack }   // kebab-case; the host sends (fetch), the host receives (push); name(), from_name(&str) (with or without `git-`)
+pub struct GitRequest { service: Service, path: String /* the host's own path text; relative: from the grant's folders */, version: Option<u8> }   // new(Service, path); to_metadata(), from_metadata(&[u8])
+```
+
+After the open the frames are `exec::{Input, Output}`.
 
 ## VS Code server (`bohio_proto::vscode`)
 

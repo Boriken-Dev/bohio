@@ -1,0 +1,29 @@
+{
+  "encoding": "hex is the stream message exactly as it travels: open metadata and control messages are bare CBOR, a frame is one tag byte then its body",
+  "protocol": "bohio-git/1",
+  "vectors": [
+    {
+      "direction": "client_to_host",
+      "hex": "a267736572766963656b75706c6f61642d7061636b64706174686d7465616d2f736974652e676974",
+      "kind": "open",
+      "name": "open_fetch",
+      "type": "git.GitRequest",
+      "value": {
+        "path": "team/site.git",
+        "service": "upload-pack"
+      }
+    },
+    {
+      "direction": "client_to_host",
+      "hex": "a367736572766963656c726563656976652d7061636b6470617468712f7372762f6769742f736974652e6769746776657273696f6e02",
+      "kind": "open",
+      "name": "open_push",
+      "type": "git.GitRequest",
+      "value": {
+        "path": "/srv/git/site.git",
+        "service": "receive-pack",
+        "version": 2
+      }
+    }
+  ]
+}

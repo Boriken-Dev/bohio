@@ -32,7 +32,7 @@ use bohio_proto::shell::{Request as ShellRequest, ShellKind};
 use bohio_transfer::hash::Hasher;
 use cabuya::auth::{Proof, Trust};
 use coqui_transport::Failure;
-use support::{alive, gone_within, helper};
+use support::{alive, git, gone_within, helper};
 use sysinfo::{Pid, ProcessesToUpdate, System};
 use tempfile::TempDir;
 
@@ -3187,4 +3187,77 @@ fn remote_vscode_without_the_permission_is_refused_and_prints_nothing_of_a_serve
     assert_eq!(done.code, Some(1), "{}", done.stderr);
     assert!(done.stdout.is_empty(), "{}", done.stdout);
     assert!(done.stderr.contains("refused"), "{}", done.stderr);
+}
+
+/// Git itself pushes to and clones from a host by a `bohio::` address, straight and through a gateway, where its grant lets it.
+#[test]
+fn git_pushes_to_a_host_and_clones_from_it_and_from_a_machine_behind_it() {
+    let world = World::new("");
+    for folder in ["write", "read"] {
+        std::fs::create_dir(world.path(folder)).expect("made");
+    }
+    let at = |name: &str| world.path(name).to_string_lossy().into_owned();
+    let (write, read) = (at("write"), at("read"));
+    let host = world.serve("warn");
+    let client = approved(
+        &world,
+        "laptop",
+        &["--git-write", &write, "--git-read", &read],
+    );
+    let config = Some(client.config.as_str());
+    let (one, two) = (at("one"), at("two"));
+
+    // More than any window of the link holds, and of no use to compress.
+    let mut state = 1_u32;
+    let big: Vec<u8> = (0..6_000_000)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state.to_be_bytes()[0]
+        })
+        .collect();
+    git::work(&one, "big", &big);
+    let remote = format!("bohio::{}/team/site.git", host.endpoint);
+    git::ok(None, &["-C", &one, "remote", "add", "origin", &remote]);
+    git::ok(config, &["-C", &one, "push", "--quiet", "origin", "main"]);
+    git::ok(config, &["clone", "--quiet", &remote, &two]);
+    assert!(std::fs::read(world.path("two").join("big")).expect("cloned") == big);
+
+    git::commit(&two, "more.txt", b"more");
+    git::ok(config, &["-C", &two, "push", "--quiet"]);
+    git::ok(config, &["-C", &one, "pull", "--quiet", "origin", "main"]);
+    assert!(world.path("one").join("more.txt").is_file());
+
+    // What is only to be read, and what is outside.
+    std::fs::rename(
+        world.path("write").join("team/site.git"),
+        world.path("read").join("old.git"),
+    )
+    .expect("moved");
+    let old = format!("bohio::{}/{read}/old.git", host.endpoint);
+    let heads = git::ok(config, &["ls-remote", &old]);
+    assert!(heads.contains("refs/heads/main"), "{heads}");
+    let refused = |place: &str, why: &str| {
+        let done = git::run(config, &["-C", &one, "push", place, "main:other"]);
+        let said = String::from_utf8_lossy(&done.stderr).into_owned();
+        assert!(!done.status.success() && said.contains(why), "{said}");
+    };
+    refused(&old, "does not cover");
+    refused(
+        &format!("bohio::{}/{one}/.git", host.endpoint),
+        "does not cover",
+    );
+    let exec = crate::remote(&client, &host, &["exec", "--", "git", "--version"]);
+    assert_ne!(exec.code, Some(0), "`git` is no `exec`");
+
+    // The same host as a machine that another leads to.
+    let front = World::new(&format!(
+        "\n[machine.lab]\nendpoint = \"{}\"\nserver = \"{}\"\n",
+        host.endpoint, host.id
+    ));
+    let gateway = front.serve("warn");
+    front.pair(&client);
+    front.approve(&client, &["--allow", "machines"]);
+    let behind = format!("bohio::{},lab/new.git", gateway.endpoint);
+    git::ok(config, &["-C", &one, "push", "--quiet", &behind, "main"]);
+    assert!(world.path("write").join("new.git/HEAD").is_file());
 }

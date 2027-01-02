@@ -99,7 +99,7 @@ FROM ${RUNTIME_IMAGE} AS runtime
 RUN groupadd --system --gid 10001 bohio \
     && useradd --system --uid 10001 --gid bohio --home-dir /var/lib/bohio --shell /usr/sbin/nologin bohio \
     && install -d -o bohio -g bohio -m 0700 /var/lib/bohio
-COPY --from=build /src/target/release/bohio /usr/local/bin/bohio
+COPY --from=build /src/target/release/bohio /src/target/release/git-remote-bohio /usr/local/bin/
 USER bohio
 ENV XDG_DATA_HOME=/var/lib
 VOLUME /var/lib/bohio

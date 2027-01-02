@@ -82,6 +82,12 @@ shell::Shell::start(link, &Request::console(Some("name")), timeout)   // the nod
 
 The agent tools `power_status` and `media_status` (needs `power`/`media` and a source in `info.access`) only read.
 
+## Git repositories (`bohio_client::git`)
+
+```rust
+pub fn open(link: &dyn Open, request: &bohio_proto::git::GitRequest, timeout: Option<Duration>) -> Result<Exec, Error>;   // one fetch or push, once the host's git runs (`timeout` bounds that wait): standard output and input are git's pack protocol, standard error is for a person; a refusal is `Error::Remote` with the host's reason
+```
+
 ## VS Code server (`bohio_client::vscode`)
 
 ```rust

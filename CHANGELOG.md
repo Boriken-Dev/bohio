@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The permission `git`, with the folders of `[peer.<id>.git]` (`bohio peer approve --git-read DIR --git-write DIR`): a peer fetches from and
+  pushes to the git repositories there (`bohio-git/1`, `bohio_client::git`) and starts nothing else. A push to one that is not there makes it.
+- `git-remote-bohio`: git itself uses `bohio::HOST/PATH` as a remote, for a named host, an endpoint, a link the running node holds and a
+  machine behind a gateway. `bohio remote HOST git` carries one fetch or push for a program.
 - `bohio-ssh` has a discovery provider, `ssh-config`: the hosts of an OpenSSH client configuration. What a search finds can say how it is
   opened (`Reachable::settings`).
 - `bohio-proxmox` signs in as an account with its password and, where it has one, its second factor, beside with an API token.

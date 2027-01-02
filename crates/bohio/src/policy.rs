@@ -11,6 +11,10 @@
 //! [peer.<id>.exec]
 //! programs = ["git", "make"]
 //!
+//! [peer.<id>.git]
+//! read = ["/srv/mirrors"]
+//! write = ["/srv/git"]
+//!
 //! [peer.<id>.forward]
 //! connect = ["db.lan:5432", "10.0.0.0/8:22", "unix:/run/docker.sock"]
 //! listen = ["127.0.0.1:0", "127.0.0.1:18090-18099", "unix:/run/user/*/app.sock"]
@@ -95,11 +99,15 @@ pub enum Permission {
     /// the peer does on one, the gateway and the node behind each say.
     #[serde(rename = "machines")]
     Machines,
+    /// Fetch from and push to the git repositories under the folders of `[peer.<id>.git]` (`bohio-git/1`), and no program
+    /// of its choice: what runs on a push is what the repository's own hooks say.
+    #[serde(rename = "git")]
+    Git,
 }
 
 impl Permission {
     /// Every permission, in order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Info,
         Self::FsRead,
         Self::FsWrite,
@@ -117,6 +125,7 @@ impl Permission {
         Self::Media,
         Self::Vscode,
         Self::Machines,
+        Self::Git,
     ];
 
     /// The permission named `name` as `bohio.cfg` writes it.
@@ -146,6 +155,7 @@ impl Permission {
             Self::Media => "media",
             Self::Vscode => "vscode",
             Self::Machines => "machines",
+            Self::Git => "git",
         }
     }
 }
@@ -165,6 +175,9 @@ pub struct Grant {
     /// Where `forward.connect` reaches and what `forward.listen` binds.
     #[serde(skip_serializing_if = "ForwardGrant::is_empty")]
     forward: ForwardGrant,
+    /// The folders of `git`.
+    #[serde(skip_serializing_if = "GitGrant::is_empty")]
+    git: GitGrant,
     /// The sources beyond each capability's default that the peer may use. Absent: the defaults alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     sources: Option<Vec<String>>,
@@ -172,6 +185,24 @@ pub struct Grant {
     /// `sources` list. The node fills it in when it reads the grant.
     #[serde(skip)]
     defaults: Vec<String>,
+}
+
+/// `[peer.<id>.git]`. The peer needs the permission `git` as well; with no folder it reaches no repository.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct GitGrant {
+    /// The folders whose repositories the peer may fetch from.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    read: Vec<PathBuf>,
+    /// The folders whose repositories the peer may fetch from and push to. A push to one that is not there makes it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    write: Vec<PathBuf>,
+}
+
+impl GitGrant {
+    fn is_empty(&self) -> bool {
+        self.read.is_empty() && self.write.is_empty()
+    }
 }
 
 /// `[peer.<id>.forward]`.
@@ -320,6 +351,30 @@ impl Grant {
         self
     }
 
+    /// Lets the peer fetch from the repositories under `folders`; it also needs [`Permission::Git`].
+    #[must_use]
+    pub fn with_git_read(mut self, folders: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
+        self.git.read = folders.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Lets the peer fetch from and push to the repositories under `folders`; it also needs [`Permission::Git`].
+    #[must_use]
+    pub fn with_git_write(mut self, folders: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
+        self.git.write = folders.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The folders whose repositories the peer may only fetch from.
+    pub fn git_read(&self) -> &[PathBuf] {
+        &self.git.read
+    }
+
+    /// The folders whose repositories the peer may fetch from and push to.
+    pub fn git_write(&self) -> &[PathBuf] {
+        &self.git.write
+    }
+
     /// Limits `exec` to `programs`, each named exactly as the peer asks for it and started from
     /// the path the host finds it at.
     #[must_use]
@@ -442,6 +497,10 @@ impl Grant {
                 connect: union(&self.forward.connect, &added.forward.connect),
                 listen: union(&self.forward.listen, &added.forward.listen),
             },
+            git: GitGrant {
+                read: union(&self.git.read, &added.git.read),
+                write: union(&self.git.write, &added.git.write),
+            },
             sources,
             defaults: self.defaults.clone(),
         }
@@ -471,13 +530,15 @@ impl Grant {
                 .map(|permission| permission.name().to_owned())
                 .collect(),
         );
-        note(
-            "fs_roots",
-            missing(&self.fs_roots, &replacement.fs_roots)
-                .iter()
-                .map(|root| root.display().to_string())
-                .collect(),
-        );
+        for (kind, held, kept) in [
+            ("fs_roots", &self.fs_roots, &replacement.fs_roots),
+            ("git.read", &self.git.read, &replacement.git.read),
+            ("git.write", &self.git.write, &replacement.git.write),
+        ] {
+            let folders = missing(held, kept);
+            let folders = folders.iter().map(|folder| folder.display().to_string());
+            note(kind, folders.collect());
+        }
         // A replacement that lists no programs runs any: a held list is gone, though no program in it is missing.
         let programs = if replacement.exec.programs.is_empty() {
             self.exec.programs.clone()
@@ -519,6 +580,7 @@ pub struct PeerTable {
     allow: BTreeSet<Permission>,
     fs_roots: Vec<PathBuf>,
     exec: ExecGrant,
+    git: GitGrant,
     forward: ForwardTable,
     /// The sources beyond each capability's default the peer may use (`sources = ["bmc-sol"]`); absent, the defaults alone.
     sources: Option<Vec<String>>,
@@ -539,6 +601,7 @@ impl PeerTable {
                 connect: self.forward.connect.clone(),
                 listen: self.forward.listen.clone(),
             },
+            git: self.git.clone(),
             sources: self.sources.clone(),
             defaults: Vec::new(),
         }

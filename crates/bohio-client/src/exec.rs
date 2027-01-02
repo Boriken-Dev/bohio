@@ -173,6 +173,13 @@ impl Exec {
 
     /// An exec on a channel that attached to the session `session`.
     pub(crate) fn attached_to(channel: Box<dyn Channel>, session: &str) -> Self {
+        let exec = Self::on(channel);
+        *lock(&exec.session) = Some(session.to_owned());
+        exec
+    }
+
+    /// An exec on a channel that is open already and speaks as `bohio-exec/1` does, uncompressed.
+    pub(crate) fn on(channel: Box<dyn Channel>) -> Self {
         Self {
             channel,
             used: Mutex::new((None, None)),
@@ -180,7 +187,7 @@ impl Exec {
             encoder: Mutex::new(None),
             window_log_max: crate::fs::DEFAULT_WINDOW_LOG_MAX,
             max_expansion: crate::fs::DEFAULT_MAX_EXPANSION,
-            session: Mutex::new(Some(session.to_owned())),
+            session: Mutex::new(None),
         }
     }
 

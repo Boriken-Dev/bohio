@@ -23,7 +23,7 @@ pub type Archive<'a> = &'a mut dyn FnMut() -> io::Result<Box<dyn Read + Send>>;
 
 /// The words of a stream's end, as the host's own error: a refusal (`vscode` not granted, a request it does not accept) or a
 /// revocation says why, with the text its peer gave.
-fn ended(cause: &Cause) -> Error {
+pub(crate) fn ended(cause: &Cause) -> Error {
     let denied = |text: String| Error::Remote(ErrorBody::new(ErrorCode::Denied, text));
     match cause.end() {
         Some(StreamEnd::Refused(why)) => denied(format!("refused: {why}")),

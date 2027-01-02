@@ -24,6 +24,13 @@ required-features = ["cli"]
 # The library crate documents itself under the same name: both would write target/doc/bohio.
 doc = false
 
+# What git starts for `bohio::HOST/PATH`. It starts `bohio` and links nothing of it.
+[[bin]]
+name = "git-remote-bohio"
+path = "src/bin/git-remote-bohio.rs"
+required-features = ["cli"]
+doc = false
+
 [features]
 # What a host a person installs wants: the command, the two provider crates, zstd and the desktop encodings. An embedding
 # program that takes the library alone sets `default-features = false`.

@@ -72,8 +72,8 @@ pub struct LogEvents;                                              // the defaul
 pub mod pair;   // Armed { pin(), lifetime(), wait(up_to) -> Option<PairEnd>, withdraw() } (Debug hides the PIN); #[non_exhaustive] PairEnd { Paired(PeerId), Expired, UsedUp, Replaced, Withdrawn, Failed(String) }
 // PairingConfig { timeout, max_attempts, attempt_delay, attempt_delay_max, pin_length, pending, pending_per_source, ipv6_prefix, exchange_timeout } is `[pairing]`; ClientConfig { reply_timeout, transfer_timeout, gui_timeout, input_chunk, read_size, input_queue, probe_timeout, links_wait, parallel_streams, parallel_links, parallel_range, profile: Option<String> } is `[client]` (`transfer()` is `None` for `0`); one PIN at a time, in memory; a connection's first message `cabuya::pairing::MARKER` makes it a pairing (else a proof)
 
-pub const PROTOCOLS: [(&str, &[Permission]); 20];                  // each protocol with the permissions of which a peer needs one to open it: `bohio-connect/1` and `tcp/1` need `forward.connect`, `bohio-listen/1` and `bohio-accept/1` `forward.listen`,
-                                                                   // `bohio-gui/1` `gui.view` or `gui.input`, `bohio-attach/1` `session`, `bohio-power/1` `power`, `bohio-media/1` `media`, `bohio-vscode/1` `vscode`; `bohio/1` opens for `info`, `fs.read`, `fs.write` or `session`
+pub const PROTOCOLS: [(&str, &[Permission]); 21];                  // each protocol with the permissions of which a peer needs one to open it: `bohio-connect/1` and `tcp/1` need `forward.connect`, `bohio-listen/1` and `bohio-accept/1` `forward.listen`,
+                                                                   // `bohio-gui/1` `gui.view` or `gui.input`, `bohio-attach/1` `session`, `bohio-power/1` `power`, `bohio-media/1` `media`, `bohio-vscode/1` `vscode`, `bohio-git/1` `git`; `bohio/1` opens for `info`, `fs.read`, `fs.write` or `session`
 pub struct NodePeers;                                              // cabuya::peers::PeerStore over `Keys` and `Grants`: NodePeers::new(keys, grants); an accepted key may open each protocol its grant holds a permission for, which is what `link/1` offers it
 pub fn offered(grant: &Grant) -> Vec<&'static str>;                       // the PROTOCOLS tokens `grant` holds a permission for: what a node offers that peer
 pub fn admission(grants: Arc<dyn Grants>, protocol: &'static str) -> cabuya::link::Admission;   // asks `grants` afresh each call
@@ -180,6 +180,16 @@ pub fn serve(hosts: Vec<Host>, options: &Options, input: impl BufRead, output: i
 ```
 
 Newline-delimited JSON-RPC 2.0, `tools` only; revisions `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`. One link to each host, made on first use and once more after a loss; a call runs on a thread of its own and `notifications/cancelled` ends it. A tool result is JSON text plus `structuredContent` (and `image` blocks); a refusal is `isError: true` with `code: message`. `host` is a tool argument, required with more than one host; `put`, `get` and `forward_remote` are unavailable until `Settings` names `local_roots` and `forward_local_targets`. `docs/agent-tools.md` and `docs/embedding.md` have the tools and an embedding.
+
+## Git repositories (`bohio::git`)
+
+```rust
+pub fn serve(channel: Arc<dyn Channel>, metadata: &[u8], context: &exec::Context<'_>) -> Result<Exit, ErrorBody>;   // one `bohio-git/1` stream: see `bohio_proto::git`
+```
+
+The path is checked against `[peer.<id>.git]` as text, then link by link (`place`), and must itself be a repository; a push to a free path
+runs `git init --bare`. Then `exec::serve` runs `git upload-pack --strict` or `git receive-pack` under a grant of its own (that one
+program, `GIT_PROTOCOL`, the `native` source: an exec source may be another machine). `[execution]`'s limits and `enabled` apply.
 
 ## VS Code server (`bohio::vscode`)
 
