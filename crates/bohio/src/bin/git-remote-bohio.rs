@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, ExitStatus};
 
 fn main() -> ExitCode {
     let name = format!("bohio{}", std::env::consts::EXE_SUFFIX);
@@ -17,9 +17,10 @@ fn main() -> ExitCode {
     command.arg("git-remote").args(std::env::args_os().skip(1));
     // On Unix this program becomes that one; elsewhere it waits for it.
     #[cfg(unix)]
-    let ended = Err(std::os::unix::process::CommandExt::exec(&mut command));
+    let ended: std::io::Result<ExitStatus> =
+        Err(std::os::unix::process::CommandExt::exec(&mut command));
     #[cfg(not(unix))]
-    let ended = command.status();
+    let ended: std::io::Result<ExitStatus> = command.status();
     match ended {
         Ok(status) => ExitCode::from(
             status
